@@ -195,11 +195,13 @@ namespace HighSaber {
             writer.StartObject();
             color("left", colors->_saberAColor);
             color("right", colors->_saberBColor);
-            color("light0", colors->_environmentColor0);
-            color("light1", colors->_environmentColor1);
-            color("light0Boost", colors->_environmentColor0Boost);
-            color("light1Boost", colors->_environmentColor1Boost);
-            color("walls", colors->_obstaclesColor);
+            color("envLeft", colors->_environmentColor0);
+            color("envRight", colors->_environmentColor1);
+            if (colors->_supportsEnvironmentColorBoost) {
+                color("envLeftBoost", colors->_environmentColor0Boost);
+                color("envRightBoost", colors->_environmentColor1Boost);
+            }
+            color("wall", colors->_obstaclesColor);
             writer.EndObject();
         }
         writer.Key("mods");

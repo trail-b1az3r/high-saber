@@ -83,7 +83,7 @@ namespace HighSaber::LinkMenu {
         }, [mine](Started& started) {
             if (mine != attempt || !view) return;
             if (!started.code.value) return Fail(started.code.error);
-            status->text = fmt::format("On your PC, open <b>localhost:7490</b>, choose Link headset and type this code:");
+            status->text = fmt::format("Open <b>{}</b>, choose Link headset and type this code:", started.address.starts_with("https://") ? Format::Plain(started.address, 80) : "localhost:7490</b> on that PC<b>");
             code->text = started.code.value->code;
             linkButton->interactable = true;
             Poll(mine, started.address, started.code.value->poll, 0);
