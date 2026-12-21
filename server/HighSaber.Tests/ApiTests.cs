@@ -42,6 +42,26 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task A_linked_headset_sees_the_stars_of_a_map_nobody_has_played()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        string url = $"/api/leaderboard/{Fixtures.Hash}/Standard/Expert?count=5";
+        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync(url)).StatusCode);
+        var board = await App.Json(await ann.GetAsync(url));
+        for (int i = 0; i < 100 && (string?)board["map"]!["state"] == "pending"; i++)
+        {
+            await Task.Delay(50);
+            board = await App.Json(await ann.GetAsync(url));
+        }
+        Assert.Equal(("ranked", 0, 5), ((string?)board["map"]!["state"], (int)board["total"]!, (int)board["pageSize"]!));
+        Assert.True((double)board["map"]!["stars"]! > 0);
+        // Looking is not playing
+        Assert.Equal(0, (int)(await App.Json(await ann.GetAsync("/api/maps")))["total"]!);
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync("/api/leaderboard/nothash/Standard/Expert")).StatusCode);
+    }
+
+    [Fact]
     public async Task Sending_a_run_twice_stores_it_once()
     {
         using var app = new App();

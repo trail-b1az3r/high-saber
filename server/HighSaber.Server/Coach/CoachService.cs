@@ -9,8 +9,10 @@ namespace HighSaber.Server.Coach;
 
 public sealed class CoachOptions
 {
-    /// <summary>Address of Ollama. Empty: no model, only the measured findings.</summary>
+    /// <summary>Address of Ollama, here or on another PC (docs/HOSTING.md). Empty: no model, only the measured findings.</summary>
     public string Ollama { get; set; } = "http://127.0.0.1:11434";
+    /// <summary>"ollama", or "openai" for a model behind /v1/chat/completions, as llama.cpp, vLLM and LM Studio offer it.</summary>
+    public string Api { get; set; } = "ollama";
     public string Model { get; set; } = "qwen3:4b";
     public int TimeoutSeconds { get; set; } = 120;
 }
@@ -64,32 +66,36 @@ public sealed class CoachService(Store store, ReplayFiles files, IHttpClientFact
     async Task<string?> AskAsync(CoachReport report, CancellationToken cancel)
     {
         if (string.IsNullOrWhiteSpace(options.Ollama)) return null;
+        bool openAi = options.Api.Equals("openai", StringComparison.OrdinalIgnoreCase);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         timeout.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
         try
         {
-            using var client = clients.CreateClient("ollama");
-            using var response = await client.PostAsJsonAsync(options.Ollama.TrimEnd('/') + "/api/chat", new
+            var address = new Uri(options.Ollama.TrimEnd('/') + (openAi ? "/v1/chat/completions" : "/api/chat"));
+            object[] messages = [new { role = "system", content = Task }, new { role = "user", content = Prompt(report) }];
+            using var request = new HttpRequestMessage(HttpMethod.Post, address)
             {
-                model = options.Model,
-                stream = false,
-                think = false,
-                options = new { temperature = 0.3, num_ctx = 16384, num_predict = 400 },
-                messages = new[] { new { role = "system", content = Task }, new { role = "user", content = Prompt(report) } },
-            }, timeout.Token);
+                Content = JsonContent.Create<object>(openAi
+                    ? new { model = options.Model, stream = false, temperature = 0.3, max_tokens = 1500, messages }
+                    : new { model = options.Model, stream = false, think = false, options = new { temperature = 0.3, num_ctx = 16384, num_predict = 400 }, messages }),
+            };
+            // Ollama refuses names it doesn't know, such as the one of a PC on Tailscale
+            if (!openAi && address.Scheme == "http") request.Headers.Host = $"localhost:{address.Port}";
+            using var client = clients.CreateClient("ollama");
+            using var response = await client.SendAsync(request, timeout.Token);
             if (!response.IsSuccessStatusCode)
             {
-                log.LogWarning("Ollama answered {Status}. Is the model there? Try: ollama pull {Model}", (int)response.StatusCode, options.Model);
+                log.LogWarning("The model's server at {Address} answered {Status}. Does it have the model {Model}?", options.Ollama, (int)response.StatusCode, options.Model);
                 return null;
             }
             var answer = JsonNode.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
-            string text = (answer?["message"]?["content"].Text() ?? "").Trim();
+            string text = ((openAi ? answer?["choices"].At(0)?["message"] : answer?["message"])?["content"].Text() ?? "").Trim();
             // Some models think out loud anyway
             int thought = text.LastIndexOf("</think>", StringComparison.Ordinal);
             if (thought >= 0) text = text[(thought + "</think>".Length)..].Trim();
             return text.Length == 0 ? null : text.Length > 2000 ? text[..2000] : text;
         }
-        catch (Exception e) when (e is HttpRequestException or JsonException or IOException || e is OperationCanceledException && !cancel.IsCancellationRequested)
+        catch (Exception e) when (e is HttpRequestException or JsonException or IOException or InvalidOperationException || e is OperationCanceledException && !cancel.IsCancellationRequested)
         {
             log.LogInformation("The coach works without a model: {Reason}", e.Message);
             return null;

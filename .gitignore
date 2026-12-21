@@ -9,3 +9,4 @@ obj/
 /quest/include/assets.hpp
 *.qmod
 *.user
+/quest/mod.json

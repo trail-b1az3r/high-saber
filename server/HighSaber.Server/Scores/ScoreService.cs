@@ -36,8 +36,13 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         string modifiers = string.Join(',', info.modifiers.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Where(m => m.Length == 2 && m.All(char.IsAsciiLetterUpper)).Distinct());
         bool failed = info.failTime > 0.01;
 
-        var map = store.FindDifficulty(hash, mode, difficulty)
-            ?? store.AddDifficulty(hash, mode, difficulty, new(hash, "", Shorten(info.songName), "", Shorten(info.mapper), "", 0, 0));
+        var map = store.FindDifficulty(hash, mode, difficulty);
+        if (map == null || map.Song.Name == "")
+        {
+            // What the replay calls the song, until BeatSaver says it
+            store.AddDifficulty(hash, mode, difficulty, new(hash, "", "", "", "", "", 0, 0));
+            map = store.NameSong(hash, mode, difficulty, new(hash, "", Shorten(info.songName), "", Shorten(info.mapper), "", 0, 0));
+        }
         map = await ranking.EnsureRatedAsync(map, cancel);
         var (accuracy, pp, rejected) = RankingService.Judge(map, score, max, modifiers, failed);
         if (rejected) throw new RejectedException("The replay doesn't cover the whole map.");
@@ -59,6 +64,21 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             throw;
         }
         return store.GetScore(id)!;
+    }
+
+    /// <summary>The map a headset is looking at. One seen for the first time is rated in the background.</summary>
+    public Difficulty? Look(string hash, string mode, string difficulty)
+    {
+        hash = hash.ToLowerInvariant();
+        if (store.FindDifficulty(hash, mode, difficulty) is { } known) return known;
+        if (hash.Length != 40 || !hash.All(char.IsAsciiHexDigit) || !IsName(mode, 60) || !MapRater.IsDifficulty(difficulty)) return null;
+        var map = store.AddDifficulty(hash, mode, difficulty, new(hash, "", "", "", "", "", 0, 0));
+        _ = Task.Run(async () =>
+        {
+            try { await ranking.EnsureRatedAsync(map, CancellationToken.None); }
+            catch (Exception e) { log.LogWarning(e, "{Hash} could not be rated", hash); }
+        });
+        return map;
     }
 
     ScoreRow Known(long id, long player) =>

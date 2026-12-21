@@ -79,13 +79,16 @@ public class CoachTests
         Assert.Null(CoachReport.Sample(frames, 0.5f, 1, 0, 1, false).SwingOff);
     }
 
-    [Fact]
-    public async Task Answers_without_a_model_and_uses_it_once_it_runs()
+    [Theory]
+    [InlineData("ollama", "/api/chat", """{"message":{"content":"<think>hm</think>\n- Swing wider."}}""")]
+    [InlineData("openai", "/v1/chat/completions", """{"choices":[{"message":{"content":"- Swing wider."}}]}""")]
+    public async Task Answers_without_a_model_and_uses_it_once_it_runs(string api, string path, string answer)
     {
         using var ollama = new HttpListener();
         int port = 20000 + Random.Shared.Next(20000);
         ollama.Prefixes.Add($"http://127.0.0.1:{port}/");
-        using var app = new App { Settings = { ["Coach:Ollama"] = $"http://127.0.0.1:{port}" } };
+        ollama.Prefixes.Add($"http://localhost:{port}/");
+        using var app = new App { Settings = { ["Coach:Ollama"] = $"http://127.0.0.1:{port}", ["Coach:Api"] = api } };
         var ann = await app.Headset("Ann");
         var score = await App.Json(await ann.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(result: i => i == 9 ? NoteEventType.miss : NoteEventType.good)))));
         string url = $"/api/scores/{score["id"]}/coach";
@@ -96,18 +99,22 @@ public class CoachTests
 
         ollama.Start();
         JsonNode? asked = null;
+        string? called = null, host = null;
         var answering = Task.Run(async () =>
         {
             var context = await ollama.GetContextAsync();
+            (called, host) = (context.Request.Url!.AbsolutePath, context.Request.UserHostName);
             asked = await JsonNode.ParseAsync(context.Request.InputStream);
-            await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes("""{"message":{"content":"<think>hm</think>\n- Swing wider."}}"""));
+            await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(answer));
             context.Response.Close();
         });
         var helped = await App.Json(await ann.PostAsync(url, null));
         await answering;
         Assert.Equal("- Swing wider.", (string?)helped["advice"]);
-        Assert.False((bool)asked!["think"]!);
-        string sent = (string)asked["messages"]![1]!["content"]!;
+        Assert.Equal(path, called);
+        // Ollama on a PC reached over Tailscale only answers to its own name
+        if (api == "ollama") Assert.Equal(($"localhost:{port}", false), (host, (bool)asked!["think"]!));
+        string sent = (string)asked!["messages"]![1]!["content"]!;
         foreach (string part in new[] { "accuracyGraph", "mistakesWithSabers", "controller", "best", "worst", "pauses", "rating" }) Assert.Contains($"\"{part}\"", sent);
         ollama.Stop();
         // Kept: it isn't asked again

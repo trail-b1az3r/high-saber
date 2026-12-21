@@ -151,6 +151,14 @@ public sealed class Store
         return FindDifficulty(hash, mode, name)!;
     }
 
+    /// <summary>Names the song of a difficulty that has no name yet.</summary>
+    public Difficulty NameSong(string hash, string mode, string name, SongInfo song)
+    {
+        Run("UPDATE difficulties SET song = $song, songName = $songName WHERE hash = $hash AND mode = $mode AND name = $name AND songName = ''",
+            ("$hash", hash), ("$mode", mode), ("$name", name), ("$song", JsonSerializer.Serialize(song)), ("$songName", song.Name));
+        return FindDifficulty(hash, mode, name)!;
+    }
+
     public void SetRating(long id, string state, SongInfo song, RatedMap? map) =>
         Run("""
             UPDATE difficulties SET state = $state, version = $version, checked = $now, maxScore = $max, notes = $notes, njs = $njs,

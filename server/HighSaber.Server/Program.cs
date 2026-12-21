@@ -36,7 +36,8 @@ services.AddHttpClient("beatsaver", c =>
     c.Timeout = TimeSpan.FromSeconds(60);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("HighSaber/0.1");
 });
-services.AddHttpClient("ollama", c => c.Timeout = Timeout.InfiniteTimeSpan);
+// A home PC that is off never answers: don't keep the player waiting
+services.AddHttpClient("ollama", c => c.Timeout = Timeout.InfiniteTimeSpan).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) });
 services.AddSingleton<IMapSource>(s => new BeatSaverSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), maps));
 services.AddSingleton<MapRater>();
 services.AddSingleton<RankingService>();
@@ -110,13 +111,15 @@ api.MapGet("/me", (HttpContext context, Store store) =>
 
 // ---- reading ----
 
-api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, HttpContext context, Store store) =>
+api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, HttpContext context, Store store, ScoreService scores) =>
 {
-    if (store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty) is not { } map) return Problem(404, "Nobody has played this yet.");
-    var all = store.Leaderboard(map.Id);
-    int at = Page(page);
     long? player = PlayerOf(context, store);
-    return Results.Ok(new { map = View(map), total = all.Count, page = at, pageSize = PageSize, scores = all.Skip((at - 1) * PageSize).Take(PageSize), mine = all.FirstOrDefault(s => s.PlayerId == player) });
+    // A linked headset sees the stars of a map before anyone has played it
+    var map = player != null ? scores.Look(hash, mode, difficulty) : store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty);
+    if (map == null) return Problem(404, "Nobody has played this yet.");
+    var all = store.Leaderboard(map.Id);
+    int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
+    return Results.Ok(new { map = View(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine = all.FirstOrDefault(s => s.PlayerId == player) });
 });
 api.MapGet("/players", (Store store) => store.Players());
 api.MapGet("/players/{id:long}", (long id, Store store) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(player) : Problem(404, "There is no such player."));
