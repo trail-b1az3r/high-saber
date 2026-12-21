@@ -1,2 +1,18 @@
 <Solution>
+  <Folder Name="/third_party/" />
+  <Folder Name="/third_party/analyzer/">
+    <Project Path="third_party/analyzer/Analyzer.csproj" />
+  </Folder>
+  <Folder Name="/third_party/parser/">
+    <Project Path="third_party/parser/Parser.csproj" />
+  </Folder>
+  <Folder Name="/third_party/rating/">
+    <Project Path="third_party/rating/RatingAPI.csproj" />
+  </Folder>
+  <Folder Name="/third_party/replay-decoder/">
+    <Project Path="third_party/replay-decoder/ReplayDecoder.csproj" />
+  </Folder>
+  <Project Path="Calibrate/Calibrate.csproj" />
+  <Project Path="HighSaber.Server/HighSaber.Server.csproj" />
+  <Project Path="HighSaber.Tests/HighSaber.Tests.csproj" />
 </Solution>

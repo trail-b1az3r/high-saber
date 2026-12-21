@@ -1,0 +1,149 @@
+using System.Collections.Concurrent;
+using System.IO.Compression;
+using System.Net;
+using System.Text.Json.Nodes;
+using beatleader_analyzer;
+using beatleader_parser;
+using HighSaber.Server.Ratings;
+using Parser.Utils;
+using RatingAPI.Controllers;
+using RatingAPI.Pp;
+
+namespace HighSaber.Server.Maps;
+
+public sealed record SongInfo(string Hash, string Key, string Name, string Author, string Mapper, string Cover, double Bpm, double Duration);
+
+public sealed record RatedMap(int MaxScore, int Notes, double Njs, Dictionary<string, SpeedRating> Ratings);
+
+/// <summary>The map could not be fetched now (offline, rate limited). Worth another try later.</summary>
+public sealed class MapUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
+
+public interface IMapSource
+{
+    /// <summary>Song details, or null when BeatSaver doesn't have the map.</summary>
+    Task<SongInfo?> GetSongAsync(string hash, CancellationToken cancel);
+    /// <summary>Folder with the map's files, or null when BeatSaver doesn't have it.</summary>
+    Task<string?> GetFolderAsync(string hash, CancellationToken cancel);
+}
+
+public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSource
+{
+    const long MaxZip = 512L * 1024 * 1024, MaxUnpacked = 1024L * 1024 * 1024;
+    readonly ConcurrentDictionary<string, Lazy<Task<string?>>> downloads = new();
+
+    public static bool IsHash(string hash) => hash.Length == 40 && hash.All(char.IsAsciiHexDigit);
+
+    async Task<JsonNode?> FetchAsync(string hash, CancellationToken cancel)
+    {
+        if (!IsHash(hash)) return null;
+        try
+        {
+            using var response = await http.GetAsync($"https://api.beatsaver.com/maps/hash/{hash}", cancel);
+            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            response.EnsureSuccessStatusCode();
+            return JsonNode.Parse(await response.Content.ReadAsStringAsync(cancel));
+        }
+        catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException || e is TaskCanceledException && !cancel.IsCancellationRequested)
+        {
+            throw new MapUnavailableException("BeatSaver could not be reached.", e);
+        }
+    }
+
+    static JsonNode? VersionOf(JsonNode map, string hash) =>
+        map["versions"].Items().FirstOrDefault(v => string.Equals(v["hash"].Text(), hash, StringComparison.OrdinalIgnoreCase));
+
+    public async Task<SongInfo?> GetSongAsync(string hash, CancellationToken cancel)
+    {
+        var map = await FetchAsync(hash, cancel);
+        if (map == null) return null;
+        var meta = map["metadata"];
+        string name = string.Join(' ', new[] { meta?["songName"].Text(), meta?["songSubName"].Text() }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        return new(hash.ToLowerInvariant(), map["id"].Text() ?? "", name, meta?["songAuthorName"].Text() ?? "", meta?["levelAuthorName"].Text() ?? "",
+            VersionOf(map, hash)?["coverURL"].Text() ?? "", (meta?["bpm"]).Num(), (meta?["duration"]).Num());
+    }
+
+    public async Task<string?> GetFolderAsync(string hash, CancellationToken cancel)
+    {
+        if (!IsHash(hash)) return null;
+        hash = hash.ToLowerInvariant();
+        string folder = Path.Combine(mapsFolder, hash);
+        if (Directory.Exists(folder)) return folder;
+        // One download per map, shared by everyone who waits for it
+        var download = downloads.GetOrAdd(hash, h => new(() => DownloadAsync(h, folder)));
+        try { return await download.Value.WaitAsync(cancel); }
+        finally { if (download.Value.IsCompleted) downloads.TryRemove(hash, out _); }
+    }
+
+    async Task<string?> DownloadAsync(string hash, string folder)
+    {
+        var map = await FetchAsync(hash, CancellationToken.None);
+        if (map == null || VersionOf(map, hash)?["downloadURL"].Text() is not { } url) return null;
+        string temporary = folder + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        Directory.CreateDirectory(temporary);
+        try
+        {
+            string zip = Path.Combine(temporary, "map.zip");
+            using (var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
+            {
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentLength > MaxZip) throw new InvalidDataException("The map is too large.");
+                await using var file = File.Create(zip);
+                await response.Content.CopyToAsync(file);
+            }
+            string files = Path.Combine(temporary, "files");
+            using (var archive = ZipFile.OpenRead(zip))
+            {
+                if (archive.Entries.Sum(e => e.Length) > MaxUnpacked) throw new InvalidDataException("The map is too large.");
+                archive.ExtractToDirectory(files);
+            }
+            Directory.Move(files, folder);
+            return folder;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or InvalidDataException)
+        {
+            if (Directory.Exists(folder)) return folder;
+            throw new MapUnavailableException("The map could not be downloaded.", e);
+        }
+        finally { try { Directory.Delete(temporary, true); } catch (IOException) { } }
+    }
+}
+
+/// <summary>Rates a difficulty: BeatLeader's v4.1 engine, then HighSaber's pattern layer.</summary>
+public sealed class MapRater(ILoggerFactory logs)
+{
+    // The engine reads the map's folder name as the hash
+    static readonly string[] Speeds = ["none", "SS", "FS", "SFS"];
+
+    static readonly Dictionary<string, int> Ranks = new() { ["Easy"] = 1, ["Normal"] = 3, ["Hard"] = 5, ["Expert"] = 7, ["ExpertPlus"] = 9 };
+
+    public static bool IsDifficulty(string name) => Ranks.ContainsKey(name);
+
+    /// <summary>Null when the folder has no such difficulty or it can't be rated (fewer than 20 notes).</summary>
+    public RatedMap? Rate(string folder, string mode, string difficulty)
+    {
+        var map = new Parse().TryLoadPath(folder, mode, difficulty);
+        var set = map?.Difficulties.FirstOrDefault(d => d.Characteristic == mode && d.Difficulty == difficulty);
+        if (map == null || set == null) return null;
+
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["MapsPath"] = Path.GetDirectoryName(Path.GetFullPath(folder)) }).Build();
+        using var engine = new RatingsController(configuration, logs.CreateLogger<RatingsController>());
+        var results = engine.Get(Path.GetFileName(folder), mode, Ranks[difficulty], Speeds).Value;
+
+        var ratings = new Dictionary<string, SpeedRating>();
+        int maxScore = set.MaxScore();
+        if (results != null && results.TryGetValue("none", out var nomod) && nomod.LackMapCalculation.PassRating > 0)
+        {
+            var swings = new Analyze().GetRating(set.Data, mode, difficulty, map.Info._beatsPerMinute)?.SwingData ?? [];
+            foreach (var (name, result) in results)
+            {
+                var lack = result.LackMapCalculation;
+                var v41 = new MapRatings((float)result.AccRating, (float)lack.PassRating, (float)lack.TechRating,
+                    PpCalculator.ToCurve(result.PointList), (float)result.PredictedAcc);
+                double timescale = name switch { "SS" => 0.85, "FS" => 1.2, "SFS" => 1.5, _ => 1 };
+                ratings[name == "SFS" ? "SF" : name] = PpV1.Adjust(v41, PatternAnalyzer.Measure(swings, timescale));
+            }
+        }
+        return new(maxScore, set.Data.Notes.Count, set.BeatMap._noteJumpMovementSpeed, ratings);
+    }
+}

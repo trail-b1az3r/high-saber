@@ -1,0 +1,108 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using HighSaber.Server.Bsrp;
+using HighSaber.Server.Data;
+using HighSaber.Server.Maps;
+
+namespace HighSaber.Server.Scores;
+
+/// <summary>Checks an uploaded BSRP, scores it and stores it.</summary>
+public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, ILogger<ScoreService> log)
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+
+    public async Task<ScoreRow> SubmitAsync(long player, byte[] upload, CancellationToken cancel)
+    {
+        BsrpFile file;
+        try { file = BsrpFile.Read(upload); }
+        catch (BsrpException e) { throw new RejectedException(e.Message); }
+        var bsor = file[BsrpFile.Bsor] ?? throw new RejectedException("The file has no recording.");
+        string fingerprint = Convert.ToHexString(SHA256.HashData(bsor));
+        // The headset sends a score again when it didn't get the answer
+        if (store.FindFingerprint(fingerprint) is { } known) return Known(known, player);
+
+        var (replay, statistic) = ReplayReader.Read(bsor);
+        var info = replay.info;
+        if (info.speed > 0 || info.startTime > 0) throw new RejectedException("Practice runs don't count.");
+        string hash = (info.hash ?? "").ToLowerInvariant(), mode = info.mode ?? "", difficulty = info.difficulty ?? "";
+        if (!IsName(hash, 100) || !IsName(mode, 60) || !MapRater.IsDifficulty(difficulty)) throw new RejectedException("The replay doesn't say which map it is.");
+
+        int score = statistic.winTracker.totalScore, max = statistic.winTracker.maxScore;
+        if (Claimed(file) is { } claimed && Math.Abs(claimed - score) > Math.Max(score * 0.01, 1000))
+        {
+            throw new RejectedException("The score doesn't match the replay.");
+        }
+        string modifiers = string.Join(',', info.modifiers.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Where(m => m.Length == 2 && m.All(char.IsAsciiLetterUpper)).Distinct());
+        bool failed = info.failTime > 0.01;
+
+        var map = store.FindDifficulty(hash, mode, difficulty)
+            ?? store.AddDifficulty(hash, mode, difficulty, new(hash, "", Shorten(info.songName), "", Shorten(info.mapper), "", 0, 0));
+        map = await ranking.EnsureRatedAsync(map, cancel);
+        var (accuracy, pp, rejected) = RankingService.Judge(map, score, max, modifiers, failed);
+        if (rejected) throw new RejectedException("The replay doesn't cover the whole map.");
+
+        var hits = statistic.hitTracker;
+        int misses = hits.leftMiss + hits.rightMiss, badCuts = hits.leftBadCuts + hits.rightBadCuts, bombs = hits.leftBombs + hits.rightBombs;
+        var made = new NewScore(player, map.Id, fingerprint, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), score, max, accuracy, pp.Total, pp, modifiers, failed,
+            misses, badCuts, bombs, replay.walls.Count, statistic.winTracker.nbOfPause, hits.maxCombo, misses + badCuts + bombs + replay.walls.Count == 0 && !failed,
+            Shorten(info.hmd), Shorten(info.controller));
+        if (store.AddScore(made) is not { } id) return Known(store.FindFingerprint(fingerprint)!.Value, player);
+        try
+        {
+            await AddSceneAsync(file, map, cancel);
+            files.Save(id, file.Write());
+        }
+        catch
+        {
+            store.DeleteScore(id);
+            throw;
+        }
+        return store.GetScore(id)!;
+    }
+
+    ScoreRow Known(long id, long player) =>
+        store.GetScore(id) is { } score && score.PlayerId == player ? score : throw new RejectedException("This replay was already sent.");
+
+    /// <summary>Lights and objects of the score's map. Made when first asked for if the map wasn't there at upload.</summary>
+    public async Task<(byte[] Lights, byte[] Objects)?> SceneAsync(ScoreRow score, CancellationToken cancel)
+    {
+        if (files.Load(score.Id) is not { } file) return null;
+        if (file[BsrpFile.Lights] == null || file[BsrpFile.MapObjects] == null)
+        {
+            if (!await AddSceneAsync(file, store.GetDifficulty(score.DifficultyId)!, cancel)) return null;
+            files.Save(score.Id, file.Write());
+        }
+        return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!);
+    }
+
+    async Task<bool> AddSceneAsync(BsrpFile file, Difficulty map, CancellationToken cancel)
+    {
+        try
+        {
+            // Never what the upload brought: the server's own reading of the map
+            file[BsrpFile.Lights] = file[BsrpFile.MapObjects] = null;
+            if (await source.GetFolderAsync(map.Hash, cancel) is not { } folder || MapSceneReader.Read(folder, map.Mode, map.Name) is not { } scene) return false;
+            file[BsrpFile.Lights] = JsonSerializer.SerializeToUtf8Bytes(scene.Lights, Json);
+            file[BsrpFile.MapObjects] = JsonSerializer.SerializeToUtf8Bytes(scene.Objects, Json);
+            return true;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            log.LogWarning("The lights of {Hash} could not be read: {Reason}", map.Hash, e.Message);
+            return false;
+        }
+    }
+
+    static double? Claimed(BsrpFile file)
+    {
+        if (file[BsrpFile.Info] is not { } info) return null;
+        try { return JsonNode.Parse(info)?["score"] is JsonValue value ? value.Num() : null; }
+        catch (JsonException) { throw new RejectedException("The file's details are damaged."); }
+        catch (InvalidOperationException) { throw new RejectedException("The file's details are damaged."); }
+    }
+
+    static bool IsName(string value, int longest) => value.Length > 0 && value.Length <= longest && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or ' ');
+
+    static string Shorten(string? value) => string.IsNullOrWhiteSpace(value) ? "" : value.Length > 200 ? value[..200] : value;
+}

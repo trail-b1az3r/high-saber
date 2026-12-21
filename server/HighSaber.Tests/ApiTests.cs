@@ -1,0 +1,157 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using HighSaber.Server.Bsrp;
+using ReplayDecoder;
+
+namespace HighSaber.Tests;
+
+public class ApiTests
+{
+    static Task<HttpResponseMessage> Send(HttpClient client, byte[] file) => client.PostAsync("/api/scores", new ByteArrayContent(file));
+
+    [Fact]
+    public async Task A_run_is_ranked_and_can_be_watched()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        var bob = await app.Headset("<b>Bob</b>");
+        var first = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(result: i => i == 50 ? NoteEventType.miss : NoteEventType.good))));
+        Assert.Equal(("ranked", 1, 1), ((string?)first["state"], (int)first["misses"]!, (int)first["rank"]!));
+        Assert.True((double)first["pp"]! > 0);
+        var second = await App.Json(await Send(bob, Fixtures.Bsrp(Fixtures.Replay())));
+        Assert.True((bool)second["fullCombo"]!);
+        Assert.Equal(1, (int)second["rank"]!);
+
+        var board = await App.Json(await ann.GetAsync($"/api/leaderboard/{Fixtures.Hash.ToUpperInvariant()}/Standard/Expert"));
+        Assert.Equal(["<b>Bob</b>", "Ann"], board["scores"]!.AsArray().Select(s => (string?)s!["playerName"]));
+        Assert.Equal(2, (int)board["mine"]!["rank"]!);
+        Assert.Equal("Test", (string?)board["map"]!["song"]!["name"]);
+
+        long id = (long)first["id"]!;
+        var play = await App.Json(await ann.GetAsync($"/api/scores/{id}/play"));
+        Assert.Equal(Fixtures.Notes, play["notes"]!.AsArray().Count);
+        Assert.Equal(0, play["frames"]!.AsArray().Count % 22);
+        var scene = await App.Json(await ann.GetAsync($"/api/scores/{id}/scene"));
+        Assert.True((bool)scene["lights"]!["chroma"]!);
+        var stored = BsrpFile.Read(await ann.GetByteArrayAsync($"/api/scores/{id}/replay.bsrp"));
+        Assert.Equal(["BSOR", "LGHT", "MAPO"], stored.SectionIds);
+        Assert.Equal(stored["BSOR"], await ann.GetByteArrayAsync($"/api/scores/{id}/replay.bsor"));
+        var players = await App.Json(await ann.GetAsync("/api/players"));
+        Assert.Equal([1, 2], players.AsArray().Select(p => (int)p!["rank"]!));
+    }
+
+    [Fact]
+    public async Task Sending_a_run_twice_stores_it_once()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        var file = Fixtures.Bsrp(Fixtures.Replay());
+        var answers = await Task.WhenAll(Send(ann, file), Send(ann, file), Send(ann, file));
+        var ids = await Task.WhenAll(answers.Select(async a => (long)(await App.Json(a))["id"]!));
+        Assert.Single(ids.Distinct());
+        // Someone else can't pass it off as theirs
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(await app.Headset("Bob"), file)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Refuses_what_is_not_an_honest_run()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        async Task Refused(byte[] file, string why)
+        {
+            var response = await Send(ann, file);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains(why, (string?)(await App.Json(response))["error"]);
+        }
+        await Refused([], "Not a BSRP");
+        await Refused(Encoding.ASCII.GetBytes("hello there, server"), "Not a BSRP");
+        await Refused(new BsrpFile { ["INFO"] = "{}"u8.ToArray() }.Write(), "no recording");
+        await Refused(new BsrpFile { ["BSOR"] = new byte[100] }.Write(), "empty");
+        await Refused(new BsrpFile { ["BSOR"] = Fixtures.Bsor(Fixtures.Replay()), ["INFO"] = "nope"u8.ToArray() }.Write(), "details");
+        await Refused(Fixtures.Bsrp(Fixtures.Replay(), new { score = 999999999 }), "match");
+        await Refused(Fixtures.Bsrp(Fixtures.Replay(notes: 150)), "whole map");
+        await Refused(Fixtures.Bsrp(Fixtures.Replay(change: r => r.info.speed = 0.8f)), "Practice");
+        await Refused(Fixtures.Bsrp(Fixtures.Replay(change: r => r.frames[5].head.position.x = float.NaN)), "damaged");
+        await Refused(Fixtures.Bsrp(Fixtures.Replay(change: r => r.info.hash = "../../etc")), "which map");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(app.CreateClient(), Fixtures.Bsrp(Fixtures.Replay()))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Damaged_recordings_never_break_the_server()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        var bsor = Fixtures.Bsor(Fixtures.Replay());
+        var random = new Random(1);
+        for (int i = 0; i < 150; i++)
+        {
+            var broken = bsor.AsSpan(0, i % 3 == 0 ? random.Next(bsor.Length) : bsor.Length).ToArray();
+            for (int j = 0; j < 4 && broken.Length > 0; j++) broken[random.Next(Math.Min(broken.Length, i % 2 == 0 ? 400 : broken.Length))] = (byte)random.Next(256);
+            var response = await Send(ann, new BsrpFile { ["BSOR"] = broken }.Write());
+            Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.BadRequest, $"{i}: {response.StatusCode}");
+            if (response.IsSuccessStatusCode) (await ann.GetAsync($"/api/scores/{(await App.Json(response))["id"]}/play")).EnsureSuccessStatusCode();
+        }
+    }
+
+    [Fact]
+    public async Task Keeps_a_run_while_BeatSaver_is_away_and_ranks_it_later()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        app.Source.Offline = true;
+        var kept = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay())));
+        Assert.Equal(("pending", 0), ((string?)kept["state"], (double)kept["pp"]!));
+        app.Source.Offline = false;
+        await Send(ann, Fixtures.Bsrp(Fixtures.Replay(result: i => i == 3 ? NoteEventType.miss : NoteEventType.good)));
+        var ranked = (await App.Json(await ann.GetAsync($"/api/scores/{kept["id"]}")))["score"]!;
+        Assert.Equal("ranked", (string?)ranked["state"]);
+        Assert.True((double)ranked["pp"]! > 0);
+        (await ann.GetAsync($"/api/scores/{kept["id"]}/scene")).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Maps_that_are_not_published_stay_unranked()
+    {
+        using var app = new App();
+        var score = await App.Json(await Send(await app.Headset("Ann"), Fixtures.Bsrp(Fixtures.Replay(Fixtures.Unpublished))));
+        Assert.Equal(("unranked", "Test", 0), ((string?)score["state"], (string?)score["song"], (double)score["pp"]!));
+        Assert.Equal(1, (int)score["rank"]!);
+    }
+
+    [Fact]
+    public async Task Failed_runs_are_kept_off_the_leaderboard()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        var failed = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(notes: 60, change: r => r.info.failTime = 18))));
+        Assert.True((bool)failed["failed"]!);
+        Assert.Equal(0, (double)failed["pp"]!);
+        var board = await App.Json(await ann.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert"));
+        Assert.Empty(board["scores"]!.AsArray());
+        Assert.Single((await App.Json(await ann.GetAsync("/api/players/1/scores?sort=recent")))["scores"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Only_this_pc_or_the_admin_key_links_a_headset()
+    {
+        using var app = new App { Settings = { ["AdminKey"] = "a-long-enough-key" } };
+        var client = app.CreateClient();
+        async Task<HttpStatusCode> Approve(object body, string? forwarded = null, string? host = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/link/approve") { Content = JsonContent.Create(body) };
+            if (forwarded != null) request.Headers.Add("X-Forwarded-For", forwarded);
+            if (host != null) request.Headers.Host = host;
+            return (await client.SendAsync(request)).StatusCode;
+        }
+        async Task<string> Code() => (string)(await App.Json(await client.PostAsync("/api/link/start", null)))["code"]!;
+        Assert.Equal(HttpStatusCode.Forbidden, await Approve(new { code = await Code(), name = "Eve" }, forwarded: "203.0.113.5"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Approve(new { code = await Code(), name = "Eve" }, host: "evil.example"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Approve(new { code = await Code(), name = "Eve", key = "wrong" }, forwarded: "203.0.113.5"));
+        Assert.Equal(HttpStatusCode.OK, await Approve(new { code = await Code(), name = "Ann", key = "a-long-enough-key" }, forwarded: "203.0.113.5"));
+        Assert.Equal(HttpStatusCode.OK, await Approve(new { code = await Code(), name = "Ann" }));
+        Assert.Equal(HttpStatusCode.NotFound, await Approve(new { code = "NOPE22", name = "Ann" }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Approve(new { code = await Code(), name = " " }));
+    }
+}
