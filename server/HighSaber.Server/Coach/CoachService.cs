@@ -55,8 +55,6 @@ public sealed class CoachService(Store store, ReplayFiles files, IHttpClientFact
     {
         var data = JsonSerializer.SerializeToNode(report, ScoreService.Json)!.AsObject();
         data.Remove("mistakes");
-        // The curve is only for the pp formula
-        (data["rating"] as JsonObject)?.Remove("curve");
         data["mistakesInShort"] = new JsonArray([.. report.Mistakes.Take(80).Select(m =>
             (JsonNode)$"{CoachFindings.Clock(m.Time)} {m.Saber} {m.Kind} {m.Direction} lane {m.Lane} row {m.Row} {string.Join(", ", m.Reasons)}".TrimEnd())]);
         data["mistakesWithSabers"] = JsonSerializer.SerializeToNode(report.Mistakes.Take(DetailedMistakes), ScoreService.Json);

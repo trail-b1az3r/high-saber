@@ -1,0 +1,71 @@
+// Small pieces every page uses. Text always goes in as text, never as HTML.
+export function h(tag, props = {}, ...children) {
+  const [name, ...classes] = tag.split('.');
+  const svg = ['svg', 'path', 'line', 'text', 'polygon', 'circle', 'rect', 'title'].includes(name);
+  const element = svg ? document.createElementNS('http://www.w3.org/2000/svg', name) : document.createElement(name || 'div');
+  if (classes.length) element.setAttribute('class', classes.join(' '));
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (value == null || value === false) continue;
+    if (key.startsWith('on')) element.addEventListener(key.slice(2), value);
+    else if (key === 'style') Object.assign(element.style, value);
+    else if (key === 'vars') for (const [k, v] of Object.entries(value)) element.style.setProperty(k, v);
+    else element.setAttribute(key, value === true ? '' : value);
+  }
+  element.append(...children.flat(Infinity).filter(c => c != null && c !== false));
+  return element;
+}
+
+export class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
+
+export async function api(path, options) {
+  let response;
+  try { response = await fetch('/api' + path, options); }
+  catch { throw new ApiError('HighSaber isn\'t running, or this device lost the connection to it.', 0); }
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(body?.error ?? `The server answered with error ${response.status}.`, response.status);
+  return body;
+}
+
+const number = new Intl.NumberFormat('en');
+export const whole = v => number.format(Math.round(v));
+export const percent = v => (v * 100).toFixed(2) + '%';
+export const pp = v => v.toFixed(v >= 1000 ? 0 : 2) + 'pp';
+export const clock = s => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
+export const ago = seconds => {
+  const past = Date.now() / 1000 - seconds, words = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+  for (const [unit, size] of [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]])
+    if (past >= size) return words.format(-Math.floor(past / size), unit);
+  return 'just now';
+};
+
+// The game's difficulty colours
+const colors = { Easy: '#5fd38a', Normal: '#6fc3ff', Hard: '#ff9d57', Expert: '#ff7684', ExpertPlus: '#c9a0ff' };
+export const difficultyName = d => d === 'ExpertPlus' ? 'Expert+' : d;
+export const difficultyTag = (difficulty, mode) =>
+  h('span.tag.diff', { vars: { '--diff': colors[difficulty] ?? '' } }, difficultyName(difficulty) + (mode && mode !== 'Standard' ? ' ' + mode : ''));
+export const starsTag = (stars, state) => h('span.tag' + (state === 'ranked' ? '.stars' : '.dim'), {}, state === 'ranked' ? stars.toFixed(2) + '★' : state === 'pending' ? 'Rating…' : 'Unranked');
+// Warmer to cooler, like BeatLeader's accuracy colours
+export const accuracyColor = a => a >= .98 ? '#d9a6ff' : a >= .95 ? '#ff8296' : a >= .9 ? '#ffb454' : a >= .85 ? '#7ddf9c' : '#8fc7ff';
+export const accuracyTag = a => h('span.tag', { style: { color: accuracyColor(a) } }, percent(a));
+export const cover = url => /^https:\/\/([\w-]+\.)*beatsaver\.com\//.test(url ?? '') ? h('img.cover', { src: url, alt: '', loading: 'lazy' }) : h('img.cover', { src: 'logo.svg', alt: '' });
+export const glow = url => /^https:\/\/([\w-]+\.)*beatsaver\.com\/[\w./-]+$/.test(url ?? '') ? h('div.glow', { style: { backgroundImage: `url("${url}")` } }) : null;
+export const mapLink = m => `#/map/${encodeURIComponent(m.hash)}/${encodeURIComponent(m.mode)}/${m.difficulty}`;
+export const mistakes = s => s.fullCombo ? h('span', {}, 'FC') : h('span.wrong', { title: `${s.misses} missed, ${s.badCuts} bad cuts, ${s.bombs} bombs` }, s.misses + s.badCuts + s.bombs + '✕');
+export const message = (title, text, ...more) => h('div.note', {}, h('strong', {}, title), text && h('span', {}, text), ...more);
+export const pages = (page, size, total, go) => total <= size ? null : h('div.pages', {},
+  h('button', { disabled: page <= 1, onclick: () => go(page - 1) }, 'Previous'), h('span.dim', {}, `Page ${page} of ${Math.ceil(total / size)}`),
+  h('button', { disabled: page * size >= total, onclick: () => go(page + 1) }, 'Next'));
+
+/** BeatLeader's skill triangle: how much of the map is tech, accuracy and passing. */
+export function triangle(rating) {
+  const top = 15, center = [95, 92], corners = [['Tech', rating.tech, -90, 'var(--tech)'], ['Acc', rating.acc, 150, 'var(--acc)'], ['Pass', rating.pass, 30, 'var(--pass)']];
+  const at = (angle, size) => [center[0] + Math.cos(angle * Math.PI / 180) * size, center[1] + Math.sin(angle * Math.PI / 180) * size];
+  const points = list => list.map(p => p.map(v => v.toFixed(1)).join()).join(' ');
+  return h('svg.triangle', { viewBox: '0 0 190 160', role: 'img', 'aria-label': corners.map(([n, v]) => `${n} ${v.toFixed(2)}`).join(', ') },
+    [1, .5].map(s => h('polygon', { points: points(corners.map(c => at(c[2], 66 * s))), fill: s === 1 ? '#0003' : 'none', stroke: '#fff3' })),
+    h('polygon', { points: points(corners.map(c => at(c[2], 66 * Math.min(1, Math.max(.04, c[1] / top))))), fill: '#c08bff88', stroke: '#fff', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }),
+    corners.map(([name, value, angle, color], i) => {
+      const [x, y] = at(angle, 66);
+      return h('text', { x: i === 0 ? x : i === 1 ? 2 : 188, y: i === 0 ? y - 9 : y + 22, 'text-anchor': ['middle', 'start', 'end'][i], style: { fill: color } }, `${name} ${value.toFixed(2)}`);
+    }));
+}

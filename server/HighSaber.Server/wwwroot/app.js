@@ -1,0 +1,206 @@
+import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mapLink, mistakes, message, pages, triangle } from './ui.js';
+
+const page = document.getElementById('page');
+let leave = null, visit = 0;
+
+const routes = [
+  [/^\/?(?:\?.*)?$/, 'maps', maps], [/^\/players$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
+  [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)$/, 'maps', watch], [/^\/link$/, 'link', link],
+];
+
+async function open() {
+  const path = decodeURI(location.hash.slice(1)), mine = ++visit;
+  leave?.(); leave = null;
+  const [pattern, section, show] = routes.find(r => r[0].test(path)) ?? [];
+  document.querySelectorAll('nav a').forEach(a => a.dataset.page === section ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const waiting = setTimeout(() => mine === visit && page.replaceChildren(message('Loading…')), 250);
+  let content, title;
+  try {
+    if (!show) throw new Error('This page doesn\'t exist.');
+    ({ content, title, wide: page.className, leave } = { className: '', leave: null, ...await run(show, path.match(pattern).slice(1).map(decodeURIComponent), new URLSearchParams(path.split('?')[1])) });
+  } catch (error) {
+    content = message('That didn\'t work', error.message, h('button', { onclick: open }, 'Try again'));
+    page.className = '';
+  }
+  clearTimeout(waiting);
+  if (mine !== visit) { leave?.(); return; }
+  document.title = title ? `${title} – HighSaber` : 'HighSaber';
+  page.replaceChildren(...[content].flat().filter(Boolean));
+  scrollTo(0, 0);
+}
+async function run(show, values, query) { const made = await show(...values, query); return { ...made, wide: made.wide ? 'wide' : '' }; }
+const go = (path, query) => { location.hash = path + '?' + new URLSearchParams(query); };
+addEventListener('hashchange', open);
+
+const tabs = (options, chosen, href) => h('div.tabs', {}, options.map(([key, name]) => h('a', { href: href(key), 'aria-current': key === chosen && 'true' }, name)));
+const rank = r => h('span.rank' + (['', '.first', '.second', '.third'][r] ?? ''), {}, '#' + r);
+
+// ---- pages ----
+
+async function maps(query) {
+  const sort = query.get('sort') ?? 'recent', search = query.get('search') ?? '', at = +(query.get('page') ?? 1);
+  const found = await api('/maps?' + new URLSearchParams({ sort, search, page: at }));
+  const bar = h('div.bar', {}, h('h1', {}, 'Maps'),
+    h('input', { type: 'search', placeholder: 'Song, artist or mapper', 'aria-label': 'Search maps', value: search, onchange: e => go('/', { sort, search: e.target.value }) }),
+    tabs([['recent', 'Latest'], ['stars', 'Hardest'], ['easiest', 'Easiest'], ['played', 'Most players']], sort, key => '#/?' + new URLSearchParams({ sort: key, search })));
+  const list = found.maps.length ? h('ul.rows', {}, found.maps.map(({ map: m, players }) => h('li.row.map', {}, cover(m.song.cover),
+    h('div', {}, h('div.title', {}, h('a', { href: mapLink(m) }, m.song.name || m.hash)), h('div.sub', {}, [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', '))),
+    h('span.right.dim.extra', {}, players === 1 ? '1 player' : players + ' players'), h('span.right.extra', {}, difficultyTag(m.difficulty, m.mode)), starsTag(m.stars, m.state))))
+    : search ? message('No map matches', 'Try fewer letters.')
+    : message('No scores yet', 'Link your headset, then play any map. It shows up here with its rating.', h('a.button.primary', { href: '#/link' }, 'Link headset'));
+  return { title: 'Maps', content: [bar, list, pages(at, found.pageSize, found.total, p => go('/', { sort, search, page: p }))] };
+}
+
+async function players() {
+  const all = await api('/players');
+  return { title: 'Players', content: [h('div.bar', {}, h('h1', {}, 'Players')), all.length ? h('ul.rows', {}, all.map(p => h('li.row.player', {}, rank(p.rank),
+    h('div.title', {}, h('a', { href: '#/player/' + p.id }, p.name)), h('span.right.dim', {}, p.plays === 1 ? '1 play' : p.plays + ' plays'), h('span.tag.pp', {}, pp(p.pp)))))
+    : message('No players yet', 'A player is made when you link a headset.', h('a.button.primary', { href: '#/link' }, 'Link headset'))] };
+}
+
+async function player(id, query) {
+  const sort = query.get('sort') ?? 'pp', at = +(query.get('page') ?? 1);
+  const [who, { scores, more }] = await Promise.all([api('/players/' + id), api(`/players/${id}/scores?` + new URLSearchParams({ sort, page: at }))]);
+  return { title: who.name, content: [
+    h('section.hero', {}, glow(scores[0]?.cover), h('div.what', {}, h('h1', {}, who.name), h('div.line', {}, h('span.tag', {}, '#' + who.rank), h('span.tag.pp', {}, pp(who.pp)), h('span.dim', {}, who.plays === 1 ? '1 play' : who.plays + ' plays')))),
+    h('div.bar', {}, tabs([['pp', 'Top plays'], ['recent', 'Recent']], sort, key => `#/player/${id}?sort=${key}`)),
+    scores.length ? h('ul.rows', {}, scores.map(playRow)) : message(sort === 'pp' ? 'No ranked plays yet' : 'No plays yet', 'Finish a map from BeatSaver to earn PP.'),
+    (more || at > 1) && h('div.pages', {}, h('button', { disabled: at <= 1, onclick: () => go('/player/' + id, { sort, page: at - 1 }) }, 'Previous'), h('button', { disabled: !more, onclick: () => go('/player/' + id, { sort, page: at + 1 }) }, 'Next')),
+  ] };
+}
+
+const result = s => s.failed ? h('span.tag.wrong', {}, 'Failed') : s.state === 'ranked' ? h('span.tag.pp', {}, pp(s.pp)) : h('span.tag.dim', {}, s.state === 'pending' ? 'Rating…' : 'Unranked');
+const playRow = s => h('li.row.play', {}, cover(s.cover),
+  h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.song || s.hash)), h('div.sub', {}, [difficultyName(s.difficulty), s.state === 'ranked' && s.stars.toFixed(2) + '★', s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
+  h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), h('span.right.dim.extra', {}, whole(s.baseScore)));
+
+async function map(hash, mode, difficulty, query) {
+  const at = +(query.get('page') ?? 1);
+  const board = await api(`/leaderboard/${encodeURIComponent(hash)}/${encodeURIComponent(mode)}/${difficulty}?page=${at}`), m = board.map, none = m.ratings.none;
+  const speeds = [['SS', 'Slower'], ['FS', 'Faster'], ['SF', 'Super fast']].filter(([key]) => m.ratings[key]);
+  return { title: m.song.name, content: [
+    h('section.hero', {}, glow(m.song.cover), cover(m.song.cover), h('div.what', {}, h('h1', {}, m.song.name || m.hash), h('p.dim', {}, [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', ')),
+      h('div.line', {}, difficultyTag(m.difficulty, m.mode), starsTag(m.stars, m.state), m.notes > 0 && h('span', {}, whole(m.notes) + ' notes'), m.njs > 0 && h('span', {}, m.njs + ' NJS'),
+        /^[0-9a-f]{1,8}$/i.test(m.song.key) && h('a.button', { href: 'https://beatsaver.com/maps/' + m.song.key, target: '_blank', rel: 'noreferrer' }, 'Open on BeatSaver'))),
+      none && triangle(none)),
+    none && h('section.panel', {}, h('h2', {}, 'How PPv1 rates it'),
+      h('dl.figures', {}, figure('BeatLeader v4.1', none.baseStars.toFixed(2) + '★'), figure('With patterns', none.stars.toFixed(2) + '★'),
+        speeds.map(([key, name]) => figure(name, m.ratings[key].stars.toFixed(2) + '★'))),
+      h('p.dim', {}, patternText(none))),
+    m.state !== 'ranked' && message(m.state === 'pending' ? 'Waiting for BeatSaver' : 'This map is unranked', m.state === 'pending' ? 'The map is rated as soon as BeatSaver can be reached. The scores are safe.' : 'It isn\'t on BeatSaver, or it is too short to rate.'),
+    h('ul.rows', {}, board.scores.map(s => h('li.row.score', {}, rank(s.rank), h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.playerName)), h('div.sub', {}, [s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
+      h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), h('span.right.dim.extra', {}, whole(s.baseScore))))),
+    board.scores.length === 0 && message('Nobody has cleared this yet', 'Failed runs are on each player\'s page.'),
+    pages(at, board.pageSize, board.total, p => go(mapLink(m).slice(1), { page: p })),
+  ] };
+}
+
+const figure = (name, value) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
+function patternText(rating) {
+  const moves = [['Pass', rating.adjustment.pass], ['Tech', rating.adjustment.tech], ['Acc', rating.adjustment.acc]].filter(([, v]) => Math.abs(v) >= .005).map(([n, v]) => `${n} ${v > 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}%`);
+  const p = rating.patterns, share = v => Math.round(v * 100) + '%';
+  return `${share(p.crossover)} crossovers, ${share(p.rhythm)} rhythm changes, ${share(p.repetition)} repeated swings. ` + (moves.length ? `The patterns change ${moves.join(', ')}.` : 'These patterns are typical, so nothing changes.');
+}
+
+async function score(id) {
+  const { score: s, map: m, graph, hits, accuracy, mistakes: wrong } = await api('/scores/' + id);
+  const coach = h('section.panel', {}, h('h2', {}, 'Coach'));
+  const saved = await api(`/scores/${id}/coach`).catch(() => null);
+  const show = report => coach.replaceChildren(h('h2', {}, 'Coach'), ...coaching(report));
+  if (saved) show(saved);
+  else {
+    const button = h('button.primary', { style: { justifySelf: 'start' }, onclick: async () => {
+      button.disabled = true; button.textContent = 'Looking at your swings…';
+      try { show(await api(`/scores/${id}/coach`, { method: 'POST' })); }
+      catch (error) { button.disabled = false; button.textContent = 'Coach me'; failed.textContent = error.message; }
+    } }, 'Coach me'), failed = h('p.wrong', { role: 'status' });
+    coach.append(h('p.dim', {}, 'Finds what cost you points in this run, from the replay, the map and your other plays.'), button, failed);
+  }
+  return { title: `${s.playerName} on ${s.song}`, content: [
+    h('section.hero', {}, glow(s.cover), cover(s.cover), h('div.what', {}, h('h1', {}, h('a', { href: mapLink(s) }, s.song || s.hash)),
+      h('div.line', {}, difficultyTag(s.difficulty, s.mode), starsTag(s.stars, s.state), h('a', { href: '#/player/' + s.playerId }, s.playerName), h('span.dim', {}, ago(s.setAt))),
+      h('div.line', {}, h('a.button.primary', { href: '#/watch/' + s.id }, 'Watch replay'), h('a.button', { href: `/api/scores/${s.id}/replay.bsrp`, download: true }, 'Save BSRP'), h('a.button', { href: `/api/scores/${s.id}/replay.bsor`, download: true }, 'Save BSOR')))),
+    h('section.panel', {}, h('dl.figures', {}, s.failed ? figure('Result', 'Failed') : figure('Rank', '#' + s.rank), figure('Accuracy', percent(s.accuracy)), s.pp > 0 && figure('PP', pp(s.pp)), figure('Score', whole(s.baseScore)), figure('Missed', s.misses),
+      figure('Bad cuts', s.badCuts), figure('Bombs', s.bombs), figure('Max combo', whole(s.maxCombo)), figure('Pauses', s.pauses), s.modifiers && figure('Modifiers', s.modifiers.replaceAll(',', ' '))),
+      s.pp > 0 && h('p.dim', {}, `Pass ${pp(s.passPp)}, accuracy ${pp(s.accPp)}, tech ${pp(s.techPp)}.`)),
+    graph && h('section.panel', {}, h('h2', {}, 'Accuracy through the song'), accuracyGraph(graph, wrong),
+      wrong.length > 0 && h('div.legend', {}, [['miss', 'Missed'], ['bad', 'Bad cut'], ['bomb', 'Bomb']].filter(([k]) => wrong.some(w => w.kind === k)).map(([k, name]) => h('span', {}, h('i', { style: { background: kindColor[k] } }), name)))),
+    h('div.two', {}, accuracy && hands(hits, accuracy), h('section.panel', {}, h('h2', {}, 'Equipment'), h('dl.figures', {}, figure('Headset', s.hmd || 'Unknown'), figure('Controllers', s.controller || 'Unknown')))),
+    coach,
+  ] };
+}
+
+function hands(hits, a) {
+  const rows = [['Average cut', a.accLeft.toFixed(2), a.accRight.toFixed(2)], ['Before the cut', percent(a.leftPreswing), percent(a.rightPreswing)], ['After the cut', percent(a.leftPostswing), percent(a.rightPostswing)],
+    ['Missed', hits.leftMiss, hits.rightMiss], ['Bad cuts', hits.leftBadCuts, hits.rightBadCuts], ['Timing', (hits.leftTiming * 1000).toFixed(0) + ' ms', (hits.rightTiming * 1000).toFixed(0) + ' ms']];
+  return h('section.panel', {}, h('h2', {}, 'Each hand'), h('table.hands', {}, h('thead', {}, h('tr', {}, h('td'), h('th.l', { scope: 'col' }, 'Left'), h('th.r', { scope: 'col' }, 'Right'))),
+    h('tbody', {}, rows.map(([name, l, r]) => h('tr', {}, h('th', { scope: 'row' }, name), h('td', {}, String(l)), h('td', {}, String(r)))))));
+}
+
+const kindColor = { miss: '#ff8b7a', bad: '#ffd76a', bomb: '#8fc7ff' };
+function accuracyGraph(graph, wrong) {
+  const W = 1000, H = 190, left = 46, bottom = 24, top = 8;
+  const values = graph.slice(1).filter(v => v > 0), low = Math.max(0, Math.floor((Math.min(...values.slice(Math.min(10, values.length >> 2)), .99) - .01) * 50) / 50), end = Math.max(1, graph.length - 1);
+  // Nothing to show before the first note
+  const first = Math.max(0, graph.findIndex(v => v > 0 && v < 1) - 1);
+  const x = t => left + t / end * (W - left - 6), y = v => top + (1 - (Math.max(low, Math.min(1, v)) - low) / (1 - low)) * (H - top - bottom);
+  const grid = [0, .5, 1].map(p => low + (1 - low) * p);
+  const cursor = h('line', { y1: top, y2: H - bottom, stroke: '#fff8', visibility: 'hidden' }), label = h('text', { y: 20, fill: '#fff', 'font-size': 15, 'font-weight': 600 });
+  // Drawn at its real width, so text and lines aren't stretched
+  const svg = h('svg.graph', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `Accuracy from ${percent(graph[Math.min(10, end)] ?? 0)} to ${percent(graph.at(-1) ?? 0)}, ${wrong.length} mistakes` },
+    grid.map(v => [h('line', { x1: left, x2: W, y1: y(v), y2: y(v), stroke: '#3d3470' }), h('text', { x: left - 8, y: y(v) + 5, 'text-anchor': 'end', fill: '#b0a8d6', 'font-size': 13 }, (v * 100).toFixed(low > .9 ? 1 : 0) + '%')]),
+    wrong.map(w => h('line', { x1: x(w.time), x2: x(w.time), y1: H - bottom - 14, y2: H - bottom, stroke: kindColor[w.kind], 'stroke-width': 2 })),
+    h('path', { d: graph.map((v, i) => i < first ? '' : (i > first ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v || graph.find(g => g > 0) || 0).toFixed(1)).join(''), fill: 'none', stroke: '#c08bff', 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' }),
+    [0, .25, .5, .75, 1].map(p => h('text', { x: x(end * p), y: H - 6, 'text-anchor': p === 0 ? 'start' : p === 1 ? 'end' : 'middle', fill: '#b0a8d6', 'font-size': 13 }, clock(end * p))), cursor, label);
+  svg.addEventListener('pointermove', e => {
+    const box = svg.getBoundingClientRect(), t = Math.max(0, Math.min(end, Math.round(((e.clientX - box.left) / box.width * W - left) / (W - left - 6) * end)));
+    cursor.setAttribute('x1', x(t)); cursor.setAttribute('x2', x(t)); cursor.setAttribute('visibility', 'visible');
+    label.textContent = `${clock(t)}  ${percent(graph[t])}`;
+    const place = x(t) + (t > end * .8 ? -8 : 8), squash = W / box.width; label.setAttribute('x', place); label.setAttribute('transform', `translate(${place} 0) scale(${squash} 1) translate(${-place} 0)`); label.setAttribute('text-anchor', t > end * .8 ? 'end' : 'start');
+  });
+  svg.addEventListener('pointerleave', () => { cursor.setAttribute('visibility', 'hidden'); label.textContent = ''; });
+  const fit = new ResizeObserver(([entry]) => { const scale = entry.contentRect.width / W; if (scale > 0) svg.querySelectorAll('text').forEach(t => { const at = t.getAttribute('x') ?? 0; t.setAttribute('transform', `translate(${at} 0) scale(${1 / scale} 1) translate(${-at} 0)`); }); });
+  fit.observe(svg);
+  return svg;
+}
+
+function coaching(r) {
+  const degrees = v => v == null ? '' : Math.round(v) + '°';
+  return [
+    r.advice ? h('p.advice', {}, r.advice) : null,
+    r.advice ? h('p.dim', {}, `Written by ${r.model} on this server, from the measurements below.`) : h('p.dim', {}, 'Measured from your replay. Start Ollama on the server to also get tips in plain words.'),
+    h('ul.findings', {}, r.findings.map(f => h('li', {}, h('strong', {}, f.title), h('span.dim', {}, f.detail + (f.time != null ? ` First at ${clock(f.time)}.` : '')), h('div', {}, f.advice)))),
+    r.detailed && r.mistakes.length > 0 && h('details', {}, h('summary', {}, `Saber angles around ${r.mistakes.length === 1 ? 'the mistake' : `all ${r.mistakes.length} mistakes`}`), r.mistakes.map(m => h('div', { style: { marginTop: '14px' } },
+      h('strong', {}, `${clock(m.time)} ${m.saber} ${m.kind}, ${m.direction}${m.reasons.length ? ` (${m.reasons.join(', ')})` : ''}`),
+      h('div.scroll', {}, h('table.sabers', {}, h('thead', {}, h('tr', {}, ['Note', 'Off the arrow', 'Pitch', 'Yaw', 'Roll', ...m.kind === 'miss' ? [] : ['Right (m)', 'Up (m)', 'Forward (m)']].map(t => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, m.sabers.map(s => h('tr' + (s.step === 0 ? '.here' : ''), {}, h('td', {}, s.step === 0 ? 'Mistake' : s.step < 0 ? `${-s.step} before` : `${s.step} after`), [s.swingOff, s.pitch, s.yaw, s.roll].map(v => h('td', {}, degrees(v))), (s.position ?? []).map(v => h('td', {}, v.toFixed(2)))))))))))
+  ].filter(Boolean);
+}
+
+async function watch(id) {
+  const [{ createViewer }, details, play, scene] = await Promise.all([import('./viewer.js'), api('/scores/' + id), api(`/scores/${id}/play`), api(`/scores/${id}/scene`).catch(() => null)]);
+  const viewer = createViewer(details, play, scene);
+  return { title: `Replay: ${details.score.song}`, content: viewer.element, wide: true, leave: viewer.close };
+}
+
+async function link() {
+  const state = await api('/link');
+  if (!state.allowed && !state.key) return { title: 'Link headset', content: [h('h1', {}, 'Link a headset'), message('Open this page on the PC that runs HighSaber', 'Only that PC can link headsets, so nobody else on your network can.')] };
+  const status = h('p', { role: 'status' }), code = h('input.code', { name: 'code', required: true, maxlength: 6, autocomplete: 'off', spellcheck: 'false' }),
+    name = h('input', { name: 'name', required: true, maxlength: 40, autocomplete: 'nickname' }), key = state.allowed ? null : h('input', { type: 'password', name: 'key', required: true, autocomplete: 'current-password' });
+  const button = h('button.primary', {}, 'Link headset');
+  const form = h('form', { onsubmit: async e => {
+    e.preventDefault(); button.disabled = true; status.className = ''; status.textContent = '';
+    try {
+      const done = await api('/link/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code.value, name: name.value, key: key?.value }) });
+      status.textContent = `Headset linked. Its scores go to ${done.name}.`; code.value = '';
+    } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+    button.disabled = false;
+  } }, h('label', {}, 'Code from the headset', code), h('label', {}, 'Player name', name), key && h('label', {}, 'Admin key', key), button, status);
+  return { title: 'Link headset', content: [h('h1', {}, 'Link a headset'), h('div.two', {}, h('section.panel', {}, form), h('section.panel', {}, h('h2', {}, 'In the headset'),
+    h('ol', {}, h('li', {}, 'Open Beat Saber and press HighSaber in the left menu.'), h('li', {}, 'Press Link headset. A code appears.'), h('li', {}, 'Type the code here with your player name.')),
+    h('p.dim', {}, 'Use the same name again to link a second headset to the same player.'),
+    state.addresses.length > 0 && h('p.dim', {}, `If the headset can't find this PC, type this address in the mod: ${state.addresses.join(' or ')}`)))] };
+}
+
+open();

@@ -84,7 +84,7 @@ public sealed record CoachReport
         var report = new CoachReport
         {
             Play = Summary(score), Modifiers = score.Modifiers, MapNotes = map.Notes > 0 ? map.Notes : notes.Count, Njs = map.Njs,
-            Rating = map.Ratings.GetValueOrDefault(PpV1.SpeedOf(score.Modifiers)) ?? map.Ratings.GetValueOrDefault("none"),
+            Rating = (map.Ratings.GetValueOrDefault(PpV1.SpeedOf(score.Modifiers)) ?? map.Ratings.GetValueOrDefault("none")) is { } rating ? rating with { Curve = [] } : null,
             Pauses = score.Pauses, Bombs = score.Bombs, Walls = score.Walls, MistakeShare = share,
             Controller = new(score.Hmd, score.Controller, replay.info.leftHanded, Round(replay.info.height), Values(offsets.leftSaberLocalPosition),
                 Angles(offsets.leftSaberLocalRotation), Values(offsets.rightSaberLocalPosition), Angles(offsets.rightSaberLocalRotation)),

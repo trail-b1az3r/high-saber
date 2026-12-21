@@ -10,6 +10,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <ProjectReference Include="..\third_party\rating\RatingAPI.csproj" />
     <ProjectReference Include="..\third_party\replay-decoder\ReplayDecoder.csproj" />
+    <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="HighSaber.Tests" />
   </ItemGroup>
 </Project>
