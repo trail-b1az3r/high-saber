@@ -1,0 +1,522 @@
+// Records a run with the same hooks and the same data as BeatLeader's recorder.
+// Ported from BeatLeader's beatleader-qmod, src/Core/ReplayRecorder.cpp and src/Enhancers (MIT, see THIRD_PARTY.md).
+#include "recorder.hpp"
+
+#include <sys/system_properties.h>
+
+#include <chrono>
+#include <thread>
+#include <unordered_map>
+
+#include "GlobalNamespace/AudioTimeSyncController.hpp"
+#include "GlobalNamespace/BadCutScoringElement.hpp"
+#include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
+#include "GlobalNamespace/BeatmapDifficulty.hpp"
+#include "GlobalNamespace/BeatmapLevel.hpp"
+#include "GlobalNamespace/BeatmapObjectManager.hpp"
+#include "GlobalNamespace/BeatmapObjectSpawnController.hpp"
+#include "GlobalNamespace/ColorScheme.hpp"
+#include "GlobalNamespace/CutScoreBuffer.hpp"
+#include "GlobalNamespace/EnvironmentInfoSO.hpp"
+#include "GlobalNamespace/GameplayCoreInstaller.hpp"
+#include "GlobalNamespace/GameplayCoreSceneSetupData.hpp"
+#include "GlobalNamespace/GameplayModifiers.hpp"
+#include "GlobalNamespace/GoodCutScoringElement.hpp"
+#include "GlobalNamespace/IVRPlatformHelper.hpp"
+#include "GlobalNamespace/IVariableMovementDataProvider.hpp"
+#include "GlobalNamespace/LevelCompletionResults.hpp"
+#include "GlobalNamespace/MissScoringElement.hpp"
+#include "GlobalNamespace/MultiplayerLevelCompletionResults.hpp"
+#include "GlobalNamespace/MultiplayerLevelScenesTransitionSetupDataSO.hpp"
+#include "GlobalNamespace/MultiplayerPlayerResultsData.hpp"
+#include "GlobalNamespace/MultiplayerResultsData.hpp"
+#include "GlobalNamespace/NoteController.hpp"
+#include "GlobalNamespace/NoteCutInfo.hpp"
+#include "GlobalNamespace/NoteData.hpp"
+#include "GlobalNamespace/OVRPlugin.hpp"
+#include "GlobalNamespace/ObstacleController.hpp"
+#include "GlobalNamespace/ObstacleData.hpp"
+#include "GlobalNamespace/PauseMenuManager.hpp"
+#include "GlobalNamespace/PlayerHeadAndObstacleInteraction.hpp"
+#include "GlobalNamespace/PlayerHeightDetector.hpp"
+#include "GlobalNamespace/PlayerSpecificSettings.hpp"
+#include "GlobalNamespace/PlayerTransforms.hpp"
+#include "GlobalNamespace/PracticeSettings.hpp"
+#include "GlobalNamespace/Saber.hpp"
+#include "GlobalNamespace/SaberManager.hpp"
+#include "GlobalNamespace/SaberMovementData.hpp"
+#include "GlobalNamespace/SaberSwingRating.hpp"
+#include "GlobalNamespace/SaberSwingRatingCounter.hpp"
+#include "GlobalNamespace/ScoreController.hpp"
+#include "GlobalNamespace/ScoringElement.hpp"
+#include "GlobalNamespace/StandardLevelScenesTransitionSetupDataSO.hpp"
+#include "GlobalNamespace/VRController.hpp"
+#include "System/Action_1.hpp"
+#include "System/Collections/Generic/HashSet_1.hpp"
+#include "System/Collections/Generic/List_1.hpp"
+#include "UnityEngine/Application.hpp"
+#include "UnityEngine/Time.hpp"
+#include "Zenject/ConcreteIdBinderNonGeneric.hpp"
+#include "Zenject/DiContainer.hpp"
+#include "Zenject/FromBinderNonGeneric.hpp"
+#include "Zenject/ScopeConcreteIdArgConditionCopyNonLazyBinder.hpp"
+#include "app.hpp"
+#include "beatsaber-hook/shared/config/rapidjson-utils.hpp"
+#include "conditional-dependencies/shared/main.hpp"
+#include "config.hpp"
+#include "core/bsrp.hpp"
+#include "core/replay.hpp"
+#include "custom-types/shared/delegate.hpp"
+#include "main.hpp"
+#include "metacore/shared/game.hpp"
+#include "metacore/shared/songs.hpp"
+#include "ui/format.hpp"
+
+DEFINE_TYPE(HighSaber, RecorderTicker);
+
+using namespace GlobalNamespace;
+using Clock = std::chrono::steady_clock;
+
+namespace HighSaber {
+    // ---- a little maths ----
+
+    static Vec3 V(UnityEngine::Vector3 v) { return {v.x, v.y, v.z}; }
+    static Quat Q(UnityEngine::Quaternion q) { return {q.x, q.y, q.z, q.w}; }
+    static Vec3 operator-(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+    static Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+    static float Dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+    static Quat operator*(Quat a, Quat b) {
+        return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y + a.y * b.w + a.z * b.x - a.x * b.z,
+                a.w * b.z + a.z * b.w + a.x * b.y - a.y * b.x, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+    }
+    static Quat Inverse(Quat q) {
+        float length = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+        if (length == 0) return q;
+        return {-q.x / length, -q.y / length, -q.z / length, q.w / length};
+    }
+    static Vec3 Rotate(Quat q, Vec3 v) {
+        auto r = q * Quat{v.x, v.y, v.z, 0} * Inverse(q);
+        return {r.x, r.y, r.z};
+    }
+    static float Swing(float real, float unclamped) { return real < 1 ? real : std::max(real, unclamped); }
+
+    // ---- the run being played ----
+
+    struct SeenNote {
+        NoteEvent event;
+        std::optional<CutInfo> cut;
+        int index = -1;
+    };
+
+    struct Run {
+        Replay replay;
+        std::unordered_map<NoteData*, SeenNote> notes;
+        std::unordered_map<ObstacleController*, WallEvent> walls;
+        std::unordered_map<SaberMovementData*, float> before;
+        std::unordered_map<SaberSwingRatingCounter*, float> after;
+        std::optional<Pause> pause;
+        Clock::time_point pausedAt;
+        bool inWall = false, offsets = false, automaticHeight = false;
+        int ticks = 0;
+        PlayerTransforms* transforms = nullptr;
+        SaberManager* sabers = nullptr;
+        AudioTimeSyncController* audio = nullptr;
+        PlayerHeadAndObstacleInteraction* head = nullptr;
+    };
+    static std::unique_ptr<Run> run;
+    static std::string headset = "Unknown";
+
+    static CutInfo ReadCut(NoteCutInfo const& from, Vec3 note) {
+        CutInfo to;
+        to.speedOk = from.speedOK;
+        to.directionOk = from.directionOK;
+        to.saberTypeOk = from.saberTypeOK;
+        to.tooSoon = from.wasCutTooSoon;
+        to.saberSpeed = from.saberSpeed;
+        to.saberDirection = V(from.saberDir);
+        to.saberType = from.saberType.value__;
+        to.timeDeviation = from.timeDeviation;
+        to.directionDeviation = from.cutDirDeviation;
+        to.point = V(from.cutPoint);
+        to.normal = V(from.cutNormal);
+        to.distanceToCenter = from.cutDistanceToCenter;
+        to.angle = from.cutAngle;
+        to.distancePositive = Dot(to.normal, to.point - note) <= 0;
+        return to;
+    }
+
+    // ---- after the run ----
+
+    static std::string Modifiers(GameplayModifiers* m, float energy) {
+        std::vector<char const*> list;
+        if (m->disappearingArrows) list.push_back("DA");
+        if (m->songSpeed == GameplayModifiers::SongSpeed::Faster) list.push_back("FS");
+        if (m->songSpeed == GameplayModifiers::SongSpeed::Slower) list.push_back("SS");
+        if (m->songSpeed == GameplayModifiers::SongSpeed::SuperFast) list.push_back("SF");
+        if (m->ghostNotes) list.push_back("GN");
+        if (m->noArrows) list.push_back("NA");
+        if (m->noBombs) list.push_back("NB");
+        if (m->noFailOn0Energy && energy == 0) list.push_back("NF");
+        if (m->enabledObstacleType == GameplayModifiers::EnabledObstacleType::NoObstacles) list.push_back("NO");
+        if (m->strictAngles) list.push_back("SA");
+        if (m->proMode) list.push_back("PM");
+        if (m->smallCubes) list.push_back("SC");
+        if (m->failOnSaberClash) list.push_back("CS");
+        if (m->instaFail) list.push_back("IF");
+        if (m->energyType == GameplayModifiers::EnergyType::Battery) list.push_back("BE");
+        std::string all;
+        for (auto name : list) all += (all.empty() ? "" : ",") + std::string(name);
+        return all;
+    }
+
+    static std::string Controller() {
+        switch (OVRPlugin::GetActiveController().value__) {
+            case static_cast<int>(OVRPlugin::Controller::__OVRPlugin_Controller_Unwrapped::__E_Touch): return "Oculus Touch";
+            case static_cast<int>(OVRPlugin::Controller::__OVRPlugin_Controller_Unwrapped::__E_Hands): return "Hands";
+            default: return "Unknown";
+        }
+    }
+
+    /// The colours and mods the run was played with, for whoever draws the replay
+    static std::string Look(std::string const& environment, ColorScheme* colors) {
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer writer(buffer);
+        auto color = [&](char const* name, UnityEngine::Color c) {
+            writer.Key(name);
+            writer.StartArray();
+            for (float part : {c.r, c.g, c.b}) writer.Double(std::isfinite(part) ? part : 0);
+            writer.EndArray();
+        };
+        writer.StartObject();
+        writer.Key("environment");
+        writer.String(environment.c_str());
+        if (colors) {
+            writer.Key("colors");
+            writer.StartObject();
+            color("left", colors->_saberAColor);
+            color("right", colors->_saberBColor);
+            color("light0", colors->_environmentColor0);
+            color("light1", colors->_environmentColor1);
+            color("light0Boost", colors->_environmentColor0Boost);
+            color("light1Boost", colors->_environmentColor1Boost);
+            color("walls", colors->_obstaclesColor);
+            writer.EndObject();
+        }
+        writer.Key("mods");
+        writer.StartArray();
+        for (auto mod : {"Chroma", "NoodleExtensions", "Vivify"}) if (App::HasMod(mod)) writer.String(mod);
+        writer.EndArray();
+        writer.EndObject();
+        return buffer.GetString();
+    }
+
+    static std::string Details(ReplayInfo const& info) {
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer writer(buffer);
+        writer.StartObject();
+        writer.Key("mod"); writer.String("HighSaber " VERSION);
+        writer.Key("game"); writer.String(info.gameVersion.c_str());
+        writer.Key("score"); writer.Int(info.score);
+        writer.EndObject();
+        return buffer.GetString();
+    }
+
+    struct Played {
+        BeatmapKey key;
+        BeatmapLevel* level;
+        GameplayModifiers* modifiers;
+        PlayerSpecificSettings* settings;
+        std::string environment;
+        ColorScheme* colors;
+    };
+
+    /// Scoring that isn't the game's own can't be compared
+    static bool ScoringChanged() {
+        static auto const rebeat = CondDeps::Find<bool>("rebeat", "GetEnabled");
+        return MetaCore::Game::IsScoreSubmissionDisabled() || (rebeat && (*rebeat)());
+    }
+
+    static void Finish(std::unique_ptr<Run> done, Played const& map, LevelCompletionResults* results) {
+        bool failed = results->levelEndStateType == LevelCompletionResults::LevelEndStateType::Failed;
+        bool cleared = results->levelEndStateType == LevelCompletionResults::LevelEndStateType::Cleared;
+        auto hash = MapHash(map.key);
+        if ((!failed && !cleared) || hash.empty() || !done->audio) return;
+        if (ScoringChanged()) {
+            logger.info("Not posted: another mod changed the scoring or turned posting off");
+            return;
+        }
+        auto& info = done->replay.info;
+        info.score = results->multipliedScore;
+        info.hash = hash;
+        info.songName = static_cast<std::string>(map.level->songName);
+        info.mapper = static_cast<std::string>(map.level->songAuthorName);
+        info.difficulty = DifficultyName(map.key.difficulty);
+        info.mode = ModeName(map.key);
+        info.environment = map.environment;
+        info.modifiers = Modifiers(map.modifiers, results->energy);
+        info.leftHanded = map.settings->leftHanded;
+        info.height = map.settings->automaticPlayerHeight ? 0 : map.settings->playerHeight;
+        if (failed) info.failTime = done->audio->songTime;
+        auto look = Look(map.environment, map.colors);
+        // Packing a megabyte takes a moment: not on the game's thread
+        std::thread([replay = std::make_shared<Replay>(std::move(done->replay)), look] {
+            App::Post(WriteBsrp({{"INFO", Details(replay->info)}, {"BSOR", EncodeBsor(*replay)}, {"ENVR", look}}));
+        }).detach();
+    }
+
+    MAKE_HOOK_MATCH(ProcessResultsSolo, &StandardLevelScenesTransitionSetupDataSO::Finish, void, StandardLevelScenesTransitionSetupDataSO* self, LevelCompletionResults* results) {
+        ProcessResultsSolo(self, results);
+        auto done = std::move(run);
+        // Practice runs and party guests don't count
+        if (!done || !results || self->practiceSettings || self->gameMode == "Party") return;
+        auto environment = self->beatmapLevel->GetEnvironmentName(self->beatmapKey.beatmapCharacteristic, self->beatmapKey.difficulty);
+        Finish(std::move(done), {self->beatmapKey, self->beatmapLevel, self->gameplayModifiers, self->gameplayCoreSceneSetupData->playerSpecificSettings,
+                                 static_cast<std::string>(environment._environmentName), self->colorScheme}, results);
+    }
+
+    MAKE_HOOK_MATCH(ProcessResultsMultiplayer, &MultiplayerLevelScenesTransitionSetupDataSO::Finish, void, MultiplayerLevelScenesTransitionSetupDataSO* self, MultiplayerResultsData* results) {
+        ProcessResultsMultiplayer(self, results);
+        auto done = std::move(run);
+        if (!done || !results || !results->localPlayerResultData) return;
+        auto own = results->localPlayerResultData->multiplayerLevelCompletionResults;
+        if (!own || !own->get_hasAnyResults() || own->playerLevelEndReason != MultiplayerLevelCompletionResults::MultiplayerPlayerLevelEndReason::Cleared) return;
+        auto setup = reinterpret_cast<GameplayCoreSceneSetupData*>(self->gameplayCoreSceneSetupData);
+        Finish(std::move(done), {self->beatmapKey, setup->beatmapLevel, setup->gameplayModifiers, setup->playerSpecificSettings,
+                                 static_cast<std::string>(self->_loadedMultiplayerEnvironmentInfo->_environmentName), self->colorScheme}, own->levelCompletionResults);
+    }
+
+    // ---- during the run ----
+
+    MAKE_HOOK_MATCH(GameplayCoreInstall, &GameplayCoreInstaller::InstallBindings, void, GameplayCoreInstaller* self) {
+        GameplayCoreInstall(self);
+        run = nullptr;
+        if (App::InReplay()) return;
+        run = std::make_unique<Run>();
+        auto& info = run->replay.info;
+        info.version = VERSION;
+        info.gameVersion = static_cast<std::string>(UnityEngine::Application::get_version());
+        info.timestamp = std::to_string(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+        info.playerName = getConfig().Name.GetValue();
+        info.platform = "oculus";
+        info.trackingSystem = "Oculus";
+        info.hmd = headset;
+        info.controller = Controller();
+
+        auto container = self->get_Container();
+        run->transforms = reinterpret_cast<PlayerTransforms*>(container->Resolve(csTypeOf(PlayerTransforms*)));
+        run->sabers = reinterpret_cast<SaberManager*>(container->Resolve(csTypeOf(SaberManager*)));
+        run->automaticHeight = self->_sceneSetupData && self->_sceneSetupData->playerSpecificSettings->automaticPlayerHeight;
+        container->BindInterfacesAndSelfTo(csTypeOf(RecorderTicker*))->FromNewComponentOnRoot()->AsSingle();
+        // Made now, or it would never tick
+        container->Resolve(csTypeOf(RecorderTicker*));
+    }
+
+    MAKE_HOOK_MATCH(PlayerHeightDetectorLateUpdate, &PlayerHeightDetector::LateUpdate, void, PlayerHeightDetector* self) {
+        PlayerHeightDetectorLateUpdate(self);
+        if (run && run->audio && run->automaticHeight) run->replay.heights.push_back({self->_lastReportedHeight, run->audio->songTime});
+    }
+
+    MAKE_HOOK_MATCH(SpawnNote, &BeatmapObjectManager::AddSpawnedNoteController, void, BeatmapObjectManager* self, NoteController* note, NoteSpawnData spawn) {
+        SpawnNote(self, note, spawn);
+        if (!run) return;
+        auto data = note->noteData;
+        int color = data->colorType.value__ < 0 ? 3 : data->colorType.value__;
+        auto& seen = run->notes[data];
+        seen = {};
+        seen.event.id = (data->scoringType.value__ + 2) * 10000 + data->lineIndex * 1000 + data->noteLineLayer.value__ * 100 + color * 10 + data->cutDirection.value__;
+        seen.event.spawnTime = data->time;
+    }
+
+    MAKE_HOOK_MATCH(SpawnObstacle, &BeatmapObjectManager::AddSpawnedObstacleController, void, BeatmapObjectManager* self, ObstacleController* wall, ObstacleSpawnData spawn) {
+        SpawnObstacle(self, wall, spawn);
+        if (!run || !run->audio || !wall->obstacleData) return;
+        auto data = wall->obstacleData;
+        WallEvent event;
+        event.id = data->lineIndex * 100 + data->type.value__ * 10 + data->width;
+        event.spawnTime = run->audio->songTime;
+        run->walls[wall] = event;
+    }
+
+    MAKE_HOOK_MATCH(NoteWasCut, &BeatmapObjectManager::HandleNoteControllerNoteWasCut, void, BeatmapObjectManager* self, NoteController* note, ByRef<NoteCutInfo> cut) {
+        // The note may be gone afterwards
+        if (run) if (auto seen = run->notes.find(note->noteData); seen != run->notes.end()) seen->second.cut = ReadCut(cut.heldRef, V(note->noteTransform->position));
+        NoteWasCut(self, note, cut);
+    }
+
+    static void ScoreFinished(ScoringElement* element) {
+        if (!run) return;
+        auto data = element->noteData;
+        auto found = run->notes.find(data);
+        if (found == run->notes.end() || found->second.index < 0) return;
+        auto& seen = found->second;
+        auto& event = run->replay.notes[seen.index];
+        bool bomb = data->colorType == ColorType::None;
+        if (il2cpp_utils::try_cast<MissScoringElement>(element)) {
+            if (!bomb) event.result = NoteResult::Miss;
+        } else if (il2cpp_utils::try_cast<BadCutScoringElement>(element)) {
+            event.result = bomb ? NoteResult::Bomb : NoteResult::Bad;
+            if (seen.cut) event.cut = *seen.cut;
+        } else if (auto good = il2cpp_utils::try_cast<GoodCutScoringElement>(element)) {
+            auto buffer = (*good)->_cutScoreBuffer;
+            auto counter = buffer->_saberSwingRatingCounter;
+            if (seen.cut) event.cut = *seen.cut;
+            else event.cut = ReadCut(buffer->noteCutInfo, V(buffer->noteCutInfo.notePosition));
+            auto movement = reinterpret_cast<SaberMovementData*>(counter->_saberMovementData);
+            event.cut.beforeRating = Swing(counter->beforeCutRating, run->before[movement]);
+            event.cut.afterRating = Swing(counter->afterCutRating, run->after[counter]);
+            run->before[movement] = 0;
+            // The game uses counters again
+            run->after[counter] = 0;
+        }
+    }
+
+    static void HeadEntered(UnityW<ObstacleController> wall) {
+        if (!run || run->inWall || !run->audio) return;
+        auto found = run->walls.find(wall.ptr());
+        if (found == run->walls.end()) return;
+        found->second.time = run->audio->songTime;
+        run->replay.walls.push_back(found->second);
+        run->inWall = true;
+    }
+
+    MAKE_HOOK_MATCH(ScoreControllerStart, &ScoreController::Start, void, ScoreController* self) {
+        ScoreControllerStart(self);
+        if (!run) return;
+        self->add_scoringForNoteFinishedEvent(custom_types::MakeDelegate<System::Action_1<ScoringElement*>*>(std::function<void(ScoringElement*)>(ScoreFinished)));
+        run->head = self->_playerHeadAndObstacleInteraction;
+        run->head->add_headDidEnterObstacleEvent(custom_types::MakeDelegate<System::Action_1<UnityW<ObstacleController>>*>(std::function<void(UnityW<ObstacleController>)>(HeadEntered)));
+        run->audio = self->_audioTimeSyncController;
+    }
+
+    // Notes are stored in the order the game scores them, which this method decides
+    MAKE_HOOK_MATCH(ScoreControllerLateUpdate, &ScoreController::LateUpdate, void, ScoreController* self) {
+        auto elements = self->_sortedScoringElementsWithoutMultiplier;
+        auto waiting = self->_sortedNoteTimesWithoutScoringElements;
+        if (run && elements && waiting && self->_audioTimeSyncController) {
+            float now = self->_audioTimeSyncController->songTime;
+            float nearest = waiting->get_Count() > 0 ? waiting->get_Item(0) : std::numeric_limits<float>::max();
+            for (int i = 0, count = elements->get_Count(); i < count; i++) {
+                auto element = elements->get_Item(i);
+                if (element->get_time() >= now + 0.15f && element->get_time() <= nearest) break;
+                auto data = element->noteData;
+                if (il2cpp_utils::try_cast<MissScoringElement>(element) && (data->colorType == ColorType::None || data->scoringType == NoteData::ScoringType::NoScore)) continue;
+                auto found = run->notes.find(data);
+                if (found == run->notes.end() || found->second.index >= 0) continue;
+                found->second.event.eventTime = now;
+                found->second.index = static_cast<int>(run->replay.notes.size());
+                run->replay.notes.push_back(found->second.event);
+            }
+        }
+        ScoreControllerLateUpdate(self);
+    }
+
+    // The game stops counting a swing at 100%. These two work it out beyond that, for the slider scoring of the replay.
+    MAKE_HOOK_MATCH(ComputeSwingRating, static_cast<float (SaberMovementData::*)(bool, float)>(&SaberMovementData::ComputeSwingRating), float, SaberMovementData* self, bool overrideAngle, float angle) {
+        float result = ComputeSwingRating(self, overrideAngle, angle);
+        if (!run) return result;
+        auto data = self->_data;
+        int length = data.size(), index = self->_nextAddIndex - 1;
+        if (index < 0) index += length;
+        float start = data[index].time, time = start;
+        auto normal = data[index].segmentNormal;
+        float rating = SaberSwingRating::BeforeCutStepRating(overrideAngle ? angle : data[index].segmentAngle, 0);
+        for (int i = 2; start - time < 0.4f && i < self->_validCount; i++) {
+            if (--index < 0) index += length;
+            float turned = UnityEngine::Vector3::Angle(data[index].segmentNormal, normal);
+            if (turned > 90) break;
+            rating += SaberSwingRating::BeforeCutStepRating(data[index].segmentAngle, turned);
+            time = data[index].time;
+        }
+        run->before[self] = rating;
+        return result;
+    }
+
+    MAKE_HOOK_MATCH(ProcessNewSwingData, &SaberSwingRatingCounter::ProcessNewData, void, SaberSwingRatingCounter* self, BladeMovementDataElement now, BladeMovementDataElement previous, bool previousValid) {
+        bool alreadyCut = self->_notePlaneWasCut;
+        ProcessNewSwingData(self, now, previous, previousValid);
+        if (!run) return;
+        float& swing = run->after[self];
+        if (!self->_rateAfterCut) return;
+        using UnityEngine::Vector3;
+        if (!alreadyCut && !self->_notePlane.SameSide(now.topPos, previous.topPos)) {
+            swing = SaberSwingRating::AfterCutStepRating(
+                Vector3::Angle(Vector3::op_Subtraction(self->_cutTopPos, self->_cutBottomPos), Vector3::op_Subtraction(self->_afterCutTopPos, self->_afterCutBottomPos)), 0);
+        } else {
+            swing += SaberSwingRating::AfterCutStepRating(now.segmentAngle, Vector3::Angle(now.segmentNormal, self->_cutPlaneNormal));
+        }
+    }
+
+    MAKE_HOOK_MATCH(BeatMapStart, &BeatmapObjectSpawnController::Start, void, BeatmapObjectSpawnController* self) {
+        BeatMapStart(self);
+        if (run) run->replay.info.jumpDistance = self->_variableMovementDataProvider->get_jumpDistance();
+    }
+
+    MAKE_HOOK_MATCH(LevelPause, &PauseMenuManager::ShowMenu, void, PauseMenuManager* self) {
+        LevelPause(self);
+        if (!run || !run->audio) return;
+        run->pause = Pause{0, run->audio->songTime};
+        run->pausedAt = Clock::now();
+    }
+
+    MAKE_HOOK_MATCH(LevelUnpause, &PauseMenuManager::HandleResumeFromPauseAnimationDidFinish, void, PauseMenuManager* self) {
+        LevelUnpause(self);
+        if (!run || !run->pause) return;
+        run->pause->duration = std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - run->pausedAt).count();
+        run->replay.pauses.push_back(*run->pause);
+        run->pause.reset();
+    }
+
+    /// Where the saber sits in the hand: what the player's controller settings do
+    static Pose Offset(Saber* saber) {
+        auto controller = saber->gameObject->GetComponentInParent<VRController*>();
+        auto origin = controller ? controller->transform->parent : nullptr;
+        if (!origin) return {};
+        UnityEngine::Vector3 position;
+        UnityEngine::Quaternion rotation;
+        controller->_vrPlatformHelper->GetNodePose(controller->_node, controller->_nodeIdx, byref(position), byref(rotation));
+        Quat originTurn = Q(origin->rotation), turn = originTurn * Q(rotation);
+        Vec3 at = V(origin->position) + Rotate(originTurn, V(position));
+        return {Rotate(Inverse(turn), V(saber->_handleTransform->position) - at), Inverse(turn) * Q(saber->_handleTransform->rotation)};
+    }
+
+    void RecorderTicker::LateTick() {
+        if (!run || !run->sabers || !run->audio) return;
+        if (!run->pause) {
+            auto origin = run->transforms->_originParentTransform;
+            Quat back = Inverse(Q(origin->rotation));
+            auto pose = [&](UnityEngine::Transform* t) { return Pose{V(origin->InverseTransformPoint(t->position)), back * Q(t->rotation)}; };
+            float delta = UnityEngine::Time::get_deltaTime();
+            run->replay.frames.push_back({run->audio->songTime, delta > 0 ? static_cast<int32_t>(1 / delta) : 0, pose(run->transforms->_headTransform),
+                                          pose(run->sabers->leftSaber->transform), pose(run->sabers->rightSaber->transform)});
+        }
+        if (run->inWall && run->head->_intersectingObstacles->Count == 0) {
+            run->replay.walls.back().exitTime = run->audio->songTime;
+            run->inWall = false;
+        }
+        // The controllers need a few frames to be tracked
+        if (run->ticks++ > 10 && !run->offsets) {
+            run->replay.leftOffset = Offset(run->sabers->leftSaber);
+            run->replay.rightOffset = Offset(run->sabers->rightSaber);
+            run->offsets = true;
+        }
+    }
+
+    void Recorder::Install() {
+        char model[PROP_VALUE_MAX];
+        if (__system_property_get("ro.product.model", model) > 0) headset = model;
+        INSTALL_HOOK(logger, ProcessResultsSolo);
+        INSTALL_HOOK(logger, ProcessResultsMultiplayer);
+        INSTALL_HOOK(logger, GameplayCoreInstall);
+        INSTALL_HOOK(logger, PlayerHeightDetectorLateUpdate);
+        INSTALL_HOOK(logger, SpawnNote);
+        INSTALL_HOOK(logger, SpawnObstacle);
+        INSTALL_HOOK(logger, NoteWasCut);
+        INSTALL_HOOK(logger, ScoreControllerStart);
+        INSTALL_HOOK(logger, ScoreControllerLateUpdate);
+        INSTALL_HOOK(logger, ComputeSwingRating);
+        INSTALL_HOOK(logger, ProcessNewSwingData);
+        INSTALL_HOOK(logger, BeatMapStart);
+        INSTALL_HOOK(logger, LevelPause);
+        INSTALL_HOOK(logger, LevelUnpause);
+    }
+}

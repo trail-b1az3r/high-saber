@@ -1,0 +1,77 @@
+#include "ui/format.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <ctime>
+
+#include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
+
+namespace HighSaber {
+    std::string MapHash(GlobalNamespace::BeatmapKey const& key) {
+        static constexpr std::string_view prefix = "custom_level_";
+        if (!key.levelId || !key.beatmapCharacteristic) return "";
+        auto id = static_cast<std::string>(key.levelId);
+        if (!id.starts_with(prefix)) return "";
+        id = id.substr(prefix.size());
+        return id.size() == 40 && std::all_of(id.begin(), id.end(), [](unsigned char c) { return std::isxdigit(c); }) ? id : "";
+    }
+
+    std::string DifficultyName(GlobalNamespace::BeatmapDifficulty difficulty) {
+        static constexpr char const* names[] = {"Easy", "Normal", "Hard", "Expert", "ExpertPlus"};
+        int index = difficulty.value__;
+        return index >= 0 && index < 5 ? names[index] : "";
+    }
+
+    std::string ModeName(GlobalNamespace::BeatmapKey const& key) { return static_cast<std::string>(UnityW(key.beatmapCharacteristic)->serializedName); }
+
+    namespace Format {
+        std::string Plain(std::string const& text, size_t longest) {
+            std::string out;
+            size_t letters = 0;
+            for (char c : text) {
+                bool starts = (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+                if (starts && ++letters > longest) return out + "…";
+                if (c == '<') out += "‹";
+                else if (c == '>') out += "›";
+                else out += c;
+            }
+            return out;
+        }
+
+        std::string Accuracy(double accuracy) {
+            // From BeatLeader's colours: pale at low accuracy, red near 100%
+            float t = std::pow(std::clamp(accuracy, 0.0, 1.0), 14.0);
+            auto mix = [&](float a, float b) { return static_cast<int>((a + (b - a) * t) * 255); };
+            return fmt::format("<color=#{:02X}{:02X}{:02X}>{:.2f}<size=70%>%</size></color>", mix(0.93f, 1), mix(1, 0.39f), mix(0.62f, 0.28f), accuracy * 100);
+        }
+        std::string Pp(double pp) { return fmt::format("<color=#C08BFF>{:.2f}<size=70%>pp</size></color>", pp); }
+        std::string StarRating(double stars) { return fmt::format("{:.2f}★", stars); }
+        std::string Triangle(HighSaber::Stars const& s) {
+            return fmt::format("<color=#5FD38A>Pass {:.1f}</color>   <color=#C08BFF>Acc {:.1f}</color>   <color=#FFB454>Tech {:.1f}</color>", s.pass, s.acc, s.tech);
+        }
+        std::string Number(int value) {
+            auto text = std::to_string(value);
+            for (int at = static_cast<int>(text.size()) - 3; at > (value < 0 ? 1 : 0); at -= 3) text.insert(at, " ");
+            return text;
+        }
+        std::string Ago(int64_t then) {
+            int64_t past = std::max<int64_t>(0, std::time(nullptr) - then);
+            auto say = [](int64_t count, char const* unit) { return fmt::format("{} {}{} ago", count, unit, count == 1 ? "" : "s"); };
+            if (past < 60) return "just now";
+            if (past < 3600) return say(past / 60, "minute");
+            if (past < 86400) return say(past / 3600, "hour");
+            if (past < 86400 * 30) return say(past / 86400, "day");
+            if (past < 86400 * 365) return say(past / (86400 * 30), "month");
+            return say(past / (86400 * 365), "year");
+        }
+        std::string Clock(double seconds) {
+            int whole = std::max(0, static_cast<int>(seconds));
+            return fmt::format("{}:{:02}", whole / 60, whole % 60);
+        }
+        std::string Marks(Score const& score) {
+            auto marks = std::string(score.fullCombo ? "FC" : "");
+            if (!score.modifiers.empty()) marks += (marks.empty() ? "" : ",") + Plain(score.modifiers);
+            return marks;
+        }
+    }
+}

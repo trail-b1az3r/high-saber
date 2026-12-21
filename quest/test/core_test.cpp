@@ -1,0 +1,149 @@
+// Runs the mod's own recording, upload and network code on a PC, against a real HighSaber server.
+// Built and started by test/run.sh.
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+
+#include "core/bsrp.hpp"
+#include "core/client.hpp"
+#include "core/http.hpp"
+#include "core/replay.hpp"
+#include "core/uploads.hpp"
+
+using namespace HighSaber;
+namespace fs = std::filesystem;
+
+static int failures = 0;
+template <class A, class B>
+static void Same(char const* what, A const& got, B const& expected) {
+    if (got == expected) return;
+    failures++;
+    std::cerr << "FAILED " << what << ": got \"" << got << "\", expected \"" << expected << "\"\n";
+}
+
+static constexpr int Notes = 60, Missed = 5, Bad = 9, Bomb = 12;
+
+static Replay Sample(std::string const& hash) {
+    Replay r;
+    r.info = {"0.1.0", "1.40.8", "1", "1", "Someone", "oculus", "Oculus", "Quest 3", "Touch", hash, "Söng", "Mapper", "Expert"};
+    r.info.mode = "Standard";
+    r.info.modifiers = "GN";
+    r.info.jumpDistance = 18;
+    r.info.height = 1.7f;
+    for (int i = 0; i < Notes; i++) {
+        NoteEvent n;
+        n.id = 30000 + (i % 4) * 1000 + (i % 2) * 10 + 1;
+        n.spawnTime = 1 + i * 0.5f;
+        n.eventTime = n.spawnTime + 0.7f;
+        n.result = i == Missed ? NoteResult::Miss : i == Bad ? NoteResult::Bad : i == Bomb ? NoteResult::Bomb : NoteResult::Good;
+        if (i == Bomb) n.id = 30000 + 1000 + 30 + 8;
+        n.cut = {true, i != Bad, true, false, 20, i % 2 == 0, {0, -1, 0}, i % 2, 0, 0, {0, 1, 0}, {1, 0, 0}, 0.01f, 0, 1.2f, 1.1f};
+        r.notes.push_back(n);
+    }
+    for (int i = 0; i < 1600; i++) {
+        float t = i * 0.02f;
+        r.frames.push_back({t, 50, {{0, 1.7f, 0}, {}}, {{-0.3f, 1 + std::sin(t), 0.2f}, {}}, {{0.3f, 1 - std::sin(t), 0.2f}, {}}});
+    }
+    r.walls.push_back({110, 5.5f, 5, 4});
+    r.pauses.push_back({3, 6});
+    r.heights.push_back({1.7f, 0});
+    r.leftOffset.position.z = 0.1f;
+    return r;
+}
+
+static void Addresses() {
+    Same("ip", NormalizeAddress(" 192.168.1.5 "), "http://192.168.1.5:7490");
+    Same("ip and port", NormalizeAddress("192.168.1.5:80/"), "http://192.168.1.5:80");
+    Same("name", NormalizeAddress("MyPC"), "http://mypc:7490");
+    Same("internet", NormalizeAddress("me.example.net"), "https://me.example.net");
+    Same("full", NormalizeAddress("https://me.example.net:8443/maps?x=1"), "https://me.example.net:8443");
+    Same("http on the internet", NormalizeAddress("http://me.example.net"), "http://me.example.net");
+    Same("Tailscale address", NormalizeAddress("100.101.102.103"), "http://100.101.102.103:7490");
+    auto tailnet = Candidates("home-pc.tail1234.ts.net");
+    Same("Tailscale name, served", tailnet[0], "https://home-pc.tail1234.ts.net");
+    Same("Tailscale name, the PC itself", tailnet.size() == 2 ? tailnet[1] : "", "http://home-pc.tail1234.ts.net:7490");
+    Same("typed with https", Candidates("https://home-pc.tail1234.ts.net").size(), 1u);
+    for (auto bad : {"", "   ", "ftp://x.y", "a b!c", "user@host", "host:", "host:99999", "host:x", "http://", ":7490", "[::1]"}) Same(bad, NormalizeAddress(bad), "");
+}
+
+int main(int count, char** args) {
+    if (count < 7) return std::cerr << "core_test <server address> <server port> <folder> <https address> <its certificate> <another certificate>\n", 2;
+    std::string address = args[1];
+    int port = std::atoi(args[2]);
+    fs::path folder = args[3];
+    // Over https, only a server with a known certificate gets the scores
+    Http::Init(args[6]);
+    Same("https, unknown certificate", Http::Get(args[4], "", 5).status, 0);
+    Http::Init(args[5]);
+    Same("https, known certificate", Http::Get(args[4], "", 5).status, 200);
+    Addresses();
+
+    // Finding and linking
+    auto found = Discover(3000, port);
+    Same("discovery finds the port", found.substr(found.rfind(':') + 1), std::to_string(port));
+    Same("is HighSaber", IsHighSaber(address), true);
+    Same("nothing there", IsHighSaber("http://127.0.0.1:9"), false);
+    auto link = StartLink(address);
+    Same("code length", link.value ? link.value->code.size() : 0, 6u);
+    if (!link.value) return 1;
+    Same("not linked yet", PollLink(address, link.value->poll).value->linked, false);
+    Same("approve", Http::Post(address + "/api/link/approve", "", "").status != 200, true);
+    auto approve = "curl -sf -H 'Content-Type: application/json' -d '{\"code\":\"" + link.value->code + "\",\"name\":\"Mod test\"}' " + address + "/api/link/approve >/dev/null";
+    Same("approved", std::system(approve.c_str()), 0);
+    auto linked = PollLink(address, link.value->poll);
+    if (!linked.value || !linked.value->linked) return std::cerr << "FAILED linking\n", 1;
+    Same("name", linked.value->name, "Mod test");
+    Same("unknown code", PollLink(address, "../me").status, 404);
+    Server server{address, linked.value->token};
+    Same("me", GetMe(server).value->name, "Mod test");
+    Same("wrong key", GetMe({address, "nope"}).error, "This headset isn't linked.");
+
+    // A recording made by this code, read by the server
+    std::string hash = "0123456789abcdef0123456789abcdef01234567";
+    auto replay = Sample(hash);
+    auto bsor = EncodeBsor(replay);
+    auto file = WriteBsrp({{"BSOR", bsor}, {"INFO", "{\"mod\":\"0.1.0\"}"}, {"ENVR", "{}"}});
+
+    // First while the server is out of reach, then for real
+    std::vector<Uploads::State> states;
+    Server now{"http://127.0.0.1:9", server.token};
+    Uploads uploads(folder, [&] { return now; }, [&](Uploads::State const& s) { states.push_back(s); });
+    Same("stored", uploads.Add(file), true);
+    Same("kept while offline", uploads.SendAll(), 1);
+    Same("says so", states.back().kind, Uploads::State::Waiting);
+    now = server;
+    Same("sent later", uploads.SendAll(), 0);
+    Same("posted", states.back().kind, Uploads::State::Sent);
+    if (!states.back().score) return std::cerr << "FAILED " << states.back().message << "\n", 1;
+    auto score = *states.back().score;
+    Same("misses", score.misses, 1);
+    Same("bad cuts", score.badCuts, 1);
+    Same("bombs", score.bombs, 1);
+    Same("walls", score.walls, 1);
+    Same("pauses", score.pauses, 1);
+    Same("headset", score.headset, "Quest 3");
+    Same("modifiers", score.modifiers, "GN");
+    Same("player", score.player, "Mod test");
+    Same("accuracy", score.accuracy > 0.8 && score.accuracy < 1, true);
+    Same("the server's copy of the recording is ours", GetReplay(server, score.id).value == bsor, true);
+    Same("no such replay", GetReplay(server, 999999).error, "There is no such replay.");
+
+    // One the server refuses must not block the queue
+    uploads.Add("rubbish");
+    uploads.Add(file);
+    Same("queue moves on", uploads.SendAll(), 0);
+    Same("same recording, same score", states.back().score ? states.back().score->id : 0, score.id);
+    Same("refused one is kept", fs::exists(folder / "refused") && !fs::is_empty(folder / "refused"), true);
+
+    auto board = GetBoard(server, hash, "Standard", "Expert", 1, 10);
+    Same("on the board", board.value ? board.value->total : 0, 1);
+    Same("mine", board.value && board.value->mine ? board.value->mine->id : 0, score.id);
+    Same("no such map", GetBoard(server, "nothash", "Standard", "Expert", 1, 10).status, 404);
+    auto coaching = GetCoaching(server, score.id);
+    Same("coach finds something", coaching.value && !coaching.value->findings.empty(), true);
+
+    if (failures) return std::cerr << failures << " checks failed\n", 1;
+    std::cout << "All checks passed\n";
+}

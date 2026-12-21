@@ -1,0 +1,43 @@
+#pragma once
+// What the parts of the mod share: the server, the upload queue, and moving work between threads.
+#include <functional>
+#include <string>
+
+#include "core/client.hpp"
+#include "core/uploads.hpp"
+
+namespace HighSaber::App {
+    void Init();
+    /// The mod's own folder on the headset
+    std::string Folder();
+
+    Server CurrentServer();
+    void SetServer(std::string address, bool found);
+    void SetLink(std::string token, std::string name);
+
+    /// Queues a recording. Any thread.
+    void Post(std::string const& bsrp);
+    void RetryPosts();
+    /// Main thread only
+    Uploads::State const& PostState();
+    /// Called on the main thread when a post moves on or the link changes. Stays registered.
+    void OnChange(std::function<void()> callback);
+    void Changed();
+
+    /// Runs `work` in the background, then `done` with its result on the main thread
+    void Async(std::function<void()> work, std::function<void()> done);
+    template <class T>
+    void Async(std::function<T()> work, std::function<void(T&)> done) {
+        auto result = std::make_shared<T>();
+        Async([=] { *result = work(); }, [=] { done(*result); });
+    }
+
+    bool HasMod(std::string_view id);
+    /// A Replay mod (Metalit's or the Vivify fork) is playing something back
+    bool InReplay();
+    bool HasReplay();
+    /// The coach needs both, to show the player what it means
+    bool CanCoach();
+    /// Opens a recording in the Replay mod. False when that failed.
+    bool OpenReplay(std::string const& path);
+}

@@ -1,0 +1,156 @@
+#include "core/client.hpp"
+
+#include <algorithm>
+#include <cctype>
+
+#include "beatsaber-hook/shared/rapidjson/include/rapidjson/document.h"
+#include "core/http.hpp"
+
+namespace HighSaber {
+    using Json = rapidjson::Value;
+
+    namespace {
+        Json const& Child(Json const& object, char const* name) {
+            static Json const none;
+            if (!object.IsObject()) return none;
+            auto found = object.FindMember(name);
+            return found == object.MemberEnd() ? none : found->value;
+        }
+        std::string Text(Json const& o, char const* name) { auto& v = Child(o, name); return v.IsString() ? std::string(v.GetString(), v.GetStringLength()) : ""; }
+        double Number(Json const& o, char const* name) { auto& v = Child(o, name); return v.IsNumber() ? v.GetDouble() : 0; }
+        int Int(Json const& o, char const* name) { return static_cast<int>(std::clamp(Number(o, name), -2e9, 2e9)); }
+        int64_t Long(Json const& o, char const* name) { auto& v = Child(o, name); return v.IsInt64() ? v.GetInt64() : 0; }
+        bool Flag(Json const& o, char const* name) { auto& v = Child(o, name); return v.IsBool() && v.GetBool(); }
+
+        Score ReadScore(Json const& v) {
+            Score s;
+            s.id = Long(v, "id"); s.playerId = Long(v, "playerId"); s.setAt = Long(v, "setAt");
+            s.player = Text(v, "playerName"); s.modifiers = Text(v, "modifiers"); s.headset = Text(v, "hmd"); s.state = Text(v, "state");
+            s.rank = Int(v, "rank"); s.baseScore = Int(v, "baseScore");
+            s.misses = Int(v, "misses"); s.badCuts = Int(v, "badCuts"); s.bombs = Int(v, "bombs"); s.walls = Int(v, "walls");
+            s.pauses = Int(v, "pauses"); s.maxCombo = Int(v, "maxCombo");
+            s.accuracy = Number(v, "accuracy"); s.pp = Number(v, "pp"); s.passPp = Number(v, "passPp"); s.accPp = Number(v, "accPp"); s.techPp = Number(v, "techPp");
+            s.failed = Flag(v, "failed"); s.fullCombo = Flag(v, "fullCombo");
+            return s;
+        }
+
+        /// Turns an answer into a value, or into what went wrong
+        template <class T, class F>
+        Answer<T> Read(Http::Response const& response, F&& read) {
+            Answer<T> answer;
+            answer.status = response.status;
+            if (response.status == 0) {
+                answer.error = "Your HighSaber server didn't answer.";
+                return answer;
+            }
+            rapidjson::Document document;
+            document.Parse(response.body.data(), response.body.size());
+            if (!document.HasParseError() && document.IsObject()) {
+                if (response.Ok()) answer.value = read(document);
+                else answer.error = Text(document, "error");
+            }
+            if (!answer.value && answer.error.empty()) answer.error = "The server gave an answer HighSaber can't read.";
+            return answer;
+        }
+
+        std::string Escape(std::string const& part) {
+            static char const* hex = "0123456789ABCDEF";
+            std::string out;
+            for (unsigned char c : part) {
+                if (std::isalnum(c) || c == '-' || c == '_' || c == '.') out.push_back(c);
+                else { out.push_back('%'); out.push_back(hex[c >> 4]); out.push_back(hex[c & 15]); }
+            }
+            return out;
+        }
+    }
+
+    std::string NormalizeAddress(std::string typed) {
+        std::erase_if(typed, [](unsigned char c) { return std::isspace(c); });
+        std::transform(typed.begin(), typed.end(), typed.begin(), [](unsigned char c) { return std::tolower(c); });
+        std::string scheme;
+        if (auto at = typed.find("://"); at != std::string::npos) {
+            scheme = typed.substr(0, at);
+            typed = typed.substr(at + 3);
+            if (scheme != "http" && scheme != "https") return "";
+        }
+        typed = typed.substr(0, typed.find_first_of("/?#"));
+        if (typed.empty() || typed.size() > 253) return "";
+        if (!std::all_of(typed.begin(), typed.end(), [](unsigned char c) { return std::isalnum(c) || c == '.' || c == '-' || c == ':'; })) return "";
+        auto colon = typed.find(':');
+        std::string host = typed.substr(0, colon), port = colon == std::string::npos ? "" : typed.substr(colon + 1);
+        if (host.empty()) return "";
+        if (colon != std::string::npos && (port.empty() || port.size() > 5 || !std::all_of(port.begin(), port.end(), [](unsigned char c) { return std::isdigit(c); }) ||
+                                           std::stoi(port) == 0 || std::stoi(port) > 65535)) return "";
+        // A numeric address or a bare name is a PC at home, anything else is on the internet
+        bool home = host.find_first_not_of("0123456789.") == std::string::npos || host.find('.') == std::string::npos || host.ends_with(".local") || host.ends_with(".lan");
+        if (scheme.empty()) scheme = home || !port.empty() ? "http" : "https";
+        if (port.empty() && scheme == "http" && home) port = "7490";
+        return scheme + "://" + host + (port.empty() ? "" : ":" + port);
+    }
+
+    std::vector<std::string> Candidates(std::string const& typed) {
+        auto address = NormalizeAddress(typed);
+        if (address.empty()) return {};
+        std::vector<std::string> all{address};
+        if (address.starts_with("https://") && address.ends_with(".ts.net") && typed.find("://") == std::string::npos)
+            all.push_back("http" + address.substr(5) + ":7490");
+        return all;
+    }
+
+    bool IsHighSaber(std::string const& address) {
+        auto name = Read<std::string>(Http::Get(address + "/api/ping", "", 6), [](Json const& v) { return Text(v, "name"); });
+        return name.value == "HighSaber";
+    }
+
+    Answer<LinkCode> StartLink(std::string const& address) {
+        return Read<LinkCode>(Http::Post(address + "/api/link/start", "", "", 15), [](Json const& v) { return LinkCode{Text(v, "code"), Text(v, "poll")}; });
+    }
+
+    Answer<LinkState> PollLink(std::string const& address, std::string const& poll) {
+        return Read<LinkState>(Http::Get(address + "/api/link/" + Escape(poll)), [](Json const& v) { return LinkState{Flag(v, "linked"), Text(v, "token"), Text(v, "name")}; });
+    }
+
+    Answer<Player> GetMe(Server const& server) {
+        return Read<Player>(Http::Get(server.address + "/api/me", server.token), [](Json const& v) { return Player{Long(v, "id"), Text(v, "name"), Number(v, "pp"), Int(v, "rank")}; });
+    }
+
+    Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count) {
+        auto url = server.address + "/api/leaderboard/" + Escape(hash) + "/" + Escape(mode) + "/" + Escape(difficulty) + "?page=" + std::to_string(page) + "&count=" + std::to_string(count);
+        return Read<Board>(Http::Get(url, server.token), [](Json const& v) {
+            Board b;
+            auto& map = Child(v, "map");
+            auto& rating = Child(Child(map, "ratings"), "none");
+            b.state = Text(map, "state");
+            b.stars = {Number(rating, "stars"), Number(rating, "pass"), Number(rating, "acc"), Number(rating, "tech")};
+            b.total = Int(v, "total"); b.page = Int(v, "page"); b.pageSize = std::max(1, Int(v, "pageSize"));
+            if (auto& scores = Child(v, "scores"); scores.IsArray()) for (auto& s : scores.GetArray()) b.scores.push_back(ReadScore(s));
+            if (auto& mine = Child(v, "mine"); mine.IsObject()) b.mine = ReadScore(mine);
+            return b;
+        });
+    }
+
+    Answer<Score> SendScore(Server const& server, std::string const& bsrp) {
+        return Read<Score>(Http::Post(server.address + "/api/scores", server.token, bsrp, 180), ReadScore);
+    }
+
+    Answer<std::string> GetReplay(Server const& server, int64_t score) {
+        auto response = Http::Get(server.address + "/api/scores/" + std::to_string(score) + "/replay.bsor", server.token, 120);
+        if (response.Ok() && !response.body.empty()) return {std::move(response.body), "", response.status};
+        return Read<std::string>(response.Ok() ? Http::Response{response.status, ""} : response, [](Json const&) { return std::string(); });
+    }
+
+    Answer<Coaching> GetCoaching(Server const& server, int64_t score) {
+        // The first time a language model writes it, which can take minutes on a slow PC
+        return Read<Coaching>(Http::Post(server.address + "/api/scores/" + std::to_string(score) + "/coach", server.token, "", 600), [](Json const& v) {
+            Coaching c;
+            c.advice = Text(v, "advice");
+            if (auto& list = Child(v, "findings"); list.IsArray()) {
+                for (auto& f : list.GetArray()) {
+                    auto& time = Child(f, "time");
+                    c.findings.push_back({Text(f, "title"), Text(f, "detail"), Text(f, "advice"), time.IsNumber() ? std::optional(time.GetDouble()) : std::nullopt});
+                }
+            }
+            return c;
+        });
+    }
+}

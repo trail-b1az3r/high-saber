@@ -1,0 +1,74 @@
+#include "ui/levelinfo.hpp"
+
+#include "GlobalNamespace/StandardLevelDetailView.hpp"
+#include "HMUI/CurvedTextMeshPro.hpp"
+#include "TMPro/TextAlignmentOptions.hpp"
+#include "UnityEngine/Object.hpp"
+#include "UnityEngine/RectTransform.hpp"
+#include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/UI/LayoutElement.hpp"
+#include "app.hpp"
+#include "bsml/shared/BSML-Lite.hpp"
+#include "bsml/shared/BSML/MainThreadScheduler.hpp"
+#include "main.hpp"
+#include "metacore/shared/events.hpp"
+#include "metacore/shared/songs.hpp"
+#include "ui/format.hpp"
+
+/// One line under the play button in song select: the map's stars and your best run
+namespace HighSaber::LevelInfo {
+    static UnityW<HMUI::CurvedTextMeshPro> line;
+    static int asked;
+
+    static bool Build() {
+        if (line) return true;
+        auto view = UnityEngine::Object::FindObjectOfType<GlobalNamespace::StandardLevelDetailView*>(true);
+        if (!view) return false;
+        auto buttons = view->actionButton->transform->parent->GetComponent<UnityEngine::RectTransform*>();
+        line = BSML::Lite::CreateText(buttons->parent, "", TMPro::FontStyles::Normal, 3.2f);
+        line->alignment = TMPro::TextAlignmentOptions::Center;
+        line->raycastTarget = false;
+        // Only follows the buttons, so no layout may move it
+        line->gameObject->AddComponent<UnityEngine::UI::LayoutElement*>()->ignoreLayout = true;
+        auto rect = line->rectTransform;
+        rect->anchorMin = buttons->anchorMin;
+        rect->anchorMax = buttons->anchorMax;
+        rect->pivot = {0.5f, 0.5f};
+        rect->sizeDelta = {80, 5};
+        rect->anchoredPosition = {0, buttons->anchoredPosition.y - 8};
+        return true;
+    }
+
+    static void Refresh(int tries = 0) {
+        int ask = ++asked;
+        if (!Build()) return;
+        if (tries == 0) line->text = "";
+        auto key = MetaCore::Songs::GetSelectedKey(false);
+        auto server = App::CurrentServer();
+        if (!key.IsValid() || MapHash(key).empty() || !server.Linked()) return;
+        // Waits until the player stays on a map
+        BSML::MainThreadScheduler::ScheduleAfterTime(tries == 0 ? 0.3f : 3, [=, hash = MapHash(key), mode = ModeName(key), difficulty = DifficultyName(key.difficulty)] {
+            if (ask != asked) return;
+            App::Async<Answer<Board>>([=] { return GetBoard(server, hash, mode, difficulty, 1, 1); }, [=](Answer<Board>& answer) {
+                if (ask != asked || !line || !answer.value) return;
+                auto const& board = *answer.value;
+                if (board.state == "pending") {
+                    line->text = "<color=#B0A8D6>Rating this map…</color>";
+                    if (tries < 10) Refresh(tries + 1);
+                    return;
+                }
+                auto text = board.state == "ranked" ? Format::StarRating(board.stars.stars) + "   <size=85%>" + Format::Triangle(board.stars) + "</size>" : "<color=#B0A8D6>Not ranked</color>";
+                if (board.mine) text += fmt::format("   <color=#B0A8D6>Best</color> {} {}", Format::Accuracy(board.mine->accuracy), board.mine->pp > 0 ? Format::Pp(board.mine->pp) : "");
+                line->text = text;
+            });
+        });
+    }
+
+    void Install() {
+        using namespace MetaCore::Events;
+        AddCallback(MapSelected, [] { Refresh(); });
+        AddCallback(MapDeselected, [] { asked++; if (line) line->text = ""; });
+        AddCallback(SoftRestart, [] { asked++; line = nullptr; });
+        App::OnChange([] { if (App::PostState().kind == Uploads::State::Sent && line) Refresh(); });
+    }
+}

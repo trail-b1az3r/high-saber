@@ -1,0 +1,380 @@
+// The leaderboard beside song select. Its layout and the way it takes over the game's table follow
+// BeatLeader's beatleader-qmod, src/UI/LeaderboardUI.cpp (MIT, see THIRD_PARTY.md).
+#include "ui/leaderboard.hpp"
+
+#include <unordered_map>
+
+#include "GlobalNamespace/LeaderboardTableCell.hpp"
+#include "GlobalNamespace/LeaderboardTableView.hpp"
+#include "GlobalNamespace/LoadingControl.hpp"
+#include "GlobalNamespace/MainFlowCoordinator.hpp"
+#include "GlobalNamespace/PlatformLeaderboardViewController.hpp"
+#include "HMUI/IconSegmentedControl.hpp"
+#include "HMUI/ImageView.hpp"
+#include "HMUI/Screen.hpp"
+#include "HMUI/TableView.hpp"
+#include "HMUI/ViewController.hpp"
+#include "System/Collections/Generic/List_1.hpp"
+#include "TMPro/TextAlignmentOptions.hpp"
+#include "UnityEngine/Object.hpp"
+#include "UnityEngine/RectTransform.hpp"
+#include "app.hpp"
+#include "assets.hpp"
+#include "bsml/shared/BSML-Lite.hpp"
+#include "bsml/shared/BSML/MainThreadScheduler.hpp"
+#include "bsml/shared/Helpers/utilities.hpp"
+#include "config.hpp"
+#include "main.hpp"
+#include "metacore/shared/events.hpp"
+#include "ui/details.hpp"
+#include "ui/format.hpp"
+
+using namespace GlobalNamespace;
+using namespace UnityEngine;
+
+namespace HighSaber::Leaderboard {
+    static constexpr int PageSize = 10;
+    static Color const Own{0.75f, 0.55f, 1, 0.28f}, Others{0.13f, 0.1f, 0.26f, 0.35f}, Hovered{0.75f, 0.55f, 1, 0.35f}, Clear{1, 1, 1, 0};
+
+    static UnityW<PlatformLeaderboardViewController> board;
+    static UnityW<GameObject> screen;
+    static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status;
+    static UnityW<BSML::ClickableText> toggle;
+    static UnityW<BSML::ClickableImage> up, me, down;
+    /// What other leaderboard mods put here, hidden while HighSaber shows
+    static std::vector<UnityW<GameObject>> hidden;
+    static std::vector<UnityW<Behaviour>> hiddenTexts;
+
+    struct Cell { UnityW<HMUI::ImageView> background; Score score; bool mine; };
+    static std::unordered_map<LeaderboardTableCell*, Cell> cells;
+    static std::vector<Score> rows;
+    static std::optional<Score> mine;
+    static std::optional<Player> player;
+    static int page = 1, asked;
+
+    static bool Others_Installed() {
+        static bool const installed = App::HasMod("bl") || App::HasMod("BeatLeader") || App::HasMod("ScoreSaber");
+        return installed;
+    }
+    static bool IsCustom() { return board && !MapHash(board->_beatmapKey).empty(); }
+    static bool Shown() { return IsCustom() && (getConfig().ShowPanel.GetValue() || !Others_Installed()); }
+
+    static void Clean() {
+        rows.clear();
+        board->_scores->Clear();
+        auto table = board->_leaderboardTableView;
+        table->_scores = board->_scores;
+        table->_tableView->SetDataSource(table.cast<HMUI::TableView::IDataSource>(), true);
+    }
+
+    static void Say(std::string const& text) {
+        board->_loadingControl->Hide();
+        board->_hasScoresData = false;
+        board->_loadingControl->ShowText(text, false);
+    }
+
+    static void Load(int wanted, float wait);
+
+    static void Fill(Board const& data, int tries) {
+        if (data.state == "ranked") header->text = fmt::format("<size=115%><b>{}</b></size>     {}", Format::StarRating(data.stars.stars), Format::Triangle(data.stars));
+        else header->text = data.state == "pending" ? "Rating this map…" : "Not ranked: BeatSaver doesn't have this map";
+        page = data.page;
+        mine = data.mine;
+        rows = data.scores;
+        board->_scores->Clear();
+        // Your own score stays in sight on every page, above or below the others
+        if (mine && !rows.empty() && std::none_of(rows.begin(), rows.end(), [](Score const& s) { return s.id == mine->id; })) {
+            if (mine->rank < rows.front().rank) rows.insert(rows.begin(), *mine);
+            else rows.push_back(*mine);
+        }
+        for (auto const& s : rows) {
+            auto text = fmt::format("{}<pos=40%>{}   {} <size=80%>{}</size>", Format::Plain(s.player, 20), s.pp > 0 ? Format::Pp(s.pp) : "<color=#B0A8D6>no pp</color>", Format::Accuracy(s.accuracy), Format::Marks(s));
+            board->_scores->Add(LeaderboardTableView::ScoreData::New_ctor(s.baseScore, text, s.rank, false));
+        }
+        up->gameObject->active = page > 1;
+        down->gameObject->active = page * data.pageSize < data.total;
+        me->gameObject->active = mine.has_value();
+        if (rows.empty()) Say("Nobody has played this yet. Be the first.");
+        else {
+            board->_loadingControl->Hide();
+            board->_hasScoresData = true;
+        }
+        auto table = board->_leaderboardTableView;
+        table->_rowHeight = rows.size() > PageSize ? 5.5f : 6;
+        table->_specialScorePos = -1;
+        table->_scores = board->_scores;
+        table->_tableView->SetDataSource(table.cast<HMUI::TableView::IDataSource>(), true);
+        if (data.state == "pending" && tries < 10) {
+            int ask = asked;
+            BSML::MainThreadScheduler::ScheduleAfterTime(3, [=] { if (ask == asked && Shown()) Load(page, 0); });
+        }
+    }
+
+    static void Load(int wanted, float wait) {
+        // Tells answers for a map or page left meanwhile apart
+        static int tries;
+        static std::string last;
+        int ask = ++asked;
+        auto key = board->_beatmapKey;
+        auto hash = MapHash(key), mode = ModeName(key), difficulty = DifficultyName(key.difficulty);
+        auto here = hash + mode + difficulty;
+        tries = here == last ? tries + 1 : 0;
+        last = here;
+        auto server = App::CurrentServer();
+        if (!server.Linked()) {
+            header->text = "HighSaber";
+            Say("To see and post scores, go back to the main menu, press HighSaber on the left, and link this headset.");
+            return;
+        }
+        BSML::MainThreadScheduler::ScheduleAfterTime(wait, [=, tries = tries] {
+            if (ask != asked) return;
+            App::Async<Answer<Board>>([=] { return GetBoard(server, hash, mode, difficulty, wanted, PageSize); }, [=](Answer<Board>& answer) {
+                if (ask != asked || !Shown() || !screen) return;
+                if (answer.value) Fill(*answer.value, tries);
+                else {
+                    header->text = "HighSaber";
+                    Say(answer.status == 401 ? "This headset is no longer linked." : answer.error);
+                }
+            });
+        });
+    }
+
+    static void Turn(int to) {
+        Clean();
+        Say("Loading");
+        Load(std::max(1, to), 0);
+    }
+
+    static void ShowPlayer() {
+        if (!name) return;
+        name->text = player ? Format::Plain(player->name, 24) : "";
+        rank->text = player ? fmt::format("<color=#B0A8D6>#</color>{}     {}", player->rank, Format::Pp(player->pp)) : "";
+        auto const& post = App::PostState();
+        using Kind = Uploads::State::Kind;
+        switch (post.kind) {
+            case Kind::Idle: status->text = ""; break;
+            case Kind::Sending: status->text = "<color=#C08BFF>Posting your score…</color>"; break;
+            case Kind::Sent: status->text = post.score->failed ? "Failed run saved for the coach" : post.score->pp > 0 ? fmt::format("<color=#5FD38A>Score posted</color>   {}", Format::Pp(post.score->pp)) : "<color=#5FD38A>Score posted</color>"; break;
+            case Kind::Refused: status->text = "<color=#FF8B7A>Not posted: " + Format::Plain(post.message, 120) + "</color>"; break;
+            case Kind::Waiting: status->text = "<color=#FFB454>" + Format::Plain(post.message, 140) + "</color>"; break;
+        }
+    }
+
+    static void LoadPlayer() {
+        static std::string whose;
+        auto server = App::CurrentServer();
+        if (std::exchange(whose, server.token) != server.token) player.reset();
+        ShowPlayer();
+        if (!server.Linked()) return;
+        App::Async<Answer<Player>>([=] { return GetMe(server); }, [token = server.token](Answer<Player>& answer) {
+            if (token != App::CurrentServer().token) return;
+            if (answer.value) player = answer.value;
+            ShowPlayer();
+        });
+    }
+
+    static TMPro::TextMeshProUGUI* Label(Transform* parent, float size, Vector2 at, Vector2 room) {
+        auto text = BSML::Lite::CreateText(parent, "", TMPro::FontStyles::Normal, size, at, room);
+        text->alignment = TMPro::TextAlignmentOptions::Center;
+        text->richText = true;
+        text->raycastTarget = false;
+        return text;
+    }
+
+    static BSML::ClickableImage* Icon(Sprite* sprite, char const* says, float y, std::function<void()> press) {
+        auto icon = BSML::Lite::CreateClickableImage(screen->transform, sprite, press, {100, y}, {5, 5});
+        icon->set_defaultColor({1, 1, 1, 0.7f});
+        icon->set_highlightColor({0.75f, 0.55f, 1, 1});
+        BSML::Lite::AddHoverHint(icon, says);
+        return icon;
+    }
+
+    static void Build() {
+        if (!toggle && Others_Installed()) {
+            toggle = BSML::Lite::CreateClickableText(board->transform->Find("HeaderPanel"), "", TMPro::FontStyles::Normal, 3, {30, 7}, {30, 5}, [] {
+                getConfig().ShowPanel.SetValue(!getConfig().ShowPanel.GetValue());
+                asked++;
+                Clean();
+                board->Refresh(true, true);
+            });
+            toggle->alignment = TMPro::TextAlignmentOptions::Right;
+            toggle->name = "HighSaberToggle";
+        }
+        if (screen) return;
+        // As wide as the game's curved screen, so things can stand outside of the panel
+        screen = BSML::Lite::CreateCanvas();
+        screen->name = "HighSaberScreen";
+        screen->AddComponent<HMUI::Screen*>()->_rootViewController = board.cast<HMUI::ViewController>();
+        screen->transform->SetParent(board->transform, false);
+        screen->transform->localScale = {1, 1, 1};
+        if (auto container = GameObject::Find("ScreenContainer")) screen->transform->position = container->transform->position;
+        screen->GetComponent<RectTransform*>()->sizeDelta = {480, 160};
+
+        auto logo = BSML::Lite::CreateImage(screen->transform, PNG_SPRITE(logo), {100, 50}, {13, 13});
+        logo->preserveAspect = true;
+        name = Label(screen->transform, 6, {140, 53}, {64, 7});
+        rank = Label(screen->transform, 4, {140, 46}, {64, 5});
+        status = Label(screen->transform, 3, {140, 60}, {76, 4});
+        up = Icon(PNG_SPRITE(up), "Better scores", 11, [] { Turn(page - 1); });
+        me = Icon(board->_aroundPlayerLeaderboardIcon, "Your score", -1, [] { if (mine) Turn((mine->rank - 1) / PageSize + 1); });
+        down = Icon(PNG_SPRITE(down), "More scores", -13, [] { Turn(page + 1); });
+        for (auto icon : {up, me, down}) icon->gameObject->active = false;
+        header = Label(board->transform->Find("HeaderPanel"), 3.6f, {0, 0}, {86, 6});
+        header->name = "HighSaberHeader";
+    }
+
+    /// Hides or brings back what the game and other mods show in this place
+    static void TakeOver(bool ours) {
+        if (screen) screen->active = ours;
+        if (header) header->gameObject->active = ours;
+        if (toggle) {
+            toggle->gameObject->active = IsCustom();
+            toggle->text = ours ? "Hide HighSaber" : "Show HighSaber";
+        }
+        if (board->_scopeSegmentedControl) board->_scopeSegmentedControl->gameObject->active = !ours;
+        if (!ours) {
+            for (auto object : hidden) if (object) object->active = true;
+            for (auto text : hiddenTexts) if (text) text->enabled = true;
+            hidden.clear();
+            hiddenTexts.clear();
+            return;
+        }
+        auto hide = [](GameObject* object) {
+            if (!object->activeSelf) return;
+            object->active = false;
+            hidden.emplace_back(object);
+        };
+        for (int i = 0; i < board->transform->childCount; i++) {
+            auto child = board->transform->GetChild(i);
+            auto called = static_cast<std::string>(child->name);
+            if (child != screen->transform && !child->GetComponent<HMUI::ModalView*>() && (called.starts_with("BSML") || called.starts_with("ScoreSaber") || called.starts_with("BeatLeader") || called == "SettingsButton")) hide(child->gameObject);
+        }
+        for (auto text : board->transform->Find("HeaderPanel")->GetComponentsInChildren<TMPro::TextMeshProUGUI*>()) {
+            if (text == header.ptr() || static_cast<TMPro::TextMeshProUGUI*>(text) == static_cast<TMPro::TextMeshProUGUI*>(toggle.ptr()) || !text->enabled) continue;
+            text->enabled = false;
+            hiddenTexts.emplace_back(text);
+        }
+    }
+
+    MAKE_HOOK_MATCH(Refresh, &PlatformLeaderboardViewController::Refresh, void, PlatformLeaderboardViewController* self, bool showLoading, bool clear) {
+        board = self;
+        asked++;
+        bool ours = Shown();
+        if (!ours) Refresh(self, showLoading, clear);
+        bool fresh = !screen;
+        if (ours || IsCustom()) Build();
+        if (fresh && screen) LoadPlayer();
+        TakeOver(ours);
+        if (!ours) return;
+        Clean();
+        header->text = "";
+        for (auto icon : {up, me, down}) icon->gameObject->active = false;
+        Say("Loading");
+        // Waits until the player stays on a map
+        Load(1, 0.25f);
+    }
+
+    MAKE_HOOK_MATCH(DidActivate, &PlatformLeaderboardViewController::DidActivate, void, PlatformLeaderboardViewController* self, bool first, bool added, bool enabling) {
+        DidActivate(self, first, added, enabling);
+        board = self;
+        if (Shown() && screen) {
+            TakeOver(true);
+            LoadPlayer();
+        }
+    }
+
+    MAKE_HOOK_MATCH(DidDeactivate, &PlatformLeaderboardViewController::DidDeactivate, void, PlatformLeaderboardViewController* self, bool removed, bool disabling) {
+        DidDeactivate(self, removed, disabling);
+        asked++;
+        Details::Hide();
+        if (screen) screen->active = false;
+    }
+
+    static LeaderboardTableCell* MakeCell(LeaderboardTableView* table) {
+        // A kind of its own, so the cells of the game and of other mods stay as they are
+        auto cell = Object::Instantiate<LeaderboardTableCell*>(table->_cellPrefab);
+        cell->reuseIdentifier = "HighSaberCell";
+        auto shift = [](TMPro::TextMeshProUGUI* text, float x, float wider, float size) {
+            auto rect = text->rectTransform;
+            rect->anchoredPosition = {rect->anchoredPosition.x + x, rect->anchoredPosition.y};
+            rect->sizeDelta = {rect->sizeDelta.x + wider, rect->sizeDelta.y};
+            text->enableAutoSizing = false;
+            text->fontSize = size;
+        };
+        shift(cell->_rankText, 0.7f, 0, 4);
+        shift(cell->_playerNameText, -0.5f, 24, 3);
+        shift(cell->_scoreText, 4, 0, 2);
+        cell->_playerNameText->richText = true;
+        cell->_playerNameText->enableWordWrapping = false;
+
+        auto pixel = BSML::Utilities::ImageResources::GetWhitePixel();
+        auto background = BSML::Lite::CreateImage(cell->transform, pixel, {0, 0}, {80, 5.4f});
+        background->raycastTarget = false;
+        background->transform->SetAsFirstSibling();
+        auto press = BSML::Lite::CreateClickableImage(cell->transform, pixel, [cell] {
+            if (auto found = cells.find(cell); found != cells.end() && found->second.score.id && board) Details::Show(board->transform, found->second.score, found->second.mine);
+        }, {0, 0}, {80, 5.4f});
+        press->set_defaultColor(Clear);
+        press->set_highlightColor(Hovered);
+        cells[cell] = {background, {}, false};
+        return cell;
+    }
+
+    MAKE_HOOK_MATCH(CellForIdx, &LeaderboardTableView::CellForIdx, UnityW<HMUI::TableCell>, LeaderboardTableView* self, HMUI::TableView* table, int row) {
+        if (!Shown() || self != board->_leaderboardTableView.ptr() || row >= static_cast<int>(rows.size())) return CellForIdx(self, table, row);
+        auto reused = table->DequeueReusableCellForIdentifier("HighSaberCell").try_cast<LeaderboardTableCell>();
+        auto cell = reused && *reused && cells.contains(reused->ptr()) ? reused->ptr() : MakeCell(self);
+        auto data = self->_scores->get_Item(row);
+        cell->rank = data->rank;
+        cell->playerName = data->playerName;
+        cell->score = data->score;
+        cell->showFullCombo = false;
+        cell->showSeparator = false;
+        cell->specialScore = false;
+        cell->_rankText->fontSize = data->rank >= 1000 ? 2 : data->rank >= 100 ? 3 : 4;
+        auto& own = cells[cell];
+        own.score = rows[row];
+        own.mine = mine && mine->id == own.score.id;
+        own.background->color = own.mine ? Own : Others;
+        return UnityW<HMUI::TableCell>(cell);
+    }
+
+    static void Hook() {
+        static bool done;
+        if (std::exchange(done, true)) return;
+        INSTALL_HOOK(logger, Refresh);
+        INSTALL_HOOK(logger, DidActivate);
+        INSTALL_HOOK(logger, DidDeactivate);
+        INSTALL_HOOK(logger, CellForIdx);
+    }
+
+    // The last hook runs first, and HighSaber has to decide before other leaderboard mods do.
+    // They hook while the game loads, so this waits for the main menu.
+    MAKE_HOOK_MATCH(MenuOpened, &MainFlowCoordinator::DidActivate, void, MainFlowCoordinator* self, bool first, bool added, bool enabling) {
+        Hook();
+        MenuOpened(self, first, added, enabling);
+    }
+
+    void Install() {
+        INSTALL_HOOK(logger, MenuOpened);
+        MetaCore::Events::AddCallback(MetaCore::Events::SoftRestart, [] {
+            asked++;
+            board = nullptr;
+            screen = nullptr;
+            header = name = rank = status = nullptr;
+            toggle = nullptr;
+            up = me = down = nullptr;
+            hidden.clear();
+            hiddenTexts.clear();
+            cells.clear();
+            Details::Reset();
+        });
+        App::OnChange([] {
+            if (!screen || !screen->activeInHierarchy) return;
+            if (App::PostState().kind == Uploads::State::Sent) {
+                LoadPlayer();
+                Load(1, 0);
+            } else ShowPlayer();
+        });
+    }
+}
