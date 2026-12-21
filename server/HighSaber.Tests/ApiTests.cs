@@ -92,8 +92,8 @@ public class ApiTests
         }
         Assert.Equal(("ranked", 0, 5), ((string?)board["map"]!["state"], (int)board["total"]!, (int)board["pageSize"]!));
         Assert.True((double)board["map"]!["stars"]! > 0);
-        // Looking is not playing
-        Assert.Equal(0, (int)(await App.Json(await ann.GetAsync("/api/maps")))["total"]!);
+        // Rated maps are listed before anyone has played them
+        Assert.Equal(1, (int)(await App.Json(await ann.GetAsync("/api/maps")))["total"]!);
         Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync("/api/leaderboard/nothash/Standard/Expert")).StatusCode);
     }
 

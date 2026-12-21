@@ -18,7 +18,7 @@ using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 
 const long MaxUpload = 64 * 1024 * 1024;
-const int PageSize = 20;
+const int PageSize = 20, MapsPerPage = 24;
 const string SessionCookie = "highsaber_session", StateCookie = "highsaber_signin";
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
@@ -57,6 +57,10 @@ services.AddSingleton<IMapSource>(s => new BeatSaverSource(s.GetRequiredService<
 services.AddSingleton<MapRater>();
 services.AddSingleton<RankingService>();
 services.AddHostedService(s => s.GetRequiredService<RankingService>());
+services.AddSingleton(builder.Configuration.GetSection("Batches").Get<BatchOptions>() ?? new());
+services.AddSingleton<IBatchSource, BeatLeaderBatches>();
+services.AddSingleton<BatchService>();
+services.AddHostedService(s => s.GetRequiredService<BatchService>());
 services.AddSingleton<ScoreService>();
 services.AddSingleton<CoachService>();
 services.AddSingleton<LinkService>();
@@ -222,10 +226,10 @@ api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode,
     if (map == null) return Problem(404, "Nobody has played this yet.");
     var all = store.Leaderboard(map.Id);
     int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
-    return Results.Ok(new { map = View(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine = all.FirstOrDefault(s => s.PlayerId == player) });
+    return Results.Ok(new { map = View(map), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine = all.FirstOrDefault(s => s.PlayerId == player) });
 });
 api.MapGet("/players", (Store store) => store.Players());
-api.MapGet("/players/{id:long}", (long id, Store store) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(player) : Problem(404, "There is no such player."));
+api.MapGet("/players/{id:long}", (long id, Store store) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player)) : Problem(404, "There is no such player."));
 api.MapGet("/players/{id:long}/scores", (long id, string? sort, int? page, Store store) =>
 {
     int skip = (Page(page) - 1) * PageSize;
@@ -233,11 +237,12 @@ api.MapGet("/players/{id:long}/scores", (long id, string? sort, int? page, Store
     var rows = sort == "recent" ? store.RecentPlays(id, PageSize + 1, skip) : store.TopPlays(id, PageSize + 1, skip);
     return new { scores = rows.Take(PageSize), more = rows.Count > PageSize, page = Page(page), pageSize = PageSize };
 });
-api.MapGet("/maps", (string? search, string? sort, int? page, Store store) =>
+api.MapGet("/maps", (string? search, string? sort, string? difficulty, double? from, double? to, bool? played, int? page, Store store) =>
 {
-    var (rows, total) = store.Maps(search ?? "", sort ?? "", Page(page), PageSize);
-    return new { maps = rows.Select(r => new { map = View(r.Map), players = r.Players }), total, page = Page(page), pageSize = PageSize };
+    var (rows, total) = store.Maps(new(search ?? "", sort ?? "", difficulty ?? "", from, to, played == true), Page(page), MapsPerPage);
+    return new { maps = rows.Select(r => new { map = View(r.Map), players = r.Players }), total, page = Page(page), pageSize = MapsPerPage };
 });
+api.MapGet("/home", (Store store, BatchService batches) => new { counts = store.Counts(), plays = store.LatestPlays(8), batches = batches.State });
 api.MapGet("/maps/{hash}/audio", async (string hash, IMapSource source, CancellationToken cancel) =>
 {
     string? folder;

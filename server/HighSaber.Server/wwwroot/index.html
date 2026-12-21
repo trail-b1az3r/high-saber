@@ -3,20 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#100a18">
 <title>HighSaber</title>
-<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="icon" href="icon.png" type="image/png">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#/"><img src="logo.svg" alt="" width="30" height="30">HighSaber</a>
-  <nav aria-label="Main">
-    <a href="#/" data-page="maps">Maps</a>
-    <a href="#/players" data-page="players">Players</a>
-    <a href="#/link" data-page="link">Link headset</a>
-    <a id="me" href="#/signin" data-page="account">Sign in</a>
-  </nav>
+  <div class="inside">
+    <a class="brand" href="#/" aria-label="HighSaber, home"><img src="logo.webp" alt="" width="42" height="42"><span>HighSaber</span></a>
+    <nav aria-label="Main">
+      <a href="#/players" data-page="players">Ranking</a>
+      <a href="#/maps" data-page="maps">Maps</a>
+      <a href="#/link" data-page="link">Link headset</a>
+    </nav>
+    <form id="find" role="search"><input type="search" name="search" placeholder="Search maps" aria-label="Search maps by song, artist or mapper"></form>
+    <a id="me" class="button" href="#/signin" data-page="account">Sign in</a>
+  </div>
 </header>
 <main id="page" tabindex="-1"></main>
 <noscript>HighSaber needs JavaScript.</noscript>

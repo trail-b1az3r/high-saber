@@ -47,7 +47,7 @@ export const starsTag = (stars, state) => h('span.tag' + (state === 'ranked' ? '
 // Warmer to cooler, like BeatLeader's accuracy colours
 export const accuracyColor = a => a >= .98 ? '#d9a6ff' : a >= .95 ? '#ff8296' : a >= .9 ? '#ffb454' : a >= .85 ? '#7ddf9c' : '#8fc7ff';
 export const accuracyTag = a => h('span.tag', { style: { color: accuracyColor(a) } }, percent(a));
-export const cover = url => /^https:\/\/([\w-]+\.)*beatsaver\.com\//.test(url ?? '') ? h('img.cover', { src: url, alt: '', loading: 'lazy' }) : h('img.cover', { src: 'logo.svg', alt: '' });
+export const cover = url => /^https:\/\/([\w-]+\.)*beatsaver\.com\//.test(url ?? '') ? h('img.cover', { src: url, alt: '', loading: 'lazy' }) : h('img.cover.none', { src: 'logo.webp', alt: '' });
 export const glow = url => /^https:\/\/([\w-]+\.)*beatsaver\.com\/[\w./-]+$/.test(url ?? '') ? h('div.glow', { style: { backgroundImage: `url("${url}")` } }) : null;
 export const mapLink = m => `#/map/${encodeURIComponent(m.hash)}/${encodeURIComponent(m.mode)}/${m.difficulty}`;
 export const mistakes = s => s.fullCombo ? h('span', {}, 'FC') : h('span.wrong', { title: `${s.misses} missed, ${s.badCuts} bad cuts, ${s.bombs} bombs` }, s.misses + s.badCuts + s.bombs + '✕');
@@ -56,6 +56,10 @@ export const pages = (page, size, total, go) => total <= size ? null : h('div.pa
   h('button', { disabled: page <= 1, onclick: () => go(page - 1) }, 'Previous'), h('span.dim', {}, `Page ${page} of ${Math.ceil(total / size)}`),
   h('button', { disabled: page * size >= total, onclick: () => go(page + 1) }, 'Next'));
 
+// No pictures of players here, so their first letter on one of the logo's colours
+const shades = ['#ff1fff', '#b93aff', '#ff2d7e', '#8cffff', '#ff8ad8', '#8f7bff'];
+export const avatar = (id, name) => h('span.avatar', { 'aria-hidden': 'true', vars: { '--shade': shades[id % shades.length] } }, [...name][0]?.toUpperCase() ?? '?');
+
 /** BeatLeader's skill triangle: how much of the map is tech, accuracy and passing. */
 export function triangle(rating) {
   const top = 15, center = [95, 92], corners = [['Tech', rating.tech, -90, 'var(--tech)'], ['Acc', rating.acc, 150, 'var(--acc)'], ['Pass', rating.pass, 30, 'var(--pass)']];
@@ -63,7 +67,7 @@ export function triangle(rating) {
   const points = list => list.map(p => p.map(v => v.toFixed(1)).join()).join(' ');
   return h('svg.triangle', { viewBox: '0 0 190 160', role: 'img', 'aria-label': corners.map(([n, v]) => `${n} ${v.toFixed(2)}`).join(', ') },
     [1, .5].map(s => h('polygon', { points: points(corners.map(c => at(c[2], 66 * s))), fill: s === 1 ? '#0003' : 'none', stroke: '#fff3' })),
-    h('polygon', { points: points(corners.map(c => at(c[2], 66 * Math.min(1, Math.max(.04, c[1] / top))))), fill: '#c08bff88', stroke: '#fff', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }),
+    h('polygon', { points: points(corners.map(c => at(c[2], 66 * Math.min(1, Math.max(.04, c[1] / top))))), fill: '#ff1fff77', stroke: '#fff', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }),
     corners.map(([name, value, angle, color], i) => {
       const [x, y] = at(angle, 66);
       return h('text', { x: i === 0 ? x : i === 1 ? 2 : 188, y: i === 0 ? y - 9 : y + 22, 'text-anchor': ['middle', 'start', 'end'][i], style: { fill: color } }, `${name} ${value.toFixed(2)}`);

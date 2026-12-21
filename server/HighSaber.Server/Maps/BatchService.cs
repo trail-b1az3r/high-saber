@@ -1,0 +1,130 @@
+using System.Text.Json.Nodes;
+using HighSaber.Server.Data;
+using HighSaber.Server.Scores;
+
+namespace HighSaber.Server.Maps;
+
+public sealed class BatchOptions
+{
+    /// <summary>BeatLeader's weekly ranked batches to rate ahead of time, such as "1-48" or "12". Empty: none.</summary>
+    public string Range { get; set; } = "";
+    public double PauseSeconds { get; set; } = 60;
+}
+
+public sealed record BatchMap(int Batch, SongInfo Song, string Mode, string Difficulty);
+
+/// <summary>State: "running", "done" or "waiting" (BeatLeader or BeatSaver is out of reach). Batch is the one being rated.</summary>
+public sealed record BatchState(string State, int Batch, int First, int Last, int Done, int Total);
+
+public interface IBatchSource
+{
+    /// <summary>Everything BeatLeader ranked in these batches, oldest first.</summary>
+    Task<List<BatchMap>> GetAsync(int first, int last, CancellationToken cancel);
+}
+
+public sealed class BeatLeaderBatches(IHttpClientFactory clients) : IBatchSource
+{
+    const long Week = 7 * 24 * 60 * 60, Known = 1762509600;
+    const int KnownBatch = 169, Size = 100, MostPages = 200;
+
+    /// <summary>As beatleader.com counts them: a new one each Friday at 10:00 UTC. The maps it started with belong to none.</summary>
+    public static int? BatchOf(long rankedTime) => rankedTime <= 0 ? null : KnownBatch + (int)Math.Floor((rankedTime - Known) / (double)Week);
+
+    public async Task<List<BatchMap>> GetAsync(int first, int last, CancellationToken cancel)
+    {
+        using var http = clients.CreateClient("accounts");
+        var found = new List<BatchMap>();
+        for (int page = 1; page <= MostPages; page++)
+        {
+            var maps = JsonNode.Parse(await http.GetStringAsync($"https://api.beatleader.com/leaderboards?type=ranked&sortBy=timestamp&order=asc&page={page}&count={Size}", cancel))?["data"].Items().ToList() ?? [];
+            found.AddRange(Read(maps).Where(m => m.Batch >= first && m.Batch <= last));
+            if (maps.Count < Size || BatchOf((long)(maps[^1]["difficulty"]?["rankedTime"]).Num()) > last) break;
+        }
+        return found;
+    }
+
+    internal static IEnumerable<BatchMap> Read(IEnumerable<JsonNode> maps)
+    {
+        foreach (var map in maps)
+        {
+            var set = map["difficulty"];
+            if (BatchOf((long)(set?["rankedTime"]).Num()) is not { } batch) continue;
+            var song = Accounts.BeatLeaderApi.Song(map["song"]);
+            string mode = (set?["modeName"]).Text() ?? "", name = (set?["difficultyName"]).Text() ?? "";
+            if (BeatSaverSource.IsHash(song.Hash) && ScoreService.IsName(mode, 60) && MapRater.IsDifficulty(name)) yield return new(batch, song, mode, name);
+        }
+    }
+}
+
+/// <summary>Rates BeatLeader's ranked batches with HighSaber's own stars, one batch after the other with a pause between them.</summary>
+public sealed class BatchService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchOptions options, ILogger<BatchService> log) : BackgroundService
+{
+    static readonly TimeSpan Again = TimeSpan.FromMinutes(5);
+    public BatchState? State { get; private set; }
+
+    public static (int First, int Last)? Parse(string range)
+    {
+        var parts = range.Split('-', StringSplitOptions.TrimEntries);
+        return parts.Length is 1 or 2 && int.TryParse(parts[0], out int first) && int.TryParse(parts[^1], out int last) && first >= 1 && last >= first ? (first, last) : null;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stopping)
+    {
+        if (options.Range.Trim().Length == 0) return;
+        if (Parse(options.Range) is not var (first, last))
+        {
+            log.LogError("Batches:Range must look like 1-48, not {Range}", options.Range);
+            return;
+        }
+        State = new("running", first, first, last, 0, 0);
+        while (!stopping.IsCancellationRequested)
+        {
+            try
+            {
+                if (await RunAsync(first, last, stopping)) return;
+            }
+            catch (Exception e) when (!stopping.IsCancellationRequested) { log.LogWarning("The batches will go on in {Minutes} minutes: {Reason}", Again.TotalMinutes, e.Message); }
+            State = State with { State = "waiting" };
+            await Task.Delay(Again, stopping);
+        }
+    }
+
+    /// <summary>False when some maps have to be tried again.</summary>
+    async Task<bool> RunAsync(int first, int last, CancellationToken cancel)
+    {
+        var all = await source.GetAsync(first, last, cancel);
+        int done = 0, pending = 0;
+        State = new("running", first, first, last, 0, all.Count);
+        foreach (var batch in all.GroupBy(m => m.Batch).OrderBy(g => g.Key))
+        {
+            State = State with { State = "running", Batch = batch.Key };
+            int rated = 0, unranked = 0;
+            // The difficulties of a map together, so that it is downloaded once
+            foreach (var map in batch.GroupBy(m => m.Song.Hash))
+            {
+                bool had = maps.HasFolder(map.Key);
+                foreach (var one in map)
+                {
+                    var difficulty = store.AddDifficulty(one.Song.Hash, one.Mode, one.Difficulty, one.Song);
+                    // What a restart or a player's own scores already took care of
+                    if (difficulty.State == "pending")
+                    {
+                        difficulty = await ranking.EnsureRatedAsync(difficulty, cancel);
+                        rated += difficulty.State == "ranked" ? 1 : 0;
+                        unranked += difficulty.State == "unranked" ? 1 : 0;
+                        pending += difficulty.State == "pending" ? 1 : 0;
+                    }
+                    State = State with { Done = difficulty.State == "pending" ? done : ++done };
+                }
+                if (!had) maps.Forget(map.Key);
+            }
+            if (rated + unranked == 0) continue;
+            log.LogInformation("Batch {Batch} of {Last}: {Rated} rated, {Unranked} can't be rated, {Done} of {Total} done", batch.Key, last, rated, unranked, done, all.Count);
+            if (batch.Key < last) await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, options.PauseSeconds)), cancel);
+        }
+        if (pending > 0) return false;
+        State = State with { State = "done", Batch = last };
+        log.LogInformation("Batches {First} to {Last} are done", first, last);
+        return true;
+    }
+}

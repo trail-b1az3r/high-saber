@@ -52,14 +52,18 @@ public sealed class BeatLeaderApi(IHttpClientFactory clients) : IPlayerSource
         return text == null ? [] : Read(JsonNode.Parse(text)!);
     }
 
+    static string Text(JsonNode? of, string name) => of?[name].Text() ?? "";
+
+    internal static SongInfo Song(JsonNode? song) => new(Text(song, "hash").ToLowerInvariant(), Text(song, "id"), $"{Text(song, "name")} {Text(song, "subName")}".Trim(),
+        Text(song, "author"), Text(song, "mapper"), Text(song, "coverImage"), (song?["bpm"]).Num(), (song?["duration"]).Num());
+
     internal static List<BeatLeaderPlay> Read(JsonNode page) => [.. page["data"].Items().Select(s =>
     {
         var song = s["leaderboard"]?["song"];
         var map = s["leaderboard"]?["difficulty"];
         int Int(string name) => (int)s[name].Num();
-        string Text(JsonNode? of, string name) => of?[name].Text() ?? "";
         return new BeatLeaderPlay(((long)s["id"].Num()).ToString(CultureInfo.InvariantCulture),
-            new(Text(song, "hash").ToLowerInvariant(), Text(song, "id"), $"{Text(song, "name")} {Text(song, "subName")}".Trim(), Text(song, "author"), Text(song, "mapper"), Text(song, "coverImage"), (song?["bpm"]).Num(), (song?["duration"]).Num()),
+            Song(song),
             Text(map, "modeName"), Text(map, "difficultyName"), (long)s["timepost"].Num(), Int("baseScore"), (int)(map?["maxScore"]).Num(), Text(s, "modifiers"),
             Int("missedNotes"), Int("badCuts"), Int("bombCuts"), Int("wallsHit"), Int("pauses"), Int("maxCombo"), s["fullCombo"]?.GetValue<bool>() == true, Text(s, "replay"));
     })];

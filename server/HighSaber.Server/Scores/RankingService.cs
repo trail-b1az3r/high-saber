@@ -84,8 +84,10 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
         {
             foreach (var difficulty in store.Unfinished())
             {
+                bool had = source.HasFolder(difficulty.Hash);
                 try { await EnsureRatedAsync(difficulty, stopping, force: true); }
                 catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning(e, "{Hash} could not be updated", difficulty.Hash); }
+                if (!had) source.Forget(difficulty.Hash);
             }
             files.DeleteLeftovers();
         }

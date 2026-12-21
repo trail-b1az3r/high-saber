@@ -68,5 +68,7 @@ Page layout, SQL schema, coach wording. Default model `qwen3:4b` through Ollama;
 - **Tailscale**: the mod accepts tailnet names and addresses. The coach's model may run on another PC. Rating and scoring stay on the server, so a PC that is off never holds up a score.
 - **Sign-in** with Steam (OpenID) or BeatLeader (OAuth). It is only offered on localhost, the server's own addresses and `PublicUrl`. A BeatLeader profile brings its best plays over; a Steam account does so if BeatLeader knows it.
   For these plays the score, misses and accuracy are BeatLeader's and stars and pp are HighSaber's. A better run of your own replaces them. Signed-in players link their own headsets.
+- **Website**: top bar with search, table-like ranking, map cards with filters beside them, player banner with statistics. Colours come from the user's logo; its white background became transparent, the drawing is unchanged.
+- **Batches**: BeatLeader's site works its batch number out from the date a map was ranked; `BeatLeaderBatches.BatchOf` does the same.
 - **Logs**: one file a day in the data folder.
 - Measured PPv1: stars differ from BeatLeader's by 0.09 (median) and 0.50 (worst); pp is 1.5% to 8% higher on six real replays.

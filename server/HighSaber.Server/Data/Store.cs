@@ -7,7 +7,12 @@ using Microsoft.Data.Sqlite;
 
 namespace HighSaber.Server.Data;
 
-public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays);
+/// <summary>Ranked: maps that earned pp. Accuracy: average over those.</summary>
+public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays, int Ranked = 0, double Accuracy = 0, double TopPp = 0);
+
+public sealed record MapFilter(string Search = "", string Sort = "", string Difficulty = "", double? From = null, double? To = null, bool Played = false);
+
+public sealed record OtherDifficulty(string Mode, string Difficulty, double Stars, string State);
 
 /// <summary>State: "ranked", "unranked" (not on BeatSaver, or too few notes) or "pending" (BeatSaver couldn't be reached yet).</summary>
 public sealed record Difficulty(long Id, string Hash, string Mode, string Name, string State, int MaxScore, int Notes, double Njs,
@@ -197,11 +202,11 @@ public sealed class Store
 
     public List<Player> Players()
     {
-        var pps = List($"WITH {Best} SELECT player, pp FROM best WHERE place = 1", r => (Id: r.GetInt64(0), Pp: r.GetDouble(1))).ToLookup(r => r.Id, r => r.Pp);
+        var pps = List($"WITH {Best} SELECT player, pp, accuracy FROM best WHERE place = 1", r => (Id: r.GetInt64(0), Pp: r.GetDouble(1), Accuracy: r.GetDouble(2))).ToLookup(r => r.Id);
         var plays = List("SELECT player, COUNT(*) FROM scores WHERE rejected = 0 GROUP BY player", r => (r.GetInt64(0), r.GetInt32(1))).ToDictionary(r => r.Item1, r => r.Item2);
         return List("SELECT id, name FROM players", r => (Id: r.GetInt64(0), Name: r.GetString(1)))
-            .Select(p => (p.Id, p.Name, Pp: PpV1.PlayerTotal(pps[p.Id]))).OrderByDescending(p => p.Pp).ThenBy(p => p.Id)
-            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id))).ToList();
+            .Select(p => (p.Id, p.Name, Pp: PpV1.PlayerTotal(pps[p.Id].Select(s => s.Pp)), Ranked: pps[p.Id].Where(s => s.Pp > 0).ToList())).OrderByDescending(p => p.Pp).ThenBy(p => p.Id)
+            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max())).ToList();
     }
 
     // ---- maps ----
@@ -246,18 +251,54 @@ public sealed class Store
     public List<Difficulty> Unfinished() =>
         List($"SELECT {DifficultyColumns} FROM difficulties d WHERE state = 'pending' OR version <> $version", ReadDifficulty, ("$version", PpV1.Version));
 
-    public (List<(Difficulty Map, int Players)> Rows, long Total) Maps(string search, string sort, int page, int size)
+    /// <summary>Rated maps, and those somebody has played.</summary>
+    public (List<(Difficulty Map, int Players)> Rows, long Total) Maps(MapFilter filter, int page, int size)
     {
-        string order = sort switch { "stars" => "d.stars DESC", "easiest" => "d.stars", "played" => "players DESC", _ => "latest DESC" };
-        string where = "(d.songName LIKE $search ESCAPE '\\' OR d.song LIKE $search ESCAPE '\\')" + (sort == "easiest" ? " AND d.state = 'ranked'" : "");
-        var pattern = ("$search", (object?)("%" + search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%"));
-        var rows = List($"""
-            SELECT {DifficultyColumns}, COUNT(DISTINCT s.player) AS players, MAX(s.setAt) AS latest
-            FROM difficulties d JOIN scores s ON s.difficulty = d.id AND s.rejected = 0
-            WHERE {where} GROUP BY d.id ORDER BY {order}, d.id DESC LIMIT $size OFFSET $skip
-            """, r => (ReadDifficulty(r), r.GetInt32(12)), pattern, ("$size", size), ("$skip", (long)(page - 1) * size));
-        long total = Number($"SELECT COUNT(DISTINCT d.id) FROM difficulties d JOIN scores s ON s.difficulty = d.id AND s.rejected = 0 WHERE {where}", pattern) ?? 0;
+        string order = filter.Sort switch { "stars" => "d.stars DESC", "easiest" => "d.stars", "played" => "players DESC", "new" => "d.checked DESC", _ => "latest DESC" };
+        // SQLite puts maps without plays last when sorting downwards
+        string where = "(d.songName LIKE $search ESCAPE '\\' OR d.song LIKE $search ESCAPE '\\') AND (d.state = 'ranked' OR s.id IS NOT NULL)"
+            + (filter.Sort == "easiest" || filter.From != null || filter.To != null ? " AND d.state = 'ranked'" : "")
+            + (filter.From != null ? " AND d.stars >= $from" : "") + (filter.To != null ? " AND d.stars <= $to" : "")
+            + (filter.Difficulty.Length > 0 ? " AND d.name = $difficulty" : "") + (filter.Played ? " AND s.id IS NOT NULL" : "");
+        var values = new List<(string, object?)> { ("$search", "%" + filter.Search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%") };
+        if (filter.From != null) values.Add(("$from", filter.From));
+        if (filter.To != null) values.Add(("$to", filter.To));
+        if (filter.Difficulty.Length > 0) values.Add(("$difficulty", filter.Difficulty));
+        const string From = "FROM difficulties d LEFT JOIN scores s ON s.difficulty = d.id AND s.rejected = 0";
+        long total = Number($"SELECT COUNT(DISTINCT d.id) {From} WHERE {where}", [.. values]) ?? 0;
+        var rows = List($"SELECT {DifficultyColumns}, COUNT(DISTINCT s.player) AS players, MAX(s.setAt) AS latest {From} WHERE {where} GROUP BY d.id ORDER BY {order}, d.id DESC LIMIT $size OFFSET $skip",
+            r => (ReadDifficulty(r), r.GetInt32(12)), [.. values, ("$size", size), ("$skip", (long)(page - 1) * size)]);
         return (rows, total);
+    }
+
+    /// <summary>The map's rated or played difficulties, itself included, from easy to hard.</summary>
+    public List<OtherDifficulty> OtherDifficulties(Difficulty map) =>
+        List("""
+            SELECT d.mode, d.name, d.stars, d.state FROM difficulties d WHERE d.hash = $hash AND (d.state = 'ranked' OR d.id = $id OR EXISTS (SELECT 1 FROM scores s WHERE s.difficulty = d.id AND s.rejected = 0))
+            ORDER BY d.mode <> 'Standard', d.mode, CASE d.name WHEN 'Easy' THEN 1 WHEN 'Normal' THEN 2 WHEN 'Hard' THEN 3 WHEN 'Expert' THEN 4 ELSE 5 END
+            """, r => new OtherDifficulty(r.GetString(0), r.GetString(1), r.GetDouble(2), r.GetString(3)), ("$hash", map.Hash), ("$id", map.Id));
+
+    public object Counts() => new
+    {
+        maps = Number("SELECT COUNT(DISTINCT hash) FROM difficulties WHERE state = 'ranked'") ?? 0,
+        difficulties = Number("SELECT COUNT(*) FROM difficulties WHERE state = 'ranked'") ?? 0,
+        players = Number("SELECT COUNT(*) FROM players") ?? 0,
+        plays = Number("SELECT COUNT(*) FROM scores WHERE rejected = 0") ?? 0,
+    };
+
+    /// <summary>The player with what their page shows about all their ranked plays.</summary>
+    public object Profile(Player p)
+    {
+        var best = List($"WITH {Best} SELECT accuracy, pp, fullCombo, passPp, accPp, techPp FROM best WHERE place = 1 AND player = $id AND pp > 0",
+            r => (Accuracy: r.GetDouble(0), Pp: r.GetDouble(1), Clean: r.GetBoolean(2), Pass: r.GetDouble(3), Acc: r.GetDouble(4), Tech: r.GetDouble(5)), ("$id", p.Id));
+        int Between(double from, double below) => best.Count(b => b.Accuracy >= from && b.Accuracy < below);
+        double Share(Func<(double Accuracy, double Pp, bool Clean, double Pass, double Acc, double Tech), double> part) => best.Sum(b => b.Pass + b.Acc + b.Tech) is > 0 and var all ? best.Sum(part) / all : 0;
+        return new
+        {
+            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, fullCombos = best.Count(b => b.Clean),
+            shares = new { pass = Share(b => b.Pass), acc = Share(b => b.Acc), tech = Share(b => b.Tech) },
+            grades = new[] { new { name = "SS+", count = Between(.95, 2) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },
+        };
     }
 
     // ---- scores ----
@@ -333,6 +374,10 @@ public sealed class Store
     public List<ScoreRow> RecentPlays(long player, int count, int skip = 0) =>
         List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.rejected = 0 ORDER BY s.setAt DESC, s.id DESC LIMIT $count OFFSET $skip",
             r => ReadScore(r, 0), ("$id", player), ("$count", count), ("$skip", skip));
+
+    /// <summary>Everybody's latest finished runs.</summary>
+    public List<ScoreRow> LatestPlays(int count) =>
+        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.rejected = 0 AND s.failed = 0 ORDER BY s.setAt DESC, s.id DESC LIMIT $count", r => ReadScore(r, 0), ("$count", count));
 
     public string? Coaching(long score) => List("SELECT report FROM coaching WHERE score = $id", r => r.GetString(0), ("$id", score)).FirstOrDefault();
 
