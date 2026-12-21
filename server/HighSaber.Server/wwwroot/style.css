@@ -110,20 +110,16 @@ label { display: grid; gap: 5px; font-weight: 550; }
 .code { font-size: 26px; letter-spacing: .22em; text-transform: uppercase; font-weight: 650; }
 ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
 
-/* Replay viewer */
-.viewer { position: relative; height: calc(100vh - var(--top)); height: calc(100dvh - var(--top)); min-height: 340px; background: #05040b; overflow: hidden; }
-.viewer canvas { display: block; width: 100%; height: 100%; }
-.viewer .hud { position: absolute; top: 14px; left: 18px; right: 18px; display: flex; justify-content: space-between; gap: 20px; pointer-events: none; text-shadow: 0 1px 6px #000; }
-.viewer .hud a { pointer-events: auto; }
-.viewer .hud .big { font-size: 30px; font-weight: 700; line-height: 1.1; }
-.viewer .controls { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 6px; padding: 30px 18px 14px; background: linear-gradient(transparent, #05040bdd); }
-.viewer .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.viewer .buttons .time { margin-right: auto; }
-.viewer select, .viewer label.inline { font: inherit; display: inline-flex; gap: 6px; align-items: center; }
-.viewer select { background: var(--raised); color: var(--text); border: 0; border-radius: 8px; padding: 7px 10px; }
-.seek { position: relative; }
-.seek input { width: 100%; padding: 0; margin: 0; accent-color: var(--accent); background: none; border: 0; display: block; height: 22px; }
-.seek i { position: absolute; top: -5px; width: 2px; height: 7px; pointer-events: none; background: var(--bad); }
+/* Replay viewer: it has the whole window under the top bar, so no room for a scrollbar */
+html:has(.viewer) { scrollbar-gutter: auto; overflow: hidden; }
+.viewer { display: block; width: 100%; height: calc(100vh - var(--top)); height: calc(100dvh - var(--top)); min-height: 240px; border: 0; background: var(--ground); }
+.watch p { display: none; }
+/* ArcViewer's windows are wider than an upright phone is, unless the picture is a wide one */
+@media (max-aspect-ratio: 1) {
+  html:has(.viewer) { overflow: auto; }
+  .viewer { height: auto; min-height: 0; aspect-ratio: 16 / 10; }
+  .watch p { display: block; margin: 16px; text-align: center; }
+}
 
 @media (max-width: 760px) {
   :root { --top: 102px; }

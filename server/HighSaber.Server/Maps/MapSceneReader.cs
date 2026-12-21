@@ -23,8 +23,23 @@ public static class MapSceneReader
         return Inside(folder, info?["_songFilename"].Text() ?? info?["audio"]?["songFilename"].Text());
     }
 
+    /// <summary>The files and names of one difficulty, or null when the map doesn't have it.</summary>
+    public static MapFiles? Find(string folder, string mode, string difficulty)
+    {
+        if ((Load(folder, "Info.dat") ?? Load(folder, "info.dat")) is not JsonObject info) return null;
+        if (info["difficultyBeatmaps"] is JsonArray)
+        {
+            var one = info["difficultyBeatmaps"].Items().FirstOrDefault(d => d["characteristic"].Text() == mode && d["difficulty"].Text() == difficulty);
+            return one == null ? null : new(info, one, info["song"]?["title"].Text() ?? "", info["song"]?["author"].Text() ?? "", string.Join(", ", (one["beatmapAuthors"]?["mappers"] as JsonArray ?? []).Select(m => m.Text())),
+                info["audio"]?["songFilename"].Text(), info["coverImageFilename"].Text(), info["audio"]?["audioDataFilename"].Text(), one["beatmapDataFilename"].Text(), one["lightshowDataFilename"].Text());
+        }
+        var entry = info["_difficultyBeatmapSets"].Items().FirstOrDefault(s => s["_beatmapCharacteristicName"].Text() == mode)?["_difficultyBeatmaps"].Items().FirstOrDefault(d => d["_difficulty"].Text() == difficulty);
+        return entry == null ? null : new(info, entry, info["_songName"].Text() ?? "", info["_songAuthorName"].Text() ?? "", info["_levelAuthorName"].Text() ?? "",
+            info["_songFilename"].Text(), info["_coverImageFilename"].Text(), null, entry["_beatmapFilename"].Text(), entry["_lightshowDataFilename"].Text());
+    }
+
     // File names come from the map: never leave its folder
-    static string? Inside(string folder, string? name)
+    internal static string? Inside(string folder, string? name)
     {
         if (string.IsNullOrEmpty(name)) return null;
         string root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar, path = Path.GetFullPath(Path.Combine(folder, name));

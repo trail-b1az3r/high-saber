@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Replay – HighSaber</title>
+<link rel="icon" href="../logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<canvas id="unity-canvas" tabindex="-1"></canvas>
+<div id="loading">
+  <img src="../logo.svg" alt="" width="72" height="72">
+  <progress id="progress" max="1" value="0" aria-label="Loading the replay viewer"></progress>
+  <p id="message" role="status">Loading the replay viewer…</p>
+  <p class="credit">Replays are shown by <a href="https://github.com/AllPoland/ArcViewer/tree/a7b2d984f91346ade9f25e523afb5ed67cb2cb84" target="_blank" rel="noopener">ArcViewer</a>, free software under the <a href="https://github.com/AllPoland/ArcViewer/blob/main/LICENSE" target="_blank" rel="noopener">GPL 3</a>.</p>
+</div>
+<script src="TemplateData/Scripts/oggdecode.js"></script>
+<script src="Build/ArcViewer.loader.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

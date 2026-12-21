@@ -105,10 +105,11 @@ static class Fixtures
         return stream.ToArray();
     }
 
-    public static byte[] Bsrp(Replay replay, object? info = null)
+    public static byte[] Bsrp(Replay replay, object? info = null, object? look = null)
     {
         var file = new BsrpFile { [BsrpFile.Bsor] = Bsor(replay) };
         if (info != null) file[BsrpFile.Info] = JsonSerializer.SerializeToUtf8Bytes(info);
+        if (look != null) file[BsrpFile.Environment] = JsonSerializer.SerializeToUtf8Bytes(look);
         return file.Write();
     }
 }
@@ -137,7 +138,7 @@ public sealed class App : WebApplicationFactory<Program>
 {
     readonly string root = Directory.CreateTempSubdirectory("highsaber").FullName;
     internal FakeSource Source { get; }
-    public Dictionary<string, string> Settings { get; } = new() { ["Coach:Ollama"] = "" };
+    public Dictionary<string, string> Settings { get; } = new() { ["Coach:Ollama"] = "", ["Viewer:Download"] = "false" };
 
     public App() => Source = new(Fixtures.WriteMap(Path.Combine(root, "source")));
 

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using HighSaber.Server.Bsrp;
 using HighSaber.Server.Data;
 using HighSaber.Server.Maps;
+using HighSaber.Server.Viewer;
 
 namespace HighSaber.Server.Scores;
 
@@ -85,7 +86,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         store.GetScore(id) is { } score && score.PlayerId == player ? score : throw new RejectedException("This replay was already sent.");
 
     /// <summary>Lights and objects of the score's map. Made when first asked for if the map wasn't there at upload.</summary>
-    public async Task<(byte[] Lights, byte[] Objects)?> SceneAsync(ScoreRow score, CancellationToken cancel)
+    public async Task<(byte[] Lights, byte[] Objects, Dictionary<string, float[]> Played)?> SceneAsync(ScoreRow score, CancellationToken cancel)
     {
         if (files.Load(score.Id) is not { } file) return null;
         if (file[BsrpFile.Lights] == null || file[BsrpFile.MapObjects] == null)
@@ -93,7 +94,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             if (!await AddSceneAsync(file, store.GetDifficulty(score.DifficultyId)!, cancel)) return null;
             files.Save(score.Id, file.Write());
         }
-        return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!);
+        return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!, PlayedColors(file));
     }
 
     async Task<bool> AddSceneAsync(BsrpFile file, Difficulty map, CancellationToken cancel)
@@ -112,6 +113,33 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             log.LogWarning("The lights of {Hash} could not be read: {Reason}", map.Hash, e.Message);
             return false;
         }
+    }
+
+    /// <summary>The run's map, packed for ArcViewer, or null when the map isn't available.</summary>
+    public async Task<byte[]?> ViewerMapAsync(ScoreRow score, CancellationToken cancel)
+    {
+        if (await SceneAsync(score, cancel) is not { } scene) return null;
+        var map = store.GetDifficulty(score.DifficultyId)!;
+        if (await source.GetFolderAsync(map.Hash, cancel) is not { } folder) return null;
+        var read = new MapScene(JsonSerializer.Deserialize<Lightshow>(scene.Lights, Json)!, JsonSerializer.Deserialize<MapObjects>(scene.Objects, Json)!);
+        using var zip = new MemoryStream();
+        return ViewerMap.Write(zip, folder, map.Mode, map.Name, read, scene.Played) ? zip.ToArray() : null;
+    }
+
+    static readonly string[] ColorNames = ["left", "right", "envLeft", "envRight", "envLeftBoost", "envRightBoost", "wall"];
+
+    /// <summary>The colours the headset showed, which can be the player's own instead of the map's. Only what is known, as the file comes from outside.</summary>
+    static Dictionary<string, float[]> PlayedColors(BsrpFile file)
+    {
+        var played = new Dictionary<string, float[]>();
+        try
+        {
+            if (file[BsrpFile.Environment] is not { } look || JsonNode.Parse(look)?["colors"] is not JsonObject colors) return played;
+            foreach (string name in ColorNames)
+                if (colors[name] is JsonArray { Count: >= 3 } parts) played[name] = [.. parts.Take(3).Select(p => Math.Clamp((float)p!.Num(), 0, 10))];
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or NullReferenceException) { played.Clear(); }
+        return played;
     }
 
     static double? Claimed(BsrpFile file)

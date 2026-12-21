@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -29,9 +31,6 @@ public class ApiTests
         Assert.Equal("Test", (string?)board["map"]!["song"]!["name"]);
 
         long id = (long)first["id"]!;
-        var play = await App.Json(await ann.GetAsync($"/api/scores/{id}/play"));
-        Assert.Equal(Fixtures.Notes, play["notes"]!.AsArray().Count);
-        Assert.Equal(0, play["frames"]!.AsArray().Count % 22);
         var scene = await App.Json(await ann.GetAsync($"/api/scores/{id}/scene"));
         Assert.True((bool)scene["lights"]!["chroma"]!);
         var stored = BsrpFile.Read(await ann.GetByteArrayAsync($"/api/scores/{id}/replay.bsrp"));
@@ -39,6 +38,43 @@ public class ApiTests
         Assert.Equal(stored["BSOR"], await ann.GetByteArrayAsync($"/api/scores/{id}/replay.bsor"));
         var players = await App.Json(await ann.GetAsync("/api/players"));
         Assert.Equal([1, 2], players.AsArray().Select(p => (int)p!["rank"]!));
+    }
+
+    [Fact]
+    public async Task The_viewer_gets_the_colours_the_run_was_played_with()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        async Task<string> Played(int seed, object look)
+        {
+            var replay = Fixtures.Replay(Fixtures.Hash);
+            replay.info.timestamp += seed.ToString();
+            var score = await App.Json(await Send(ann, Fixtures.Bsrp(replay, look: look)));
+            return (await App.Json(await ann.GetAsync($"/api/scores/{score["id"]}/scene")))["played"]!.ToJsonString();
+        }
+        Assert.Equal("""{"left":[1,0.5,0]}""", await Played(1, new { colors = new { left = new[] { 1, .5, 0 }, script = new[] { 1, 1, 1 } } }));
+        // Text never gets through
+        Assert.Equal("""{"left":[0,1,1]}""", await Played(2, new { colors = new { left = new object[] { "<b>", 1, 1 } } }));
+        Assert.Equal("{}", await Played(3, new { colors = "<b>" }));
+    }
+
+    [Fact]
+    public async Task ArcViewer_gets_the_map_with_the_played_colours()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        var score = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(), look: new { colors = new { left = new[] { 1, .5, 0 } } })));
+        using var zip = new ZipArchive(new MemoryStream(await ann.GetByteArrayAsync($"/api/scores/{score["id"]}/map.zip")));
+        using var info = JsonDocument.Parse(zip.GetEntry("Info.dat")!.Open());
+        Assert.Contains("\"_colorLeft\":{\"r\":1,\"g\":0.5,\"b\":0}", info.RootElement.GetRawText());
+        Assert.Equal(HttpStatusCode.OK, (await ann.SendAsync(new(HttpMethod.Head, $"/api/scores/{score["id"]}/map.zip"))).StatusCode);
+
+        var unknown = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(Fixtures.Unpublished))));
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync($"/api/scores/{unknown["id"]}/map.zip")).StatusCode);
+        Assert.False((bool)(await App.Json(await ann.GetAsync("/api/viewer")))["ready"]!);
+        // Only the viewer may be shown inside a page, and only one of ours
+        Assert.Contains("frame-ancestors 'self'", (await ann.GetAsync("/viewer/index.html")).Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Contains("frame-ancestors 'none'", (await ann.GetAsync("/index.html")).Headers.GetValues("Content-Security-Policy").Single());
     }
 
     [Fact]
@@ -111,7 +147,7 @@ public class ApiTests
             for (int j = 0; j < 4 && broken.Length > 0; j++) broken[random.Next(Math.Min(broken.Length, i % 2 == 0 ? 400 : broken.Length))] = (byte)random.Next(256);
             var response = await Send(ann, new BsrpFile { ["BSOR"] = broken }.Write());
             Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.BadRequest, $"{i}: {response.StatusCode}");
-            if (response.IsSuccessStatusCode) (await ann.GetAsync($"/api/scores/{(await App.Json(response))["id"]}/play")).EnsureSuccessStatusCode();
+            if (response.IsSuccessStatusCode) (await ann.GetAsync($"/api/scores/{(await App.Json(response))["id"]}/replay.bsor")).EnsureSuccessStatusCode();
         }
     }
 

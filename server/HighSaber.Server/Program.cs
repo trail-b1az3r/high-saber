@@ -2,14 +2,18 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using HighSaber.Server;
 using HighSaber.Server.Bsrp;
 using HighSaber.Server.Coach;
 using HighSaber.Server.Data;
 using HighSaber.Server.Maps;
 using HighSaber.Server.Scores;
+using HighSaber.Server.Viewer;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.FileProviders;
 
 const long MaxUpload = 64 * 1024 * 1024;
 const int PageSize = 20;
@@ -38,6 +42,9 @@ services.AddHttpClient("beatsaver", c =>
 });
 // A home PC that is off never answers: don't keep the player waiting
 services.AddHttpClient("ollama", c => c.Timeout = Timeout.InfiniteTimeSpan).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) });
+services.AddHttpClient("arcviewer", c => c.Timeout = TimeSpan.FromMinutes(30));
+services.AddSingleton(s => new ArcViewer(builder.Configuration.GetSection("Viewer").Get<ViewerOptions>() ?? new(), data, s.GetRequiredService<IHttpClientFactory>(), s.GetRequiredService<ILogger<ArcViewer>>()));
+services.AddHostedService(s => s.GetRequiredService<ArcViewer>());
 services.AddSingleton<IMapSource>(s => new BeatSaverSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), maps));
 services.AddSingleton<MapRater>();
 services.AddSingleton<RankingService>();
@@ -55,7 +62,9 @@ app.UseResponseCompression();
 app.Use(async (context, next) =>
 {
     var headers = context.Response.Headers;
-    headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' https://*.beatsaver.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
+    // ArcViewer is a Unity program: it compiles code while it starts, and is shown inside the watch page
+    if (context.Request.Path.StartsWithSegments("/viewer")) headers.ContentSecurityPolicy = "default-src 'self'; connect-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' blob: 'unsafe-eval' 'wasm-unsafe-eval'; frame-ancestors 'self'";
+    else headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' https://*.beatsaver.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
     headers.XContentTypeOptions = "nosniff";
     // Pages, scripts and answers change with updates and new scores
     headers.CacheControl = "no-cache";
@@ -64,6 +73,13 @@ app.Use(async (context, next) =>
 });
 app.UseDefaultFiles();
 app.UseStaticFiles();
+var viewer = app.Services.GetRequiredService<ArcViewer>();
+Directory.CreateDirectory(viewer.Folder);
+app.UseStaticFiles(new StaticFileOptions
+{
+    RequestPath = "/viewer", FileProvider = new PhysicalFileProvider(viewer.Folder),
+    ContentTypeProvider = new FileExtensionContentTypeProvider { Mappings = { [".data"] = "application/octet-stream", [".wasm"] = "application/wasm" } },
+});
 
 var api = app.MapGroup("/api");
 api.MapGet("/ping", () => new { name = "HighSaber", version = 1 });
@@ -153,14 +169,15 @@ api.MapGet("/scores/{id:long}", (long id, Store store, ReplayFiles files) =>
         mistakes = replay.notes.Where(n => n.eventType != ReplayDecoder.NoteEventType.good).Select(n => new { time = n.eventTime, kind = n.eventType.ToString() }),
     });
 });
-api.MapGet("/scores/{id:long}/play", (long id, Store store, ReplayFiles files) =>
-    store.GetScore(id) != null && files.Load(id)?[BsrpFile.Bsor] is { } bsor ? Results.Ok(Playback.From(ReplayReader.Read(bsor).Replay)) : Problem(404, "There is no such replay."));
 api.MapGet("/scores/{id:long}/scene", async (long id, Store store, ScoreService scores, CancellationToken cancel) =>
 {
     if (store.GetScore(id) is not { } score || await scores.SceneAsync(score, cancel) is not { } scene) return Problem(404, "The map isn't available.");
-    // Both are JSON already
-    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}}}""", "application/json");
+    // The first two are JSON already
+    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}}}""", "application/json");
 });
+api.MapGet("/viewer", (ArcViewer arc) => new { ready = arc.Ready, progress = arc.Progress, error = arc.Error });
+api.MapMethods("/scores/{id:long}/map.zip", ["GET", "HEAD"], async (long id, Store store, ScoreService scores, CancellationToken cancel) =>
+    store.GetScore(id) is { } score && await scores.ViewerMapAsync(score, cancel) is { } zip ? Results.File(zip, "application/zip", $"highsaber-map-{id}.zip") : Problem(404, "The map isn't on BeatSaver, so this replay can't be shown."));
 api.MapGet("/scores/{id:long}/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, Store store, ReplayFiles files) =>
 {
     if (store.GetScore(id) is not { } score || files.Load(id) is not { } file) return Problem(404, "There is no such replay.");

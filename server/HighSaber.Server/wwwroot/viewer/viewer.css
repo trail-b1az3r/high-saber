@@ -1,0 +1,13 @@
+/* The page around ArcViewer, in HighSaber's colours */
+@font-face { font-family: Saira; src: url(../vendor/saira.woff2) format("woff2"); font-weight: 100 900; font-stretch: 50% 125%; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #15112b; color: #f1eeff; font: 400 16px/1.5 Saira, system-ui, sans-serif; font-stretch: 88%; }
+#unity-canvas { position: fixed; inset: 0; width: 100%; height: 100%; outline: none; background: #15112b; }
+#loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 20px; text-align: center; background: linear-gradient(180deg, #241a4d, #15112b); }
+#loading[hidden] { display: none; }
+#loading p { margin: 0; }
+.credit { color: #b0a8d6; font-size: 14px; }
+.credit a { color: inherit; }
+progress { width: min(280px, 70vw); height: 8px; appearance: none; border: 0; border-radius: 8px; overflow: hidden; background: #2e2659; }
+progress::-webkit-progress-bar { background: #2e2659; }
+progress::-webkit-progress-value { background: #c08bff; }
+progress::-moz-progress-bar { background: #c08bff; }

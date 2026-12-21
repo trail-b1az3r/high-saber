@@ -5,7 +5,7 @@ let leave = null, visit = 0;
 
 const routes = [
   [/^\/?(?:\?.*)?$/, 'maps', maps], [/^\/players$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
-  [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)$/, 'maps', watch], [/^\/link$/, 'link', link],
+  [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/link$/, 'link', link],
 ];
 
 async function open() {
@@ -177,10 +177,19 @@ function coaching(r) {
   ].filter(Boolean);
 }
 
-async function watch(id) {
-  const [{ createViewer }, details, play, scene] = await Promise.all([import('./viewer.js'), api('/scores/' + id), api(`/scores/${id}/play`), api(`/scores/${id}/scene`).catch(() => null)]);
-  const viewer = createViewer(details, play, scene);
-  return { title: `Replay: ${details.score.song}`, content: viewer.element, wide: true, leave: viewer.close };
+async function watch(id, query) {
+  const [{ score }, state] = await Promise.all([api('/scores/' + id), api('/viewer')]);
+  const map = `/api/scores/${id}/map.zip`, own = path => new URL(path, location.origin).href, title = `Replay: ${score.song}`;
+  if (!state.ready) {
+    // It is fetched once, when HighSaber starts for the first time
+    const again = setTimeout(open, 2000);
+    return { title, content: message('Getting the replay viewer', state.error ?? `This happens once. ${Math.floor(state.progress * 100)}% done.`), leave: () => clearTimeout(again) };
+  }
+  const found = await fetch(map, { method: 'HEAD' });
+  if (!found.ok) return { title, content: message('This replay can\'t be shown', 'Its map isn\'t on BeatSaver, or BeatSaver can\'t be reached.', h('a.button', { href: '#/score/' + id }, 'Back to the score')) };
+  const settings = new URLSearchParams({ score: id, replayURL: own(`/api/scores/${id}/replay.bsor`), url: own(map), noProxy: 'true' });
+  if (+query.get('t') > 0) settings.set('t', +query.get('t'));
+  return { title, wide: true, content: h('div.watch', {}, h('iframe.viewer', { src: 'viewer/index.html?' + settings, title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write' }), h('p.dim', {}, 'Turn your phone sideways for a bigger picture.')) };
 }
 
 async function link() {
