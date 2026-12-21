@@ -140,6 +140,10 @@ public sealed class App : WebApplicationFactory<Program>
     internal FakeSource Source { get; }
     public Dictionary<string, string> Settings { get; } = new() { ["Coach:Ollama"] = "", ["Viewer:Download"] = "false" };
 
+    public string Data => Path.Combine(root, "data");
+    /// <summary>Replaces more services.</summary>
+    public Action<IServiceCollection>? Extra { get; set; }
+
     public App() => Source = new(Fixtures.WriteMap(Path.Combine(root, "source")));
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -147,6 +151,7 @@ public sealed class App : WebApplicationFactory<Program>
         builder.UseSetting("DataFolder", Path.Combine(root, "data")).UseSetting("Discovery", "false");
         foreach (var (key, value) in Settings) builder.UseSetting(key, value);
         builder.ConfigureServices(s => s.Replace(ServiceDescriptor.Singleton<IMapSource>(Source)));
+        builder.ConfigureServices(s => Extra?.Invoke(s));
     }
 
     /// <summary>A client of a linked headset.</summary>

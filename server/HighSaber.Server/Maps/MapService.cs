@@ -24,6 +24,10 @@ public interface IMapSource
     Task<SongInfo?> GetSongAsync(string hash, CancellationToken cancel);
     /// <summary>Folder with the map's files, or null when BeatSaver doesn't have it.</summary>
     Task<string?> GetFolderAsync(string hash, CancellationToken cancel);
+    /// <summary>Whether the map's files are here already.</summary>
+    bool HasFolder(string hash) => true;
+    /// <summary>Deletes the map's files. They are downloaded again when needed.</summary>
+    void Forget(string hash) { }
 }
 
 public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSource
@@ -72,6 +76,16 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
         var download = downloads.GetOrAdd(hash, h => new(() => DownloadAsync(h, folder)));
         try { return await download.Value.WaitAsync(cancel); }
         finally { if (download.Value.IsCompleted) downloads.TryRemove(hash, out _); }
+    }
+
+    public bool HasFolder(string hash) => IsHash(hash) && Directory.Exists(Path.Combine(mapsFolder, hash.ToLowerInvariant()));
+
+    public void Forget(string hash)
+    {
+        if (!HasFolder(hash)) return;
+        // Moved first, so nobody finds half a map
+        string old = Path.Combine(mapsFolder, hash.ToLowerInvariant()), gone = old + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try { Directory.Move(old, gone); Directory.Delete(gone, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     async Task<string?> DownloadAsync(string hash, string folder)

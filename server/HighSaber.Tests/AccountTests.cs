@@ -1,0 +1,255 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using HighSaber.Server.Accounts;
+using HighSaber.Server.Maps;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
+using ReplayDecoder;
+
+namespace HighSaber.Tests;
+
+/// <summary>BeatLeader with one player, whose Steam account is linked.</summary>
+sealed class FakePlayers : IPlayerSource
+{
+    public const string SteamId = "76561198000000001", Id = "555";
+    public List<BeatLeaderPlay> Plays { get; } = [];
+    public bool Banned, Offline;
+    public int Replays;
+
+    public static BeatLeaderPlay Play(string id, int score, string modifiers = "", string hash = Fixtures.Hash) => new(id, new(hash, "1a", "Test", "Someone", "Mapper", "", 120, 60),
+        "Standard", "Expert", 1_700_000_000, score, 176_755, modifiers, 1, 2, 0, 0, 0, 90, false, "https://cdn.replays.beatleader.com/" + id + ".bsor");
+
+    public Task<BeatLeaderPlayer?> GetPlayerAsync(string id, CancellationToken cancel) => Offline ? throw new HttpRequestException("offline") : Task.FromResult<BeatLeaderPlayer?>(id is SteamId or Id ? new(Id, "Ann", Banned) : null);
+    public Task<List<BeatLeaderPlay>> GetPlaysAsync(string id, int page, int count, CancellationToken cancel) => Task.FromResult(Plays.Skip((page - 1) * count).Take(count).ToList());
+    public Task<string?> GetSteamNameAsync(string id, CancellationToken cancel) => Task.FromResult<string?>("Ann");
+    public Task<byte[]?> GetReplayAsync(string address, CancellationToken cancel) { Replays++; return Task.FromResult<byte[]?>(address.EndsWith("/gone.bsor") ? null : Fixtures.Bsor(Fixtures.Replay())); }
+}
+
+/// <summary>Stands in for Steam's and BeatLeader's servers.</summary>
+sealed class FakeProviders : HttpMessageHandler
+{
+    public bool Valid = true;
+    public List<string> Asked { get; } = [];
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    {
+        Asked.Add(request.RequestUri + " " + (request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancel)));
+        return new(HttpStatusCode.OK) { Content = new StringContent(request.RequestUri!.AbsolutePath switch
+        {
+            "/openid/login" => $"ns:http://specs.openid.net/auth/2.0\nis_valid:{(Valid ? "true" : "false")}\n",
+            "/oauth2/token" => """{"access_token":"secret-token"}""",
+            "/oauth2/identity" => request.Headers.Authorization?.Parameter == "secret-token" ? """{"id":"555","name":"Ann"}""" : "{}",
+            _ => "",
+        }) };
+    }
+}
+
+public sealed class AccountTests : IDisposable
+{
+    readonly App app = new();
+    readonly FakePlayers players = new();
+    readonly FakeProviders providers = new();
+    public AccountTests()
+    {
+        app.Extra = services =>
+        {
+            services.AddSingleton<IPlayerSource>(players);
+            services.Configure<HttpClientFactoryOptions>("accounts", o => o.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = providers));
+        };
+        (app.Settings["BeatLeader:ClientId"], app.Settings["BeatLeader:ClientSecret"]) = ("highsaber-test", "client-secret");
+    }
+    public void Dispose() => app.Dispose();
+
+    HttpClient Browser(string address = "http://localhost") => app.CreateClient(new() { BaseAddress = new(address), AllowAutoRedirect = false });
+
+    static Dictionary<string, string> Query(Uri address) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(address.Query).ToDictionary(q => q.Key, q => q.Value.ToString());
+
+    /// <summary>What Steam sends the browser back with.</summary>
+    static async Task<string> SteamAnswer(HttpClient browser, string id = FakePlayers.SteamId, Action<Dictionary<string, string>>? change = null)
+    {
+        var asked = Query((await browser.GetAsync("/auth/steam/start")).Headers.Location!);
+        string back = asked["openid.return_to"];
+        var answer = new Dictionary<string, string>
+        {
+            ["openid.ns"] = "http://specs.openid.net/auth/2.0", ["openid.mode"] = "id_res", ["openid.op_endpoint"] = "https://steamcommunity.com/openid/login", ["openid.claimed_id"] = "https://steamcommunity.com/openid/id/" + id,
+            ["openid.identity"] = "https://steamcommunity.com/openid/id/" + id, ["openid.return_to"] = back, ["openid.response_nonce"] = "n", ["openid.signed"] = "signed,op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle", ["openid.sig"] = "x",
+        };
+        change?.Invoke(answer);
+        return new Uri(back).PathAndQuery + string.Concat(answer.Select(a => $"&{a.Key}={Uri.EscapeDataString(a.Value)}"));
+    }
+
+    static async Task<string> Finish(HttpClient browser, string address) => (await browser.GetAsync(address)).Headers.Location!.ToString();
+
+    static async Task<JsonNode> Imported(HttpClient browser)
+    {
+        for (int i = 0; ; i++)
+        {
+            var account = await App.Json(await browser.GetAsync("/api/account"));
+            if ((string?)account["import"]?["state"] is not ("waiting" or "running") || i > 200) return account;
+            await Task.Delay(50);
+        }
+    }
+
+    [Fact]
+    public async Task Steam_brings_the_linked_BeatLeader_plays_with_HighSaber_pp()
+    {
+        players.Plays.AddRange([FakePlayers.Play("1", 165_000), FakePlayers.Play("gone", 100, hash: Fixtures.Unpublished), FakePlayers.Play("3", 5, hash: "../../etc")]);
+        var browser = Browser();
+        Assert.Equal("/#/account", await Finish(browser, await SteamAnswer(browser)));
+        var account = await Imported(browser);
+        Assert.Equal(("Ann", "done", true, true), ((string?)account["player"]!["name"], (string?)account["import"]!["state"], (bool)account["connected"]!["steam"]!, (bool)account["connected"]!["beatLeader"]!));
+        Assert.True((double)account["player"]!["pp"]! > 0);
+        long id = (long)account["player"]!["id"]!;
+        var scores = (await App.Json(await browser.GetAsync($"/api/players/{id}/scores?sort=recent")))["scores"]!.AsArray();
+        Assert.Equal(2, scores.Count);
+        var top = scores.Single(s => (int)s!["baseScore"]! == 165_000)!;
+        Assert.Equal((true, 1, 2, 1_700_000_000L), ((bool)top["imported"]!, (int)top["misses"]!, (int)top["badCuts"]!, (long)top["setAt"]!));
+
+        // The replay comes when somebody opens the run, once
+        Assert.Equal(0, players.Replays);
+        for (int i = 0; i < 2; i++) Assert.True((bool)(await App.Json(await browser.GetAsync($"/api/scores/{top["id"]}")))["replay"]!);
+        Assert.Equal(1, players.Replays);
+        long gone = (long)scores.Single(s => (int)s!["baseScore"]! == 100)!["id"]!;
+        for (int i = 0; i < 2; i++) Assert.False((bool)(await App.Json(await browser.GetAsync($"/api/scores/{gone}")))["replay"]!);
+        Assert.Equal(2, players.Replays);
+    }
+
+    [Fact]
+    public async Task Both_ways_lead_to_the_same_player_and_signing_out_ends_it()
+    {
+        var one = Browser();
+        await Finish(one, await SteamAnswer(one));
+        var two = Browser();
+        var asked = Query((await two.GetAsync("/auth/beatleader/start")).Headers.Location!);
+        Assert.Equal(("http://localhost/auth/beatleader/callback", "highsaber-test"), (asked["redirect_uri"], asked["client_id"]));
+        Assert.Equal("/#/account", await Finish(two, "/auth/beatleader/callback?code=abc&state=" + asked["state"]));
+        Assert.Equal((long)(await Imported(one))["player"]!["id"]!, (long)(await Imported(two))["player"]!["id"]!);
+        await two.PostAsync("/api/account/signout", null);
+        Assert.Null((await App.Json(await two.GetAsync("/api/account")))["player"]);
+        Assert.NotNull((await App.Json(await one.GetAsync("/api/account")))["player"]);
+    }
+
+    [Fact]
+    public async Task Steam_without_BeatLeader_signs_in_without_plays()
+    {
+        players.Plays.Add(FakePlayers.Play("1", 165_000));
+        var browser = Browser();
+        await Finish(browser, await SteamAnswer(browser, "76561198000000009"));
+        var account = await Imported(browser);
+        Assert.Equal(("none", 0), ((string?)account["import"]!["state"], (int)account["player"]!["plays"]!));
+    }
+
+    [Fact]
+    public async Task Refuses_answers_that_are_not_for_this_sign_in()
+    {
+        async Task Refused(Action<Dictionary<string, string>>? change = null, string problem = "refused", Func<string, string>? address = null)
+        {
+            var browser = Browser();
+            string answer = await SteamAnswer(browser, change: change);
+            Assert.Equal("/#/signin?problem=" + problem, await Finish(browser, address?.Invoke(answer) ?? answer));
+            Assert.Null((await App.Json(await browser.GetAsync("/api/account")))["player"]);
+        }
+        await Refused(a => a["openid.return_to"] = "http://evil.example/auth/steam/callback");
+        await Refused(a => a["openid.claimed_id"] = a["openid.identity"] = "https://steamcommunity.com.evil.example/openid/id/76561198000000001");
+        await Refused(a => a["openid.op_endpoint"] = "https://evil.example/");
+        await Refused(a => a["openid.signed"] = "mode");
+        await Refused(a => a["openid.mode"] = "cancel", "cancelled");
+        await Refused(address: a => a + "&openid.identity=x");
+        await Refused(address: a => a.Replace("state=", "state=0"));
+        providers.Valid = false;
+        await Refused();
+        providers.Valid = true;
+        players.Offline = true;
+        await Refused(problem: "unreachable");
+
+        // Another browser can't use the link
+        players.Offline = false;
+        Assert.Equal("/#/signin?problem=refused", await Finish(Browser(), await SteamAnswer(Browser())));
+        // A name anybody could point here isn't trusted unless the owner set it
+        Assert.Equal("/#/signin?problem=address", (await Browser("http://evil.example").GetAsync("/auth/steam/start")).Headers.Location!.ToString());
+    }
+
+    [Fact]
+    public async Task Works_behind_a_public_address_the_owner_set()
+    {
+        app.Settings["PublicUrl"] = "https://scores.example/";
+        var response = await Browser("http://scores.example").GetAsync("/auth/steam/start");
+        Assert.Equal("https://scores.example", Query(response.Headers.Location!)["openid.realm"]);
+        Assert.Contains("secure", response.Headers.GetValues("Set-Cookie").Single());
+    }
+
+    [Fact]
+    public async Task A_signed_in_player_links_a_headset_and_the_same_run_counts_once()
+    {
+        var run = Fixtures.Bsrp(Fixtures.Replay());
+        // The score the fixture's run gets
+        int score = (int)(await App.Json(await (await app.Headset("Probe")).PostAsync("/api/scores", new ByteArrayContent(run))))["baseScore"]!;
+        players.Plays.Add(FakePlayers.Play("1", score) with { MaxScore = score });
+        var browser = Browser();
+        browser.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.9");
+        await Finish(browser, await SteamAnswer(browser));
+        long id = (long)(await Imported(browser))["player"]!["id"]!;
+        var code = await App.Json(await browser.PostAsync("/api/link/start", null));
+
+        // Not for a page of someone else
+        using (var other = new HttpRequestMessage(HttpMethod.Post, "/api/link/approve") { Content = JsonContent.Create(new { code = (string?)code["code"] }), Headers = { { "Sec-Fetch-Site", "cross-site" } } })
+            Assert.Equal(HttpStatusCode.Forbidden, (await browser.SendAsync(other)).StatusCode);
+        Assert.Equal("Ann", (string?)(await App.Json(await browser.PostAsJsonAsync("/api/link/approve", new { code = (string?)code["code"] })))["name"]);
+        var headset = app.CreateClient();
+        headset.DefaultRequestHeaders.Authorization = new("Bearer", (string?)(await App.Json(await headset.GetAsync("/api/link/" + code["poll"])))["token"]);
+        var again = Fixtures.Replay(change: r => r.info.timestamp = "2");
+        Assert.Equal(id, (long)(await App.Json(await headset.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(again)))))["playerId"]!);
+        var scores = (await App.Json(await browser.GetAsync($"/api/players/{id}/scores?sort=recent")))["scores"]!.AsArray();
+        Assert.False((bool)Assert.Single(scores)!["imported"]!);
+    }
+
+    [Fact]
+    public async Task Banned_players_bring_nothing()
+    {
+        players.Banned = true;
+        players.Plays.Add(FakePlayers.Play("1", 165_000));
+        var browser = Browser();
+        await Finish(browser, await SteamAnswer(browser));
+        var account = await Imported(browser);
+        Assert.Equal(("banned", 0), ((string?)account["import"]!["state"], (int)account["player"]!["plays"]!));
+    }
+
+    [Fact]
+    public async Task The_log_has_what_happened_but_no_secrets()
+    {
+        var browser = Browser();
+        await Finish(browser, await SteamAnswer(browser));
+        await Imported(browser);
+        var code = await App.Json(await browser.PostAsync("/api/link/start", null));
+        await browser.GetAsync("/api/link/WRONGPOLL");
+        await browser.GetAsync("/api/scores/1%0AERROR%20fake");
+        string folder = app.Services.GetServices<Microsoft.Extensions.Logging.ILoggerProvider>().Any(p => p is HighSaber.Server.FileLog) ? Path.Combine(app.Data, "logs") : throw new InvalidOperationException("No log");
+        string text = "";
+        for (int i = 0; i < 40 && !text.Contains("fake"); i++)
+        {
+            await Task.Delay(50);
+            using var reader = new StreamReader(new FileStream(Directory.GetFiles(folder, "highsaber-*.log").Single(), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            text = await reader.ReadToEndAsync();
+        }
+        Assert.Contains("signed in with steam", text);
+        Assert.Contains("POST /api/link/start 200", text);
+        Assert.Contains("fake", text);
+        Assert.DoesNotContain("\nERROR fake", text);
+        foreach (string secret in new[] { (string)code["poll"]!, "WRONGPOLL", "openid", "state=" }) Assert.DoesNotContain(secret, text);
+    }
+
+    [Fact]
+    public void Reads_BeatLeaders_list()
+    {
+        var play = Assert.Single(BeatLeaderApi.Read(JsonNode.Parse("""
+            {"data":[{"leaderboard":{"song":{"id":"1949e","hash":"7ACE8EEE8E217A00A895AA7D12977CBC9AC0CDC5","name":"Song","subName":"","author":"Laur","mapper":"Timbo","coverImage":"https://eu.cdn.beatsaver.com/x.jpg","bpm":228,"duration":158},
+              "difficulty":{"difficultyName":"ExpertPlus","modeName":"Standard","maxScore":1198875}},"id":487568,"baseScore":1138351,"modifiers":"FS,DA","badCuts":1,"missedNotes":2,"bombCuts":3,"wallsHit":4,"pauses":5,"fullCombo":false,"maxCombo":1311,
+              "timepost":1658697280,"replay":"https://cdn.replays.beatleader.com/a.bsor"}]}
+            """)!));
+        Assert.Equal(new BeatLeaderPlay("487568", new("7ace8eee8e217a00a895aa7d12977cbc9ac0cdc5", "1949e", "Song", "Laur", "Timbo", "https://eu.cdn.beatsaver.com/x.jpg", 228, 158), "Standard", "ExpertPlus", 1658697280, 1138351, 1198875,
+            "FS,DA", 2, 1, 3, 4, 5, 1311, false, "https://cdn.replays.beatleader.com/a.bsor"), play);
+        Assert.False(BeatLeaderApi.IsReplay("https://cdn.replays.beatleader.com.evil.example/a.bsor"));
+        Assert.False(BeatLeaderApi.IsReplay("http://127.0.0.1/a.bsor"));
+    }
+}

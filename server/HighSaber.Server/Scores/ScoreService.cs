@@ -34,7 +34,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         {
             throw new RejectedException("The score doesn't match the replay.");
         }
-        string modifiers = string.Join(',', info.modifiers.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Where(m => m.Length == 2 && m.All(char.IsAsciiLetterUpper)).Distinct());
+        string modifiers = CleanModifiers(info.modifiers);
         bool failed = info.failTime > 0.01;
 
         var map = store.FindDifficulty(hash, mode, difficulty);
@@ -64,6 +64,8 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             store.DeleteScore(id);
             throw;
         }
+        store.DropImported(player, map.Id, score).ForEach(files.Delete);
+        log.LogInformation("Score {Id}: player {Player}, {Song} {Difficulty}, {Accuracy:P2}, {Pp:F1}pp{Failed}", id, player, map.Song.Name, map.Name, accuracy, pp.Total, failed ? ", failed" : "");
         return store.GetScore(id)!;
     }
 
@@ -150,7 +152,10 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         catch (InvalidOperationException) { throw new RejectedException("The file's details are damaged."); }
     }
 
-    static bool IsName(string value, int longest) => value.Length > 0 && value.Length <= longest && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or ' ');
+    internal static string CleanModifiers(string text) =>
+        string.Join(',', text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Where(m => m.Length == 2 && m.All(char.IsAsciiLetterUpper)).Distinct());
+
+    internal static bool IsName(string value, int longest) => value.Length > 0 && value.Length <= longest && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or ' ');
 
     static string Shorten(string? value) => string.IsNullOrWhiteSpace(value) ? "" : value.Length > 200 ? value[..200] : value;
 }

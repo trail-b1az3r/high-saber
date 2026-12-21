@@ -15,6 +15,10 @@ public sealed class ReplayFiles(string folder)
         File.Move(temporary, PathOf(score), true);
     }
 
+    public bool Has(long score) => File.Exists(PathOf(score));
+
+    public void Delete(long score) => File.Delete(PathOf(score));
+
     public BsrpFile? Load(long score) => File.Exists(PathOf(score)) ? BsrpFile.Read(File.ReadAllBytes(PathOf(score))) : null;
 
     /// <summary>Half written files of a server that was stopped.</summary>

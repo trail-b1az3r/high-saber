@@ -20,7 +20,7 @@ public sealed record NewScore(long PlayerId, long DifficultyId, string Fingerpri
 public sealed record ScoreRow(long Id, long PlayerId, string PlayerName, long DifficultyId, string Hash, string Mode, string Difficulty, string Song,
     string Author, string Mapper, string Cover, double Stars, string State, long SetAt, int BaseScore, int ReplayMaxScore, double Accuracy, double Pp,
     double PassPp, double AccPp, double TechPp, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank);
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false);
 
 /// <summary>SQLite storage. Every call opens a pooled connection, so it can be used from any thread.</summary>
 public sealed class Store
@@ -53,6 +53,12 @@ public sealed class Store
             CREATE INDEX IF NOT EXISTS scoresByDifficulty ON scores (difficulty, player);
             CREATE INDEX IF NOT EXISTS scoresByPlayer ON scores (player, setAt);
             CREATE TABLE IF NOT EXISTS coaching (score INTEGER PRIMARY KEY REFERENCES scores(id), report TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS accounts (
+                provider TEXT NOT NULL, id TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id), PRIMARY KEY (provider, id), UNIQUE (provider, player));
+            CREATE TABLE IF NOT EXISTS sessions (
+                hash TEXT PRIMARY KEY, player INTEGER NOT NULL REFERENCES players(id), until INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS wantedImports (player INTEGER PRIMARY KEY REFERENCES players(id));
+            CREATE TABLE IF NOT EXISTS imported (score INTEGER PRIMARY KEY REFERENCES scores(id) ON DELETE CASCADE, replay TEXT NOT NULL);
             """);
     }
 
@@ -107,10 +113,78 @@ public sealed class Store
     {
         Run("INSERT OR IGNORE INTO players (name, created) VALUES ($name, $now)", ("$name", name), ("$now", Now));
         long id = Number("SELECT id FROM players WHERE name = $name", ("$name", name))!.Value;
-        string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        Run("INSERT INTO tokens (hash, player, created) VALUES ($hash, $id, $now)", ("$hash", TokenHash(token)), ("$id", id), ("$now", Now));
-        return (id, token);
+        return (id, AddToken(id));
     }
+
+    /// <summary>A token for one more headset of this player.</summary>
+    public string AddToken(long player)
+    {
+        string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        Run("INSERT INTO tokens (hash, player, created) VALUES ($hash, $id, $now)", ("$hash", TokenHash(token)), ("$id", player), ("$now", Now));
+        return token;
+    }
+
+    // ---- signing in on the website ----
+
+    static readonly TimeSpan SessionLength = TimeSpan.FromDays(30);
+
+    /// <summary>A new player. Someone else may have the name already: then it gets a number.</summary>
+    public long AddPlayer(string name)
+    {
+        name = string.Concat(name.Where(c => !char.IsControl(c))).Trim();
+        if (name.Length > 36) name = name[..(char.IsHighSurrogate(name[35]) ? 35 : 36)].Trim();
+        if (name.Length == 0) name = "Player";
+        for (int i = 1; ; i++)
+            if (Number("INSERT INTO players (name, created) VALUES ($name, $now) ON CONFLICT DO NOTHING RETURNING id", ("$name", i == 1 ? name : $"{name} {i}"), ("$now", Now)) is { } id) return id;
+    }
+
+    public string? NameOf(long player) => List("SELECT name FROM players WHERE id = $id", r => r.GetString(0), ("$id", player)).FirstOrDefault();
+    public long? PlayerOfAccount(string provider, string id) => Number("SELECT player FROM accounts WHERE provider = $provider AND id = $id", ("$provider", provider), ("$id", id));
+    public string? AccountOf(long player, string provider) => List("SELECT id FROM accounts WHERE provider = $provider AND player = $player", r => r.GetString(0), ("$provider", provider), ("$player", player)).FirstOrDefault();
+
+    /// <summary>False when the account, or another one of this provider, is already connected.</summary>
+    public bool AddAccount(string provider, string id, long player) =>
+        Run("INSERT OR IGNORE INTO accounts (provider, id, player) VALUES ($provider, $id, $player)", ("$provider", provider), ("$id", id), ("$player", player)) > 0;
+
+    public string AddSession(long player)
+    {
+        string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        Run("DELETE FROM sessions WHERE until < $now; INSERT INTO sessions (hash, player, until) VALUES ($hash, $player, $until)",
+            ("$now", Now), ("$hash", TokenHash(token)), ("$player", player), ("$until", Now + (long)SessionLength.TotalSeconds));
+        return token;
+    }
+
+    public long? PlayerOfSession(string token) => Number("SELECT player FROM sessions WHERE hash = $hash AND until > $now", ("$hash", TokenHash(token)), ("$now", Now));
+    public void EndSession(string token) => Run("DELETE FROM sessions WHERE hash = $hash", ("$hash", TokenHash(token)));
+
+    // ---- plays from BeatLeader ----
+
+    public List<long> WantedImports() => List("SELECT player FROM wantedImports", r => r.GetInt64(0));
+    public void WantImport(long player, bool wanted) => Run(wanted ? "INSERT OR IGNORE INTO wantedImports (player) VALUES ($id)" : "DELETE FROM wantedImports WHERE player = $id", ("$id", player));
+
+    /// <summary>Stores a play from BeatLeader. It replaces the player's older one of the map, and gives way to the same run sent by the headset.</summary>
+    /// <returns>Scores that are gone. Their ids can be used again, so their files must go too.</returns>
+    public List<long> AddImported(NewScore s, string replay)
+    {
+        var values = new (string, object?)[] { ("$player", s.PlayerId), ("$difficulty", s.DifficultyId), ("$score", s.BaseScore) };
+        if (Number("SELECT id FROM scores WHERE player = $player AND difficulty = $difficulty AND baseScore = $score AND id NOT IN (SELECT score FROM imported) LIMIT 1", values) != null) return [];
+        var gone = List("SELECT id FROM scores WHERE player = $player AND difficulty = $difficulty AND id IN (SELECT score FROM imported)", r => r.GetInt64(0), values[..2]);
+        gone.ForEach(DeleteScore);
+        if (AddScore(s) is { } id) Run("INSERT INTO imported (score, replay) VALUES ($id, $replay)", ("$id", id), ("$replay", replay));
+        return gone;
+    }
+
+    /// <summary>The headset sent the run itself, with more in it than BeatLeader has.</summary>
+    public List<long> DropImported(long player, long difficulty, int baseScore)
+    {
+        var gone = List("SELECT id FROM scores WHERE player = $player AND difficulty = $difficulty AND baseScore = $score AND id IN (SELECT score FROM imported)", r => r.GetInt64(0),
+            ("$player", player), ("$difficulty", difficulty), ("$score", baseScore));
+        gone.ForEach(DeleteScore);
+        return gone;
+    }
+
+    public string? ReplayAddress(long score) => List("SELECT replay FROM imported WHERE score = $id", r => r.GetString(0), ("$id", score)).FirstOrDefault();
+    public void ForgetReplay(long score) => Run("UPDATE imported SET replay = '' WHERE score = $id", ("$id", score));
 
     public long? PlayerOf(string token) => Number("SELECT player FROM tokens WHERE hash = $hash", ("$hash", TokenHash(token)));
 
@@ -190,7 +264,8 @@ public sealed class Store
 
     const string ScoreColumns = """
         s.id, s.player, p.name, s.difficulty, d.hash, d.mode, d.name, d.song, d.stars, d.state, s.setAt, s.baseScore, s.replayMaxScore, s.accuracy,
-        s.pp, s.passPp, s.accPp, s.techPp, s.modifiers, s.failed, s.misses, s.badCuts, s.bombs, s.walls, s.pauses, s.maxCombo, s.fullCombo, s.hmd, s.controller
+        s.pp, s.passPp, s.accPp, s.techPp, s.modifiers, s.failed, s.misses, s.badCuts, s.bombs, s.walls, s.pauses, s.maxCombo, s.fullCombo, s.hmd, s.controller,
+        EXISTS (SELECT 1 FROM imported i WHERE i.score = s.id)
         """;
     const string ScoreJoins = "JOIN players p ON p.id = s.player JOIN difficulties d ON d.id = s.difficulty";
 
@@ -200,7 +275,7 @@ public sealed class Store
         return new(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetInt64(3), r.GetString(4), r.GetString(5), r.GetString(6), song.Name, song.Author,
             song.Mapper, song.Cover, r.GetDouble(8), r.GetString(9), r.GetInt64(10), r.GetInt32(11), r.GetInt32(12), r.GetDouble(13), r.GetDouble(14),
             r.GetDouble(15), r.GetDouble(16), r.GetDouble(17), r.GetString(18), r.GetBoolean(19), r.GetInt32(20), r.GetInt32(21), r.GetInt32(22),
-            r.GetInt32(23), r.GetInt32(24), r.GetInt32(25), r.GetBoolean(26), r.GetString(27), r.GetString(28), rank);
+            r.GetInt32(23), r.GetInt32(24), r.GetInt32(25), r.GetBoolean(26), r.GetString(27), r.GetString(28), rank, r.GetBoolean(29));
     }
 
     /// <summary>Null when the same recording is already stored.</summary>
@@ -234,7 +309,7 @@ public sealed class Store
         List($"""
             WITH {Best} SELECT {ScoreColumns}, RANK() OVER (ORDER BY s.pp DESC, s.accuracy DESC) FROM best s {ScoreJoins}
             WHERE s.place = 1 AND s.difficulty = $id ORDER BY s.pp DESC, s.accuracy DESC, s.setAt
-            """, r => ReadScore(r, r.GetInt32(29)), ("$id", difficulty));
+            """, r => ReadScore(r, r.GetInt32(30)), ("$id", difficulty));
 
     public ScoreRow? GetScore(long id)
     {

@@ -6,6 +6,7 @@ let leave = null, visit = 0;
 const routes = [
   [/^\/?(?:\?.*)?$/, 'maps', maps], [/^\/players$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
   [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/link$/, 'link', link],
+  [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account],
 ];
 
 async function open() {
@@ -31,6 +32,14 @@ async function open() {
 async function run(show, values, query) { const made = await show(...values, query); return { ...made, wide: made.wide ? 'wide' : '' }; }
 const go = (path, query) => { location.hash = path + '?' + new URLSearchParams(query); };
 addEventListener('hashchange', open);
+
+/** Who is signed in. Also keeps the name in the top bar right. */
+async function whoAmI() {
+  const state = await api('/account'), me = document.getElementById('me');
+  me.textContent = state.player?.name ?? 'Sign in';
+  me.href = state.player ? '#/account' : '#/signin';
+  return state;
+}
 
 const tabs = (options, chosen, href) => h('div.tabs', {}, options.map(([key, name]) => h('a', { href: href(key), 'aria-current': key === chosen && 'true' }, name)));
 const rank = r => h('span.rank' + (['', '.first', '.second', '.third'][r] ?? ''), {}, '#' + r);
@@ -103,7 +112,7 @@ function patternText(rating) {
 }
 
 async function score(id) {
-  const { score: s, map: m, graph, hits, accuracy, mistakes: wrong } = await api('/scores/' + id);
+  const { score: s, map: m, replay, graph, hits, accuracy, mistakes: wrong } = await api('/scores/' + id);
   const coach = h('section.panel', {}, h('h2', {}, 'Coach'));
   const saved = await api(`/scores/${id}/coach`).catch(() => null);
   const show = report => coach.replaceChildren(h('h2', {}, 'Coach'), ...coaching(report));
@@ -119,14 +128,15 @@ async function score(id) {
   return { title: `${s.playerName} on ${s.song}`, content: [
     h('section.hero', {}, glow(s.cover), cover(s.cover), h('div.what', {}, h('h1', {}, h('a', { href: mapLink(s) }, s.song || s.hash)),
       h('div.line', {}, difficultyTag(s.difficulty, s.mode), starsTag(s.stars, s.state), h('a', { href: '#/player/' + s.playerId }, s.playerName), h('span.dim', {}, ago(s.setAt))),
-      h('div.line', {}, h('a.button.primary', { href: '#/watch/' + s.id }, 'Watch replay'), h('a.button', { href: `/api/scores/${s.id}/replay.bsrp`, download: true }, 'Save BSRP'), h('a.button', { href: `/api/scores/${s.id}/replay.bsor`, download: true }, 'Save BSOR')))),
+      replay && h('div.line', {}, h('a.button.primary', { href: '#/watch/' + s.id }, 'Watch replay'), h('a.button', { href: `/api/scores/${s.id}/replay.bsrp`, download: true }, 'Save BSRP'), h('a.button', { href: `/api/scores/${s.id}/replay.bsor`, download: true }, 'Save BSOR')))),
     h('section.panel', {}, h('dl.figures', {}, s.failed ? figure('Result', 'Failed') : figure('Rank', '#' + s.rank), figure('Accuracy', percent(s.accuracy)), s.pp > 0 && figure('PP', pp(s.pp)), figure('Score', whole(s.baseScore)), figure('Missed', s.misses),
       figure('Bad cuts', s.badCuts), figure('Bombs', s.bombs), figure('Max combo', whole(s.maxCombo)), figure('Pauses', s.pauses), s.modifiers && figure('Modifiers', s.modifiers.replaceAll(',', ' '))),
-      s.pp > 0 && h('p.dim', {}, `Pass ${pp(s.passPp)}, accuracy ${pp(s.accPp)}, tech ${pp(s.techPp)}.`)),
+      s.pp > 0 && h('p.dim', {}, `Pass ${pp(s.passPp)}, accuracy ${pp(s.accPp)}, tech ${pp(s.techPp)}.`),
+      s.imported && h('p.dim', {}, replay ? 'Played with BeatLeader. The stars, PP and rank are HighSaber\'s.' : 'Played with BeatLeader, which has no replay of it to show here. The stars, PP and rank are HighSaber\'s.')),
     graph && h('section.panel', {}, h('h2', {}, 'Accuracy through the song'), accuracyGraph(graph, wrong),
       wrong.length > 0 && h('div.legend', {}, [['miss', 'Missed'], ['bad', 'Bad cut'], ['bomb', 'Bomb']].filter(([k]) => wrong.some(w => w.kind === k)).map(([k, name]) => h('span', {}, h('i', { style: { background: kindColor[k] } }), name)))),
     h('div.two', {}, accuracy && hands(hits, accuracy), h('section.panel', {}, h('h2', {}, 'Equipment'), h('dl.figures', {}, figure('Headset', s.hmd || 'Unknown'), figure('Controllers', s.controller || 'Unknown')))),
-    coach,
+    replay && coach,
   ] };
 }
 
@@ -194,22 +204,69 @@ async function watch(id, query) {
 
 async function link() {
   const state = await api('/link');
-  if (!state.allowed && !state.key) return { title: 'Link headset', content: [h('h1', {}, 'Link a headset'), message('Open this page on the PC that runs HighSaber', 'Only that PC can link headsets, so nobody else on your network can.')] };
+  if (!state.player && !state.allowed && !state.key) return { title: 'Link headset', content: [h('h1', {}, 'Link a headset'), message('Sign in to link your headset', 'Its scores then go to your player.', h('a.button.primary', { href: '#/signin' }, 'Sign in'))] };
   const status = h('p', { role: 'status' }), code = h('input.code', { name: 'code', required: true, maxlength: 6, autocomplete: 'off', spellcheck: 'false' }),
-    name = h('input', { name: 'name', required: true, maxlength: 40, autocomplete: 'nickname' }), key = state.allowed ? null : h('input', { type: 'password', name: 'key', required: true, autocomplete: 'current-password' });
+    name = state.player ? null : h('input', { name: 'name', required: true, maxlength: 40, autocomplete: 'nickname' }), key = state.player || state.allowed ? null : h('input', { type: 'password', name: 'key', required: true, autocomplete: 'current-password' });
   const button = h('button.primary', {}, 'Link headset');
   const form = h('form', { onsubmit: async e => {
     e.preventDefault(); button.disabled = true; status.className = ''; status.textContent = '';
     try {
-      const done = await api('/link/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code.value, name: name.value, key: key?.value }) });
+      const done = await api('/link/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code.value, name: name?.value, key: key?.value }) });
       status.textContent = `Headset linked. Its scores go to ${done.name}.`; code.value = '';
     } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
     button.disabled = false;
-  } }, h('label', {}, 'Code from the headset', code), h('label', {}, 'Player name', name), key && h('label', {}, 'Admin key', key), button, status);
+  } }, h('label', {}, 'Code from the headset', code), name ? h('label', {}, 'Player name', name) : h('p.dim', {}, `Scores will go to ${state.player}.`), key && h('label', {}, 'Admin key', key), button, status);
   return { title: 'Link headset', content: [h('h1', {}, 'Link a headset'), h('div.two', {}, h('section.panel', {}, form), h('section.panel', {}, h('h2', {}, 'In the headset'),
-    h('ol', {}, h('li', {}, 'Open Beat Saber and press HighSaber in the left menu.'), h('li', {}, 'Press Link headset. A code appears.'), h('li', {}, 'Type the code here with your player name.')),
-    h('p.dim', {}, 'Use the same name again to link a second headset to the same player.'),
+    h('ol', {}, h('li', {}, 'Open Beat Saber and press HighSaber in the left menu.'), h('li', {}, 'Press Link headset. A code appears.'), h('li', {}, state.player ? 'Type the code here.' : 'Type the code here with your player name.')),
+    !state.player && h('p.dim', {}, 'Use the same name again to link a second headset to the same player.'),
     state.addresses.length > 0 && h('p.dim', {}, `If the headset can't find this PC, type this address in the mod: ${state.addresses.join(' or ')}`)))] };
 }
 
+const providerNames = [['steam', 'Steam', 'steam'], ['beatLeader', 'BeatLeader', 'beatleader']];
+const problems = {
+  cancelled: 'You cancelled it. Nothing was changed.',
+  refused: 'The answer didn\'t match this sign-in. Try again from this page.',
+  unreachable: 'Steam or BeatLeader can\'t be reached right now. Try again in a few minutes.',
+  address: 'Sign-in isn\'t set up for this address yet. The owner has to enter it as PublicUrl in HighSaber\'s settings.',
+  missing: 'This way to sign in isn\'t set up on this server.',
+};
+
+async function signin(query) {
+  const { player: me, providers } = await whoAmI(), problem = problems[query.get('problem')];
+  if (me && !problem) { location.replace('#/account'); return { content: null }; }
+  return { title: 'Sign in', content: [h('h1', {}, 'Sign in'), problem && message('That didn\'t work', problem),
+    h('section.panel.stack', {}, h('p', {}, 'Your BeatLeader plays come with you. HighSaber gives them its own stars, PP and ranks.'),
+      h('div.line', {}, providerNames.filter(([key]) => providers[key]).map(([, name, path]) => h('a.button.primary', { href: `/auth/${path}/start` }, 'Sign in with ' + name))),
+      h('p.dim', {}, 'With Steam, this works if BeatLeader knows your Steam account. HighSaber never sees your password.'))] };
+}
+
+async function account() {
+  const state = await whoAmI();
+  if (!state.player) { location.replace('#/signin'); return { content: null }; }
+  const { player: me, providers, connected } = state, status = h('p', { role: 'status' }), bar = h('progress', { 'aria-label': 'Plays brought over' }), update = h('button', {}, 'Update plays');
+  let timer, gone = false;
+  const show = run => {
+    const busy = run?.state === 'waiting' || run?.state === 'running';
+    bar.hidden = run?.state !== 'running'; bar.max = run?.total || 1; bar.value = run?.done ?? 0; update.disabled = busy;
+    status.textContent = !run ? 'New BeatLeader plays come over when you sign in or update.' : {
+      waiting: 'Your plays come next. You can close this page.',
+      running: `${whole(run.done)} of ${whole(run.total)} plays. Maps nobody has played here yet are rated first. You can close this page.`,
+      done: run.total === 1 ? '1 play is here, with HighSaber\'s PP.' : `${whole(run.total)} plays are here, with HighSaber\'s PP.`,
+      none: 'BeatLeader doesn\'t know this Steam account. Sign in to beatleader.com with Steam, or link it there, then update.',
+      banned: 'BeatLeader has banned this player, so its plays don\'t come over.',
+      failed: 'BeatLeader couldn\'t be reached. Try again in a few minutes.',
+    }[run.state];
+    clearTimeout(timer);
+    if (busy && !gone) timer = setTimeout(async () => { const next = await api('/account').catch(() => null); if (!gone) show(next ? next.import : run); }, 2000);
+  };
+  update.addEventListener('click', async () => { try { show(await api('/account/import', { method: 'POST' })); } catch (error) { status.textContent = error.message; } });
+  show(state.import);
+  return { title: 'Your account', leave: () => { gone = true; clearTimeout(timer); }, content: [
+    h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your plays'), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
+    h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), status, bar, update),
+      h('section.panel.stack', {}, h('h2', {}, 'Ways to sign in'), providerNames.filter(([key]) => providers[key] || connected[key]).map(([key, name, path]) => h('div.line', {}, h('span', {}, name), connected[key] ? h('span.tag', {}, 'Connected') : h('a.button', { href: `/auth/${path}/start` }, 'Connect'))),
+        h('a.button', { href: '#/link' }, 'Link a headset')))] };
+}
+
+whoAmI().catch(() => {});
 open();

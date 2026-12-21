@@ -1,9 +1,11 @@
 using System.IO.Compression;
+using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using HighSaber.Server;
+using HighSaber.Server.Accounts;
 using HighSaber.Server.Bsrp;
 using HighSaber.Server.Coach;
 using HighSaber.Server.Data;
@@ -17,6 +19,7 @@ using Microsoft.Extensions.FileProviders;
 
 const long MaxUpload = 64 * 1024 * 1024;
 const int PageSize = 20;
+const string SessionCookie = "highsaber_session", StateCookie = "highsaber_signin";
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning).AddFilter("System.Net.Http", LogLevel.Warning).AddFilter("RatingAPI", LogLevel.Warning);
@@ -26,11 +29,16 @@ string data = Path.GetFullPath(builder.Configuration["DataFolder"] is { Length: 
 // Lets the owner link headsets from another device, for a server without a screen
 string adminKey = builder.Configuration["AdminKey"] ?? "";
 if (adminKey.Length is > 0 and < 16) throw new InvalidOperationException("AdminKey needs at least 16 characters.");
+// Where others reach this server, for signing in through a tunnel or proxy
+string publicUrl = builder.Configuration["PublicUrl"] ?? "";
+if (publicUrl.Length > 0 && !(Uri.TryCreate(publicUrl, UriKind.Absolute, out var known) && known.Scheme is "https" or "http")) throw new InvalidOperationException("PublicUrl must look like https://example.com.");
 string maps = Path.Combine(data, "maps");
 Directory.CreateDirectory(maps);
 if (string.IsNullOrEmpty(builder.Configuration["urls"])) builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
 var services = builder.Services;
+var logFiles = builder.Configuration.GetSection("Log").Get<FileLogOptions>() ?? new();
+if (logFiles.Days > 0) services.AddSingleton<ILoggerProvider>(_ => new FileLog(Path.Combine(data, "logs"), logFiles));
 services.AddSingleton(new Store(Path.Combine(data, "highsaber.db")));
 services.AddSingleton(new ReplayFiles(Path.Combine(data, "replays")));
 services.AddSingleton(builder.Configuration.GetSection("Coach").Get<CoachOptions>() ?? new());
@@ -52,12 +60,40 @@ services.AddHostedService(s => s.GetRequiredService<RankingService>());
 services.AddSingleton<ScoreService>();
 services.AddSingleton<CoachService>();
 services.AddSingleton<LinkService>();
+services.AddHttpClient("accounts", c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(30);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("HighSaber/0.1");
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
+services.AddSingleton(builder.Configuration.GetSection("BeatLeader").Get<BeatLeaderOptions>() ?? new());
+services.AddSingleton<IPlayerSource, BeatLeaderApi>();
+services.AddSingleton<SignIn>();
+services.AddSingleton<AccountService>();
+services.AddSingleton<ImportService>();
+services.AddHostedService(s => s.GetRequiredService<ImportService>());
 if (builder.Configuration.GetValue("Discovery", true)) services.AddHostedService(s => new Discovery(port, port, s.GetRequiredService<ILogger<Discovery>>()));
 services.AddResponseCompression(o => o.EnableForHttps = true);
 services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
 services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
 
 var app = builder.Build();
+var requests = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("HighSaber.Requests");
+app.Use(async (context, next) =>
+{
+    long started = Stopwatch.GetTimestamp();
+    try { await next(); }
+    finally
+    {
+        // No addresses, no query and no link keys: those are secrets or say who somebody is
+        var path = context.Request.Path;
+        string shown = path.StartsWithSegments("/api/link") && path != "/api/link/start" && path != "/api/link/approve" ? "/api/link" : path.ToString();
+        double took = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        int status = context.Response.StatusCode;
+        // Reading that went well is only shown with Logging:LogLevel:HighSaber.Requests set to Debug
+        requests.Log(status >= 500 ? LogLevel.Error : status >= 400 || took > 5000 || !HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method) ? LogLevel.Information : LogLevel.Debug,
+            "{Method} {Path} {Status} in {Took:F0} ms", context.Request.Method, shown, status, took);
+    }
+});
 app.UseResponseCompression();
 app.Use(async (context, next) =>
 {
@@ -81,7 +117,55 @@ app.UseStaticFiles(new StaticFileOptions
     ContentTypeProvider = new FileExtensionContentTypeProvider { Mappings = { [".data"] = "application/octet-stream", [".wasm"] = "application/wasm" } },
 });
 
+// ---- signing in ----
+
+app.MapGet("/auth/{provider:regex(^(steam|beatleader)$)}/start", (string provider, HttpContext context, SignIn signIn) =>
+{
+    if (!signIn.Has(provider)) return SignInProblem("missing");
+    if (SignIn.Origin(context, publicUrl) is not { } origin) return SignInProblem("address");
+    string state = SignIn.NewState();
+    context.Response.Cookies.Append(StateCookie, state, Cookie(origin, TimeSpan.FromMinutes(10), "/auth"));
+    return Results.Redirect(signIn.Address(provider, origin, state));
+});
+app.MapGet("/auth/{provider:regex(^(steam|beatleader)$)}/callback", async (string provider, HttpContext context, SignIn signIn, AccountService accounts, ImportService imports, Store store, CancellationToken cancel) =>
+{
+    if (!signIn.Has(provider) || SignIn.Origin(context, publicUrl) is not { } origin) return SignInProblem("address");
+    string state = context.Request.Cookies[StateCookie] ?? "";
+    context.Response.Cookies.Delete(StateCookie, new() { Path = "/auth" });
+    // Without this, a link could sign somebody in as another person
+    if (!HasKey(context.Request.Query["state"], state)) return SignInProblem("refused");
+    try
+    {
+        string id = await signIn.WhoAsync(provider, context.Request.Query, origin, state, cancel);
+        long player = await accounts.SignInAsync(provider, id, SignedIn(context, store), cancel);
+        if (context.Request.Cookies[SessionCookie] is { } old) store.EndSession(old);
+        context.Response.Cookies.Append(SessionCookie, store.AddSession(player), Cookie(origin, TimeSpan.FromDays(30), "/"));
+        app.Logger.LogInformation("Player {Player} signed in with {Provider}", player, provider);
+        imports.Start(player);
+        return Results.Redirect("/#/account");
+    }
+    catch (SignInException e)
+    {
+        app.Logger.LogWarning("Signing in with {Provider} failed ({Problem}): {Reason}", provider, e.Problem, e.Message);
+        return SignInProblem(e.Problem);
+    }
+});
+
 var api = app.MapGroup("/api");
+api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService imports, Store store) =>
+{
+    var providers = new { steam = signIn.Has(SignIn.Steam), beatLeader = signIn.Has(SignIn.BeatLeader) };
+    if (SignedIn(context, store) is not { } id || store.Players().FirstOrDefault(p => p.Id == id) is not { } player) return Results.Ok(new { player = (Player?)null, providers });
+    return Results.Ok(new { player, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id) });
+});
+api.MapPost("/account/import", (HttpContext context, ImportService imports, Store store) =>
+    SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : imports.Start(id) ? Results.Ok(imports.StateOf(id)) : Problem(429, "Your plays were just updated. Try again in a few minutes."));
+api.MapPost("/account/signout", (HttpContext context, Store store) =>
+{
+    if (SignedIn(context, store) != null) store.EndSession(context.Request.Cookies[SessionCookie]!);
+    context.Response.Cookies.Delete(SessionCookie);
+    return Results.Ok(new { });
+});
 api.MapGet("/ping", () => new { name = "HighSaber", version = 1 });
 
 // ---- linking a headset ----
@@ -92,9 +176,12 @@ api.MapGet("/link/{poll}", (string poll, LinkService links) =>
     var (known, token, name) = links.Poll(poll);
     return known ? Results.Ok(new { linked = token != null, token, name }) : Problem(404, "This code is no longer valid.");
 });
-api.MapGet("/link", (HttpContext context) => new { allowed = IsThisPc(context), key = adminKey.Length > 0, addresses = IsThisPc(context) ? Discovery.LocalAddresses().Select(a => $"{a}:{port}") : [] });
-api.MapPost("/link/approve", (Approval approval, HttpContext context, LinkService links) =>
+api.MapGet("/link", (HttpContext context, Store store) => new { allowed = IsThisPc(context), player = SignedIn(context, store) is { } id ? store.NameOf(id) : null, key = adminKey.Length > 0, addresses = IsThisPc(context) ? Discovery.LocalAddresses().Select(a => $"{a}:{port}") : [] });
+api.MapPost("/link/approve", (Approval approval, HttpContext context, LinkService links, Store store) =>
 {
+    // Whoever signed in links their own headset, and only to their own name
+    if (approval.Name == null && SignedIn(context, store) is { } player)
+        return links.Approve(approval.Code ?? "", player) ? Results.Ok(new { name = store.NameOf(player) }) : Problem(404, "No headset is waiting with this code.");
     if (!IsThisPc(context) && !HasKey(approval.Key, adminKey))
     {
         return Problem(403, adminKey.Length > 0 ? "The admin key is wrong." : "Open this page on the PC that runs HighSaber.");
@@ -108,7 +195,7 @@ api.MapPost("/link/approve", (Approval approval, HttpContext context, LinkServic
 
 api.MapPost("/scores", async (HttpContext context, Store store, ScoreService scores, CancellationToken cancel) =>
 {
-    if (PlayerOf(context, store) is not { } player) return Problem(401, "This headset isn't linked.");
+    if (HeadsetOf(context, store) is not { } player) return Problem(401, "This headset isn't linked.");
     if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxUpload;
     if (context.Request.ContentLength > MaxUpload) return Problem(413, "The replay is too large.");
     using var body = new MemoryStream();
@@ -123,13 +210,13 @@ api.MapPost("/scores", async (HttpContext context, Store store, ScoreService sco
     return Results.Ok(await scores.SubmitAsync(player, body.ToArray(), CancellationToken.None));
 });
 api.MapGet("/me", (HttpContext context, Store store) =>
-    PlayerOf(context, store) is { } id && store.Players().FirstOrDefault(p => p.Id == id) is { } me ? Results.Ok(me) : Problem(401, "This headset isn't linked."));
+    HeadsetOf(context, store) is { } id && store.Players().FirstOrDefault(p => p.Id == id) is { } me ? Results.Ok(me) : Problem(401, "This headset isn't linked."));
 
 // ---- reading ----
 
 api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, HttpContext context, Store store, ScoreService scores) =>
 {
-    long? player = PlayerOf(context, store);
+    long? player = HeadsetOf(context, store) ?? SignedIn(context, store);
     // A linked headset sees the stars of a map before anyone has played it
     var map = player != null ? scores.Look(hash, mode, difficulty) : store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty);
     if (map == null) return Problem(404, "Nobody has played this yet.");
@@ -158,33 +245,40 @@ api.MapGet("/maps/{hash}/audio", async (string hash, IMapSource source, Cancella
     catch (MapUnavailableException) { return Problem(503, "BeatSaver could not be reached."); }
     return folder != null && MapSceneReader.SongFile(folder) is { } file ? Results.File(file, "audio/ogg", enableRangeProcessing: true) : Problem(404, "The song isn't available.");
 });
-api.MapGet("/scores/{id:long}", (long id, Store store, ReplayFiles files) =>
+// A run brought over from BeatLeader gets its replay when somebody first opens it
+var run = api.MapGroup("/scores/{id:long}");
+run.AddEndpointFilter(async (call, next) =>
+{
+    if (long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id)) await call.HttpContext.RequestServices.GetRequiredService<ImportService>().NeedReplayAsync(id, call.HttpContext.RequestAborted);
+    return await next(call);
+});
+run.MapGet("", (long id, Store store, ReplayFiles files) =>
 {
     if (store.GetScore(id) is not { } score) return Problem(404, "There is no such score.");
-    if (files.Load(id)?[BsrpFile.Bsor] is not { } bsor) return Results.Ok(new { score, map = View(store.GetDifficulty(score.DifficultyId)!) });
+    if (files.Load(id)?[BsrpFile.Bsor] is not { } bsor) return Results.Ok(new { score, replay = false, map = View(store.GetDifficulty(score.DifficultyId)!) });
     var (replay, statistic) = ReplayReader.Read(bsor);
     return Results.Ok(new
     {
-        score, map = View(store.GetDifficulty(score.DifficultyId)!), graph = statistic.scoreGraphTracker.graph, hits = statistic.hitTracker, accuracy = statistic.accuracyTracker,
+        score, replay = true, map = View(store.GetDifficulty(score.DifficultyId)!), graph = statistic.scoreGraphTracker.graph, hits = statistic.hitTracker, accuracy = statistic.accuracyTracker,
         mistakes = replay.notes.Where(n => n.eventType != ReplayDecoder.NoteEventType.good).Select(n => new { time = n.eventTime, kind = n.eventType.ToString() }),
     });
 });
-api.MapGet("/scores/{id:long}/scene", async (long id, Store store, ScoreService scores, CancellationToken cancel) =>
+run.MapGet("/scene", async (long id, Store store, ScoreService scores, CancellationToken cancel) =>
 {
     if (store.GetScore(id) is not { } score || await scores.SceneAsync(score, cancel) is not { } scene) return Problem(404, "The map isn't available.");
     // The first two are JSON already
     return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}}}""", "application/json");
 });
 api.MapGet("/viewer", (ArcViewer arc) => new { ready = arc.Ready, progress = arc.Progress, error = arc.Error });
-api.MapMethods("/scores/{id:long}/map.zip", ["GET", "HEAD"], async (long id, Store store, ScoreService scores, CancellationToken cancel) =>
+run.MapMethods("/map.zip", ["GET", "HEAD"], async (long id, Store store, ScoreService scores, CancellationToken cancel) =>
     store.GetScore(id) is { } score && await scores.ViewerMapAsync(score, cancel) is { } zip ? Results.File(zip, "application/zip", $"highsaber-map-{id}.zip") : Problem(404, "The map isn't on BeatSaver, so this replay can't be shown."));
-api.MapGet("/scores/{id:long}/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, Store store, ReplayFiles files) =>
+run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, Store store, ReplayFiles files) =>
 {
     if (store.GetScore(id) is not { } score || files.Load(id) is not { } file) return Problem(404, "There is no such replay.");
     return Results.File(kind == "bsor" ? file[BsrpFile.Bsor]! : file.Write(), "application/octet-stream", $"highsaber-{score.Id}.{kind}");
 });
-api.MapGet("/scores/{id:long}/coach", (long id, CoachService coach) => coach.Cached(id) is { } report ? Results.Ok(report) : Problem(404, "This run hasn't been coached yet."));
-api.MapPost("/scores/{id:long}/coach", async (long id, Store store, CoachService coach) =>
+run.MapGet("/coach", (long id, CoachService coach) => coach.Cached(id) is { } report ? Results.Ok(report) : Problem(404, "This run hasn't been coached yet."));
+run.MapPost("/coach", async (long id, Store store, CoachService coach) =>
     store.GetScore(id) is { } score && await coach.CoachAsync(score, CancellationToken.None) is { } report ? Results.Ok(report) : Problem(404, "There is no such replay."));
 api.MapFallback("/{**rest}", () => Problem(404, "Not found."));
 
@@ -194,8 +288,16 @@ app.Run();
 static IResult Problem(int status, string message) => Results.Json(new { error = message }, statusCode: status);
 static int Page(int? page) => Math.Clamp(page ?? 1, 1, 100_000);
 
-static long? PlayerOf(HttpContext context, Store store) =>
+static long? HeadsetOf(HttpContext context, Store store) =>
     context.Request.Headers.Authorization.ToString() is { Length: > 7 } header && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? store.PlayerOf(header[7..].Trim()) : null;
+
+// A website of someone else can make a browser send requests here, but not hide that it did
+static long? SignedIn(HttpContext context, Store store) =>
+    context.Request.Cookies[SessionCookie] is { Length: > 0 } session && (HttpMethods.IsGet(context.Request.Method) || context.Request.Headers["Sec-Fetch-Site"].ToString() is "" or "same-origin")
+        ? store.PlayerOfSession(session) : null;
+
+static CookieOptions Cookie(string origin, TimeSpan age, string path) => new() { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = origin.StartsWith("https:", StringComparison.Ordinal), MaxAge = age, Path = path };
+static IResult SignInProblem(string problem) => Results.Redirect("/#/signin?problem=" + problem);
 
 static bool HasKey(string? given, string key) => key.Length > 0
     && CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(given ?? "")), SHA256.HashData(Encoding.UTF8.GetBytes(key)));

@@ -28,3 +28,8 @@
 - [x] 9. README, CI, pull request.
 - [x] 10. In-game UI after BeatLeader's: leaderboard panel, score window, coach, level line, link menu.
 - [x] 11. Hosting: Dockerfile, `docs/HOSTING.md`, the coach's model on another PC over Tailscale.
+- [x] 12. Accounts: Steam and BeatLeader sign-in, BeatLeader plays with HighSaber's stars and pp, daily log files.
+
+## Next update (waiting for the user)
+- [ ] New logo and colours, which the user will send.
+- [ ] Website laid out like ScoreSaber and BeatLeader, in those colours.

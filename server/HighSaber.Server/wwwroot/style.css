@@ -19,7 +19,8 @@ h2 { font-size: 19px; font-weight: 650; line-height: 1.3; }
 
 .top { display: flex; align-items: center; gap: 28px; max-width: 1080px; margin: 0 auto; padding: 14px var(--gap); }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 750; font-stretch: 80%; }
-nav { display: flex; gap: 4px; }
+nav { display: flex; gap: 4px; flex: 1; min-width: 0; }
+#me { margin-left: auto; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 nav a { padding: 7px 13px; border-radius: 8px; color: var(--dim); font-weight: 550; }
 nav a:hover { color: var(--text); }
 nav a[aria-current] { color: var(--text); background: var(--raised); }
@@ -108,6 +109,8 @@ details summary { cursor: pointer; font-weight: 600; }
 form { display: grid; gap: 14px; max-width: 400px; }
 label { display: grid; gap: 5px; font-weight: 550; }
 .code { font-size: 26px; letter-spacing: .22em; text-transform: uppercase; font-weight: 650; }
+.stack { display: grid; gap: 12px; justify-items: start; align-content: start; }
+progress { width: 100%; max-width: 400px; height: 8px; accent-color: var(--accent); }
 ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
 
 /* Replay viewer: it has the whole window under the top bar, so no room for a scrollbar */
@@ -124,7 +127,8 @@ html:has(.viewer) { scrollbar-gutter: auto; overflow: hidden; }
 @media (max-width: 760px) {
   :root { --top: 102px; }
   .top { flex-wrap: wrap; gap: 6px 16px; }
-  nav a { padding: 6px 10px; }
+  nav { flex-basis: 100%; }
+  nav a { padding: 6px 8px; white-space: nowrap; }
   h1 { font-size: 25px; }
   .two { grid-template-columns: minmax(0, 1fr); }
   .row.score, .row.play { grid-template-columns: 42px minmax(0, 1fr) auto auto; }

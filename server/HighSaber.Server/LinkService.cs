@@ -27,7 +27,12 @@ public sealed class LinkService(Store store, TimeProvider time)
     }
 
     /// <summary>False when no headset waits with this code.</summary>
-    public bool Approve(string code, string name)
+    public bool Approve(string code, string name) => Approve(code, () => (store.LinkPlayer(name).Token, name));
+
+    /// <summary>For a player who has signed in on the website.</summary>
+    public bool Approve(string code, long player) => Approve(code, () => (store.AddToken(player), store.NameOf(player)!));
+
+    bool Approve(string code, Func<(string Token, string Name)> link)
     {
         code = code.Trim().ToUpperInvariant();
         var found = waiting.Values.FirstOrDefault(w => w.Code == code && w.Until >= time.GetUtcNow());
@@ -35,8 +40,7 @@ public sealed class LinkService(Store store, TimeProvider time)
         lock (found)
         {
             if (found.Token != null) return false;
-            (_, found.Token) = store.LinkPlayer(name);
-            found.Name = name;
+            (found.Token, found.Name) = link();
             return true;
         }
     }

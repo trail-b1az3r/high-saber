@@ -5,7 +5,7 @@ A Beat Saber leaderboard where every map counts for PP, and where a player can f
 
 ## Goals
 - Quest mod for Beat Saber 1.40.8: leaderboard panel, replay recording, score upload, "Watch" and "Coach" buttons.
-- One local .NET program that serves the API, the website, map rating and the coach. No account or cloud service.
+- One local .NET program that serves the API, the website, map rating and the coach. Works without an account or cloud service.
 - Every map published on BeatSaver is rated and ranked the first time someone plays it.
 - **PPv1**: BeatLeader v4.1 pp and star code, with extra pattern awareness.
 - **BSRP** (Beat Saber Replay Plus): replay file that also carries what is needed to show lighting.
@@ -66,4 +66,7 @@ Page layout, SQL schema, coach wording. Default model `qwen3:4b` through Ollama;
 - **In-game UI** follows BeatLeader's: the panel beside song select with up/around me/down, the player and upload state above it, a score window, and stars under the play button. Name, logo and colours are HighSaber's.
 - **Hosting**: one container runs everywhere; `docs/HOSTING.md` has the free ways. Nothing is put online by the project itself.
 - **Tailscale**: the mod accepts tailnet names and addresses. The coach's model may run on another PC. Rating and scoring stay on the server, so a PC that is off never holds up a score.
+- **Sign-in** with Steam (OpenID) or BeatLeader (OAuth). It is only offered on localhost, the server's own addresses and `PublicUrl`. A BeatLeader profile brings its best plays over; a Steam account does so if BeatLeader knows it.
+  For these plays the score, misses and accuracy are BeatLeader's and stars and pp are HighSaber's. A better run of your own replaces them. Signed-in players link their own headsets.
+- **Logs**: one file a day in the data folder.
 - Measured PPv1: stars differ from BeatLeader's by 0.09 (median) and 0.50 (worst); pp is 1.5% to 8% higher on six real replays.

@@ -6,6 +6,7 @@ One program is the server, the website and the coach, so there is nothing else t
 |---|---|---|---|
 | [Your PC](#your-pc) | nothing | your PC is on | playing at home |
 | [Your PC with Tailscale](#tailscale) | nothing | your PC is on | playing anywhere, friends too |
+| [Your PC with a tunnel](#public-without-a-domain-tailscale-or-port-forwarding) | nothing | your PC is on | public, without a domain, Tailscale or port forwarding |
 | [A free Oracle Cloud VM](#a-server-that-is-always-on) | nothing; a card is needed to sign up | always | a public leaderboard |
 
 **Recommended:** start with your PC and Tailscale. Move to the VM when others rely on it: copy the data folder and keep the coach's model on your PC.
@@ -31,6 +32,11 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Port` | 7490 | |
 | `DataFolder` | `HighSaber` in your user's application data | Scores, replays and maps. Back this up. |
 | `AdminKey` | none | At least 16 characters. Lets you link headsets from another device than the server. |
+| `PublicUrl` | none | The address others use, such as `https://my-name.ngrok-free.app`. Signing in through a public address needs it. |
+| `BeatLeader:ClientId`, `BeatLeader:ClientSecret` | none | Turns on [BeatLeader sign-in](#steam-and-beatleader-sign-in). |
+| `BeatLeader:MostPlays` | 1000 | How many of a player's best plays are brought over |
+| `Log:Days` | 14 | How long log files are kept. 0: no log files. |
+| `Log:MostMegabytes` | 50 | The most one day's log may take |
 | `Coach:Ollama` | `http://127.0.0.1:11434` | Where the model runs. Empty: no model. |
 | `Coach:Model` | `qwen3:4b` | |
 | `Coach:Api` | `ollama` | `openai` for a server with `/v1/chat/completions` (llama.cpp, vLLM, LM Studio) |
@@ -39,6 +45,62 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Viewer:Download` | `true` | `false`: never download it. Replays can't be watched on the website then. |
 
 Without a reachable model the coach still answers with what it measured in the replay.
+
+## Always running on Linux
+
+This builds a copy that needs no .NET installed, and starts it with the PC:
+
+```
+dotnet publish server/HighSaber.Server -c Release -r linux-x64 --self-contained \
+  -p:AllowMissingPrunePackageData=true -o ~/.local/lib/highsaber
+```
+
+`~/.config/systemd/user/highsaber.service`:
+
+```
+[Unit]
+Description=HighSaber
+
+[Service]
+ExecStart=%h/.local/lib/highsaber/HighSaber.Server
+WorkingDirectory=%h/.local/lib/highsaber
+EnvironmentFile=-%h/.config/highsaber.env
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+Start it with `systemctl --user enable --now highsaber`. `loginctl enable-linger` keeps it running while you're signed out. Settings go in `~/.config/highsaber.env`, one per line, with `__` for `:` (`Coach__Model=qwen3:4b`), followed by `systemctl --user restart highsaber`.
+
+## Logs
+
+One file a day in `logs` in the data folder: starts, sign-ins, uploads, imports, errors, and requests that change something or fail. The same lines go to the console. `Logging:LogLevel:HighSaber.Requests=Debug` adds every request.
+
+## Steam and BeatLeader sign-in
+
+Signing in brings a player's best BeatLeader plays to HighSaber, which gives them its own stars, pp and ranks. Each map is downloaded once to rate it and then deleted; that takes about two seconds per play, so 1000 plays take around half an hour in the background. A replay is fetched the first time someone opens it.
+
+**Steam** needs no setup. Plays only come along if BeatLeader knows the Steam account.
+
+**BeatLeader** needs an app of your own:
+
+1. Sign in on [beatleader.com](https://beatleader.com) and link Discord to your account. BeatLeader requires that for apps.
+2. Create an app on its developer page with the redirect URL `http://localhost:7490/auth/beatleader/callback`, or `<PublicUrl>/auth/beatleader/callback` for a public server, and the `profile` scope.
+3. Set `BeatLeader:ClientId` and `BeatLeader:ClientSecret`, and restart. Keep the secret to yourself.
+
+Someone who is signed in can link their own headset without the `AdminKey`.
+
+## Public without a domain, Tailscale or port forwarding
+
+A tunnel program on the PC connects outwards and gives you an https address. Everyone with the address can see the leaderboard. They can't link headsets without signing in or your `AdminKey`.
+
+| | Address | Limits |
+|---|---|---|
+| `cloudflared tunnel --url http://localhost:7490` | new at every start | no account; meant for testing, without any promise that it stays up ([Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)) |
+| `ngrok http 7490` | always the same | free account; 1 GB and 20,000 requests a month, a warning page before the site ([limits](https://ngrok.com/docs/pricing-limits/free-plan-limits)) |
+
+Set `PublicUrl` to the address, or nobody can sign in through it. That makes a fixed address the better one for sign-in. Replays cost the most traffic: the viewer is 80 MB for each new visitor, so 1 GB is about 12 of them.
 
 ## Tailscale
 
@@ -54,9 +116,7 @@ The headset must be in the tailnet too. Tailscale has an Android app, but its do
 tailscale funnel --bg 7490
 ```
 
-It prints an address like `https://my-pc.tail1234.ts.net`. Type it in the mod or open it in a browser. This makes your leaderboard public. Visitors can look at it, but can't link a headset without your `AdminKey`. `tailscale funnel --https=443 off` ends it (`tailscale funnel reset` if that fails).
-
-No Tailscale account? `cloudflared tunnel --url http://localhost:7490` also gives a public address, but a new one at every start ([Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)).
+It prints an address like `https://my-pc.tail1234.ts.net`. Type it in the mod or open it in a browser. This makes your leaderboard public. Visitors can look at it. To link a headset they need your `AdminKey` or to [sign in](#steam-and-beatleader-sign-in), which needs `PublicUrl` set to this address. `tailscale funnel --https=443 off` ends it (`tailscale funnel reset` if that fails).
 
 ## The coach's model on another PC
 
@@ -100,5 +160,7 @@ Oracle Cloud's [Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier
 4. Open the address it prints, choose Link headset, and use the key from `.env`.
 
 For the model on your PC, add `HIGHSABER_COACH=http://100.x.y.z:11434` and `HIGHSABER_MODEL=highsaber-coach` to `.env` and run `sudo docker compose up -d` again.
+
+For sign-in, add `HIGHSABER_PUBLIC_URL=<the address Tailscale printed>`, and for BeatLeader `HIGHSABER_BEATLEADER_ID` and `HIGHSABER_BEATLEADER_SECRET`.
 
 Update: `git pull && sudo docker compose up -d --build`. Back up: `sudo docker compose cp highsaber:/data backup`.

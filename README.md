@@ -8,6 +8,7 @@ For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 - **PPv1**: BeatLeader's v4.1 pp, with more attention to patterns.
 - **BSRP replays**: BeatLeader's recording plus Chroma, v2, v3 and v4 lights, walls and your colours. Watch them on the website in [ArcViewer](https://github.com/AllPoland/ArcViewer) or, with the Replay mod or Replay4Vivify, in the game.
 - **Coach**: one press after a run. It reads the replay, your best and worst plays and your settings, and a small local model puts it into words.
+- **Sign in with Steam or BeatLeader** and your BeatLeader plays get HighSaber's pp and ranks ([setup](docs/HOSTING.md#steam-and-beatleader-sign-in)).
 - **Leaderboard beside song select**, stars and your best under the play button.
 
 ## Start

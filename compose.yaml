@@ -2,6 +2,8 @@
 #   HIGHSABER_ADMIN_KEY=<at least 16 characters, needed to link headsets>
 #   HIGHSABER_COACH=http://<PC with the model>:11434   (optional)
 #   HIGHSABER_MODEL=qwen3:4b                           (optional)
+#   HIGHSABER_PUBLIC_URL=https://...                   (optional, needed to sign in)
+#   HIGHSABER_BEATLEADER_ID and HIGHSABER_BEATLEADER_SECRET (optional, for BeatLeader sign-in)
 services:
   highsaber:
     build: .
@@ -11,6 +13,9 @@ services:
     volumes: ["highsaber:/data"]
     environment:
       AdminKey: ${HIGHSABER_ADMIN_KEY:?Choose a key of at least 16 characters and put it in .env}
+      PublicUrl: ${HIGHSABER_PUBLIC_URL:-}
+      BeatLeader__ClientId: ${HIGHSABER_BEATLEADER_ID:-}
+      BeatLeader__ClientSecret: ${HIGHSABER_BEATLEADER_SECRET:-}
       Coach__Ollama: ${HIGHSABER_COACH:-}
       Coach__Model: ${HIGHSABER_MODEL:-qwen3:4b}
       Coach__Api: ${HIGHSABER_COACH_API:-ollama}
