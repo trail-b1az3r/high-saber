@@ -9,11 +9,11 @@ A Beat Saber leaderboard where every map counts for PP, and where a player can f
 - Every map published on BeatSaver is rated and ranked the first time someone plays it.
 - **PPv1**: BeatLeader v4.1 pp and star code, with extra pattern awareness.
 - **BSRP** (Beat Saber Replay Plus): replay file that also carries what is needed to show lighting.
-- Website 3D replay viewer: notes, walls, sabers, v2/v3/v4 lights, Chroma colours.
+- Website replays in ArcViewer (the author's build, downloaded by the server): notes, walls, sabers, v2/v3/v4 lights, Chroma colours.
 
 ## Non-goals for v1
 PC mod, 1.45+, GitHub Pages, Cloudflare. Nothing here should block them: the API is plain HTTP + JSON.
-The viewer does not recreate the game's environments; it shows each light group on a generic stage.
+ArcViewer has no light groups, so the server plays each group on lights of the BigMirror stage. Changing ArcViewer's own code needs a Unity licence; `Viewer:Folder` takes such a build.
 
 ## Rules the user set
 - Replays use the same hooks as BeatLeader. Recording is BSOR inside BSRP, so Replay and Replay4Vivify can play it.
@@ -52,12 +52,18 @@ Little endian. Header `BSRP`, u8 version (1), u8 flags (0), u16 section count. E
 |---|---|---|
 | `INFO` | mod | JSON: player, map, base score, end type, mod versions, device |
 | `BSOR` | mod | complete BeatLeader-format recording |
-| `ENVR` | mod | JSON: colour scheme, environment, light settings, Chroma/Noodle/Vivify present, map requirements |
+| `ENVR` | mod | JSON: colours, environment, Chroma/Noodle/Vivify present |
 | `LGHT` | server | JSON: lighting normalised to seconds (see `docs/BSRP.md`) |
 
 ## Trust
 The server recomputes the score from the cuts and uses only that value. It rejects a file whose claimed base score differs by
-more than 1%, or that is missing more than 2% of the map's possible score. Linking a headset is only allowed from the PC itself.
+more than 1%, or that is missing more than 2% of the map's possible score. Linking a headset is only allowed from the PC itself, or with the `AdminKey` the owner set.
 
 ## Left to the builder
 Page layout, SQL schema, coach wording. Default model `qwen3:4b` through Ollama; without Ollama the measured findings are shown alone.
+
+## Added later
+- **In-game UI** follows BeatLeader's: the panel beside song select with up/around me/down, the player and upload state above it, a score window, and stars under the play button. Name, logo and colours are HighSaber's.
+- **Hosting**: one container runs everywhere; `docs/HOSTING.md` has the free ways. Nothing is put online by the project itself.
+- **Tailscale**: the mod accepts tailnet names and addresses. The coach's model may run on another PC. Rating and scoring stay on the server, so a PC that is off never holds up a score.
+- Measured PPv1: stars differ from BeatLeader's by 0.09 (median) and 0.50 (worst); pp is 1.5% to 8% higher on six real replays.

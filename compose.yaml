@@ -1,0 +1,18 @@
+# HighSaber on a server without a screen. Put this in a file named .env beside it:
+#   HIGHSABER_ADMIN_KEY=<at least 16 characters, needed to link headsets>
+#   HIGHSABER_COACH=http://<PC with the model>:11434   (optional)
+#   HIGHSABER_MODEL=qwen3:4b                           (optional)
+services:
+  highsaber:
+    build: .
+    restart: unless-stopped
+    # Only this machine can reach it. Tailscale or a tunnel passes visitors on.
+    ports: ["127.0.0.1:7490:7490"]
+    volumes: ["highsaber:/data"]
+    environment:
+      AdminKey: ${HIGHSABER_ADMIN_KEY:?Choose a key of at least 16 characters and put it in .env}
+      Coach__Ollama: ${HIGHSABER_COACH:-}
+      Coach__Model: ${HIGHSABER_MODEL:-qwen3:4b}
+      Coach__Api: ${HIGHSABER_COACH_API:-ollama}
+volumes:
+  highsaber:

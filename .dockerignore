@@ -1,0 +1,7 @@
+*
+!server
+**/bin
+**/obj
+server/HighSaber.Server/data
+server/HighSaber.Tests
+server/Calibrate

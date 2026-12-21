@@ -1,0 +1,60 @@
+# HighSaber
+
+A Beat Saber leaderboard where every map is ranked, with replays that show the lights and a coach that tells you why you missed.
+
+For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
+
+- **Every map on BeatSaver is ranked** the first time someone looks at or plays it. Stars come from BeatLeader's own rating code.
+- **PPv1**: BeatLeader's v4.1 pp, with more attention to patterns.
+- **BSRP replays**: BeatLeader's recording plus Chroma, v2, v3 and v4 lights, walls and your colours. Watch them on the website in [ArcViewer](https://github.com/AllPoland/ArcViewer) or, with the Replay mod or Replay4Vivify, in the game.
+- **Coach**: one press after a run. It reads the replay, your best and worst plays and your settings, and a small local model puts it into words.
+- **Leaderboard beside song select**, stars and your best under the play button.
+
+## Start
+
+1. On the PC, with the [.NET 10 SDK](https://dotnet.microsoft.com/download): `dotnet run -c Release --project server/HighSaber.Server`
+2. For the coach's words, install [Ollama](https://ollama.com/download) and run `ollama pull qwen3:4b`. Optional.
+3. Install `HighSaber.qmod` with your mod manager.
+4. In the game, press **HighSaber** in the left menu, then **Link headset**. Type the code at http://localhost:7490.
+
+The first start downloads ArcViewer (80 MB). Scores wait on the headset while the PC is off. The coach button needs a replay mod and Camera Utils.
+
+To play away from home, host it for others, or run the coach's model on another PC, see [Hosting](docs/HOSTING.md).
+
+## Replays on the website
+
+ArcViewer runs unchanged; HighSaber adapts what it's given:
+
+- your name, your links and the colours you played with
+- light groups of v3 and v4 maps, which ArcViewer doesn't know, played on the lights of a classic stage with their timing, colours and brightness. How single lights turn and move isn't shown.
+
+Maps that aren't on BeatSaver and Vivify scenes can't be shown there.
+
+## Stars and pp
+
+| | |
+|---|---|
+| Stars against BeatLeader's | half of the maps checked are within 0.09, the furthest is 0.50 |
+| Score, accuracy and misses against BeatLeader's | equal for all 6 real replays checked |
+| pp against BeatLeader's | 1.5% to 8% higher on those replays |
+
+The pattern weights are set by hand, not learned from scores ([how it works](docs/superpowers/specs/2026-12-21-highsaber-local-design.md#ppv1)).
+
+## Build and test
+
+```
+dotnet test server/HighSaber.slnx     # server
+bash quest/test/run.sh                # the mod's network and file code, against a real server
+bash quest/build.sh                   # HighSaber.qmod
+```
+
+The mod needs [qpm](https://github.com/QuestPackageManager/QPM.CLI), CMake, Ninja and the Android NDK 27 (`qpm ndk resolve -d`).
+
+| Folder | |
+|---|---|
+| `server/HighSaber.Server` | API, website, rating, coach |
+| `server/Calibrate` | Compares stars with BeatLeader's |
+| `quest` | The mod |
+| [`docs/BSRP.md`](docs/BSRP.md) | The replay format |
+
+Code from others: [THIRD_PARTY.md](THIRD_PARTY.md).
