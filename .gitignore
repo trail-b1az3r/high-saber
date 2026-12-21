@@ -1,0 +1,11 @@
+bin/
+obj/
+/server/HighSaber.Server/data/
+/quest/build/
+/quest/extern/
+/quest/extern.cmake
+/quest/qpm_defines.cmake
+/quest/ndkpath.txt
+/quest/include/assets.hpp
+*.qmod
+*.user

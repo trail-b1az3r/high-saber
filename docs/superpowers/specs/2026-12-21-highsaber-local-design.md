@@ -1,0 +1,63 @@
+# HighSaber v1 (local, Quest 1.40.8): design
+
+## Intent
+A Beat Saber leaderboard where every map counts for PP, and where a player can find out *why* they missed.
+
+## Goals
+- Quest mod for Beat Saber 1.40.8: leaderboard panel, replay recording, score upload, "Watch" and "Coach" buttons.
+- One local .NET program that serves the API, the website, map rating and the coach. No account or cloud service.
+- Every map published on BeatSaver is rated and ranked the first time someone plays it.
+- **PPv1**: BeatLeader v4.1 pp and star code, with extra pattern awareness.
+- **BSRP** (Beat Saber Replay Plus): replay file that also carries what is needed to show lighting.
+- Website 3D replay viewer: notes, walls, sabers, v2/v3/v4 lights, Chroma colours.
+
+## Non-goals for v1
+PC mod, 1.45+, GitHub Pages, Cloudflare. Nothing here should block them: the API is plain HTTP + JSON.
+The viewer does not recreate the game's environments; it shows each light group on a generic stage.
+
+## Rules the user set
+- Replays use the same hooks as BeatLeader. Recording is BSOR inside BSRP, so Replay and Replay4Vivify can play it.
+- Vivify: works with the user's Quest port through the installed mod. No vivify-quest code is copied (its licence would carry over).
+- The coach button needs a replay mod (`replay` or `replay4vivify`) **and** `camera-utils` installed.
+- Coach input: replay, score, map notes, misses, bad cuts, PP, top 15 ranked plays, 20 to 25 worst plays, star rating,
+  controller settings, accuracy graph, pause count.
+- Only when (misses + bad cuts) / notes < 29%: per saber, saber angle for the 4 notes before and 1 after each miss;
+  saber position and angle for the 6 notes before and 2 after each bad cut.
+
+## Approaches
+1. **One .NET program (chosen).** The rating engine, replay decoder and pp code are already C#, so they run unmodified in-process.
+2. TypeScript API + .NET rating service. Easier to move to Workers later, but two runtimes to install now.
+3. Port the engine to TypeScript. Risks stars drifting from BeatLeader's.
+
+## PPv1
+`rating = BeatLeader v4.1 rating x (1 + pattern adjustment)`, then BeatLeader's own `PpCalculator` for stars and pp.
+Pattern shares are measured on the engine's own swings, for things v4.1 does not score directly:
+
+| Pattern | Meaning | Moves |
+|---|---|---|
+| crossover | hand cuts in the far outer lane of the other side | tech, pass |
+| rhythm | a hand's swing interval changes by more than 1.4x | tech, acc |
+| vision | a note in the two centre squares hides one behind it | acc |
+| endurance | share of the map spent near its peak swing rate | pass |
+| repetition | same position and direction as two swings before | tech (down) |
+
+Each share is compared with a typical map's share, so a typical map keeps its v4.1 rating.
+Limits: pass and tech +/-8%, acc +/-5%. Weights are hand-set, not trained on scores.
+
+## BSRP v1
+Little endian. Header `BSRP`, u8 version (1), u8 flags (0), u16 section count. Each section: 4-char id, u8 compression
+(0 none, 1 zlib), u32 raw length, u32 stored length, u32 CRC-32 of the raw bytes, stored bytes. Unknown sections are skipped.
+
+| Id | Written by | Content |
+|---|---|---|
+| `INFO` | mod | JSON: player, map, base score, end type, mod versions, device |
+| `BSOR` | mod | complete BeatLeader-format recording |
+| `ENVR` | mod | JSON: colour scheme, environment, light settings, Chroma/Noodle/Vivify present, map requirements |
+| `LGHT` | server | JSON: lighting normalised to seconds (see `docs/BSRP.md`) |
+
+## Trust
+The server recomputes the score from the cuts and uses only that value. It rejects a file whose claimed base score differs by
+more than 1%, or that is missing more than 2% of the map's possible score. Linking a headset is only allowed from the PC itself.
+
+## Left to the builder
+Page layout, SQL schema, coach wording. Default model `qwen3:4b` through Ollama; without Ollama the measured findings are shown alone.
