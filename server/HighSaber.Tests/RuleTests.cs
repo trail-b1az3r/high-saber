@@ -176,11 +176,10 @@ public sealed class RuleTests : IDisposable
     }
 
     [Theory]
-    [InlineData("2000-01-01", true, false, "unranked")]
-    [InlineData("2000-01-01", false, false, "ranked")]
-    [InlineData("2999-01-01", true, false, "ranked")]
+    [InlineData("2000-01-01", true, false, "ranked")]
+    [InlineData("2000-01-01", true, true, "unranked")]
     [InlineData("2999-01-01", false, true, "unranked")]
-    public async Task What_is_ranked_already_is_checked_too(string from, bool breaks, bool removed, string state)
+    public async Task What_is_ranked_stays_unless_the_owner_removes_it(string from, bool breaks, bool removed, string state)
     {
         using var app = new App();
         app.Settings["Ranking:RulesFrom"] = from;
@@ -198,12 +197,11 @@ public sealed class RuleTests : IDisposable
         var rated = new MapRater(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance).Rate((await app.Source.GetFolderAsync(Fixtures.Hash, default))!, "Standard", "Expert");
         before.SetRating(id, "ranked", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), rated);
         var store = app.Services.GetRequiredService<Store>();
-        bool Settled() => removed ? store.GetDifficulty(id)!.State == state : store.CheckOf(Fixtures.Hash, "Standard", "Expert") != null && store.GetDifficulty(id)!.State == state;
-        for (int i = 0; i < 200 && !Settled(); i++) await Task.Delay(50);
-        await Task.Delay(300);
+        for (int i = 0; i < 200 && store.GetDifficulty(id)!.State != state; i++) await Task.Delay(50);
+        // Long enough for the ranking to look at everything once
+        await Task.Delay(1000);
         Assert.Equal(state, store.GetDifficulty(id)!.State);
         Assert.True(store.GetDifficulty(id)!.Stars > 0);
-        if (!removed) Assert.Equal(breaks, store.CheckOf(Fixtures.Hash, "Standard", "Expert")!.Breaks);
         // Opening its page doesn't bring it back
         using var headset = await app.Headset("Owner");
         var board = await App.Json(await headset.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert"));

@@ -39,7 +39,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `NewAccounts:ScoresPerHour`, `NewAccounts:AttemptsPerHour`, `NewAccounts:RequestsPerDay` | 20, 20, 3 | The most such an account can send. The headset sends the rest later |
 | `NewAccounts:PerAddress`, `NewAccounts:PerHour` | 3, 60 | How many accounts can be made from one internet address in a day, and from everywhere in an hour |
 | `Playlists:FromPp` | 2635 | The pp a player needs to make playlists |
-| `Ranking:RulesFrom` | 2026-12-22T22:52:00 | The moment, on this PC's clock, from which every ranked map must follow the [ranking rules](#ranking-rules). Maps that are ranked already are checked beforehand, and those that break a rule leave the ranking then |
+| `Ranking:RulesFrom` | 2026-12-22T22:52:00 | The moment, on this PC's clock, from which new maps must follow the [ranking rules](#ranking-rules). Maps ranked before stay ranked |
 | `Ranking:Unranked` | `unranked.json` beside the server | Difficulties that are off the ranking whatever the rules say |
 | `Ranking:MadeFrom` | 2021-04-01 | Maps first published on BeatSaver before this day can't be ranked any more |
 | `Events` | `events.json` beside the server | The file with the [events](#events) |
@@ -111,7 +111,7 @@ Admins find **Moderation** on a player's page: a kick signs the player out every
 
 ## Ranking rules
 
-The website's **Ranking rules** page lists them. From `Ranking:RulesFrom` on, every ranked map has to pass the checker (`Ratings/RankingRules.cs`), whichever way it comes in. What is ranked already is checked in the background beforehand, and leaves the ranking at that moment if it breaks a rule. Its scores and stars are kept: to undo it, move `Ranking:RulesFrom` to a later day and choose **Rate every map again** on the website. `unranked.json` lists difficulties that are off the ranking for good. The checker looks at every requested map within a few minutes, declines the difficulties that break a rule, and shows rank admins what else to look at. Rank admins can't approve what breaks a rule. After a change to a rule, raise `RankingRules.Version`, and waiting and ranked maps are checked again.
+The website's **Ranking rules** page lists them. From `Ranking:RulesFrom` on, a map that isn't ranked yet has to pass the checker (`Ratings/RankingRules.cs`), whichever way it comes in. Maps ranked before stay ranked. `unranked.json` lists difficulties that are off the ranking for good. The checker looks at every requested map within a few minutes, declines the difficulties that break a rule, and shows rank admins what else to look at. Rank admins can't approve what breaks a rule. After a change to a rule, raise `RankingRules.Version`, and waiting maps are checked again.
 
 ## Logs
 

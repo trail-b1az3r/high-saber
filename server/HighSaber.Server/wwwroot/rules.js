@@ -12,7 +12,7 @@ export async function rules() {
   const { from, inForce, madeFrom } = await api('/rules');
   return { title: 'Ranking rules', content: [
     h('h1', {}, 'Ranking rules'),
-    h('p.lead', {}, `${inForce ? 'Every ranked map follows these rules.' : `From ${new Date(from * 1000).toLocaleString('en', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}, your time, every ranked map has to follow these rules.`} That includes maps ranked before them: what breaks a rule leaves the ranking, and its scores stay without PP. HighSaber checks each requested map by itself, then a rank admin decides.`),
+    h('p.lead', {}, `${inForce ? 'Every map ranked since' : 'Every map ranked from'} ${new Date(from * 1000).toLocaleString('en', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}, your time, ${inForce ? 'follows' : 'on has to follow'} these rules. Maps ranked before that stay ranked. HighSaber checks each requested map by itself, then a rank admin decides.`),
     h('section.panel.main', {}, h('h2', {}, 'No doubles of one color'), h('p', {}, 'Two notes of the same color at the same moment must lie along the swing. Side by side with both arrows down, one swing can\'t go through both. One note for each hand at once is fine.'),
       h('div.pictures', {}, picture('Side by side', false, [12, 33], [54, 33]), picture('One above the other', true, [33, 10], [33, 54]))),
     h('section.panel.main', {}, h('h2', {}, 'What HighSaber checks'), h('p', {}, 'A difficulty that breaks one of these can\'t be ranked. The page of the map says what is wrong, and where in the song.'), list([

@@ -58,7 +58,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
                     song = found.Key == "" && song.Key != "" ? song : found;
                     if (await source.GetFolderAsync(difficulty.Hash, cancel) is { } folder)
                     {
-                        // What is ranked is checked by itself, see AuditAsync
+                        // What was ranked before the rules stays ranked
                         if (!rules.IsRemoved(difficulty) && (difficulty.State == "ranked" || !rules.InForce || !(await rules.CheckAsync(difficulty.Hash, difficulty.Mode, difficulty.Name, cancel)).Breaks))
                             map = await Task.Run(() => rater.Rate(folder, difficulty.Mode, difficulty.Name), cancel);
                     }
@@ -123,25 +123,20 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             {
                 Unrank();
                 ApplyFormula(stopping);
-                await AuditAsync(stopping);
-                Unrank();
                 await MeasureAsync(stopping);
                 files.DeleteLeftovers();
             }
             catch (Exception e) when (e is not OperationCanceledException) { log.LogError(e, "The ranking could not be brought up to date"); }
             finally { Rerank = null; }
-            // On time when the rules begin
-            var until = rules.From - DateTimeOffset.UtcNow;
-            await wanted.WaitAsync(until > TimeSpan.Zero && until < RetryEvery ? until + TimeSpan.FromSeconds(1) : RetryEvery, stopping);
+            await wanted.WaitAsync(RetryEvery, stopping);
         }
     }
 
-    /// <summary>Takes maps off the ranking: those the owner removed, and once the rules are in force, those that break them. Their scores stay, without pp.</summary>
+    /// <summary>Takes the maps off the ranking that the owner removed. Their scores stay, without pp.</summary>
     void Unrank()
     {
         var gone = rules.Removed.Select(r => store.FindDifficulty(r.Hash, r.Mode, r.Difficulty)).OfType<Difficulty>().Where(d => d.State == "ranked").ToList();
-        if (rules.InForce) gone.AddRange(store.RankedAndBroken(RankingRules.Version));
-        foreach (var map in gone.DistinctBy(d => d.Id))
+        foreach (var map in gone)
         {
             var gate = locks.GetOrAdd(map.Id, _ => new(1));
             gate.Wait();
@@ -153,39 +148,6 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             finally { gate.Release(); }
         }
         if (gone.Count > 0) log.LogInformation("{Count} difficulties left the ranking", gone.Count);
-    }
-
-    /// <summary>Checks what is ranked against the rules, before they begin and after they change.</summary>
-    async Task AuditAsync(CancellationToken stopping)
-    {
-        var due = store.RankedAndUnchecked(RankingRules.Version);
-        if (due.Count == 0) return;
-        log.LogInformation("{Count} ranked difficulties are checked against the rules", due.Count);
-        int silent = 0, done = 0;
-        foreach (var map in due.GroupBy(d => d.Hash))
-        {
-            bool had = source.HasFolder(map.Key);
-            try
-            {
-                foreach (var difficulty in map) await rules.CheckRankedAsync(difficulty, stopping);
-                silent = 0;
-            }
-            catch (MapUnavailableException) { silent++; }
-            catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning(e, "{Hash} could not be checked", map.Key); }
-            finally { if (!had) source.Forget(map.Key); }
-            done += map.Count();
-            // The rules may begin while this goes on, and somebody may wait for a new map
-            if (done / 100 != (done - map.Count()) / 100)
-            {
-                log.LogInformation("{Done} of {Count} checked", done, due.Count);
-                Unrank();
-                await MeasureAsync(stopping);
-            }
-            if (silent < GiveUpAfter) continue;
-            log.LogInformation("BeatSaver doesn't answer. The other checks follow in {Minutes} minutes", RetryEvery.TotalMinutes);
-            return;
-        }
-        log.LogInformation("Every ranked map is checked. {Count} difficulties break the rules", store.RankedAndBroken(RankingRules.Version).Count);
     }
 
     void ApplyFormula(CancellationToken stopping)

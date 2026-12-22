@@ -41,18 +41,6 @@ public sealed class RuleService(Store store, IMapSource source, RankingOptions o
 
     static readonly RuleReport Gone = new(RankingRules.Version, [new("removed", "breaks", "The owner of HighSaber took this difficulty off the ranking.", 0, [])]);
 
-    /// <summary>
-    /// Checks a map that is ranked. One that can't be had or read any more stays ranked: nobody can say that it breaks the rules.
-    /// Throws MapUnavailableException when BeatSaver can't be reached.
-    /// </summary>
-    public async Task CheckRankedAsync(Difficulty map, CancellationToken cancel)
-    {
-        // Most need no download: they are too old
-        if (RankingRules.Age(await source.GetMadeAsync(map.Hash, cancel), MadeFrom) is { } old) store.SaveCheck(map.Hash, map.Mode, map.Name, new(RankingRules.Version, [old]));
-        else if (await source.GetFolderAsync(map.Hash, cancel) == null || (await CheckAsync(map.Hash, map.Mode, map.Name, cancel)).Findings.Any(f => f.Rule == "unreadable"))
-            store.SaveCheck(map.Hash, map.Mode, map.Name, new(RankingRules.Version, [new("missing", "look", "The map couldn't be had or read, so it wasn't checked.", 0, [])]));
-    }
-
     /// <summary>What is known to break the rules of today. Null: nothing, or not checked yet.</summary>
     public RuleReport? Broken(Difficulty map) => map.State == "unranked" && IsRemoved(map) ? Gone
         : InForce && map.State != "ranked" && store.CheckOf(map.Hash, map.Mode, map.Name) is { Breaks: true, Version: RankingRules.Version } report ? report : null;
