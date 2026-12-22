@@ -17,7 +17,7 @@ public sealed class Events(Store store, TimeProvider time, List<EventPlan> plans
 
     public const int Days = 31, Winners = 5;
 
-    long Seconds(DateTime local) => new DateTimeOffset(local, time.LocalTimeZone.GetUtcOffset(local)).ToUnixTimeSeconds();
+    public long Seconds(DateTime local) => new DateTimeOffset(local, time.LocalTimeZone.GetUtcOffset(local)).ToUnixTimeSeconds();
     public (long Starts, long Ends) TimeOf(EventPlan plan) => (Seconds(plan.Starts), Seconds(plan.Ends ?? plan.Starts.AddDays(Days)));
 
     public string StateOf(EventPlan plan)

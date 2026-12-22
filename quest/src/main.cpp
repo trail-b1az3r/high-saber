@@ -11,6 +11,7 @@
 #include "ui/leaderboard.hpp"
 #include "ui/levelinfo.hpp"
 #include "ui/linkmenu.hpp"
+#include "ui/news.hpp"
 
 modloader::ModInfo modInfo = {MOD_ID, VERSION, 0};
 
@@ -31,4 +32,5 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     HighSaber::LinkMenu::Install();
     HighSaber::Leaderboard::Install();
     HighSaber::LevelInfo::Install();
+    HighSaber::NewsPanel::Install();
 }

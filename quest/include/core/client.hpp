@@ -101,6 +101,15 @@ namespace HighSaber {
         long status = 0;
     };
 
+    /// An event or a post in the news. Times are unix seconds, 0 for none
+    struct NewsItem {
+        /// The event's name in addresses. Empty for a post
+        std::string id, title, text;
+        int64_t at = 0, starts = 0, ends = 0;
+        int maps = 0;
+        bool IsEvent() const { return !id.empty(); }
+    };
+
     struct LinkCode { std::string code, poll; };
     struct LinkState { bool linked = false; std::string token, name; };
 
@@ -124,5 +133,9 @@ namespace HighSaber {
     /// A run that was failed, quit or restarted. `ending` as in Score
     Answer<Score> SendAttempt(Server const& server, std::string const& bsor, std::string const& ending);
     Answer<std::string> GetReplay(Server const& server, int64_t score);
+    /// The headset doesn't have to be linked for these two
+    Answer<std::vector<NewsItem>> GetNews(Server const& server);
+    /// The event's maps as a .bplist, checked to have songs in it
+    Answer<std::string> GetEventPlaylist(Server const& server, std::string const& event);
     Answer<Coaching> GetCoaching(Server const& server, int64_t score);
 }

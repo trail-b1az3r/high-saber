@@ -150,6 +150,25 @@ namespace HighSaber {
         return {std::move(response.body), "", response.status};
     }
 
+    Answer<std::vector<NewsItem>> GetNews(Server const& server) {
+        return Read<std::vector<NewsItem>>(Http::Get(server.address + "/api/news", server.token), [](Json const& v) {
+            std::vector<NewsItem> news;
+            if (auto& list = Child(v, "news"); list.IsArray()) for (auto& n : list.GetArray()) {
+                NewsItem item{Text(n, "id"), Text(n, "title"), Text(n, "text"), Long(n, "at"), Long(n, "starts"), Long(n, "ends"), Int(n, "maps")};
+                if (!item.title.empty()) news.push_back(std::move(item));
+            }
+            return news;
+        });
+    }
+
+    Answer<std::string> GetEventPlaylist(Server const& server, std::string const& event) {
+        auto response = Http::Get(server.address + "/api/events/" + Escape(event) + "/file", server.token, 30);
+        auto songs = Read<bool>(response, [](Json const& v) { auto& list = Child(v, "songs"); return list.IsArray() && !list.Empty(); });
+        if (!songs.value) return {{}, songs.error, songs.status};
+        if (!*songs.value) return {{}, "This event has no maps yet.", songs.status};
+        return {std::move(response.body), "", songs.status};
+    }
+
     Answer<PlayedRun> GetRun(Server const& server, int64_t score) {
         // The replay of an imported score is fetched from BeatLeader first
         return Read<PlayedRun>(Http::Get(server.address + "/api/scores/" + std::to_string(score), server.token, 60), [](Json const& v) {

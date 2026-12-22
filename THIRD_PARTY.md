@@ -6,6 +6,7 @@
 | `server/third_party/bcdec`, built into `wwwroot/hyperviewer/bcdec/unpack.wasm` | [bcdec](https://github.com/iOrange/bcdec) by Sergii Kudlai | MIT or Unlicense, at the end of `bcdec.h` |
 | `quest/src/recorder.cpp` | Ported from `src/Core/ReplayRecorder.cpp` and `src/Enhancers` of [beatleader-qmod](https://github.com/BeatLeader/beatleader-qmod) | MIT, below |
 | `quest/src/ui/leaderboard.cpp` | Layout and table handling follow `src/UI/LeaderboardUI.cpp` of beatleader-qmod | MIT, below |
+| `quest/src/ui/news.cpp` | Layout and behaviour follow `src/UI/MainMenu` of beatleader-qmod | MIT, below |
 | `song-search/` | A fork of [BetterSongSearchQuest](https://github.com/bsq-ports/BetterSongSearchQuest) 2.2.13 for Beat Saber 1.40.8 | MIT, `song-search/LICENSE` |
 | `server/HighSaber.Server/wwwroot/vendor/saira*.woff2` | [Saira](https://github.com/Omnibus-Type/Saira) | SIL OFL 1.1, `saira-LICENSE` |
 

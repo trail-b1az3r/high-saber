@@ -43,6 +43,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Ranking:Unranked` | `unranked.json` beside the server | Difficulties that are off the ranking whatever the rules say |
 | `Ranking:MadeFrom` | 2021-04-01 | Maps first published on BeatSaver before this day can't be ranked any more |
 | `Events` | `events.json` beside the server | The file with the [events](#events) |
+| `News` | `news.json` beside the server | The file with the [news](#news) |
 | `BeatLeader:ClientId`, `BeatLeader:ClientSecret` | none | Turns on [BeatLeader sign-in](#steam-and-beatleader-sign-in). |
 | `BeatLeader:MostPlays` | 1000 | How many of a player's best plays are brought over |
 | `BeatLeader:FirstPlayers` | 1500 | How many of the first players get a badge and their BeatLeader picture. Everyone gets the text about them |
@@ -68,6 +69,12 @@ Without a reachable model Ayva still answers with what it measured in the replay
 Only runs set while the event is on count. Each player's best run on each map adds up like their total pp. What counts is when a run reaches the server, so keep it on when an event ends.
 
 Whoever clears a map gets the event's badge on their page. Once the event is over, places 1 to 5 get an award, and the ranking stays as it was at the end, also when pp change later. Players banned for good drop out of it.
+
+## News
+
+The panel in the game's main menu shows the events and your own short posts. `server/HighSaber.Server/news.json` lists the posts, each with `title`, `text` and `at`, a time on the PC's clock. Until that time a post stays hidden. A change shows without a restart.
+
+An update of the server brings its own `news.json`. To keep yours apart from it, put it somewhere else and set `News` to its address.
 
 ## Always running on Linux
 

@@ -10,6 +10,7 @@
 #include "core/client.hpp"
 #include "core/draw.hpp"
 #include "core/http.hpp"
+#include "core/news.hpp"
 #include "core/replay.hpp"
 #include "core/sabers.hpp"
 #include "core/uploads.hpp"
@@ -115,6 +116,35 @@ static void Pictures(fs::path const& folder) {
     std::ofstream(folder / "gif.png", std::ios::binary) << still;
 }
 
+static void NewsTexts() {
+    setenv("TZ", "UTC", 1);
+    tzset();
+    // Friday 1 January 2027, 21:05 to Monday 1 February
+    NewsItem event{"tech", "Tech", "", 0, 1798837500, 1801515900, 7}, post{"", "Post", "", 1798837500};
+    int64_t const day = 86400;
+    Same("before", News::Deadline(event, event.starts - 2 * day), "Starts Friday 1 January, 9:05 PM (in 2 days)\nDeadline Monday 1 February, 9:05 PM");
+    Same("during", News::Deadline(event, event.ends - 90 * 60), "Deadline Monday 1 February, 9:05 PM (in 1 hour)");
+    Same("the last minute", News::Deadline(event, event.ends - 5), "Deadline Monday 1 February, 9:05 PM (in 1 minute)");
+    Same("after", News::Deadline(event, event.ends), "Ended Monday 1 February, 9:05 PM");
+    Same("a post", News::Deadline(post, event.ends), "Friday 1 January");
+    Same("states", static_cast<int>(News::StateOf(event, event.starts - 1)) * 100 + static_cast<int>(News::StateOf(event, event.starts)) * 10 + static_cast<int>(News::StateOf(event, event.ends)), 12);
+    Same("file name", News::PlaylistFile("better-tech"), "HighSaber_better-tech.bplist");
+    Same("no way out of the folder", News::PlaylistFile("../../a b"), "HighSaber_______a_b.bplist");
+}
+
+/// The panel is 74 wide and 82 high, as in ui/news.cpp
+static void NewsPlace() {
+    Same("alone in the middle", News::LeftEdge({}, {}, 74, 41, 3), -37.f);
+    // BeatLeader's two columns
+    std::vector<News::Area> beatLeader{{-54, 18, -41, 41}, {21, 94, -41, 10}, {21, 93.5f, -9, 41}};
+    Same("right of BeatLeader", News::LeftEdge(beatLeader, {}, 74, 41, 3), 97.f);
+    Same("right of a window behind it", News::LeftEdge(beatLeader, {{100, 130, 0, 20}, {131, 140, -5, 0}}, 74, 41, 3), 143.f);
+    Same("whatever the order", News::LeftEdge(beatLeader, {{131, 140, -5, 0}, {100, 130, 0, 20}}, 74, 41, 3), 143.f);
+    Same("above it is free", News::LeftEdge(beatLeader, {{100, 130, 50, 80}}, 74, 41, 3), 97.f);
+    Same("something left of it", News::LeftEdge({}, {{-200, -60, -40, 40}}, 74, 41, 3), -37.f);
+    Same("no room anywhere", News::LeftEdge(beatLeader, {{90, 400, -40, 40}}, 74, 41, 3), 97.f);
+}
+
 int main(int count, char** args) {
     if (count < 7) return std::cerr << "core_test <server address> <server port> <folder> <https address> <its certificate> <another certificate>\n", 2;
     std::string address = args[1];
@@ -126,6 +156,8 @@ int main(int count, char** args) {
     Http::Init(args[5]);
     Same("https, known certificate", Http::Get(args[4], "", 5).status, 200);
     Addresses();
+    NewsTexts();
+    NewsPlace();
     Pictures(std::getenv("PICTURES") ? fs::path(std::getenv("PICTURES")) : folder / "pictures");
 
     // Finding and linking
@@ -241,6 +273,14 @@ int main(int count, char** args) {
     Same("their level", profile.value && profile.value->level >= 1 && profile.value->needed > 0, true);
     Same("no such player", GetProfile(server, 999999).error, "There is no such player.");
     Same("no picture yet", GetPicture(server, score.playerId, 1).status, 404);
+
+    // Also without being linked
+    auto news = GetNews({address, ""});
+    auto event = news.value ? std::find_if(news.value->begin(), news.value->end(), [](NewsItem const& n) { return n.id == "better-tech"; }) : std::vector<NewsItem>::iterator{};
+    Same("the event is news", news.value && event != news.value->end() && event->title == "better tech" && event->ends > event->starts, true);
+    Same("so are posts", news.value && std::any_of(news.value->begin(), news.value->end(), [](NewsItem const& n) { return !n.IsEvent() && n.at > 0; }), true);
+    Same("no maps of it here", GetEventPlaylist({address, ""}, "better-tech").error, "This event has no maps yet.");
+    Same("no such event", GetEventPlaylist({address, ""}, "a/b").error, "There is no such event.");
 
     auto board = GetBoard(server, hash, "Standard", "Expert", 1, 10);
     Same("on the board", board.value ? board.value->total : 0, 1);

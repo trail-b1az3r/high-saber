@@ -193,6 +193,43 @@ public sealed class CommunityTests
     }
 
     [Fact]
+    public async Task News_are_the_events_and_the_posts_whose_time_has_come()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName, events = Path.Combine(folder, "events.json"), news = Path.Combine(folder, "news.json");
+        try
+        {
+            object Event(string id, int from, int until) => new { id, name = id, about = "About " + id, starts = DateTime.Now.AddHours(from), ends = DateTime.Now.AddHours(until), maps = new[] { new { hash = Fixtures.Hash, mode = "Standard", difficulty = "Expert" } } };
+            await File.WriteAllTextAsync(events, JsonSerializer.Serialize(new[] { Event("past", -3, -2), Event("next", 1, 2), Event("now", -1, 1) }));
+            await File.WriteAllTextAsync(news, JsonSerializer.Serialize(new object[] { new { title = "Older", text = "a", at = DateTime.Now.AddDays(-2) }, new { title = "Newer", at = DateTime.Now.AddDays(-1) }, new { title = "Tomorrow", at = DateTime.Now.AddDays(1) }, new { text = "no title" } }));
+            using var app = new App();
+            app.Settings["Events"] = events;
+            app.Settings["News"] = news;
+            app.Services.GetRequiredService<Store>().AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), true);
+            using var anyone = app.CreateClient();
+            async Task<JsonArray> News() => (await App.Json(await anyone.GetAsync("/api/news")))["news"]!.AsArray();
+            var all = await News();
+            Assert.Equal(["now", "next", "Newer", "Older", "past"], all.Select(n => (string?)n!["title"]));
+            Assert.Equal(("event", "now", 1), ((string?)all[0]!["kind"], (string?)all[0]!["id"], (int?)all[0]!["maps"]));
+            Assert.Equal(7200, (long)all[0]!["ends"]! - (long)all[0]!["starts"]!);
+            Assert.Equal(("post", ""), ((string?)all[2]!["kind"], (string?)all[2]!["text"]));
+            // A slip while writing a post hides the posts, not the events
+            await File.WriteAllTextAsync(news, "[{");
+            Assert.Equal(["now", "next", "past"], (await News()).Select(n => (string?)n!["title"]));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public async Task The_posts_that_come_with_the_server_can_be_read()
+    {
+        using var app = new App();
+        using var anyone = app.CreateClient();
+        var posts = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "news.json")))!.AsArray();
+        Assert.All(posts, p => Assert.True((string?)p!["title"] is { Length: > 0 } && (string?)p["text"] is { Length: > 0 } && DateTime.TryParse((string?)p["at"], out _)));
+        Assert.Contains((await App.Json(await anyone.GetAsync("/api/news")))["news"]!.AsArray(), n => (string?)n!["id"] == "better-tech");
+    }
+
+    [Fact]
     public void The_first_event_is_better_tech_with_seven_maps()
     {
         var plan = Assert.Single(HighSaber.Server.Community.Events.Read(Path.Combine(AppContext.BaseDirectory, "events.json")));

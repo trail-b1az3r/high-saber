@@ -21,6 +21,7 @@ For now: **Quest, Beat Saber 1.40.8 and 1.40.6**, with a server on your own PC.
 - **Your own profile**: name, picture, banner, colour, frame and a few words about you. Click your name, then **Edit profile** at the bottom.
 - **Live pp during a run** with [Qounters Qounts](https://github.com/trail-b1az3r/qounters-qounts), beside BeatLeader's and ScoreSaber's.
 - **Leaderboard beside song select**, stars and your best under the play button.
+- **News in the main menu**, right of BeatLeader's: events with their deadline and a button that puts their playlist on the headset, and short posts.
 
 ## Start
 
