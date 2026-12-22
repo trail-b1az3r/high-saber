@@ -55,3 +55,6 @@ extern.cmake
 qpm_defines.cmake
 node_modules
 .cache/
+
+# The build needs this one
+!CMakeLists.txt
