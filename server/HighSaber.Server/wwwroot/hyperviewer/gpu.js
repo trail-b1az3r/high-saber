@@ -1,0 +1,67 @@
+// One way to draw, with WebGPU or WebGL 2 behind it. A frame is written down first and sent off at once at its end.
+// Pictures lie in memory from the bottom row up, in both.
+import { prepare } from './glsl.js';
+
+/** How a pass draws. Numbers as Unity has them. */
+export const SOLID = { blend: null, mask: 15, test: 4, write: true, cull: 2, offset: [0, 0], stencil: null };
+/** Unity's numbers: 0 is not set. */
+export const COMPARE = ['always', 'never', 'less', 'equal', 'less-equal', 'greater', 'not-equal', 'greater-equal', 'always'];
+
+const ALIGN = 256;
+const hidden = 'hlslcc_mtx4x4';
+
+export class Frame {
+  constructor(gpu) { this.gpu = gpu; this.steps = []; this.bytes = new ArrayBuffer(1 << 20); this.#views(); this.used = 0; this.draws = 0; }
+  #views() { this.floats = new Float32Array(this.bytes); this.ints = new Int32Array(this.bytes); }
+
+  clear() { this.steps.length = 0; this.used = 0; this.draws = 0; }
+
+  /** From here on, draws go to this target. Without a colour to clear with, it keeps what it has. */
+  pass(target, clear = null, clearDepth = clear !== null) { this.steps.push({ target, clear, clearDepth }); }
+
+  /** Copies the picture so far, for what looks through itself. */
+  copy(from, to) { this.steps.push({ from, to }); }
+
+  /** look: name → number, list of numbers, or texture. parts: how many of the mesh's triangles, and from where. */
+  draw(program, state, mesh, start, count, look, mirrored = false) {
+    const size = Math.ceil(program.words * 4 / ALIGN) * ALIGN;
+    if (this.used + size > this.bytes.byteLength) {
+      const more = new ArrayBuffer(this.bytes.byteLength * 2);
+      new Uint8Array(more).set(new Uint8Array(this.bytes));
+      this.bytes = more;
+      this.#views();
+    }
+    const base = this.used / 4;
+    this.floats.fill(0, base, base + size / 4);
+    for (const u of program.values) {
+      const value = look(u.key);
+      if (value == null) continue;
+      const to = u.whole ? this.ints : this.floats, at = base + u.at;
+      if (typeof value === 'number') to[at] = value;
+      else for (let i = 0, count = u.count ? u.count * 4 : u.words; i < count && i < value.length; i++) to[at + i] = value[i];
+    }
+    const textures = program.samplers.map(s => { const t = look(s.name); return t && typeof t === 'object' && t.kind === s.type ? t : this.gpu.blank(s.type); });
+    this.steps.push({ program, state, mesh, start, count, textures, mirrored, at: this.used });
+    this.used += size;
+    this.draws++;
+  }
+}
+
+/** What both kinds share: the parts of a program that don't depend on who draws. */
+export function describe(source) {
+  const made = prepare(source);
+  return { ...made, values: [...made.uniforms].map(([name, u]) => ({ ...u, key: name.startsWith(hidden) ? name.slice(hidden.length) : name })) };
+}
+
+/** Picks the newest the browser has. ?gpu=webgl or ?gpu=webgpu asks for one. */
+export async function openGpu(canvas, wanted) {
+  if (wanted !== 'webgl' && navigator.gpu) {
+    try {
+      const { WebGpu } = await import('./webgpu.js'), gpu = await WebGpu.open(canvas);
+      if (gpu) return gpu;
+    } catch (e) { console.warn('WebGPU isn\'t usable here:', e); }
+    // A canvas that was given to one kind can't be used by the other
+  }
+  const { WebGl } = await import('./webgl.js');
+  return WebGl.open(canvas);
+}

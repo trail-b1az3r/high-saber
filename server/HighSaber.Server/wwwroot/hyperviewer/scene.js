@@ -1,0 +1,283 @@
+// What a map puts into the world out of its bundle: prefabs with their meshes, sprites, materials and animations.
+import { Kind } from './unity.js';
+import { Clip, crc } from './clip.js';
+import { IDENTITY, inverse, lightOf, place, point, times, toLight, volume } from './math.js';
+import { readMesh } from './mesh.js';
+import { readTexture } from './picture.js';
+import { Shader } from './shader.js';
+import { turn } from './values.js';
+
+const xyz = v => [v.x, v.y, v.z], xyzw = v => [v.x, v.y, v.z, v.w];
+const ACTIVE = crc('m_IsActive'), ENABLED = crc('m_Enabled');
+
+/** A material as it is now: what the bundle says, and on top what the map changes. */
+export class Material {
+  changes = new Map();
+  #states = new Map();
+  #known = new Map();
+
+  constructor(asset, assets) {
+    this.asset = asset;
+    this.name = asset.m_Name;
+    this.shader = assets.shader(asset.m_Shader);
+    this.keywords = new Set(asset.m_ValidKeywords ?? asset.m_ShaderKeywords?.split(' ') ?? []);
+    this.on = this.keywords;
+    this.queue = asset.m_CustomRenderQueue >= 0 ? asset.m_CustomRenderQueue : this.shader.queue;
+    const saved = asset.m_SavedProperties, { colors, defaults, pictures } = this.shader, known = this.#known;
+    for (const [name, value] of defaults) known.set(name, colors.has(name) ? lightOf(value) : value);
+    for (const [name, value] of [...saved.m_Ints ?? [], ...saved.m_Floats]) if (defaults.has(name)) known.set(name, value);
+    for (const [name, c] of saved.m_Colors) if (defaults.has(name)) { const value = [c.r, c.g, c.b, c.a]; known.set(name, colors.has(name) ? lightOf(value) : value); }
+    for (const [name, title] of pictures) known.set(name, assets.plain(title));
+    for (const [name, t] of saved.m_TexEnvs) {
+      if (!pictures.has(name)) continue;
+      known.set(name + '_ST', [t.m_Scale.x, t.m_Scale.y, t.m_Offset.x, t.m_Offset.y]);
+      const texture = assets.texture(t.m_Texture);
+      if (texture) known.set(name, texture);
+    }
+  }
+
+  /** value: number, colour as in files, or texture. */
+  change(name, value) { this.changes.set(name, Array.isArray(value) && this.shader.colors.has(name) ? lightOf(value) : value); }
+  reset() { this.changes.clear(); this.on = this.keywords; }
+  switch(name, on) { if (this.on.has(name) === on) return; this.on = new Set(this.on); this.on[on ? 'add' : 'delete'](name); }
+
+  get(name) {
+    const value = this.changes.get(name) ?? this.#known.get(name);
+    if (value !== undefined || !name.endsWith('_TexelSize')) return value;
+    const t = this.get(name.slice(0, -10));
+    return t && typeof t === 'object' && 'width' in t ? [1 / t.width, 1 / t.height, t.width, t.height] : undefined;
+  }
+
+  state(pass, globals) {
+    const number = name => { const v = this.get(name) ?? globals.get(name); return typeof v === 'number' ? Math.round(v) : undefined; };
+    const state = Shader.state(pass, number), key = JSON.stringify(state);
+    if (!this.#states.has(key)) this.#states.set(key, state);
+    return this.#states.get(key);
+  }
+}
+
+/** Everything in a bundle that has been put on the GPU, once each. */
+export class Assets {
+  #made = new Map();
+  problems = new Set();
+
+  constructor(bundle, gpu) { this.bundle = bundle; this.gpu = gpu; }
+
+  #once(id, make) {
+    if (!this.#made.has(id)) {
+      let made = null;
+      // One broken piece doesn't take the rest with it
+      try { made = make(); } catch (e) { this.problems.add(e.message); }
+      this.#made.set(id, made);
+    }
+    return this.#made.get(id);
+  }
+
+  #from(reference, make) { const asset = this.bundle.at(reference); return asset ? this.#once(asset.id, () => make(asset)) : null; }
+
+  shader(reference) {
+    const made = this.#from(reference, asset => new Shader(asset, this.gpu));
+    if (!made) throw new Error('A material of this map has no shader that can be used here.');
+    return made;
+  }
+  texture(reference) { return this.#from(reference, asset => asset.kind === Kind.Texture2D ? readTexture(asset, this.bundle, this.gpu) : null); }
+  material(reference) { return this.#from(reference, asset => new Material(asset, this)); }
+  materialAt(path) { const asset = this.bundle.asset(path); return asset?.kind === Kind.Material ? this.#once(asset.id, () => new Material(asset, this)) : null; }
+  textureAt(path) { const asset = this.bundle.asset(path); return asset?.kind === Kind.Texture2D ? this.#once(asset.id, () => readTexture(asset, this.bundle, this.gpu)) : null; }
+  mesh(reference) { return this.#from(reference, asset => { const read = readMesh(asset, this.bundle); return Object.assign(this.gpu.mesh(read), { parts: read.parts, box: read.box }); }); }
+
+  sprite(reference) {
+    return this.#from(reference, asset => {
+      const rd = asset.m_RD, texture = this.texture(rd.texture);
+      const read = readMesh({ m_VertexData: rd.m_VertexData, m_IndexBuffer: rd.m_IndexBuffer, m_SubMeshes: rd.m_SubMeshes, m_StreamData: {}, m_LocalAABB: { m_Center: { x: 0, y: 0, z: 0 }, m_Extent: { x: 0, y: 0, z: 0 } } }, this.bundle);
+      const p = read.attributes.get('in_POSITION0').data, low = [Infinity, Infinity, Infinity], high = low.map(v => -v);
+      for (let i = 0; i < p.length; i++) { low[i % 3] = Math.min(low[i % 3], p[i]); high[i % 3] = Math.max(high[i % 3], p[i]); }
+      if (!read.attributes.has('in_TEXCOORD0') && texture) {
+        // Where each point is in the picture
+        const uv = new Float32Array(read.count * 2), t = rd.uvTransform;
+        for (let i = 0; i < read.count; i++) { uv[i * 2] = (p[i * 3] * t.x + t.y) / texture.width; uv[i * 2 + 1] = (p[i * 3 + 1] * t.z + t.w) / texture.height; }
+        read.attributes.set('in_TEXCOORD0', { size: 2, data: uv });
+      }
+      return Object.assign(this.gpu.mesh(read), { parts: read.parts, texture, box: { center: low.map((v, i) => (v + high[i]) / 2), extent: low.map((v, i) => (high[i] - v) / 2) } });
+    });
+  }
+
+  /** The textures that shaders name instead of having one. */
+  plain(name) {
+    const color = { white: [255, 255, 255, 255], black: [0, 0, 0, 0], gray: [128, 128, 128, 128], grey: [128, 128, 128, 128], bump: [128, 128, 255, 255], red: [255, 0, 0, 0] }[name] ?? [128, 128, 128, 128];
+    return this.#once('plain ' + name, () => this.gpu.texture({ width: 1, height: 1, levels: [new Uint8Array(color)] }));
+  }
+
+  /** The objects in a prefab, parents first. */
+  prefab(path) {
+    const root = this.bundle.asset(path);
+    return root?.kind === Kind.GameObject ? this.#once(root.id, () => this.#prefab(root)) : null;
+  }
+
+  #prefab(root) {
+    const nodes = [], add = (object, parent, path) => {
+      const parts = object.m_Component.map(c => this.bundle.at(c.component)).filter(Boolean), find = (...kinds) => parts.find(p => kinds.includes(p.kind));
+      const body = find(Kind.Transform, Kind.RectTransform), index = nodes.length, node = { name: object.m_Name, parent, path, active: Boolean(object.m_IsActive), position: xyz(body.m_LocalPosition), rotation: xyzw(body.m_LocalRotation), scale: xyz(body.m_LocalScale), draws: null, enabled: true };
+      nodes.push(node);
+      const flat = find(Kind.MeshRenderer), picture = find(Kind.SpriteRenderer), animator = find(Kind.Animator);
+      if (flat) {
+        const mesh = this.mesh(find(Kind.MeshFilter)?.m_Mesh);
+        node.enabled = Boolean(flat.m_Enabled);
+        if (mesh) node.draws = { mesh, box: mesh.box, order: flat.m_SortingLayer * 65536 + flat.m_SortingOrder, list: flat.m_Materials.map((m, i) => ({ material: this.material(m), part: mesh.parts[Math.min(i, mesh.parts.length - 1)] })).filter(d => d.material && d.part?.count) };
+      } else if (picture) {
+        const mesh = this.sprite(picture.m_Sprite), c = picture.m_Color, material = this.material(picture.m_Materials[0]);
+        node.enabled = Boolean(picture.m_Enabled);
+        const color = [c.r, c.g, c.b, c.a], light = lightOf(color), flip = [picture.m_FlipX ? -1 : 1, picture.m_FlipY ? -1 : 1, 1, 1];
+        if (mesh && material) node.draws = { mesh, box: mesh.box, order: picture.m_SortingLayer * 65536 + picture.m_SortingOrder, list: [{ material, part: mesh.parts[0] }], own: new Map([['_MainTex', mesh.texture], ['_RendererColor', light], ['_Flip', flip], ['unity_SpriteColor', light], ['unity_SpriteProps', flip]]) };
+      }
+      if (animator?.m_Enabled) node.animator = this.#animator(animator);
+      for (const child of body.m_Children) {
+        const next = this.bundle.at(this.bundle.at(child).m_GameObject);
+        add(next, index, path === null ? next.m_Name : `${path}/${next.m_Name}`);
+      }
+    };
+    add(root, -1, null);
+    for (const node of nodes) if (node.animator) this.#bind(nodes, node);
+    return nodes;
+  }
+
+  #animator(animator) {
+    let controller = this.bundle.at(animator.m_Controller);
+    if (controller?.kind === Kind.AnimatorOverrideController) controller = this.bundle.at(controller.m_Controller);
+    const clips = controller?.m_AnimationClips?.map(c => this.bundle.at(c)) ?? [], machine = controller?.m_Controller.m_StateMachineArray[0]?.data;
+    if (!machine) return null;
+    const values = controller.m_Controller.m_Values.data.m_ValueArray, defaults = controller.m_Controller.m_DefaultValues.data;
+    const start = Object.fromEntries(values.map(v => [v.m_ID, v.m_Type === 1 ? defaults.m_FloatValues[v.m_Index] : v.m_Type === 3 ? defaults.m_IntValues[v.m_Index] : defaults.m_BoolValues[v.m_Index]]));
+    const state = machine.m_StateConstantArray[machine.m_DefaultState]?.data, tree = state?.m_BlendTreeConstantArray[0]?.data.m_NodeArray[0]?.data, asset = tree && clips[tree.m_ClipID];
+    return asset ? { clip: this.#once('clip ' + asset.id, () => new Clip(asset)), speed: state.m_Speed, by: state.m_TimeParamID, offset: state.m_CycleOffset, start } : null;
+  }
+
+  #bind(nodes, node) {
+    const base = nodes.indexOf(node), paths = new Map([[0, base]]), cut = node.path === null ? 0 : node.path.length + 1;
+    nodes.forEach((n, i) => { for (let up = n.parent; up >= 0; up = nodes[up].parent) if (up === base) { const key = crc(n.path.slice(cut)); if (!paths.has(key)) paths.set(key, i); break; } });
+    node.animator.moves = node.animator.clip?.bindings.map(b => ({ ...b, node: paths.get(b.path) })).filter(b => b.node !== undefined) ?? [];
+  }
+}
+
+/** One prefab in the world. */
+export class Thing {
+  constructor(nodes) {
+    this.nodes = nodes.map(n => ({ ...n, matrix: new Float32Array(16), back: null, seen: n.active }));
+    this.root = this.nodes[0];
+    this.parent = IDENTITY;
+    this.own = null;
+    this.moving = this.nodes.some(n => n.animator);
+    this.stale = true;
+  }
+
+  /** Puts the whole thing somewhere. What is left out stays as it is. */
+  set({ position, rotation, scale, parent }) {
+    const r = this.root, same = (a, b) => a === b || a.every((v, i) => v === b[i]);
+    if (position && !same(r.position, position)) { r.position = position; this.stale = true; }
+    if (rotation && !same(r.rotation, rotation)) { r.rotation = rotation; this.stale = true; }
+    if (scale && !same(r.scale, scale)) { r.scale = scale; this.stale = true; }
+    if (parent && !same(this.parent, parent)) { this.parent = parent; this.stale = true; }
+  }
+
+  /** values: what the map set for the animator, name → number. seconds: since it is there. */
+  update(seconds, values) {
+    for (const node of this.nodes) {
+      const a = node.animator;
+      if (!a?.moves) continue;
+      const by = a.by ? values?.get(a.by) ?? a.start[a.by] ?? 0 : null;
+      let time = (by ?? a.offset + seconds * a.speed / (a.clip.length || 1)) * a.clip.length;
+      time = a.clip.start + (a.clip.loops ? (time % a.clip.length + a.clip.length) % a.clip.length : Math.min(Math.max(time, 0), a.clip.length));
+      const { clip } = a;
+      for (const m of a.moves) {
+        const target = this.nodes[m.node], v = i => clip.value(m.at + i, time);
+        if (m.kind === 4) {
+          if (m.what === 1) target.position = [v(0), v(1), v(2)];
+          else if (m.what === 2) target.rotation = [v(0), v(1), v(2), v(3)];
+          else if (m.what === 3) target.scale = [v(0), v(1), v(2)];
+          else if (m.what === 4) target.rotation = turn([v(0), v(1), v(2)]);
+        } else if (m.kind === 1 && m.what === ACTIVE) target.active = v(0) > .5;
+        else if (m.what === ENABLED) target.enabled = v(0) > .5;
+      }
+      this.stale = true;
+    }
+    if (!this.stale) return;
+    this.stale = false;
+    for (const node of this.nodes) {
+      const above = this.nodes[node.parent];
+      node.seen = node.active && (above?.seen ?? true);
+      if (node.seen) times(above?.matrix ?? this.parent, place(node.position, node.rotation, node.scale, local), node.matrix);
+      node.back = null;
+    }
+  }
+}
+const local = new Float32Array(16);
+
+/** Draws lists of things the way Unity orders them. */
+export class Painter {
+  globals = new Map([['unity_GUIZTestMode', 4], ['unity_StereoEyeIndex', 0], ['unity_FogColor', [0, 0, 0, 0]]]);
+  #list = [];
+
+  constructor(gpu, frame) {
+    this.gpu = gpu;
+    this.frame = frame;
+    const quad = z => new Float32Array([0, 0, z, 1, 0, z, 1, 1, z, 0, 1, z]);
+    this.sheet = gpu.mesh({ attributes: new Map([['in_POSITION0', { size: 3, data: quad(0) }], ['in_TEXCOORD0', { size: 2, data: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]) }]]), indices: new Uint32Array([0, 2, 1, 0, 3, 2]) });
+    this.across = new Float32Array([2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1]);
+  }
+
+  camera({ position, rotation, view, projection, width, height, near, far }) {
+    const all = times(projection, view), g = this.globals;
+    this.all = all;
+    this.position = position;
+    this.forward = [-view[2], -view[6], -view[10]];
+    g.set('unity_MatrixVP', all).set('unity_MatrixV', view).set('glstate_matrix_projection', projection).set('unity_MatrixInvV', inverse(view)).set('_WorldSpaceCameraPos', position)
+      .set('_ProjectionParams', [1, near, far, 1 / far]).set('_ScreenParams', [width, height, 1 + 1 / width, 1 + 1 / height]).set('_ZBufferParams', [1 - far / near, far / near, (1 - far / near) / far, 1 / near]).set('unity_OrthoParams', [0, 0, 0, 0]);
+    // The sides of what is seen, for leaving out the rest
+    this.sides = [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1]].map(([row, sign]) => { const p = [0, 4, 8, 12].map(c => all[c + 3] + sign * all[c + row]), l = Math.hypot(p[0], p[1], p[2]) || 1; return p.map(v => v / l); });
+  }
+
+  time(seconds, delta) { this.globals.set('_Time', [seconds / 20, seconds, seconds * 2, seconds * 3]).set('_SinTime', [8, 4, 2, 1].map(d => Math.sin(seconds / d))).set('_CosTime', [8, 4, 2, 1].map(d => Math.cos(seconds / d))).set('unity_DeltaTime', [delta, 1 / (delta || 1), delta, 1 / (delta || 1)]); }
+
+  sees(center, radius) { return this.sides.every(([a, b, c, d]) => a * center[0] + b * center[1] + c * center[2] + d > -radius); }
+
+  add(thing) {
+    for (const node of thing.nodes) {
+      const d = node.draws;
+      if (!d || !node.seen || !node.enabled) continue;
+      const m = node.matrix, size = Math.max(Math.hypot(m[0], m[1], m[2]), Math.hypot(m[4], m[5], m[6]), Math.hypot(m[8], m[9], m[10])), center = point(m, d.box.center);
+      if (size === 0 || !this.sees(center, Math.hypot(...d.box.extent) * size * 1.5 + .01)) continue;
+      const far = (center[0] - this.position[0]) * this.forward[0] + (center[1] - this.position[1]) * this.forward[1] + (center[2] - this.position[2]) * this.forward[2];
+      for (const { material, part } of d.list) this.put({ material, part, mesh: d.mesh, matrix: m, node, order: d.order, far, own: d.own, more: thing.own });
+    }
+  }
+
+  /** material has get(name), state(pass, globals), shader, on and queue. */
+  put(item) { this.#list.push(item); }
+
+  /** Sends everything that was added. grab(name) copies the picture so far into a texture of that name. */
+  paint(grab) {
+    const late = q => q > 2500, list = this.#list;
+    list.sort((a, b) => late(a.material.queue) - late(b.material.queue) || a.order - b.order || a.material.queue - b.material.queue || (late(a.material.queue) ? b.far - a.far : a.far - b.far));
+    const grabbed = new Set();
+    for (const item of list) {
+      const { material, node } = item, back = () => node ? node.back ??= inverse(item.matrix) : inverse(item.matrix);
+      const look = name => name === 'unity_ObjectToWorld' ? item.matrix : name === 'unity_WorldToObject' ? back() : item.more?.get(name) ?? item.own?.get(name) ?? material.get(name) ?? this.globals.get(name);
+      const mirrored = volume(item.matrix) < 0;
+      for (const pass of material.shader.passes) {
+        if (pass.grab) { if (!grabbed.has(pass.grab)) { grabbed.add(pass.grab); grab(pass.grab); } continue; }
+        this.frame.draw(material.shader.program(pass, material.on), material.state(pass, this.globals), item.mesh, item.part.start, item.part.count, look, mirrored);
+      }
+    }
+    list.length = 0;
+  }
+
+  /** One picture through a material into another. */
+  blit(material, source, target, which = null) {
+    const saved = this.globals.get('unity_MatrixVP'), own = new Map([['_MainTex', source.texture], ['_MainTex_TexelSize', [1 / source.width, 1 / source.height, source.width, source.height]], ['unity_ObjectToWorld', IDENTITY], ['unity_WorldToObject', IDENTITY], ['unity_MatrixVP', this.across]]);
+    const look = name => own.get(name) ?? material.get(name) ?? this.globals.get(name);
+    this.frame.pass(target, [0, 0, 0, 0]);
+    material.shader.passes.forEach((pass, i) => { if (!pass.grab && (which === null || which === i)) this.frame.draw(material.shader.program(pass, material.on), material.state(pass, this.globals), this.sheet, 0, 6, look); });
+    this.globals.set('unity_MatrixVP', saved);
+  }
+}
+export { toLight };
