@@ -15,12 +15,18 @@ window.fetch = async (request, options) => {
   if (url.startsWith(beatLeader + 'player/')) return reply({ id: String(own.playerId), // Its text understands tags like <size>, so a name mustn't have any
     name: own.playerName.replaceAll('<', '‹'), avatar: beatLeader + 'avatar' });
   if (url.startsWith(beatLeader + 'leaderboards/hash/')) return reply({ leaderboards: [{ id: 'highsaber', difficulty: { difficultyName: own.difficulty, modeName: own.mode } }] });
-  if (url === beatLeader + 'avatar') return new Response(await picture(own.playerName), { headers: { 'Content-Type': 'image/png' } });
+  if (url === beatLeader + 'avatar') return new Response(await picture(own), { headers: { 'Content-Type': 'image/png' } });
   return network(request, options);
 };
-// HighSaber has no profile pictures: the first letter of the name
-function picture(name) {
+// The player's picture, or the first letter of the name
+async function picture({ playerId, playerName: name }) {
   const canvas = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), c = canvas.getContext('2d');
+  const own = await network(`/api/players/${playerId}/picture`).then(r => r.ok ? r.blob() : null).then(b => b && createImageBitmap(b)).catch(() => null);
+  if (own) {
+    const side = Math.min(own.width, own.height);
+    c.drawImage(own, (own.width - side) / 2, (own.height - side) / 2, side, side, 0, 0, 128, 128);
+    return new Promise(done => canvas.toBlob(done));
+  }
   c.fillStyle = '#4a3a8c'; c.fillRect(0, 0, 128, 128);
   c.fillStyle = '#f1eeff'; c.font = '700 76px Saira, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText([...name.trim()][0]?.toUpperCase() ?? '?', 64, 70);
   return new Promise(done => canvas.toBlob(done));
@@ -53,10 +59,74 @@ function ToggleFullscreen() {
 addEventListener('keydown', e => { if (e.code === 'F11') { e.preventDefault(); ToggleFullscreen(); } });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) gameInstance?.SendMessage('FullScreenButton', 'UpdateButton', 0); });
 
-if (typeof createUnityInstance !== 'function') fail('The replay viewer isn\'t there yet. Reload this page in a minute.');
-else createUnityInstance(document.getElementById('unity-canvas'), {
-  dataUrl: 'Build/ArcViewer.data', frameworkUrl: 'Build/ArcViewer.framework.js', codeUrl: 'Build/ArcViewer.wasm', streamingAssetsUrl: 'StreamingAssets',
-  companyName: 'AllPolanDev', productName: 'ArcViewer', productVersion: '0.8.1',
-  // Problems in one replay shouldn't take the page over with a dialog
-  showBanner: (text, kind) => kind === 'error' ? fail(text) : console.warn(text),
-}, value => { progress.value = value; }).then(instance => { gameInstance = instance; loading.hidden = true; window.focus(); }).catch(error => fail('The replay viewer could not start: ' + error));
+// ArcViewer keeps its settings in this browser. It asks about flashing lights once: this tells whether that was answered, and how
+function lights() {
+  const unknown = { answered: false, calm: false };
+  return new Promise(done => {
+    const open = indexedDB.open('/idbfs');
+    open.onerror = () => done(unknown);
+    // Nothing there yet. Unity has to make it itself
+    open.onupgradeneeded = () => { open.transaction.abort(); done(unknown); };
+    open.onsuccess = () => {
+      const db = open.result, finish = found => { db.close(); done(found); };
+      if (!db.objectStoreNames.contains('FILE_DATA')) return finish(unknown);
+      const cursor = db.transaction('FILE_DATA').objectStore('FILE_DATA').openCursor();
+      cursor.onerror = () => finish(unknown);
+      cursor.onsuccess = () => {
+        const at = cursor.result;
+        if (!at) return finish(unknown);
+        if (String(at.key).endsWith('/PlayerPrefs') && at.value.contents) {
+          // Each name is followed by a mark for whole numbers and the number
+          const text = String.fromCharCode(...at.value.contents), set = /staticlights\xfe([\0-\xff])/.exec(text);
+          return finish({ answered: text.includes('staticlightswarningacknowledged'), calm: set?.[1] === '\x01' });
+        }
+        at.continue();
+      };
+    };
+  }).catch(() => ({ answered: false, calm: false }));
+}
+
+/** Whether sound may start without another tap. iPhones want one in this very page. */
+async function canPlay() {
+  const Sound = window.AudioContext ?? window.webkitAudioContext;
+  if (!Sound) return true;
+  const sound = new Sound();
+  await Promise.race([sound.resume().catch(() => {}), new Promise(done => setTimeout(done, 400))]);
+  const running = sound.state === 'running';
+  sound.close();
+  return running;
+}
+
+/** Waits for a tap. The answer is "calm" for no flashing lights. */
+function ask(first) {
+  const box = document.getElementById('ask');
+  document.getElementById('flashing').hidden = document.getElementById('calm').hidden = !first;
+  progress.hidden = message.hidden = true; box.hidden = false;
+  return new Promise(done => box.addEventListener('click', e => {
+    if (!e.target.value) return;
+    progress.hidden = message.hidden = false; box.hidden = true; done(e.target.value);
+  }));
+}
+
+async function start() {
+  if (typeof createUnityInstance !== 'function') return fail('The replay viewer isn\'t there yet. Reload this page in a minute.');
+  const before = await lights(), first = !before.answered, choice = first || !await canPlay() ? await ask(first) : 'watch';
+  try {
+    gameInstance = await createUnityInstance(document.getElementById('unity-canvas'), {
+      dataUrl: 'Build/ArcViewer.data', frameworkUrl: 'Build/ArcViewer.framework.js', codeUrl: 'Build/ArcViewer.wasm', streamingAssetsUrl: 'StreamingAssets',
+      companyName: 'AllPolanDev', productName: 'ArcViewer', productVersion: '0.8.1',
+      // Problems in one replay shouldn't take the page over with a dialog
+      showBanner: (text, kind) => kind === 'error' ? fail(text) : console.warn(text),
+    }, value => { progress.value = value; });
+  } catch (error) { return fail('The replay viewer could not start: ' + error); }
+  if (first) {
+    // The question was answered here, so ArcViewer's own window and the note after it can go
+    // The switch for calm lights is in that window, so it has to be open first
+    gameInstance.SendMessage('StaticLightsWarningPanel', 'ShowPanel');
+    if ((choice === 'calm') !== before.calm) gameInstance.SendMessage('StaticLightsToggle', 'InternalToggle');
+    gameInstance.SendMessage('StaticLightsWarningPanel', 'ClosePanel');
+    gameInstance.SendMessage('DialogueBox(Clone)', 'Close');
+  }
+  loading.hidden = true; window.focus();
+}
+start();

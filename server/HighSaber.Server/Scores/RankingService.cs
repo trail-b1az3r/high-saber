@@ -5,12 +5,31 @@ using HighSaber.Server.Ratings;
 
 namespace HighSaber.Server.Scores;
 
+/// <summary>Step: "formula" (from what is stored) or "maps" (each map is fetched and measured again).</summary>
+public sealed record RerankState(string Step, int Done, int Total);
+
 /// <summary>Keeps difficulties rated and the pp of their scores up to date.</summary>
 public sealed class RankingService(Store store, IMapSource source, MapRater rater, ReplayFiles files, ILogger<RankingService> log) : BackgroundService
 {
     static readonly TimeSpan RetryEvery = TimeSpan.FromMinutes(5);
+    /// <summary>So many maps in a row without an answer: BeatSaver is down or wants a break.</summary>
+    const int GiveUpAfter = 5;
     const long RecheckUnranked = 60 * 60;
     readonly ConcurrentDictionary<long, SemaphoreSlim> locks = new();
+    readonly SemaphoreSlim wanted = new(0, 1);
+    public RerankState? Rerank { get; private set; }
+
+    /// <summary>Works out all stars and pp again. False when that is already going on.</summary>
+    public bool StartRerank(bool measure)
+    {
+        lock (wanted)
+        {
+            if (Rerank != null || wanted.CurrentCount > 0) return false;
+            store.WantRerank(measure);
+            wanted.Release();
+            return true;
+        }
+    }
 
     /// <summary>
     /// A cleared replay must hold the whole map: its possible score may differ from the map's by 2%.
@@ -51,6 +70,11 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
                 // A map the engine can't read stays unranked
                 log.LogWarning(e, "{Hash} {Mode} {Difficulty} could not be rated", difficulty.Hash, difficulty.Mode, difficulty.Name);
             }
+            if (map == null && difficulty.State == "ranked")
+            {
+                store.KeepRating(difficulty.Id);
+                return store.GetDifficulty(difficulty.Id)!;
+            }
             store.SetRating(difficulty.Id, map?.Ratings.ContainsKey("none") == true ? "ranked" : "unranked", song, map);
             difficulty = store.GetDifficulty(difficulty.Id)!;
             Rescore(difficulty);
@@ -79,18 +103,71 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
-        using var timer = new PeriodicTimer(RetryEvery);
-        do
+        await Task.Yield();
+        while (!stopping.IsCancellationRequested)
         {
-            foreach (var difficulty in store.Unfinished())
+            try
             {
-                bool had = source.HasFolder(difficulty.Hash);
-                try { await EnsureRatedAsync(difficulty, stopping, force: true); }
-                catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning(e, "{Hash} could not be updated", difficulty.Hash); }
-                if (!had) source.Forget(difficulty.Hash);
+                ApplyFormula(stopping);
+                await MeasureAsync(stopping);
+                files.DeleteLeftovers();
             }
-            files.DeleteLeftovers();
+            catch (Exception e) when (e is not OperationCanceledException) { log.LogError(e, "The ranking could not be brought up to date"); }
+            finally { Rerank = null; }
+            await wanted.WaitAsync(RetryEvery, stopping);
         }
-        while (await timer.WaitForNextTickAsync(stopping));
+    }
+
+    void ApplyFormula(CancellationToken stopping)
+    {
+        var old = store.OldFormula();
+        if (old.Count == 0) return;
+        for (int i = 0; i < old.Count; i++)
+        {
+            stopping.ThrowIfCancellationRequested();
+            Rerank = new("formula", i, old.Count);
+            var gate = locks.GetOrAdd(old[i].Id, _ => new(1));
+            gate.Wait(stopping);
+            try
+            {
+                // It may have been rated since the list was made
+                var map = store.GetDifficulty(old[i].Id)!;
+                if (map.State != "ranked") continue;
+                store.SetFormula(map.Id, PpV1.Refresh(map.Ratings, map.Notes, map.Song.Duration));
+                Rescore(store.GetDifficulty(map.Id)!);
+            }
+            finally { gate.Release(); }
+        }
+        log.LogInformation("{Count} difficulties and their scores have the pp formula of today", old.Count);
+    }
+
+    async Task MeasureAsync(CancellationToken stopping)
+    {
+        // New maps first, then the ones that only get better numbers
+        var due = store.Unfinished().OrderBy(d => d.State != "pending").ToList();
+        int total = due.Count(d => d.State != "pending"), done = 0, silent = 0;
+        // The difficulties of a map together, so that it is downloaded once
+        foreach (var map in due.GroupBy(d => d.Hash))
+        {
+            bool had = source.HasFolder(map.Key);
+            foreach (var difficulty in map)
+            {
+                if (total > 0) Rerank = new("maps", done, total);
+                try
+                {
+                    var after = await EnsureRatedAsync(difficulty, stopping, force: true);
+                    silent = after.CheckedAt == difficulty.CheckedAt ? silent + 1 : 0;
+                }
+                catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning(e, "{Hash} could not be updated", difficulty.Hash); }
+                if (difficulty.State != "pending") done++;
+            }
+            if (!had) source.Forget(map.Key);
+            if (silent >= GiveUpAfter)
+            {
+                log.LogInformation("BeatSaver doesn't answer. The other maps follow in {Minutes} minutes", RetryEvery.TotalMinutes);
+                return;
+            }
+        }
+        if (total > 0) log.LogInformation("{Count} difficulties were measured again", total);
     }
 }

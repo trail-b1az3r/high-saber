@@ -154,8 +154,9 @@ public sealed class MapRater(ILoggerFactory logs)
                 var lack = result.LackMapCalculation;
                 var v41 = new MapRatings((float)result.AccRating, (float)lack.PassRating, (float)lack.TechRating,
                     PpCalculator.ToCurve(result.PointList), (float)result.PredictedAcc);
-                double timescale = name switch { "SS" => 0.85, "FS" => 1.2, "SFS" => 1.5, _ => 1 };
-                ratings[name == "SFS" ? "SF" : name] = PpV1.Adjust(v41, PatternAnalyzer.Measure(swings, timescale));
+                string speed = name == "SFS" ? "SF" : name;
+                double timescale = PpV1.TimescaleOf(speed);
+                ratings[speed] = PpV1.Adjust(v41, PatternAnalyzer.Measure(swings, timescale), StaminaAnalyzer.Measure(swings, timescale));
             }
         }
         return new(maxScore, set.Data.Notes.Count, set.BeatMap._noteJumpMovementSpeed, ratings);

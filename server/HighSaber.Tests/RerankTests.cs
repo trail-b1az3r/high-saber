@@ -1,0 +1,104 @@
+using System.Net;
+using System.Net.Http.Json;
+using HighSaber.Server.Data;
+using HighSaber.Server.Maps;
+using HighSaber.Server.Ratings;
+using HighSaber.Server.Scores;
+using RatingAPI.Pp;
+
+namespace HighSaber.Tests;
+
+public sealed class ProgressTests
+{
+    const long Day = 86400;
+
+    [Fact]
+    public void Stamina_and_length_only_add_pp()
+    {
+        var plain = PpV1.Adjust(new(9, 5, 6, null, 0.975f), new(0, 0, 0, 0, 0));
+        var tiring = PpV1.Adjust(new(9, 5, 6, null, 0.975f), new(0, 0, 0, 0, 0), new(6, 240));
+        ScorePp Score(SpeedRating r) => PpV1.Score(0.95, "", new Dictionary<string, SpeedRating> { ["none"] = r });
+        var (before, after) = (Score(plain), Score(tiring));
+        Assert.Equal((before.Pass, before.Acc, before.Tech, plain.Stars), (after.Pass, after.Acc, after.Tech, tiring.Stars));
+        Assert.True(after.Stamina > 0 && after.Length > 0);
+        Assert.Equal(after.Total, after.Pass + after.Acc + after.Tech + after.Stamina + after.Length, 2);
+        Assert.InRange(after.Total / before.Total, 1, 1 + PpV1.StaminaBonus + PpV1.LengthBonus);
+    }
+
+    [Fact]
+    public void Refreshing_a_rating_again_and_again_doesnt_move_it()
+    {
+        var patterns = new PatternProfile(0.02, 0.5, 0.01, 0.5, 0.1);
+        var made = new Dictionary<string, SpeedRating> { ["none"] = PpV1.Adjust(new(9, 5, 6, null, 0.975f), patterns, new(6, 240)) };
+        // As they were stored before v4.1's ratings were kept
+        var stored = new Dictionary<string, SpeedRating> { ["none"] = made["none"] with { BasePass = 0, BaseAcc = 0, BaseTech = 0, Sustained = 0, Seconds = 0, Stamina = 0, Length = 0 } };
+        var first = PpV1.Refresh(stored, 1200, 240)["none"];
+        Assert.Equal(made["none"].Stars, first.Stars, 3);
+        Assert.True(first.Stamina > 0 && first.Length > 0 && first.Seconds == 0);
+        for (int i = 0; i < 20; i++) made = PpV1.Refresh(made, 1200, 240);
+        Assert.Equal((9, 5, 6, 6), (made["none"].BaseAcc, made["none"].BasePass, made["none"].BaseTech, made["none"].Sustained));
+    }
+
+    [Fact]
+    public void Levels_start_over_with_each_prestige_until_the_last()
+    {
+        Assert.Equal(new PlayerLevel(0, 1, 0, 100, 0), Levels.Of(0));
+        Assert.Equal((0, 2, 0), (Levels.Of(100).Prestige, Levels.Of(100).Level, (int)Levels.Of(100).Into));
+        long prestige = Enumerable.Range(1, 50).Sum(l => 90L + 10 * l);
+        Assert.Equal((0, 50), (Levels.Of(prestige - 1).Prestige, Levels.Of(prestige - 1).Level));
+        Assert.Equal((1, 1), (Levels.Of(prestige).Prestige, Levels.Of(prestige).Level));
+        Assert.Equal((10, 51), (Levels.Of(prestige * 11).Prestige, Levels.Of(prestige * 11).Level));
+    }
+
+    [Fact]
+    public void Skills_add_up_to_the_players_pp()
+    {
+        ScorePp[] best = [new(200, 50, 110, 20, 12, 8), new(100, 30, 50, 10, 6, 4)];
+        var skills = Skills.Of(best);
+        Skill[] all = [skills.Pass, skills.Acc, skills.Tech, skills.Stamina, skills.Length];
+        Assert.Equal(PpV1.PlayerTotal(best.Select(b => b.Total)), all.Sum(s => s.Pp), 6);
+        Assert.Equal(1, all.Sum(s => s.Share), 6);
+        Assert.Equal(0, Skills.Of([]).Acc.Share);
+    }
+
+    [Fact]
+    public void History_counts_new_and_better_scores_but_not_worse_ones()
+    {
+        var days = PlayerHistory.Of([new(10, 1, 100, .9, true), new(20, 2, 0, .8, false), new(Day + 1, 1, 90, .85, true), new(2 * Day, 1, 150, .95, true), new(2 * Day + 5, 2, 0, .9, false)]);
+        Assert.Equal([new(0, 100, 1, 0, 1, 0), new(1, 100, 0, 0, 0, 0), new(2, 150, 0, 1, 0, 1)], days);
+    }
+}
+
+public sealed class RerankTests
+{
+    [Fact]
+    public async Task Only_the_owner_can_rank_everything_again()
+    {
+        using var app = new App();
+        using var browser = app.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsJsonAsync("/api/rerank", new { measure = false })).StatusCode);
+    }
+
+    [Fact]
+    public void A_database_from_before_gets_the_new_columns_and_keeps_its_scores()
+    {
+        string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".db");
+        try
+        {
+            var store = new Store(file);
+            var song = new SongInfo(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60);
+            var map = store.AddDifficulty(Fixtures.Hash, "Standard", "Expert", song);
+            store.SetRating(map.Id, "ranked", song, new(1000, 300, 14, new() { ["none"] = PpV1.Adjust(new(9, 5, 6, null, 0.975f), new(0, 0, 0, 0, 0)) }));
+            Assert.Empty(store.OldFormula());
+            Assert.Empty(store.Unfinished());
+            store.WantRerank(false);
+            Assert.Single(store.OldFormula());
+            Assert.Empty(store.Unfinished());
+            store.WantRerank(true);
+            Assert.Single(store.Unfinished());
+            // Opening it once more adds nothing twice
+            Assert.Single(new Store(file).OldFormula());
+        }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(file); }
+    }
+}

@@ -5,7 +5,7 @@
   color-scheme: dark;
   --ground: #100a18; --panel: #1b1226; --raised: #2a1c3a; --line: #3f2b55; --text: #f6effc; --dim: #b9a6cc;
   --magenta: #ff1fff; --violet: #b93aff; --pink: #ff2d7e; --cyan: #8cffff; --accent: #ff7bff;
-  --left: #ff5c8a; --right: #7fd4ff; --pass: #8cffff; --acc: #ff4dff; --tech: #ff5c8a; --bad: #ff8b9a;
+  --left: #ff5c8a; --right: #7fd4ff; --pass: #8cffff; --acc: #ff4dff; --tech: #ff5c8a; --stamina: #ffb454; --length: #6fe39a; --bad: #ff8b9a;
   --gap: 18px; --top: 64px;
 }
 * { box-sizing: border-box; }
@@ -108,8 +108,8 @@ button.chip[aria-pressed="true"] { background: var(--magenta); color: #1d0320; }
 /* The whole row opens its link */
 .row .title a::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
 .row .sub { color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row.score { grid-template-columns: 42px 34px minmax(0, 1fr) 54px 84px 96px 88px; }
-.row.play { grid-template-columns: 42px minmax(0, 1fr) 78px 84px 96px 92px; }
+.row.score { grid-template-columns: 42px 34px minmax(0, 1fr) 54px 84px 96px 88px 36px; }
+.row.play { grid-template-columns: 42px minmax(0, 1fr) 78px 84px 96px 92px 36px; }
 .row.player { grid-template-columns: 46px 34px minmax(0, 1fr) 80px 110px 150px 110px 110px; }
 .row.head, .row.head:hover { background: none; min-height: 0; padding-block: 0 8px; color: var(--dim); font-size: 14px; }
 .row.head a:hover { color: var(--text); }
@@ -173,8 +173,30 @@ div.glow { position: absolute; inset: -40px; z-index: -1; background-size: cover
 .stats { display: flex; flex-wrap: wrap; gap: 16px 34px; padding: 20px 24px; align-items: center; }
 .big { font-size: 40px; font-weight: 750; font-stretch: 78%; line-height: 1; color: var(--cyan); }
 .numbers { flex: 1 1 420px; display: grid; gap: 10px; min-width: 0; }
-.shares { display: flex; gap: 3px; height: 8px; }
-.shares i { flex-basis: 0; border-radius: 4px; }
+/* Above the row's own link, which covers all of it */
+.watchit { position: relative; z-index: 1; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; }
+a.watchit { background: var(--raised); }
+a.watchit:hover { background: var(--magenta); }
+.watchit svg { width: 22px; fill: var(--text); }
+a.watchit:hover svg { fill: #1d0320; }
+.moments { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 14px; }
+.moments i, .keys i { align-self: center; width: 10px; height: 10px; border-radius: 3px; }
+.moments a:hover { background: var(--line); }
+
+/* Skill star and pp graph */
+.skills { width: 100%; max-width: 480px; justify-self: center; }
+.skills text { fill: var(--text); font-size: 15px; font-weight: 600; white-space: pre; }
+.skills .dim { fill: var(--dim); }
+.skills .prestige { fill: var(--accent); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
+.ppgraph { display: grid; gap: 12px; min-width: 0; }
+.keys .chip { font-size: 14px; }
+.keys .chip[aria-pressed="true"] { background: var(--raised); color: var(--text); }
+.keys .chip[aria-pressed="false"] { background: none; color: var(--dim); text-decoration: line-through; }
+.keys .chip[aria-pressed="false"] i { opacity: .4; }
+.reading { margin: 0; min-height: 3em; font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.plot { min-width: 0; min-height: 280px; overflow: hidden; touch-action: pan-y; }
+.plot svg { display: block; }
+.plot text { fill: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
 .line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .triangle { width: 210px; max-width: 100%; justify-self: center; }
 .triangle text { fill: var(--text); font-size: 13px; font-weight: 600; }
@@ -272,6 +294,13 @@ html:has(.viewer) { scrollbar-gutter: auto; overflow: hidden; }
   .row { gap: 9px; padding: 6px 9px; }
   .row.score { grid-template-columns: 30px 34px minmax(0, 1fr) auto auto; }
   .row.play { grid-template-columns: 42px minmax(0, 1fr) auto auto; }
+  span.watchit { display: none; }
+  /* Accuracy above PP, so names keep their room */
+  .row.score > *, .row.play > * { grid-row: 1 / 3; }
+  .row.score > .tag, .row.play > .tag { grid-row: 1; grid-column: 4; justify-self: end; }
+  .row.play > .tag { grid-column: 3; }
+  .row.score > .tag + .tag, .row.play > .tag + .tag { grid-row: 2; }
+  .row.score, .row.play { row-gap: 3px; }
   .row.player { grid-template-columns: 34px 34px minmax(0, 1fr) auto; }
   .row .extra { display: none; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

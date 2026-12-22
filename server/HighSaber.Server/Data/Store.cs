@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using HighSaber.Server.Maps;
 using HighSaber.Server.Ratings;
+using HighSaber.Server.Scores;
 using Microsoft.Data.Sqlite;
 
 namespace HighSaber.Server.Data;
@@ -31,7 +32,7 @@ public sealed record NewScore(long PlayerId, long DifficultyId, string Fingerpri
 public sealed record ScoreRow(long Id, long PlayerId, string PlayerName, long DifficultyId, string Hash, string Mode, string Difficulty, string Song,
     string Author, string Mapper, string Cover, double Stars, string State, long SetAt, int BaseScore, int ReplayMaxScore, double Accuracy, double Pp,
     double PassPp, double AccPp, double TechPp, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false);
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double LengthPp = 0, bool Replay = false);
 
 /// <summary>SQLite storage. Every call opens a pooled connection, so it can be used from any thread.</summary>
 public sealed class Store
@@ -78,9 +79,19 @@ public sealed class Store
             CREATE TABLE IF NOT EXISTS wantedImports (player INTEGER PRIMARY KEY REFERENCES players(id));
             CREATE TABLE IF NOT EXISTS imported (score INTEGER PRIMARY KEY REFERENCES scores(id) ON DELETE CASCADE, replay TEXT NOT NULL);
             """);
+        AddColumn("scores", "staminaPp REAL NOT NULL DEFAULT 0");
+        AddColumn("scores", "lengthPp REAL NOT NULL DEFAULT 0");
+        // The pp formula the stored stars and pp come from
+        AddColumn("difficulties", "formula INTEGER NOT NULL DEFAULT 0");
     }
 
     // ---- plumbing ----
+
+    /// <summary>For databases made before the column existed.</summary>
+    void AddColumn(string table, string column)
+    {
+        if (List($"SELECT 1 FROM pragma_table_info('{table}') WHERE name = $name", r => 1, ("$name", column.Split(' ')[0])).Count == 0) Run($"ALTER TABLE {table} ADD COLUMN {column}");
+    }
 
     SqliteConnection Open()
     {
@@ -302,16 +313,30 @@ public sealed class Store
 
     public void SetRating(long id, string state, SongInfo song, RatedMap? map) =>
         Run("""
-            UPDATE difficulties SET state = $state, version = $version, checked = $now, maxScore = $max, notes = $notes, njs = $njs,
+            UPDATE difficulties SET state = $state, version = $version, formula = $formula, checked = $now, maxScore = $max, notes = $notes, njs = $njs,
                 stars = $stars, ratings = $ratings, song = $song, songName = $songName WHERE id = $id
             """,
-            ("$state", state), ("$version", PpV1.Version), ("$now", Now), ("$max", map?.MaxScore ?? 0), ("$notes", map?.Notes ?? 0), ("$njs", map?.Njs ?? 0),
+            ("$state", state), ("$version", PpV1.MeasureVersion), ("$formula", PpV1.FormulaVersion), ("$now", Now), ("$max", map?.MaxScore ?? 0), ("$notes", map?.Notes ?? 0), ("$njs", map?.Njs ?? 0),
             ("$stars", map?.Ratings.GetValueOrDefault("none")?.Stars ?? 0), ("$ratings", JsonSerializer.Serialize(map?.Ratings ?? [])),
             ("$song", JsonSerializer.Serialize(song)), ("$songName", song.Name), ("$id", id));
 
-    /// <summary>Difficulties to rate again: BeatSaver was out of reach, or the pp formula changed.</summary>
+    /// <summary>Difficulties to rate again: BeatSaver was out of reach, or what is measured changed.</summary>
     public List<Difficulty> Unfinished() =>
-        List($"SELECT {DifficultyColumns} FROM difficulties d WHERE state = 'pending' OR version <> $version", ReadDifficulty, ("$version", PpV1.Version));
+        List($"SELECT {DifficultyColumns} FROM difficulties d WHERE state = 'pending' OR version <> $version", ReadDifficulty, ("$version", PpV1.MeasureVersion));
+
+    /// <summary>Rated with an older pp formula.</summary>
+    public List<Difficulty> OldFormula() =>
+        List($"SELECT {DifficultyColumns} FROM difficulties d WHERE state = 'ranked' AND formula <> $formula", ReadDifficulty, ("$formula", PpV1.FormulaVersion));
+
+    public void SetFormula(long id, Dictionary<string, SpeedRating> ratings) =>
+        Run("UPDATE difficulties SET formula = $formula, stars = $stars, ratings = $ratings WHERE id = $id", ("$formula", PpV1.FormulaVersion),
+            ("$stars", ratings.GetValueOrDefault("none")?.Stars ?? 0), ("$ratings", JsonSerializer.Serialize(ratings)), ("$id", id));
+
+    /// <summary>The map can't be measured again (it left BeatSaver), so what is known stays.</summary>
+    public void KeepRating(long id) => Run("UPDATE difficulties SET version = $version, checked = $now WHERE id = $id", ("$version", PpV1.MeasureVersion), ("$now", Now), ("$id", id));
+
+    /// <summary>Marks every map as out of date. Everything stays as it is until its turn comes.</summary>
+    public void WantRerank(bool measure) => Run("UPDATE difficulties SET formula = 0" + (measure ? ", version = 0" : "") + " WHERE state <> 'pending'");
 
     /// <summary>Rated maps, and those somebody has played.</summary>
     public (List<(Difficulty Map, int Players)> Rows, long Total) Maps(MapFilter filter, int page, int size)
@@ -351,46 +376,56 @@ public sealed class Store
     /// <summary>The player with what their page shows about all their ranked plays.</summary>
     public object Profile(Player p)
     {
-        var best = List($"WITH {Best} SELECT accuracy, pp, fullCombo, passPp, accPp, techPp FROM best WHERE place = 1 AND player = $id AND pp > 0",
-            r => (Accuracy: r.GetDouble(0), Pp: r.GetDouble(1), Clean: r.GetBoolean(2), Pass: r.GetDouble(3), Acc: r.GetDouble(4), Tech: r.GetDouble(5)), ("$id", p.Id));
+        var best = List($"WITH {Best} SELECT accuracy, pp, fullCombo, passPp, accPp, techPp, staminaPp, lengthPp FROM best WHERE place = 1 AND player = $id AND pp > 0 ORDER BY pp DESC",
+            r => (Accuracy: r.GetDouble(0), Pp: r.GetDouble(1), Clean: r.GetBoolean(2), Parts: new ScorePp(r.GetDouble(1), r.GetDouble(3), r.GetDouble(4), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7))), ("$id", p.Id));
         int Between(double from, double below) => best.Count(b => b.Accuracy >= from && b.Accuracy < below);
-        double Share(Func<(double Accuracy, double Pp, bool Clean, double Pass, double Acc, double Tech), double> part) => best.Sum(b => b.Pass + b.Acc + b.Tech) is > 0 and var all ? best.Sum(part) / all : 0;
         return new
         {
             p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, fullCombos = best.Count(b => b.Clean),
-            shares = new { pass = Share(b => b.Pass), acc = Share(b => b.Acc), tech = Share(b => b.Tech) },
+            skills = Skills.Of(best.Select(b => b.Parts)),
+            level = Levels.Of(List("SELECT baseScore, failed FROM scores WHERE player = $id AND rejected = 0", r => Levels.Xp(r.GetInt32(0), r.GetBoolean(1)), ("$id", p.Id)).Sum()),
             grades = new[] { new { name = "SS+", count = Between(.95, 2) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },
         };
     }
+
+    /// <summary>The player's pp and new best scores, day by day. All of it with the pp formula of today.</summary>
+    public List<HistoryDay> History(long player) =>
+        PlayerHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.accuracy, d.state = 'ranked' FROM scores s JOIN difficulties d ON d.id = s.difficulty WHERE s.player = $id AND s.failed = 0 AND s.rejected = 0 ORDER BY s.setAt, s.id",
+            r => new HistoryPlay(r.GetInt64(0), r.GetInt64(1), r.GetDouble(2), r.GetDouble(3), r.GetBoolean(4)), ("$id", player)));
 
     // ---- scores ----
 
     const string ScoreColumns = """
         s.id, s.player, p.name, s.difficulty, d.hash, d.mode, d.name, d.song, d.stars, d.state, s.setAt, s.baseScore, s.replayMaxScore, s.accuracy,
         s.pp, s.passPp, s.accPp, s.techPp, s.modifiers, s.failed, s.misses, s.badCuts, s.bombs, s.walls, s.pauses, s.maxCombo, s.fullCombo, s.hmd, s.controller,
-        EXISTS (SELECT 1 FROM imported i WHERE i.score = s.id)
+        (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.lengthPp
         """;
     const string ScoreJoins = "JOIN players p ON p.id = s.player JOIN difficulties d ON d.id = s.difficulty";
 
-    static ScoreRow ReadScore(SqliteDataReader r, int rank)
+    /// <summary>Set by the program, which keeps the files.</summary>
+    public Func<long, bool> HasReplay { get; set; } = _ => false;
+
+    ScoreRow ReadScore(SqliteDataReader r, int rank)
     {
         var song = JsonSerializer.Deserialize<SongInfo>(r.GetString(7))!;
         return new(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetInt64(3), r.GetString(4), r.GetString(5), r.GetString(6), song.Name, song.Author,
             song.Mapper, song.Cover, r.GetDouble(8), r.GetString(9), r.GetInt64(10), r.GetInt32(11), r.GetInt32(12), r.GetDouble(13), r.GetDouble(14),
             r.GetDouble(15), r.GetDouble(16), r.GetDouble(17), r.GetString(18), r.GetBoolean(19), r.GetInt32(20), r.GetInt32(21), r.GetInt32(22),
-            r.GetInt32(23), r.GetInt32(24), r.GetInt32(25), r.GetBoolean(26), r.GetString(27), r.GetString(28), rank, r.GetBoolean(29));
+            r.GetInt32(23), r.GetInt32(24), r.GetInt32(25), r.GetBoolean(26), r.GetString(27), r.GetString(28), rank, !r.IsDBNull(29), r.GetDouble(30), r.GetDouble(31),
+            // One from BeatLeader is fetched when somebody opens it
+            !r.IsDBNull(29) && r.GetString(29).Length > 0 || HasReplay(r.GetInt64(0)));
     }
 
     /// <summary>Null when the same recording is already stored.</summary>
     public long? AddScore(NewScore s) => Number("""
-        INSERT INTO scores (player, difficulty, fingerprint, setAt, baseScore, replayMaxScore, accuracy, pp, passPp, accPp, techPp, modifiers, failed,
+        INSERT INTO scores (player, difficulty, fingerprint, setAt, baseScore, replayMaxScore, accuracy, pp, passPp, accPp, techPp, staminaPp, lengthPp, modifiers, failed,
             misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller)
-        VALUES ($player, $difficulty, $fingerprint, $setAt, $score, $max, $accuracy, $pp, $pass, $acc, $tech, $modifiers, $failed,
+        VALUES ($player, $difficulty, $fingerprint, $setAt, $score, $max, $accuracy, $pp, $pass, $acc, $tech, $stamina, $length, $modifiers, $failed,
             $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller)
         ON CONFLICT (fingerprint) DO NOTHING RETURNING id
         """,
         ("$player", s.PlayerId), ("$difficulty", s.DifficultyId), ("$fingerprint", s.Fingerprint), ("$setAt", s.SetAt), ("$score", s.BaseScore),
-        ("$max", s.ReplayMaxScore), ("$accuracy", s.Accuracy), ("$pp", s.Pp), ("$pass", s.Parts.Pass), ("$acc", s.Parts.Acc), ("$tech", s.Parts.Tech),
+        ("$max", s.ReplayMaxScore), ("$accuracy", s.Accuracy), ("$pp", s.Pp), ("$pass", s.Parts.Pass), ("$acc", s.Parts.Acc), ("$tech", s.Parts.Tech), ("$stamina", s.Parts.Stamina), ("$length", s.Parts.Length),
         ("$modifiers", s.Modifiers), ("$failed", s.Failed), ("$misses", s.Misses), ("$badCuts", s.BadCuts), ("$bombs", s.Bombs), ("$walls", s.Walls),
         ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller));
 
@@ -400,8 +435,8 @@ public sealed class Store
     public bool IsRejected(long id) => Number("SELECT rejected FROM scores WHERE id = $id", ("$id", id)) == 1;
 
     public void Rescore(long id, double accuracy, ScorePp pp, bool rejected) =>
-        Run("UPDATE scores SET accuracy = $accuracy, pp = $pp, passPp = $pass, accPp = $acc, techPp = $tech, rejected = $rejected WHERE id = $id",
-            ("$accuracy", accuracy), ("$pp", pp.Total), ("$pass", pp.Pass), ("$acc", pp.Acc), ("$tech", pp.Tech), ("$rejected", rejected), ("$id", id));
+        Run("UPDATE scores SET accuracy = $accuracy, pp = $pp, passPp = $pass, accPp = $acc, techPp = $tech, staminaPp = $stamina, lengthPp = $length, rejected = $rejected WHERE id = $id",
+            ("$accuracy", accuracy), ("$pp", pp.Total), ("$pass", pp.Pass), ("$acc", pp.Acc), ("$tech", pp.Tech), ("$stamina", pp.Stamina), ("$length", pp.Length), ("$rejected", rejected), ("$id", id));
 
     public void DeleteScore(long id) => Run("DELETE FROM coaching WHERE score = $id; DELETE FROM scores WHERE id = $id", ("$id", id));
 
@@ -412,7 +447,7 @@ public sealed class Store
         List($"""
             WITH {Best} SELECT {ScoreColumns}, RANK() OVER (ORDER BY s.pp DESC, s.accuracy DESC) FROM best s {ScoreJoins}
             WHERE s.place = 1 AND s.difficulty = $id ORDER BY s.pp DESC, s.accuracy DESC, s.setAt
-            """, r => ReadScore(r, r.GetInt32(30)), ("$id", difficulty));
+            """, r => ReadScore(r, r.GetInt32(32)), ("$id", difficulty));
 
     public ScoreRow? GetScore(long id)
     {

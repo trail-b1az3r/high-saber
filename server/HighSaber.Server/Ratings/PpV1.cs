@@ -16,6 +16,16 @@ public sealed record SpeedRating
     public double PredictedAcc { get; init; }
     /// <summary>BeatLeader v4.1's stars, before the patterns.</summary>
     public double BaseStars { get; init; }
+    /// <summary>v4.1's own ratings. The formula can be applied to them again without the map (0: rated before they were kept).</summary>
+    public double BasePass { get; init; }
+    public double BaseTech { get; init; }
+    public double BaseAcc { get; init; }
+    /// <summary>Swings per second at the map's most tiring moment, and its length in seconds at this speed.</summary>
+    public double Sustained { get; init; }
+    public double Seconds { get; init; }
+    /// <summary>0 to 15.</summary>
+    public double Stamina { get; init; }
+    public double Length { get; init; }
     public PatternProfile Patterns { get; init; } = new(0, 0, 0, 0, 0);
     public PatternAdjustment Adjustment { get; init; } = new(0, 0, 0);
     /// <summary>Accuracy curve as x, y pairs from 100% down.</summary>
@@ -24,14 +34,22 @@ public sealed record SpeedRating
     public MapRatings ToRatings() => new((float)Acc, (float)Pass, (float)Tech, [.. Curve.Select(p => new Vector2(p[0], p[1]))], (float)PredictedAcc);
 }
 
-public sealed record ScorePp(double Total, double Pass, double Acc, double Tech);
+/// <summary>Total is the sum of the five.</summary>
+public sealed record ScorePp(double Total, double Pass, double Acc, double Tech, double Stamina = 0, double Length = 0);
 
 /// <summary>
 /// HighSaber PPv1: BeatLeader's v4.1 ratings moved a little by the map's patterns, then v4.1's own star and pp formula.
+/// Stamina and song length then add pp of their own. They never take any away, and they don't change the stars.
 /// </summary>
 public static class PpV1
 {
-    public const int Version = 1;
+    /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
+    public const int MeasureVersion = 2;
+    /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
+    public const int FormulaVersion = 2;
+    public const double Highest = 15;
+    /// <summary>What a map with the highest stamina or length rating adds to the pp of a score.</summary>
+    public const double StaminaBonus = 0.12, LengthBonus = 0.08;
     public const double PassLimit = 0.08, TechLimit = 0.08, AccLimit = 0.05;
     /// <summary>Each score of a player counts this much of the one above it (as BeatLeader).</summary>
     public const double Weight = 0.965;
@@ -62,7 +80,29 @@ public static class PpV1
         return new(Sum(PassWeights, PassLimit), Sum(TechWeights, TechLimit), Sum(AccWeights, AccLimit));
     }
 
-    public static SpeedRating Adjust(MapRatings v41, PatternProfile patterns)
+    /// <summary>Ten swings per second, kept up, is the most.</summary>
+    public static double StaminaRating(double sustained) => Math.Clamp(sustained * 1.5, 0, Highest);
+    /// <summary>2 minutes: 5.9, 3 minutes: 7.9, 5 minutes: 10.7. Each further minute adds less, so marathons aren't farmed.</summary>
+    public static double LengthRating(double seconds) => Highest * (1 - Math.Exp(-Math.Max(0, seconds) / 240));
+
+    public static double TimescaleOf(string speed) => speed switch { "SS" => 0.85, "FS" => 1.2, "SF" => 1.5, _ => 1 };
+
+    /// <summary>The formula of today, on ratings that were stored earlier.</summary>
+    public static Dictionary<string, SpeedRating> Refresh(IReadOnlyDictionary<string, SpeedRating> ratings, int notes, double songSeconds) =>
+        ratings.ToDictionary(r => r.Key, r =>
+        {
+            var old = r.Value;
+            // Before v4.1's ratings were kept: take the patterns' share out again
+            var v41 = old.BasePass > 0 ? new MapRatings((float)old.BaseAcc, (float)old.BasePass, (float)old.BaseTech)
+                : new((float)(old.Acc / (1 + old.Adjustment.Acc)), (float)(old.Pass / (1 + old.Adjustment.Pass)), (float)(old.Tech / (1 + old.Adjustment.Tech)));
+            var curve = old.Curve.Select(p => new Vector2(p[0], p[1])).ToList();
+            var effort = old.Seconds > 0 ? new Effort(old.Sustained, old.Seconds) : StaminaAnalyzer.Guess(notes, songSeconds, TimescaleOf(r.Key));
+            // A guess isn't stored, so a measurement can still be told apart
+            var made = Adjust(v41 with { Curve = curve, PredictedAcc = (float)old.PredictedAcc }, old.Patterns, effort);
+            return old.Seconds > 0 ? made : made with { Sustained = 0, Seconds = 0 };
+        });
+
+    public static SpeedRating Adjust(MapRatings v41, PatternProfile patterns, Effort effort = default)
     {
         var move = Adjustment(patterns);
         var made = new SpeedRating
@@ -72,6 +112,9 @@ public static class PpV1
             Acc = v41.AccRating * (1 + move.Acc),
             PredictedAcc = v41.PredictedAcc,
             BaseStars = PpCalculator.ToStars(v41),
+            BasePass = v41.PassRating, BaseTech = v41.TechRating, BaseAcc = v41.AccRating,
+            Sustained = effort.Sustained, Seconds = effort.Seconds,
+            Stamina = StaminaRating(effort.Sustained), Length = LengthRating(effort.Seconds),
             Patterns = patterns,
             Adjustment = move,
             Curve = v41.Curve?.Select(p => new[] { p.X, p.Y }).ToList() ?? [],
@@ -92,7 +135,10 @@ public static class PpV1
         string speed = SpeedOf(modifiers);
         MapRatings? speedRatings = speed != "none" && ratings.TryGetValue(speed, out var rated) ? rated.ToRatings() : null;
         var (pp, _, pass, acc, tech) = PpCalculator.ScorePp((float)accuracy, modifiers, nomod.ToRatings(), speedRatings, speedRatings != null);
-        return new(Math.Max(0, pp), pass, acc, tech);
+        if (pp <= 0) return new(0, 0, 0, 0);
+        var played = speedRatings != null ? ratings[speed] : nomod;
+        double stamina = pp * StaminaBonus * played.Stamina / Highest, length = pp * LengthBonus * played.Length / Highest;
+        return new(pp + stamina + length, pass, acc, tech, stamina, length);
     }
 
     public const int CurveSteps = 1000;

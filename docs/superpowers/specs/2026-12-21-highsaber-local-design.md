@@ -44,6 +44,16 @@ Pattern shares are measured on the engine's own swings, for things v4.1 does not
 Each share is compared with a typical map's share, so a typical map keeps its v4.1 rating.
 Limits: pass and tech +/-8%, acc +/-5%. Weights are hand-set, not trained on scores.
 
+**Stamina and song length** (formula 2) add pp on top of the v4.1 parts. They never take any away and don't change the stars.
+
+- Stamina, 0 to 15: 1.5 × the map's swings per second at its most tiring moment. Each swing tires, and a minute's rest takes about two thirds of it away. It adds up to 12% of the score's pp.
+- Song length, 0 to 15: `15 × (1 − e^(−seconds / 240))`, from the first swing to the last. It adds up to 8%. Each further minute adds less, so marathons aren't farmed.
+- The bonus sizes are set by hand. On 48 ranked maps at 95%, stamina is 5.3% of the pp and song length 3.7% (median).
+
+**Re-ranking** has two steps, each with its own version in `PpV1`. `FormulaVersion`: stars and pp are worked out again from what is stored, in seconds. `MeasureVersion`: every map is also downloaded and measured again, in the background. Maps that left BeatSaver keep what is known. Until a map is measured, stamina is estimated from its notes and length.
+
+**Skill star**: the pp of each kind in the player's total, divided by its usual share (`Skills.Typical`, printed by the Calibrate tool). 20% on every arm is the typical mix. **Levels** come from playing: score / 10,000, plus 50 for a finished run. After level 50 a new prestige starts, up to 10.
+
 ## BSRP v1
 Little endian. Header `BSRP`, u8 version (1), u8 flags (0), u16 section count. Each section: 4-char id, u8 compression
 (0 none, 1 zlib), u32 raw length, u32 stored length, u32 CRC-32 of the raw bytes, stored bytes. Unknown sections are skipped.

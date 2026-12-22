@@ -92,6 +92,7 @@ services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionL
 
 var app = builder.Build();
 app.Services.GetRequiredService<Store>().BadgeOf = app.Services.GetRequiredService<BeatLeaderOptions>().BadgeOf;
+app.Services.GetRequiredService<Store>().HasReplay = app.Services.GetRequiredService<ReplayFiles>().Has;
 var requests = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("HighSaber.Requests");
 app.Use(async (context, next) =>
 {
@@ -274,6 +275,7 @@ api.MapGet("/pp/{hash}/{mode}/{difficulty}", (string hash, string mode, string d
 });
 api.MapGet("/players", (Store store) => store.Players());
 api.MapGet("/players/{id:long}", (long id, Store store) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player)) : Problem(404, "There is no such player."));
+api.MapGet("/players/{id:long}/history", (long id, Store store) => store.History(id));
 api.MapGet("/players/{id:long}/scores", (long id, string? sort, int? page, Store store) =>
 {
     int skip = (Page(page) - 1) * PageSize;
@@ -286,7 +288,11 @@ api.MapGet("/maps", (string? search, string? sort, string? difficulty, double? f
     var (rows, total) = store.Maps(new(search ?? "", sort ?? "", difficulty ?? "", from, to, played == true), Page(page), MapsPerPage);
     return new { maps = rows.Select(r => new { map = View(r.Map), players = r.Players }), total, page = Page(page), pageSize = MapsPerPage };
 });
-api.MapGet("/home", (Store store, BatchService batches) => new { counts = store.Counts(), plays = store.LatestPlays(8), batches = batches.State });
+api.MapGet("/home", (Store store, BatchService batches, RankingService ranking) => new { counts = store.Counts(), plays = store.LatestPlays(8), batches = batches.State, rerank = ranking.Rerank });
+// Only for whoever runs this server
+api.MapPost("/rerank", (RerankWish wish, HttpContext context, Store store, RankingService ranking, BeatLeaderOptions accounts) =>
+    SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : id != accounts.Owner ? Problem(403, "Only the owner of this server can do this.")
+        : ranking.StartRerank(wish.Measure) ? Results.Ok(new { }) : Problem(409, "The maps are already being ranked again."));
 api.MapGet("/maps/{hash}/audio", async (string hash, IMapSource source, Store store, CancellationToken cancel) =>
 {
     // Or anyone could fill this PC with maps
@@ -406,5 +412,6 @@ static object View(Difficulty d) => new
 
 public sealed record Approval(string? Code, string? Name, string? Key = null);
 sealed record SecretLogin(string? Secret);
+sealed record RerankWish(bool Measure);
 
 public partial class Program;

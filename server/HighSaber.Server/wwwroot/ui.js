@@ -1,7 +1,7 @@
 // Small pieces every page uses. Text always goes in as text, never as HTML.
 export function h(tag, props = {}, ...children) {
   const [name, ...classes] = tag.split('.');
-  const svg = ['svg', 'path', 'line', 'text', 'polygon', 'circle', 'rect', 'title'].includes(name);
+  const svg = ['svg', 'path', 'line', 'text', 'polygon', 'circle', 'rect', 'title', 'g'].includes(name);
   const element = svg ? document.createElementNS('http://www.w3.org/2000/svg', name) : document.createElement(name || 'div');
   if (classes.length) element.setAttribute('class', classes.join(' '));
   for (const [key, value] of Object.entries(props ?? {})) {
@@ -80,3 +80,6 @@ export function triangle(rating) {
       return h('text', { x: i === 0 ? x : i === 1 ? 2 : 188, y: i === 0 ? y - 9 : y + 22, 'text-anchor': ['middle', 'start', 'end'][i], style: { fill: color } }, `${name} ${value.toFixed(2)}`);
     }));
 }
+
+/** Opens a play's replay straight from a list. */
+export const playButton = s => s.replay ? h('a.watchit', { href: '#/watch/' + s.id, title: 'Watch replay', 'aria-label': `Watch replay of ${s.song || s.hash}, ${s.playerName}` }, h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M8 5v14l11-7z' }))) : h('span.watchit');
