@@ -33,12 +33,14 @@ export class Clip {
     each((time, curve, at) => { const to = next[curve]++; this.times[to] = time; for (let k = 0; k < 4; k++) this.keys[to * 4 + k] = floats[at + k]; });
     this.near = sizes.slice(0, this.streamed);
 
+    // What is swapped for something else has its number in this list
+    this.swapped = asset.m_ClipBindingConstant.pptrCurveMapping ?? [];
     this.bindings = [];
     let at = 0;
     for (const b of asset.m_ClipBindingConstant.genericBindings) {
       // 4 is a Transform: position, rotation, scale or angles
       const size = b.typeID === 4 ? WIDTH[b.attribute] ?? 1 : 1;
-      this.bindings.push({ path: b.path, kind: b.typeID, what: b.attribute, at, size });
+      this.bindings.push({ path: b.path, kind: b.typeID, what: b.attribute, at, size, swaps: Boolean(b.isPPtrCurve) });
       at += size;
     }
   }

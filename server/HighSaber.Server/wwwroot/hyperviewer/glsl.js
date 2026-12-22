@@ -5,6 +5,8 @@
 export const ATTRIBUTES = ['in_POSITION0', 'in_NORMAL0', 'in_TANGENT0', 'in_COLOR0', 'in_TEXCOORD0', 'in_TEXCOORD1', 'in_TEXCOORD2', 'in_TEXCOORD3', 'in_TEXCOORD4', 'in_TEXCOORD5', 'in_TEXCOORD6', 'in_TEXCOORD7'];
 
 const sizes = { float: [4, 1], int: [4, 1], uint: [4, 1], bool: [4, 1], vec2: [8, 2], ivec2: [8, 2], uvec2: [8, 2], vec3: [16, 3], ivec3: [16, 3], uvec3: [16, 3], vec4: [16, 4], ivec4: [16, 4], uvec4: [16, 4] };
+// What has no direction (a sprite has no normals) would be 0 × infinity, and what that looks like is up to the graphics card. So it is nothing
+const ROOT = 'float hyper_root(float v) { return v > 0.0 ? inversesqrt(v) : 0.0; }\n' + [2, 3, 4].map(n => `vec${n} hyper_root(vec${n} v) { return vec${n}(${[...'xyzw'].slice(0, n).map(c => `hyper_root(v.${c})`)}); }\n`).join('');
 const precision = /\b(?:highp|mediump|lowp)\s+/g;
 
 function stage(source, name) {
@@ -30,6 +32,7 @@ export function prepare(source) {
     return '';
   }));
   if (/^[ \t]*(?:UNITY_BINDING|layout\([^)]*std140)/m.test(parts[0] + parts[1])) throw new Error('This shader draws many copies at once, which isn\'t supported.');
+  parts.forEach((part, i) => { if (/\binversesqrt\b/.test(part)) parts[i] = ROOT + part.replace(/\binversesqrt\b/g, 'hyper_root'); });
   let at = 0;
   for (const u of uniforms.values()) {
     const [align, words] = u.count ? [16, 4] : sizes[u.type];

@@ -1,11 +1,11 @@
 /* HyperViewer, in HighSaber's colours */
 @font-face { font-family: Saira; src: url(../vendor/saira.woff2) format("woff2"); font-weight: 100 900; font-stretch: 50% 125%; }
-:root { color-scheme: dark; --ground: #100a18; --panel: #1b1226; --raised: #2a1c3a; --line: #3f2b55; --text: #f6effc; --dim: #b9a6cc; --magenta: #ff1fff; --cyan: #8cffff; }
+:root { color-scheme: dark; --under: 0px; --ground: #100a18; --panel: #1b1226; --raised: #2a1c3a; --line: #3f2b55; --text: #f6effc; --dim: #b9a6cc; --magenta: #ff1fff; --cyan: #8cffff; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--text); font: 400 16px/1.5 Saira, system-ui, sans-serif; font-stretch: 88%; font-variant-numeric: tabular-nums; }
 p { margin: 0; }
 [hidden] { display: none !important; }
-#picture, #picture canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#picture, #picture canvas { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--under)); display: block; }
 :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; border-radius: 6px; }
 
 #loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 20px; text-align: center; background: var(--ground); }
@@ -21,11 +21,11 @@ button:hover, select:hover, summary:hover { background: var(--line); }
 .main { background: var(--magenta); color: #1d0320; }
 .main:hover { background: #ff7bff; }
 
-#numbers { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#numbers { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--under)); pointer-events: none; }
 #who { position: fixed; top: 14px; left: 18px; max-width: 46vw; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px #000; pointer-events: none; }
 /* Beside the notes, and as big as the picture allows */
 #qounters { font-size: clamp(9px, min(2.5vh, 1.7vw), 24px); line-height: 1.25; font-weight: 600; text-shadow: 0 0 .3em #000, 0 1px .2em #000; pointer-events: none; }
-.side { position: fixed; left: 3vw; top: 44%; width: 10.5em; transform: translateY(-50%); display: grid; justify-items: center; text-align: center; white-space: nowrap; }
+.side { position: fixed; left: 3vw; top: calc((100% - var(--under)) * .44); width: 10.5em; transform: translateY(-50%); display: grid; justify-items: center; text-align: center; white-space: nowrap; }
 .side + .side { left: auto; right: 3vw; }
 .side .big { font-size: 2em; font-weight: 700; line-height: 1.15; }
 .side + .side .big { font-size: 1.6em; }
@@ -72,6 +72,13 @@ summary::-webkit-details-marker { display: none; }
 #show > div { position: absolute; bottom: calc(100% + 8px); left: 0; padding: 6px 14px; border-radius: 9px; background: var(--panel); }
 @media (max-width: 1000px) { #controls { padding-inline: 12px; } #buttons { gap: 8px; } label:not(.check) > span { display: none; } button, select, summary { padding-inline: 10px; } #clock { min-width: 84px; font-size: 14px; } }
 @media (max-width: 700px) { .slide { display: none; } }
+/* An upright phone: the buttons go under the picture, not over it */
+@media (max-width: 560px) and (min-height: 320px) {
+  :root { --under: 156px; }
+  #controls { height: var(--under); padding-block: 8px; background: var(--ground); }
+  .quiet #controls:not(:focus-within) { opacity: 1; pointer-events: auto; }
+  .side { top: calc((100% - var(--under)) / 2); }
+}
 @media (max-width: 560px) { #buttons { flex-wrap: wrap; } }
 @media (max-height: 300px) { #loading img { display: none; } }
 @media (prefers-reduced-motion: reduce) { #controls { transition: none; } }

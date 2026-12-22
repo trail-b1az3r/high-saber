@@ -194,3 +194,42 @@ test('a ReeSabers blade gets its rings, jumps and the player\'s colour', async (
   // White stays white
   assert.deepEqual(paintOf({ ...part, colors: [0, 1, 1, 1, 1] }, [0, .5, 1], 0).map(v => +v.toFixed(3)), [1, 1, 1, 1]);
 });
+
+test('a crunched picture becomes blocks of ETC2', async () => {
+  const { uncrunch } = await from('crunch'), { etc2 } = await from('picture');
+  // Written by hand: one colour, one pattern, one block of 4×4. Each list of codes knows just two symbols, 0 as "0" and 1 as "1"
+  let bits = '';
+  const put = (v, n) => { bits += v.toString(2).padStart(n, '0'); }, bytes = () => { const out = Uint8Array.from(bits.padEnd(Math.ceil(bits.length / 8) * 8, '0').match(/.{8}/g), b => parseInt(b, 2)); bits = ''; return out; };
+  // `symbols`: two that are used, out of `count`. Code lengths: 0 and 1 (as symbols 0 and 1), told with codes of one bit each
+  const codes = (count, symbols) => { put(count, 14); put(20, 5); for (const s of [17, 18, 19, 20, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]) put(s < 2 ? 1 : 0, 3); for (let i = 0; i < count; i++) put(symbols.includes(i) ? 1 : 0, 1); };
+  for (let i = 0; i < 3; i++) codes(2, [0, 1]);
+  const tables = bytes();
+  // Red 31, green 0, blue 0, change 0
+  codes(32, [0, 31]); put(0b1000, 4);
+  const colors = bytes();
+  // All points the brightest: 3 and 3 are 15
+  codes(16, [0, 15]); put(0b11111111, 8);
+  const patterns = bytes();
+  put(0, 8 * 4);
+  const level = bytes(), head = new Uint8Array(74), view = new DataView(head.buffer), parts = [tables, colors, patterns, level], starts = [];
+  parts.reduce((at, p) => { starts.push(at); return at + p.length; }, 74);
+  view.setUint16(0, 0x4878); view.setUint16(12, 4); view.setUint16(14, 4); head[16] = 1; head[17] = 1;
+  const three = (at, v) => { head[at] = v >> 16; view.setUint16(at + 1, v & 0xFFFF); };
+  for (const [at, i] of [[33, 1], [41, 2]]) { three(at, starts[i]); three(at + 3, parts[i].length); view.setUint16(at + 6, 1); }
+  view.setUint16(65, tables.length); three(67, starts[0]); view.setUint32(70, starts[3]);
+  const [block] = uncrunch(Uint8Array.from([head, ...parts].flatMap(p => [...p])), false);
+  assert.equal(block.length, 8);
+  // 8 is the bright end of the first row of ETC2's changes
+  const points = etc2(block, 4, 4, false);
+  for (let i = 0; i < 64; i += 4) assert.deepEqual([...points.slice(i, i + 4)], [255, 8, 8, 255]);
+  assert.throws(() => uncrunch(new Uint8Array(100), false), /damaged/);
+});
+
+test('an animation can swap sprites', async () => {
+  const { Clip } = await from('clip');
+  const numbers = new Float32Array([0, 0, 0, 0, 0, 0, 0, .5, 0, 0, 0, 0, 0, 1]), words = new Uint32Array(numbers.buffer);
+  words[1] = 1; words[2] = 0; words[8] = 1; words[9] = 0;
+  const clip = new Clip({ m_MuscleClip: { m_StartTime: 0, m_StopTime: 1, m_LoopTime: true, m_Clip: { data: { m_StreamedClip: { curveCount: 1, data: words }, m_DenseClip: { m_CurveCount: 0 }, m_ConstantClip: { data: [] } } } }, m_ClipBindingConstant: { genericBindings: [{ path: 0, attribute: 0, typeID: 212, isPPtrCurve: 1 }], pptrCurveMapping: ['one', 'two'] } });
+  assert.equal(clip.bindings[0].swaps, true);
+  assert.deepEqual([.2, .7].map(t => clip.swapped[Math.round(clip.value(0, t))]), ['one', 'two']);
+});

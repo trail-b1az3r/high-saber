@@ -11,6 +11,9 @@ const queues = { BACKGROUND: 1000, GEOMETRY: 2000, ALPHATEST: 2450, TRANSPARENT:
 // Passes for light sources and shadows, which the game doesn't draw either
 const LEFT_OUT = new Set(['FORWARDADD', 'SHADOWCASTER', 'META', 'DEFERRED', 'PREPASSBASE', 'PREPASSFINAL', 'MOTIONVECTORS']);
 
+// Unity turns these on by itself for things that aren't part of a baked scene
+const ALWAYS = new Set(['DIRECTIONAL', 'LIGHTPROBE_SH']);
+
 const tagged = (tags, name) => tags?.tags?.find(([key]) => key.toUpperCase() === name)?.[1];
 
 class Reader {
@@ -117,7 +120,7 @@ export class Shader {
   program(pass, on) {
     const known = pass.known ??= new WeakMap();
     if (known.has(on)) return known.get(on);
-    const score = v => v.keywords.reduce((sum, k) => sum + (on.has(k) || k === 'DIRECTIONAL' ? 1 : -100), 0), best = pass.parts.map(versions => versions.reduce((a, b) => score(b) > score(a) ? b : a)), key = best.map(v => v.blob).join();
+    const score = v => v.keywords.reduce((sum, k) => sum + (on.has(k) || ALWAYS.has(k) ? 1 : -100), 0), best = pass.parts.map(versions => versions.reduce((a, b) => score(b) > score(a) ? b : a)), key = best.map(v => v.blob).join();
     if (!this.#programs.has(key)) this.#programs.set(key, Object.assign(this.gpu.program(this.direct ? translate(...best.map(v => this.#direct(v)), ATTRIBUTES) : new TextDecoder().decode(this.#program(best[0].blob).code)), { direct: this.direct }));
     known.set(on, this.#programs.get(key));
     return known.get(on);

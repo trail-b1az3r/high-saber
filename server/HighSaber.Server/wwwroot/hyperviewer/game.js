@@ -213,7 +213,8 @@ export class Game {
       const key = `${path}\n${debris ?? ''}`, things = o.things ??= new Map();
       if (!things.has(key)) things.set(key, new Thing(nodes));
       const thing = things.get(key);
-      thing.set(at);
+      // It keeps its own size and place inside the note
+      thing.set({ parent: times(at.parent, place(at.position, at.rotation, at.scale)) });
       thing.own = new Map([['_Color', [...lightOf(color).slice(0, 3), 1]], ['_Cutout', 1 - at.shown], ...extra ?? []]);
       thing.update(this.time - o.first);
       painter.add(thing);

@@ -1,5 +1,7 @@
 // Turns a Unity texture into something the GPU takes. Phones and headsets take their own packing as it is; for others it is unpacked here.
 
+import { uncrunch } from './crunch.js';
+
 const CHANGES = [[2, 8], [5, 17], [9, 29], [13, 42], [18, 60], [24, 80], [33, 106], [47, 183]].map(([a, b]) => [a, b, -a, -b]);
 const STEPS = [3, 6, 11, 16, 23, 32, 41, 64];
 const ALPHA = [[-3, -6, -9, -15, 2, 5, 8, 14], [-3, -7, -10, -13, 2, 6, 9, 12], [-2, -5, -8, -13, 1, 4, 7, 12], [-2, -4, -6, -13, 1, 3, 5, 12], [-3, -6, -8, -12, 2, 5, 7, 11], [-3, -7, -9, -11, 2, 6, 8, 10], [-4, -7, -8, -11, 3, 6, 7, 10], [-3, -5, -8, -11, 2, 4, 7, 10],
@@ -76,7 +78,7 @@ export function bc(kind, from, width, height) {
 }
 
 // Unity's number → our name, bytes for a block of 4×4 or for one point
-const kinds = { 1: ['a8', 1], 2: ['argb4', 2], 3: ['rgb8', 3], 4: ['rgba8', 4], 5: ['argb8', 4], 7: ['rgb565', 2], 9: ['r16', 2], 10: ['bc1', 8, true], 12: ['bc3', 16, true], 13: ['rgba4', 2], 14: ['bgra8', 4], 17: ['rgba16f', 8], 24: ['bc6', 16, true], 25: ['bc7', 16, true], 26: ['bc4', 8, true], 27: ['bc5', 16, true], 34: ['etc2rgb', 8, true], 45: ['etc2rgb', 8, true], 47: ['etc2', 16, true], 62: ['rg8', 2], 63: ['r8', 1] };
+const kinds = { 1: ['a8', 1], 2: ['argb4', 2], 3: ['rgb8', 3], 4: ['rgba8', 4], 5: ['argb8', 4], 7: ['rgb565', 2], 9: ['r16', 2], 10: ['bc1', 8, true], 12: ['bc3', 16, true], 13: ['rgba4', 2], 14: ['bgra8', 4], 17: ['rgba16f', 8], 24: ['bc6', 16, true], 25: ['bc7', 16, true], 26: ['bc4', 8, true], 27: ['bc5', 16, true], 34: ['etc2rgb', 8, true], 45: ['etc2rgb', 8, true], 47: ['etc2', 16, true], 62: ['rg8', 2], 63: ['r8', 1], 64: ['etc2rgb', 8, true], 65: ['etc2', 16, true] };
 
 function spread(kind, from, width, height) {
   const count = width * height, to = new Uint8Array(count * 4), wide = from.length >= count * 2 ? (i => from[i * 2] | from[i * 2 + 1] << 8) : null;
@@ -101,11 +103,11 @@ export function readTexture(texture, bundle, gpu) {
   const [kind, size, blocks] = found, bytes = texture.m_StreamData.path ? bundle.stream(texture.m_StreamData) : texture['image data'];
   // Without the right packing here, the smaller sizes aren't worth unpacking too
   const native = kind === 'etc2' ? gpu.can('etc2') : kind === 'bc1' || kind === 'bc3' ? gpu.can('bc') : ['rgba8', 'r8', 'rgba16f'].includes(kind);
-  const levels = [];
+  const levels = [], crunched = texture.m_TextureFormat >= 64 ? uncrunch(bytes, kind === 'etc2') : null;
   let at = 0;
   for (let i = 0; i < mips; i++) {
-    const w = Math.max(1, width >> i), h = Math.max(1, height >> i), length = blocks ? Math.ceil(w / 4) * Math.ceil(h / 4) * size : w * h * size, part = bytes.subarray(at, at += length);
-    if (part.length < length) break;
+    const w = Math.max(1, width >> i), h = Math.max(1, height >> i), length = blocks ? Math.ceil(w / 4) * Math.ceil(h / 4) * size : w * h * size, part = crunched ? crunched[i] : bytes.subarray(at, at += length);
+    if (!part || part.length < length) break;
     levels.push(native ? part : kind === 'etc2' || kind === 'etc2rgb' ? etc2(part, w, h, kind === 'etc2') : kind.startsWith('bc') ? bc(+kind[2], part, w, h) : spread(kind, part, w, h));
   }
   const sides = ['repeat', 'clamp', 'mirror', 'mirror'];

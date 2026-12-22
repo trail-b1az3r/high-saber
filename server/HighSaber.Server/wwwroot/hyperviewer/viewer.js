@@ -85,7 +85,7 @@ async function build({ what, scene, files, replay }, renderer) {
 
 let detail = 1;
 function size(canvas) {
-  const sharp = Math.min(devicePixelRatio || 1, 1.5) * detail, width = Math.max(2, Math.round(innerWidth * sharp)), height = Math.max(2, Math.round(innerHeight * sharp));
+  const sharp = Math.min(devicePixelRatio || 1, 1.5) * detail, width = Math.max(2, Math.round($('picture').clientWidth * sharp)), height = Math.max(2, Math.round($('picture').clientHeight * sharp));
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
 }
 

@@ -105,8 +105,8 @@ export class Assets {
       const read = readMesh({ m_VertexData: rd.m_VertexData, m_IndexBuffer: rd.m_IndexBuffer, m_SubMeshes: rd.m_SubMeshes, m_StreamData: {}, m_LocalAABB: { m_Center: { x: 0, y: 0, z: 0 }, m_Extent: { x: 0, y: 0, z: 0 } } }, this.bundle);
       const p = read.attributes.get('in_POSITION0').data, low = [Infinity, Infinity, Infinity], high = low.map(v => -v);
       for (let i = 0; i < p.length; i++) { low[i % 3] = Math.min(low[i % 3], p[i]); high[i % 3] = Math.max(high[i % 3], p[i]); }
-      if (!read.attributes.has('in_TEXCOORD0') && texture) {
-        // Where each point is in the picture
+      if (!read.attributes.get('in_TEXCOORD0')?.data.some(v => v) && texture) {
+        // Where each point is in the picture. Bundles have only zeros there
         const uv = new Float32Array(read.count * 2), t = rd.uvTransform;
         for (let i = 0; i < read.count; i++) { uv[i * 2] = (p[i * 3] * t.x + t.y) / texture.width; uv[i * 2 + 1] = (p[i * 3 + 1] * t.z + t.w) / texture.height; }
         read.attributes.set('in_TEXCOORD0', { size: 2, data: uv });
@@ -189,6 +189,19 @@ export class Assets {
     const base = nodes.indexOf(node), paths = new Map([[0, base]]), cut = node.path === null ? 0 : node.path.length + 1;
     nodes.forEach((n, i) => { for (let up = n.parent; up >= 0; up = nodes[up].parent) if (up === base) { const key = crc(n.path.slice(cut)); if (!paths.has(key)) paths.set(key, i); break; } });
     node.animator.moves = node.animator.clip?.bindings.map(b => ({ ...b, node: paths.get(b.path) })).filter(b => b.node !== undefined) ?? [];
+    for (const move of node.animator.moves) if (move.swaps && move.kind === Kind.SpriteRenderer) move.frame = this.#frames(nodes[move.node].draws, node.animator.clip.swapped);
+  }
+
+  /** The sprites an animation shows one after another: number → what is drawn. */
+  #frames(draws, sprites) {
+    const made = new Map();
+    return i => {
+      if (!made.has(i)) {
+        const mesh = draws && sprites[i] ? this.sprite(sprites[i]) : null;
+        made.set(i, mesh && { ...draws, mesh, box: mesh.box, list: draws.list.map(d => ({ ...d, part: mesh.parts[0] })), own: new Map([...draws.own, ['_MainTex', mesh.texture]]) });
+      }
+      return made.get(i);
+    };
   }
 }
 
@@ -239,6 +252,7 @@ export class Thing {
       if (!a?.moves) continue;
       for (const m of a.moves) {
         const target = nodes[m.node];
+        if (m.frame && target.seen) { target.draws = m.frame(Math.round(a.clip.value(m.at, a.time))); continue; }
         if (m.kind !== 4 || !target.seen) continue;
         const to = m.what === 1 ? target.position : m.what === 2 ? target.rotation : m.what === 3 ? target.scale : angles;
         for (let i = 0; i < m.size; i++) { const v = a.clip.value(m.at + i, a.time); if (to[i] !== v) { to[i] = v; target.changed = true; } }
@@ -261,6 +275,16 @@ export class Thing {
 const angles = [0, 0, 0];
 const local = new Float32Array(16);
 
+/** Unity's table for how a surface shines: from left to right how well the light is mirrored to the eye, from bottom to top how rough it is. Shaders take it times 16. */
+function shine(gpu) {
+  const width = 256, height = 64, points = new Uint16Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const power = Math.max(2 / Math.max((y + .5) / height, .02) ** 4 - 2, .0001), v = Math.min(1, (power + 2) / 8 * ((x + .5) / width) ** (power / 16) / 16), e = Math.floor(Math.log2(v));
+    if (e > -15) points[(y * width + x) * 4] = (e + 15 << 10) + Math.round((v / 2 ** e - 1) * 1024);
+  }
+  return gpu.texture({ width, height, format: 'rgba16f', wrap: ['clamp', 'clamp'], levels: [new Uint8Array(points.buffer)] });
+}
+
 /** Draws lists of things the way Unity orders them. */
 export class Painter {
   globals = new Map([['unity_GUIZTestMode', 4], ['unity_StereoEyeIndex', 0], ['unity_FogColor', [0, 0, 0, 0]]]);
@@ -271,6 +295,7 @@ export class Painter {
     this.frame = frame;
     const quad = z => new Float32Array([0, 0, z, 1, 0, z, 1, 1, z, 0, 1, z]);
     this.sheet = gpu.mesh({ attributes: new Map([['in_POSITION0', { size: 3, data: quad(0) }], ['in_TEXCOORD0', { size: 2, data: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]) }]]), indices: new Uint32Array([0, 2, 1, 0, 3, 2]) });
+    this.globals.set('unity_NHxRoughness', shine(gpu));
     this.across = new Float32Array([2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1]);
   }
 

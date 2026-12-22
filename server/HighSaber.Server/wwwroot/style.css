@@ -270,10 +270,12 @@ html:has(.viewer) { scrollbar-gutter: auto; overflow: hidden; }
 /* An upright phone sees more of the notes in a wide picture */
 @media (max-aspect-ratio: 1) {
   html:has(.viewer) { overflow: auto; }
-  .viewer { height: auto; min-height: 0; aspect-ratio: 16 / 10; }
+  .viewer { height: 62.5vw; min-height: 0; }
+  /* On a phone with the buttons under it (156px, as in viewer.css) */
+  @media (max-width: 560px) { .viewer { height: calc(62.5vw + 156px); } }
   .watch p { display: block; margin: 16px; text-align: center; }
 }
-.viewer.filled { position: fixed; inset: 0; z-index: 10; height: 100vh; height: 100dvh; aspect-ratio: auto; }
+.viewer.filled { position: fixed; inset: 0; z-index: 10; height: 100vh; height: 100dvh; }
 html:has(.viewer.filled) { overflow: hidden; }
 
 @media (max-width: 1040px) {
