@@ -66,7 +66,8 @@ public class ApiTests
         Assert.Equal(1001, pp.Length);
         int below = Math.Min((int)at, 999);
         Assert.Equal((double)score["pp"]!, pp[below] + (pp[below + 1] - pp[below]) * (at - below), 0.5);
-        Assert.All(await Curve("NF"), p => Assert.Equal(0, p));
+        var saved = await Curve("NF");
+        Assert.All(saved.Zip(pp), p => Assert.Equal(p.Second * 0.1, p.First, 0.001));
         Assert.True((await Curve("SS"))[950] < pp[950]);
         Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync(map)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync("/api/pp/nothash/Standard/Expert")).StatusCode);
@@ -120,9 +121,10 @@ public class ApiTests
     public async Task The_viewer_gets_the_colours_the_run_was_played_with()
     {
         using var app = new App();
-        var ann = await app.Headset("Ann");
         async Task<string> Played(int seed, object look)
         {
+            // Only a player's best run keeps its colours
+            var ann = await app.Headset("Ann" + seed);
             var replay = Fixtures.Replay(Fixtures.Hash);
             replay.info.timestamp += seed.ToString();
             var score = await App.Json(await Send(ann, Fixtures.Bsrp(replay, look: look)));
@@ -257,7 +259,63 @@ public class ApiTests
         Assert.Equal(0, (double)failed["pp"]!);
         var board = await App.Json(await ann.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert"));
         Assert.Empty(board["scores"]!.AsArray());
-        Assert.Single((await App.Json(await ann.GetAsync("/api/players/1/scores?sort=recent")))["scores"]!.AsArray());
+        Assert.Empty((await App.Json(await ann.GetAsync("/api/players/1/scores?sort=recent")))["scores"]!.AsArray());
+        Assert.Equal("failed", (string?)Assert.Single((await App.Json(await ann.GetAsync("/api/players/1/attempts")))["scores"]!.AsArray())!["ending"]);
+    }
+
+    [Fact]
+    public async Task Attempts_are_bsor_files_that_only_their_player_sees()
+    {
+        using var app = new App();
+        app.Settings["Attempts:PerMap"] = "2";
+        var ann = await app.Headset("Ann");
+        var bob = await app.Headset("Bob");
+        Task<HttpResponseMessage> Attempt(HttpClient who, string ending, byte[] file) => who.PostAsync("/api/attempts?ending=" + ending, new ByteArrayContent(file));
+        byte[] Part(int notes) => Fixtures.Bsor(Fixtures.Replay(notes: notes, change: r => r.info.failTime = notes / 4f));
+
+        byte[] quit = Part(50);
+        var first = await App.Json(await Attempt(ann, "quit", quit));
+        long id = (long)first["id"]!;
+        Assert.Equal(("quit", true, 0), ((string?)first["ending"], (bool)first["failed"]!, (double)first["pp"]!));
+        Assert.InRange((double)first["reached"]!, .1, .4);
+        // Sent again after a lost answer
+        Assert.Equal(id, (long)(await App.Json(await Attempt(ann, "quit", quit)))["id"]!);
+        // Exactly what the headset sent, and no BSRP of it
+        Assert.Equal(quit, await ann.GetByteArrayAsync($"/api/scores/{id}/replay.bsor"));
+        Assert.Equal(quit, await ann.GetByteArrayAsync($"/api/scores/{id}/replay.packed"));
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync($"/api/scores/{id}/replay.bsrp")).StatusCode);
+        Assert.Equal([$"{id}.bsor"], Directory.GetFiles(app.Replays).Select(Path.GetFileName));
+        Assert.Equal(HttpStatusCode.OK, (await ann.GetAsync($"/api/scores/{id}/scene")).StatusCode);
+        Assert.Equal([$"{id}.bsor"], Directory.GetFiles(app.Replays).Select(Path.GetFileName));
+
+        foreach (string path in new[] { "", "/replay.bsor", "/replay.packed", "/scene", "/coach" })
+            foreach (var who in new[] { bob, app.CreateClient() }) Assert.Equal(HttpStatusCode.NotFound, (await who.GetAsync($"/api/scores/{id}{path}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync("/api/players/1/attempts")).StatusCode);
+        string mine = $"/api/attempts/{Fixtures.Hash}/Standard/Expert";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync(mine)).StatusCode);
+        Assert.Empty((await App.Json(await bob.GetAsync(mine)))["scores"]!.AsArray());
+
+        // A clear is a BSRP while it is the best, and any worse one after it a BSOR
+        long best = (long)(await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay()))))["id"]!;
+        var worse = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(result: i => i % 9 == 5 ? NoteEventType.miss : NoteEventType.good))));
+        Assert.Equal((false, ""), ((bool)worse["failed"]!, (string?)worse["ending"]));
+        Assert.True(File.Exists(Path.Combine(app.Replays, best + ".bsrp")));
+        Assert.True(File.Exists(Path.Combine(app.Replays, worse["id"] + ".bsor")));
+        Assert.Equal(HttpStatusCode.OK, (await bob.GetAsync($"/api/scores/{worse["id"]}/replay.bsor")).StatusCode);
+
+        // Only the newest two stay, and clears aren't counted
+        await Attempt(ann, "restart", Part(20));
+        await Attempt(ann, "failed", Part(30));
+        var all = (await App.Json(await ann.GetAsync(mine)))["scores"]!.AsArray();
+        Assert.Equal(4, all.Count);
+        Assert.Equal(["restart", "failed"], all.Select(s => (string)s!["ending"]!).Where(e => e != "").Order().Reverse());
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync($"/api/scores/{id}")).StatusCode);
+        Assert.False(File.Exists(Path.Combine(app.Replays, id + ".bsor")));
+        Assert.Equal(2, (int)(await App.Json(await ann.GetAsync("/api/players/1")))["plays"]!);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Attempt(ann, "won", Part(40))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Attempt(ann, "quit", Fixtures.Bsor(Fixtures.Replay(notes: 0)))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Attempt(app.CreateClient(), "quit", quit)).StatusCode);
     }
 
     [Fact]

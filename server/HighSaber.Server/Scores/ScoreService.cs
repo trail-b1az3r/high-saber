@@ -7,17 +7,34 @@ using HighSaber.Server.Maps;
 
 namespace HighSaber.Server.Scores;
 
-/// <summary>Checks an uploaded BSRP, scores it and stores it.</summary>
-public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, ILogger<ScoreService> log)
+/// <summary>Runs that aren't clears.</summary>
+public sealed class AttemptOptions
+{
+    /// <summary>How many each player keeps of one difficulty. The oldest go first. 0: all.</summary>
+    public int PerMap { get; set; } = 50;
+}
+
+/// <summary>Checks an uploaded recording, scores it and stores it.</summary>
+public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, AttemptOptions attempts, ILogger<ScoreService> log)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
-    public async Task<ScoreRow> SubmitAsync(long player, byte[] upload, CancellationToken cancel)
+    public static readonly string[] Endings = ["failed", "quit", "restart"];
+
+    /// <summary>A clear, or a failed run from a mod before r10.</summary>
+    public Task<ScoreRow> SubmitAsync(long player, byte[] upload, CancellationToken cancel)
     {
         BsrpFile file;
         try { file = BsrpFile.Read(upload); }
         catch (BsrpException e) { throw new RejectedException(e.Message); }
-        var bsor = file[BsrpFile.Bsor] ?? throw new RejectedException("The file has no recording.");
+        return AddAsync(player, file, file[BsrpFile.Bsor] ?? throw new RejectedException("The file has no recording."), "", cancel);
+    }
+
+    /// <summary>A run that was failed, quit or restarted, as a BSOR.</summary>
+    public Task<ScoreRow> AttemptAsync(long player, byte[] bsor, string ending, CancellationToken cancel) => AddAsync(player, new() { [BsrpFile.Bsor] = bsor }, bsor, ending, cancel);
+
+    async Task<ScoreRow> AddAsync(long player, BsrpFile file, byte[] bsor, string ending, CancellationToken cancel)
+    {
         string fingerprint = Convert.ToHexString(SHA256.HashData(bsor));
         // The headset sends a score again when it didn't get the answer
         if (store.FindFingerprint(fingerprint) is { } known) return Known(known, player);
@@ -34,7 +51,8 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             throw new RejectedException("The score doesn't match the replay.");
         }
         string modifiers = CleanModifiers(info.modifiers);
-        bool failed = info.failTime > 0.01;
+        if (ending == "" && info.failTime > 0.01) ending = "failed";
+        bool failed = ending != "";
 
         bool rank = accounts.RanksAtOnce(player, store);
         var map = store.FindDifficulty(hash, mode, difficulty);
@@ -52,20 +70,25 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         int misses = hits.leftMiss + hits.rightMiss, badCuts = hits.leftBadCuts + hits.rightBadCuts, bombs = hits.leftBombs + hits.rightBombs;
         var made = new NewScore(player, map.Id, fingerprint, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), score, max, accuracy, pp.Total, pp, modifiers, failed,
             misses, badCuts, bombs, replay.walls.Count, statistic.winTracker.nbOfPause, hits.maxCombo, misses + badCuts + bombs + replay.walls.Count == 0 && !failed,
-            Shorten(info.hmd), Shorten(info.controller));
+            Shorten(info.hmd), Shorten(info.controller), ending);
         if (store.AddScore(made) is not { } id) return Known(store.FindFingerprint(fingerprint)!.Value, player);
         try
         {
-            await AddSceneAsync(file, map, cancel);
-            files.Save(id, file);
+            if (store.BestOf(player, map.Id) != id) files.SavePlain(id, bsor);
+            else
+            {
+                await AddSceneAsync(file, map, cancel);
+                files.Save(id, file);
+            }
         }
         catch
         {
             store.DeleteScore(id);
             throw;
         }
-        store.DropImported(player, map.Id, score).ForEach(files.Delete);
-        log.LogInformation("Score {Id}: player {Player}, {Song} {Difficulty}, {Accuracy:P2}, {Pp:F1}pp{Failed}", id, player, map.Song.Name, map.Name, accuracy, pp.Total, failed ? ", failed" : "");
+        if (!failed) store.DropImported(player, map.Id, score).ForEach(files.Delete);
+        else if (attempts.PerMap > 0) foreach (long old in store.OldAttempts(player, map.Id, attempts.PerMap)) { store.DeleteScore(old); files.Delete(old); }
+        log.LogInformation("Score {Id}: player {Player}, {Song} {Difficulty}, {Accuracy:P2}, {Pp:F1}pp{Ending}", id, player, map.Song.Name, map.Name, accuracy, pp.Total, failed ? ", " + ending : "");
         return store.GetScore(id)!;
     }
 
@@ -96,7 +119,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         if (file[BsrpFile.Lights] == null || file[BsrpFile.MapObjects] == null)
         {
             if (!await AddSceneAsync(file, store.GetDifficulty(score.DifficultyId)!, cancel)) return null;
-            files.Save(score.Id, file);
+            if (!files.IsPlain(score.Id)) files.Save(score.Id, file);
         }
         return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!, PlayedColors(file));
     }

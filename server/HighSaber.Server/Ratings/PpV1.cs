@@ -47,10 +47,12 @@ public static class PpV1
     /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
     public const int MeasureVersion = 4;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
-    public const int FormulaVersion = 2;
+    public const int FormulaVersion = 3;
     public const double Highest = 15;
     /// <summary>What a map with the highest stamina or length rating adds to the pp of a score.</summary>
     public const double StaminaBonus = 0.12, LengthBonus = 0.08;
+    /// <summary>What is left of the pp when No Fail saved the run.</summary>
+    public const double NoFailShare = 0.1;
     public const double PassLimit = 0.08, TechLimit = 0.08, AccLimit = 0.05;
     /// <summary>Each score of a player counts this much of the one above it (as BeatLeader).</summary>
     public const double Weight = 0.965;
@@ -135,6 +137,13 @@ public static class PpV1
     public static ScorePp Score(double accuracy, string modifiers, IReadOnlyDictionary<string, SpeedRating> ratings)
     {
         if (!ratings.TryGetValue("none", out var nomod)) return new(0, 0, 0, 0);
+        // The mod writes NF only when the energy ran out. v4.1 would then give nothing
+        var list = modifiers.Split(',', StringSplitOptions.TrimEntries);
+        if (list.Contains("NF"))
+        {
+            var full = Score(accuracy, string.Join(',', list.Where(m => m != "NF")), ratings);
+            return new(full.Total * NoFailShare, full.Pass * NoFailShare, full.Acc * NoFailShare, full.Tech * NoFailShare, full.Stamina * NoFailShare, full.Length * NoFailShare);
+        }
         string speed = SpeedOf(modifiers);
         MapRatings? speedRatings = speed != "none" && ratings.TryGetValue(speed, out var rated) ? rated.ToRatings() : null;
         var (pp, _, pass, acc, tech) = PpCalculator.ScorePp((float)accuracy, modifiers, nomod.ToRatings(), speedRatings, speedRatings != null);

@@ -137,6 +137,7 @@ sealed class FakeSource(string folder) : IMapSource
 public sealed class App : WebApplicationFactory<Program>
 {
     readonly string root = Directory.CreateTempSubdirectory("highsaber").FullName;
+    public string Replays => Path.Combine(root, "data", "replays");
     internal FakeSource Source { get; }
     public Dictionary<string, string> Settings { get; } = new() { ["Coach:Ollama"] = "" };
 

@@ -41,13 +41,14 @@ public class PpTests
     }
 
     [Fact]
-    public void Pp_grows_with_accuracy_and_speed_and_no_fail_gives_none()
+    public void Pp_grows_with_accuracy_and_speed_and_no_fail_leaves_a_tenth()
     {
         var ratings = new Dictionary<string, SpeedRating> { ["none"] = PpV1.Adjust(Map, Typical), ["FS"] = PpV1.Adjust(Map with { PassRating = 7, AccRating = 10 }, Typical) };
         double at90 = PpV1.Score(0.9, "", ratings).Total, at97 = PpV1.Score(0.97, "", ratings).Total;
         Assert.True(0 < at90 && at90 < at97);
         Assert.True(PpV1.Score(0.97, "FS", ratings).Total > at97);
-        Assert.Equal(0, PpV1.Score(0.97, "NF", ratings).Total);
+        Assert.Equal(at97 * 0.1, PpV1.Score(0.97, "NF", ratings).Total, 6);
+        Assert.Equal(PpV1.Score(0.97, "FS", ratings).Total * 0.1, PpV1.Score(0.97, "FS,NF", ratings).Total, 6);
         Assert.Equal(0, PpV1.Score(0.97, "", new Dictionary<string, SpeedRating>()).Total);
     }
 

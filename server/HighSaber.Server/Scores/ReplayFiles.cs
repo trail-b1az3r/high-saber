@@ -3,40 +3,58 @@ using HighSaber.Server.Bsrp;
 
 namespace HighSaber.Server.Scores;
 
-/// <summary>Stored recordings, one BSRP per score. They are saved quickly first; <see cref="ReplayPacker"/> makes them smaller later.</summary>
+/// <summary>
+/// Stored recordings. A best score has a BSRP: saved quickly first, and <see cref="ReplayPacker"/> makes it smaller later.
+/// Every other run is an attempt, and those are ordinary BSOR files.
+/// </summary>
 public sealed class ReplayFiles(string folder)
 {
     readonly Lock writing = new();
     readonly Channel<long> loose = Channel.CreateUnbounded<long>();
 
     string PathOf(long score) => Path.Combine(folder, score + ".bsrp");
+    string PlainPathOf(long score) => Path.Combine(folder, score + ".bsor");
 
     public void Save(long score, BsrpFile file)
     {
         Directory.CreateDirectory(folder);
         byte[] bytes = file.Pack(small: false);
-        lock (writing) Replace(score, bytes);
+        lock (writing) Replace(PathOf(score), bytes);
         loose.Writer.TryWrite(score);
     }
 
-    void Replace(long score, byte[] bytes)
+    /// <summary>Keeps the recording as it is, for an attempt.</summary>
+    public void SavePlain(long score, byte[] bsor)
     {
-        string temporary = PathOf(score) + ".tmp";
-        File.WriteAllBytes(temporary, bytes);
-        File.Move(temporary, PathOf(score), true);
+        Directory.CreateDirectory(folder);
+        lock (writing) Replace(PlainPathOf(score), bsor);
     }
 
-    public bool Has(long score) => File.Exists(PathOf(score));
-
-    public void Delete(long score) { lock (writing) File.Delete(PathOf(score)); }
-
-    byte[]? Bytes(long score)
+    static void Replace(string path, byte[] bytes)
     {
-        try { return File.ReadAllBytes(PathOf(score)); }
+        string temporary = path + ".tmp";
+        File.WriteAllBytes(temporary, bytes);
+        File.Move(temporary, path, true);
+    }
+
+    public bool IsPlain(long score) => File.Exists(PlainPathOf(score));
+    public bool Has(long score) => File.Exists(PathOf(score)) || IsPlain(score);
+
+    public void Delete(long score)
+    {
+        if (!Directory.Exists(folder)) return;
+        lock (writing) { File.Delete(PathOf(score)); File.Delete(PlainPathOf(score)); }
+    }
+
+    static byte[]? Read(string path)
+    {
+        try { return File.ReadAllBytes(path); }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
     }
 
-    public BsrpFile? Load(long score) => Bytes(score) is { } file ? BsrpFile.Read(file) : null;
+    byte[]? Bytes(long score) => Read(PathOf(score));
+
+    public BsrpFile? Load(long score) => Bytes(score) is { } file ? BsrpFile.Read(file) : Read(PlainPathOf(score)) is { } bsor ? new BsrpFile { [BsrpFile.Bsor] = bsor } : null;
 
     /// <summary>The recording as it is stored, for the viewer's browser to unpack. Null when it is stored in another way.</summary>
     public byte[]? Packed(long score) => Bytes(score) is { } file ? BsrpFile.StoredRecording(file) : null;
@@ -68,7 +86,7 @@ public sealed class ReplayFiles(string folder)
         {
             // It may have been deleted or replaced meanwhile, and a deleted score's number can be used again
             if (Bytes(score) is not { } now || !now.AsSpan().SequenceEqual(old)) return null;
-            Replace(score, small);
+            Replace(PathOf(score), small);
         }
         return (old.Length, small.Length);
     }

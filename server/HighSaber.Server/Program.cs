@@ -64,6 +64,7 @@ services.AddSingleton<IBatchSource, BeatLeaderBatches>();
 services.AddSingleton<BatchService>();
 services.AddHostedService(s => s.GetRequiredService<BatchService>());
 services.AddSingleton<RequestService>();
+services.AddSingleton(builder.Configuration.GetSection("Attempts").Get<AttemptOptions>() ?? new());
 services.AddHostedService(s => s.GetRequiredService<RequestService>());
 services.AddSingleton<ScoreService>();
 services.AddSingleton<CoachService>();
@@ -132,7 +133,7 @@ app.Use(async (context, next) =>
     {
         string until = ban.Until == 0 ? "You are banned" : "You are banned until " + DateTimeOffset.FromUnixTimeSeconds(ban.Until).ToString("d MMMM yyyy, HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture);
         // The mod keeps a refused score for later, except with 400: runs from during a ban don't count
-        await Problem(context.Request.Path == "/api/scores" ? 400 : 403, until + (ban.Reason == "" ? "." : $": {ban.Reason}")).ExecuteAsync(context);
+        await Problem(context.Request.Path.Value is "/api/scores" or "/api/attempts" ? 400 : 403, until + (ban.Reason == "" ? "." : $": {ban.Reason}")).ExecuteAsync(context);
         return;
     }
     await next();
@@ -249,14 +250,16 @@ api.MapPost("/link/approve", (Approval approval, HttpContext context, LinkServic
 
 // ---- headset ----
 
-api.MapPost("/scores", async (HttpContext context, Store store, ScoreService scores, CancellationToken cancel) =>
+api.MapPost("/scores", (HttpContext context, Store store, ScoreService scores, CancellationToken cancel) => TakeAsync(context, store, cancel, (player, body) => scores.SubmitAsync(player, body, CancellationToken.None)));
+// A run that ended early. The body is an ordinary BSOR
+api.MapPost("/attempts", (string? ending, HttpContext context, Store store, ScoreService scores, CancellationToken cancel) => !ScoreService.Endings.Contains(ending) ? Task.FromResult(Problem(400, "Say how the run ended: failed, quit or restart."))
+    : TakeAsync(context, store, cancel, (player, body) => scores.AttemptAsync(player, body, ending!, CancellationToken.None)));
+api.MapGet("/attempts/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, HttpContext context, Store store) =>
 {
-    if (HeadsetOf(context, store) is not { } player) return Problem(401, "This headset isn't linked.");
-    if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxUpload;
-    if (context.Request.ContentLength > MaxUpload) return Problem(413, "The replay is too large.");
-    if (await ReadAsync(context, MaxUpload, cancel) is not { } body) return Problem(413, "The replay is too large.");
-    // The headset may go to sleep meanwhile: finish anyway
-    return Results.Ok(await scores.SubmitAsync(player, body, CancellationToken.None));
+    if ((HeadsetOf(context, store) ?? SignedIn(context, store)) is not { } player) return Problem(401, "Sign in to see your attempts.");
+    int size = Math.Clamp(count ?? PageSize, 1, 50);
+    var rows = store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty) is { } map ? store.Runs(player, map.Id, size + 1, (Page(page) - 1) * size) : [];
+    return Results.Ok(new { scores = rows.Take(size), more = rows.Count > size, page = Page(page), pageSize = size });
 });
 api.MapGet("/me", (HttpContext context, Store store) =>
     HeadsetOf(context, store) is { } id && store.Players().FirstOrDefault(p => p.Id == id) is { } me ? Results.Ok(me) : Problem(401, "This headset isn't linked."));
@@ -288,6 +291,12 @@ players.AddEndpointFilter(async (call, next) =>
     long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id) && IsBlocked(call.HttpContext, id) ? Problem(403, "This player has blocked you.") : await next(call));
 players.MapGet("", (long id, Store store) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player)) : Problem(404, "There is no such player."));
 players.MapGet("/history", (long id, Store store) => store.History(id));
+players.MapGet("/attempts", (long id, int? page, HttpContext context, Store store) =>
+{
+    if ((HeadsetOf(context, store) ?? SignedIn(context, store)) != id) return Problem(404, "Only the player can see their attempts.");
+    var rows = store.Attempts(id, PageSize + 1, (Page(page) - 1) * PageSize);
+    return Results.Ok(new { scores = rows.Take(PageSize), more = rows.Count > PageSize, page = Page(page), pageSize = PageSize });
+});
 players.MapGet("/scores", (long id, string? sort, int? page, Store store) =>
 {
     int skip = (Page(page) - 1) * PageSize;
@@ -412,6 +421,8 @@ run.AddEndpointFilter(async (call, next) =>
     var store = call.HttpContext.RequestServices.GetRequiredService<Store>();
     if (!long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id) || store.PlayerOfScore(id) is not { } player) return await next(call);
     if (store.BanOf(player) is { Until: 0 }) return Problem(404, "There is no such score.");
+    // Failed, quit and restarted runs are only for the one who played them
+    if (store.IsAttempt(id) && (HeadsetOf(call.HttpContext, store) ?? SignedIn(call.HttpContext, store)) != player) return Problem(404, "There is no such score.");
     return IsBlocked(call.HttpContext, player) ? Problem(403, "This player has blocked you.") : await next(call);
 });
 run.AddEndpointFilter(async (call, next) =>
@@ -426,7 +437,7 @@ run.MapGet("", (long id, Store store, ReplayFiles files) =>
     var (replay, statistic) = ReplayReader.Read(bsor);
     return Results.Ok(new
     {
-        score, replay = true, map = View(store.GetDifficulty(score.DifficultyId)!), graph = statistic.scoreGraphTracker.graph, hits = statistic.hitTracker, accuracy = statistic.accuracyTracker,
+        score, replay = true, bsrp = !files.IsPlain(id), map = View(store.GetDifficulty(score.DifficultyId)!), graph = statistic.scoreGraphTracker.graph, hits = statistic.hitTracker, accuracy = statistic.accuracyTracker,
         mistakes = replay.notes.Where(n => n.eventType != ReplayDecoder.NoteEventType.good).Select(n => new { time = n.eventTime, kind = n.eventType.ToString() }),
     });
 });
@@ -438,7 +449,7 @@ run.MapGet("/scene", async (long id, Store store, ScoreService scores, Cancellat
 });
 run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, Store store, ReplayFiles files) =>
 {
-    if (store.GetScore(id) is not { } score || files.Load(id) is not { } file) return Problem(404, "There is no such replay.");
+    if (store.GetScore(id) is not { } score || files.Load(id) is not { } file || kind == "bsrp" && files.IsPlain(id)) return Problem(404, "There is no such replay.");
     return Results.File(kind == "bsor" ? file[BsrpFile.Bsor]! : file.Write(), kind == "bsor" ? ReplayType : "application/octet-stream", $"highsaber-{score.Id}.{kind}");
 });
 // For the website, which unpacks it: this PC only sends what is on its disk
@@ -465,6 +476,17 @@ api.MapFallback("/{**rest}", () => Problem(404, "Not found."));
 
 app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("HighSaber is at http://localhost:{Port} (data in {Folder})", port, data));
 app.Run();
+
+/// <summary>A recording from a headset.</summary>
+static async Task<IResult> TakeAsync(HttpContext context, Store store, CancellationToken cancel, Func<long, byte[], Task<ScoreRow>> add)
+{
+    if (HeadsetOf(context, store) is not { } player) return Problem(401, "This headset isn't linked.");
+    if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxUpload;
+    if (context.Request.ContentLength > MaxUpload) return Problem(413, "The replay is too large.");
+    if (await ReadAsync(context, MaxUpload, cancel) is not { } body) return Problem(413, "The replay is too large.");
+    // The headset may go to sleep meanwhile: finish anyway
+    return Results.Ok(await add(player, body));
+}
 
 static IResult Problem(int status, string message) => Results.Json(new { error = message }, statusCode: status);
 static int Page(int? page) => Math.Clamp(page ?? 1, 1, 100_000);

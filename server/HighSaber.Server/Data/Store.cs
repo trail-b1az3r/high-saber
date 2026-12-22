@@ -33,12 +33,13 @@ public sealed record Difficulty(long Id, string Hash, string Mode, string Name, 
 
 public sealed record NewScore(long PlayerId, long DifficultyId, string Fingerprint, long SetAt, int BaseScore, int ReplayMaxScore,
     double Accuracy, double Pp, ScorePp Parts, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller);
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, string Ending = "");
 
+/// <summary>Ending: "" for a clear, or "failed", "quit" or "restart". Those have Failed set, and Reached is about how much of the map they got through.</summary>
 public sealed record ScoreRow(long Id, long PlayerId, string PlayerName, long DifficultyId, string Hash, string Mode, string Difficulty, string Song,
     string Author, string Mapper, string Cover, double Stars, string State, long SetAt, int BaseScore, int ReplayMaxScore, double Accuracy, double Pp,
     double PassPp, double AccPp, double TechPp, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double LengthPp = 0, bool Replay = false);
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double LengthPp = 0, bool Replay = false, string Ending = "", double Reached = 0);
 
 /// <summary>SQLite storage. Every call opens a pooled connection, so it can be used from any thread.</summary>
 public sealed class Store
@@ -95,6 +96,9 @@ public sealed class Store
             """);
         AddColumn("scores", "staminaPp REAL NOT NULL DEFAULT 0");
         AddColumn("scores", "lengthPp REAL NOT NULL DEFAULT 0");
+        // How a run that isn't a clear ended. All of them have failed = 1, so none ever counts
+        AddColumn("scores", "ending TEXT NOT NULL DEFAULT ''");
+        Run("UPDATE scores SET ending = 'failed' WHERE failed = 1 AND ending = ''");
         // Whether a play from BeatLeader beat an older one of the same map. -1: not asked yet
         AddColumn("imported", "improved INTEGER NOT NULL DEFAULT -1");
         // The pp formula the stored stars and pp come from
@@ -295,7 +299,7 @@ public sealed class Store
     public List<Player> Players()
     {
         var pps = List($"WITH {Best} SELECT player, pp, accuracy FROM best WHERE place = 1", r => (Id: r.GetInt64(0), Pp: r.GetDouble(1), Accuracy: r.GetDouble(2))).ToLookup(r => r.Id);
-        var plays = List("SELECT player, COUNT(*) FROM scores WHERE rejected = 0 GROUP BY player", r => (r.GetInt64(0), r.GetInt32(1))).ToDictionary(r => r.Item1, r => r.Item2);
+        var plays = List("SELECT player, COUNT(*) FROM scores WHERE rejected = 0 AND failed = 0 GROUP BY player", r => (r.GetInt64(0), r.GetInt32(1))).ToDictionary(r => r.Item1, r => r.Item2);
         var looks = Looks();
         var roles = AllRoles();
         return List($"SELECT id, name FROM players WHERE id NOT IN {Hidden}", r => (Id: r.GetInt64(0), Name: r.GetString(1)))
@@ -462,7 +466,7 @@ public sealed class Store
         if (filter.From != null) values.Add(("$from", filter.From));
         if (filter.To != null) values.Add(("$to", filter.To));
         if (filter.Difficulty.Length > 0) values.Add(("$difficulty", filter.Difficulty));
-        const string From = "FROM difficulties d LEFT JOIN scores s ON s.difficulty = d.id AND s.rejected = 0";
+        const string From = "FROM difficulties d LEFT JOIN scores s ON s.difficulty = d.id AND s.rejected = 0 AND s.failed = 0";
         long total = Number($"SELECT COUNT(DISTINCT d.id) {From} WHERE {where}", [.. values]) ?? 0;
         var rows = List($"SELECT {DifficultyColumns}, COUNT(DISTINCT s.player) AS players, MAX(s.setAt) AS latest {From} WHERE {where} GROUP BY d.id ORDER BY {order}, d.id DESC LIMIT $size OFFSET $skip",
             r => (ReadDifficulty(r), r.GetInt32(12)), [.. values, ("$size", size), ("$skip", (long)(page - 1) * size)]);
@@ -472,7 +476,7 @@ public sealed class Store
     /// <summary>The map's rated or played difficulties, itself included, from easy to hard.</summary>
     public List<OtherDifficulty> OtherDifficulties(Difficulty map) =>
         List("""
-            SELECT d.mode, d.name, d.stars, d.state FROM difficulties d WHERE d.hash = $hash AND (d.state = 'ranked' OR d.id = $id OR EXISTS (SELECT 1 FROM scores s WHERE s.difficulty = d.id AND s.rejected = 0))
+            SELECT d.mode, d.name, d.stars, d.state FROM difficulties d WHERE d.hash = $hash AND (d.state = 'ranked' OR d.id = $id OR EXISTS (SELECT 1 FROM scores s WHERE s.difficulty = d.id AND s.rejected = 0 AND s.failed = 0))
             ORDER BY d.mode <> 'Standard', d.mode, CASE d.name WHEN 'Easy' THEN 1 WHEN 'Normal' THEN 2 WHEN 'Hard' THEN 3 WHEN 'Expert' THEN 4 ELSE 5 END
             """, r => new OtherDifficulty(r.GetString(0), r.GetString(1), r.GetDouble(2), r.GetString(3)), ("$hash", map.Hash), ("$id", map.Id));
 
@@ -481,7 +485,7 @@ public sealed class Store
         maps = Number("SELECT COUNT(DISTINCT hash) FROM difficulties WHERE state = 'ranked'") ?? 0,
         difficulties = Number("SELECT COUNT(*) FROM difficulties WHERE state = 'ranked'") ?? 0,
         players = Number("SELECT COUNT(*) FROM players") ?? 0,
-        plays = Number("SELECT COUNT(*) FROM scores WHERE rejected = 0") ?? 0,
+        plays = Number("SELECT COUNT(*) FROM scores WHERE rejected = 0 AND failed = 0") ?? 0,
     };
 
     /// <summary>The player with what their page shows about all their ranked plays.</summary>
@@ -494,7 +498,7 @@ public sealed class Store
         {
             p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, fullCombos = best.Count(b => b.Clean),
             skills = Skills.Of(best.Select(b => b.Parts)),
-            level = Levels.Of(List("SELECT baseScore, failed FROM scores WHERE player = $id AND rejected = 0", r => Levels.Xp(r.GetInt32(0), r.GetBoolean(1)), ("$id", p.Id)).Sum()),
+            level = Levels.Of(List("SELECT baseScore, failed FROM scores WHERE player = $id AND rejected = 0 AND ending IN ('', 'failed')", r => Levels.Xp(r.GetInt32(0), r.GetBoolean(1)), ("$id", p.Id)).Sum()),
             grades = new[] { new { name = "SS+", count = Between(.95, 2) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },
         };
     }
@@ -509,7 +513,7 @@ public sealed class Store
     const string ScoreColumns = """
         s.id, s.player, p.name, s.difficulty, d.hash, d.mode, d.name, d.song, d.stars, d.state, s.setAt, s.baseScore, s.replayMaxScore, s.accuracy,
         s.pp, s.passPp, s.accPp, s.techPp, s.modifiers, s.failed, s.misses, s.badCuts, s.bombs, s.walls, s.pauses, s.maxCombo, s.fullCombo, s.hmd, s.controller,
-        (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.lengthPp
+        (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.lengthPp, s.ending, d.maxScore
         """;
     const string ScoreJoins = "JOIN players p ON p.id = s.player JOIN difficulties d ON d.id = s.difficulty";
 
@@ -524,21 +528,22 @@ public sealed class Store
             r.GetDouble(15), r.GetDouble(16), r.GetDouble(17), r.GetString(18), r.GetBoolean(19), r.GetInt32(20), r.GetInt32(21), r.GetInt32(22),
             r.GetInt32(23), r.GetInt32(24), r.GetInt32(25), r.GetBoolean(26), r.GetString(27), r.GetString(28), rank, !r.IsDBNull(29), r.GetDouble(30), r.GetDouble(31),
             // One from BeatLeader is fetched when somebody opens it
-            !r.IsDBNull(29) && r.GetString(29).Length > 0 || HasReplay(r.GetInt64(0)));
+            !r.IsDBNull(29) && r.GetString(29).Length > 0 || HasReplay(r.GetInt64(0)),
+            r.GetString(32), r.GetBoolean(19) && r.GetInt32(33) > 0 ? Math.Min(1, r.GetInt32(12) / (double)r.GetInt32(33)) : 0);
     }
 
     /// <summary>Null when the same recording is already stored.</summary>
     public long? AddScore(NewScore s) => Number("""
         INSERT INTO scores (player, difficulty, fingerprint, setAt, baseScore, replayMaxScore, accuracy, pp, passPp, accPp, techPp, staminaPp, lengthPp, modifiers, failed,
-            misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller)
+            misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller, ending)
         VALUES ($player, $difficulty, $fingerprint, $setAt, $score, $max, $accuracy, $pp, $pass, $acc, $tech, $stamina, $length, $modifiers, $failed,
-            $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller)
+            $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller, $ending)
         ON CONFLICT (fingerprint) DO NOTHING RETURNING id
         """,
         ("$player", s.PlayerId), ("$difficulty", s.DifficultyId), ("$fingerprint", s.Fingerprint), ("$setAt", s.SetAt), ("$score", s.BaseScore),
         ("$max", s.ReplayMaxScore), ("$accuracy", s.Accuracy), ("$pp", s.Pp), ("$pass", s.Parts.Pass), ("$acc", s.Parts.Acc), ("$tech", s.Parts.Tech), ("$stamina", s.Parts.Stamina), ("$length", s.Parts.Length),
         ("$modifiers", s.Modifiers), ("$failed", s.Failed), ("$misses", s.Misses), ("$badCuts", s.BadCuts), ("$bombs", s.Bombs), ("$walls", s.Walls),
-        ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller));
+        ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller), ("$ending", s.Ending));
 
     public long? FindFingerprint(string fingerprint) => Number("SELECT id FROM scores WHERE fingerprint = $f", ("$f", fingerprint));
 
@@ -558,7 +563,7 @@ public sealed class Store
         List($"""
             WITH {Best} SELECT {ScoreColumns}, RANK() OVER (ORDER BY s.pp DESC, s.accuracy DESC) FROM best s {ScoreJoins}
             WHERE s.place = 1 AND s.difficulty = $id AND s.player NOT IN {Hidden} ORDER BY s.pp DESC, s.accuracy DESC, s.setAt
-            """, r => ReadScore(r, r.GetInt32(32)), ("$id", difficulty));
+            """, r => ReadScore(r, r.GetInt32(34)), ("$id", difficulty));
 
     public ScoreRow? GetScore(long id)
     {
@@ -574,13 +579,32 @@ public sealed class Store
             ORDER BY s.pp DESC, s.id LIMIT $count OFFSET $skip
             """, r => ReadScore(r, 0), ("$id", player), ("$count", count), ("$skip", skip));
 
-    /// <summary>The player's lowest accuracy attempts, failed ones included.</summary>
+    /// <summary>The player's lowest accuracy runs, failed ones included. A quick restart says nothing.</summary>
     public List<ScoreRow> WorstPlays(long player, int count) =>
-        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.rejected = 0 ORDER BY s.accuracy, s.id LIMIT $count",
+        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.rejected = 0 AND s.ending IN ('', 'failed') ORDER BY s.accuracy, s.id LIMIT $count",
             r => ReadScore(r, 0), ("$id", player), ("$count", count));
 
+    /// <summary>What the player failed, quit or restarted, newest first. For their own eyes.</summary>
+    public List<ScoreRow> Attempts(long player, int count, int skip = 0) =>
+        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.failed = 1 ORDER BY s.setAt DESC, s.id DESC LIMIT $count OFFSET $skip",
+            r => ReadScore(r, 0), ("$id", player), ("$count", count), ("$skip", skip));
+
+    /// <summary>Every run of the player on one map, clears included, newest first.</summary>
+    public List<ScoreRow> Runs(long player, long difficulty, int count, int skip = 0) =>
+        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.difficulty = $difficulty AND s.rejected = 0 ORDER BY s.setAt DESC, s.id DESC LIMIT $count OFFSET $skip",
+            r => ReadScore(r, 0), ("$id", player), ("$difficulty", difficulty), ("$count", count), ("$skip", skip));
+
+    /// <summary>The runs that aren't clears, beyond the newest ones to keep.</summary>
+    public List<long> OldAttempts(long player, long difficulty, int keep) =>
+        List("SELECT id FROM scores WHERE player = $id AND difficulty = $difficulty AND failed = 1 ORDER BY setAt DESC, id DESC LIMIT -1 OFFSET $keep", r => r.GetInt64(0), ("$id", player), ("$difficulty", difficulty), ("$keep", keep));
+
+    public bool IsAttempt(long score) => Number("SELECT failed FROM scores WHERE id = $id", ("$id", score)) == 1;
+
+    /// <summary>The player's best clear of a map.</summary>
+    public long? BestOf(long player, long difficulty) => Number($"WITH {Best} SELECT id FROM best WHERE place = 1 AND player = $id AND difficulty = $difficulty", ("$id", player), ("$difficulty", difficulty));
+
     public List<ScoreRow> RecentPlays(long player, int count, int skip = 0) =>
-        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.rejected = 0 ORDER BY s.setAt DESC, s.id DESC LIMIT $count OFFSET $skip",
+        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.rejected = 0 AND s.failed = 0 ORDER BY s.setAt DESC, s.id DESC LIMIT $count OFFSET $skip",
             r => ReadScore(r, 0), ("$id", player), ("$count", count), ("$skip", skip));
 
     /// <summary>Everybody's latest finished runs.</summary>
