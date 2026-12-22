@@ -1,5 +1,7 @@
 import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, typeTag, accuracyTag, cover, glow, mapLink, mistakes, message, pages, triangle, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, playlistRow } from './ui.js';
-import { kinds, skillStar, levelText, ppGraph } from './progress.js';
+import { kinds } from './progress.js';
+import { profile, storageOverview } from './profile.js';
+import { clans, clan, newClan, clanMap, clanTags, standing } from './clans.js';
 import { eventBand, events, event, playlists, playlist, addToPlaylist, getMod, passwordForms, changePassword, awards } from './community.js';
 import { rules, brokenRules, checked } from './rules.js';
 
@@ -10,6 +12,7 @@ const routes = [
   [/^\/?$/, 'home', home], [/^\/maps(?:\?.*)?$/, 'maps', maps], [/^\/players(?:\?.*)?$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
   [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
   [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/request$/, 'maps', request], [/^\/rules$/, 'maps', rules], [/^\/requests(?:\?.*)?$/, 'requests', requests],
+  [/^\/clans$/, 'clans', clans], [/^\/clans\/new$/, 'clans', newClan], [/^\/clans\/map(?:\?.*)?$/, 'clans', clanMap], [/^\/clan\/(\d+)$/, 'clans', clan],
   [/^\/events$/, 'events', events], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod],
 ];
 
@@ -60,14 +63,14 @@ const tabs = (options, chosen, href) => h('div.tabs', {}, options.map(([key, nam
 // ---- pages ----
 
 async function home() {
-  const [{ counts, plays, batches, rerank }, { maps: fresh }, all, [next]] = await Promise.all([api('/home'), api('/maps?sort=new'), api('/players'), api('/events')]);
+  const [{ counts, plays, batches, rerank, storage }, { maps: fresh }, all, [next]] = await Promise.all([api('/home'), api('/maps?sort=new'), api('/players'), api('/events')]);
   return { content: [
     h('section.welcome', {}, h('div', {}, h('h1', {}, 'Every map counts'),
       h('p', {}, 'Play any map from BeatSaver. HighSaber keeps your replay and shows you what cost you points. Ranked maps give PP, and you can request the ones you want ranked.'),
       h('div.line', {}, h('a.button.primary', { href: '#/get' }, 'Get the mod'), h('a.button', { href: '#/link' }, 'Link headset'), h('a.button', { href: '#/maps' }, 'Browse maps')),
       h('dl.counts', {}, [['Ranked maps', counts.maps], ['Difficulties', counts.difficulties], ['Players', counts.players], ['Plays', counts.plays]].map(([name, n]) => h('div', {}, h('dt', {}, name), h('dd', {}, whole(n)))))),
       h('img', { src: 'logo.webp', alt: '', width: 560, height: 560 })),
-    eventBand(next), batchLine(batches), rerankLine(rerank),
+    eventBand(next), batchLine(batches), rerankLine(rerank), storageOverview(storage),
     h('div.split', {},
       h('div.main', {}, h('div.bar', {}, h('h2', {}, 'Just rated'), h('a.more', { href: '#/maps?sort=new' }, 'All maps')), fresh.length ? h('ul.cards', {}, fresh.filter((one, i) => fresh.findIndex(f => f.map.hash === one.map.hash) === i).slice(0, 8).map(mapCard)) : message('No maps yet', 'Ranked maps show up here with their stars.')),
       h('aside', {}, h('section.panel', {}, h('div.bar', {}, h('h2', {}, 'Top players'), h('a.more', { href: '#/players' }, 'Ranking')),
@@ -112,33 +115,12 @@ async function players(query) {
   const head = (key, name, extra) => h('a.right' + (extra ? '.extra' : ''), { href: '#/players?sort=' + key, 'aria-current': key === sort && 'true' }, name);
   return { title: 'Ranking', content: [h('div.bar', {}, h('h1', {}, 'Ranking'), h('span.dim', {}, all.length === 1 ? '1 player' : whole(all.length) + ' players')),
     all.length ? h('div.table', {}, h('div.row.player.head', {}, h('span', {}, 'Rank'), h('span'), h('span', {}, 'Player'), head('plays', 'Plays', true), h('span.right.extra', {}, 'Ranked maps'), head('accuracy', 'Average accuracy', true), head('best', 'Best play', true), head('pp', 'PP')),
-      h('ul.rows', {}, sorted.map(p => h('li.row.player', {}, rank(p.rank), avatar(p.id, p.name, p.look), h('div.title', {}, h('a', { href: '#/player/' + p.id }, p.name), badge(p.badge)),
+      h('ul.rows', {}, sorted.map(p => h('li.row.player', {}, rank(p.rank), avatar(p.id, p.name, p.look), h('div.title', {}, h('a', { href: '#/player/' + p.id }, p.name), badge(p.badge), clanTags(p.clans)),
         h('span.right.extra', {}, whole(p.plays)), h('span.right.extra', {}, whole(p.ranked)), h('span.right.extra', {}, p.ranked ? percent(p.accuracy) : '–'), h('span.right.extra', {}, p.ranked ? pp(p.topPp) : '–'), h('span.tag.pp', {}, pp(p.pp))))))
     : message('No players yet', 'Sign in or link a headset to be the first.', h('a.button.primary', { href: '#/link' }, 'Link headset'))] };
 }
 
-async function player(id, query) {
-  const me = await api('/account'), own = me.player?.id === +id, wanted = query.get('sort') ?? 'pp', sort = wanted === 'attempts' && !own ? 'pp' : wanted, at = +(query.get('page') ?? 1);
-  const [who, { scores, more }, history, { playlists: lists }] = await Promise.all([api('/players/' + id), api(sort === 'attempts' ? `/players/${id}/attempts?page=${at}` : `/players/${id}/scores?` + new URLSearchParams({ sort, page: at })), api(`/players/${id}/history`), api('/playlists?player=' + id)]);
-  return { title: who.name, content: [
-    h('section.profile', { vars: { '--shade': shadeOf(who.id, who.look) } }, h('div.hero', {}, who.look?.banner ? h('img.banner', { src: imageOf(who.id, who.look, 'banner'), alt: '' }) : glow(scores[0]?.cover), avatar(who.id, who.name, who.look), h('div.what', {}, h('h1', {}, who.name), who.look?.bio && h('p.bio', {}, who.look.bio), h('div.line', {}, who.badge && h('span.tag.badged', {}, badge(who.badge, true), who.badge.text), who.roles?.admin && h('span.tag', {}, 'Admin'), who.roles?.ranker && h('span.tag', {}, 'Rank admin'), h('span.tag', {}, 'Rank #' + who.rank), me.player && me.player.id !== who.id && blockButton(who, me.blocked), h('span.dim', {}, who.plays === 1 ? '1 play' : whole(who.plays) + ' plays')))),
-      h('div.stats', {}, h('p.big', {}, pp(who.pp)),
-        who.ranked > 0 && h('div.numbers', {},
-          h('div.line', {}, [['Best play', pp(who.topPp)], ['Average accuracy', percent(who.accuracy)], ['Ranked maps', whole(who.ranked)], ['Full combos', whole(who.fullCombos)]].map(([name, v]) => h('span.chip', {}, name, h('strong', {}, v)))),
-          h('div.line', {}, who.grades.filter(g => g.count > 0).map(g => h('span.chip', {}, g.name, h('strong', {}, whole(g.count)))))))),
-    awards(who.awards),
-    who.plays > 0 && h('div.two.progress', {}, h('section.panel', {}, h('h2', {}, 'Skills'), skillStar(who.skills, who.level), levelText(who.level)),
-      history.length > 0 && h('section.panel', {}, h('h2', {}, 'PP and scores'), ppGraph(history))),
-    lists.length > 0 && h('section.main', {}, h('h2', {}, 'Playlists'), h('ul.rows', {}, lists.map(l => playlistRow(l)))),
-    me.player?.badge?.kind === 'owner' && me.player.id !== who.id && rolesForm(who, me.launched),
-    me.roles?.admin && me.player.id !== who.id && who.badge?.kind !== 'owner' && (!who.roles?.admin || me.player.badge?.kind === 'owner') && banForm(who),
-    h('div.bar', {}, tabs([['pp', 'Top plays'], ['recent', 'Recent plays'], ...own ? [['attempts', 'Attempts']] : []], sort, key => `#/player/${id}?sort=${key}`)),
-    sort === 'attempts' && h('p.dim', {}, 'Runs you failed, quit or restarted. Only you can see them.'),
-    scores.length ? h(sort === 'attempts' ? 'ul.rows.unfinished' : 'ul.rows', {}, scores.map(s => playRow(s))) : sort === 'attempts' ? message('No attempts yet', 'Runs you fail, quit or restart with the mod show up here.') : message(sort === 'pp' ? 'No ranked plays yet' : 'No plays yet', 'Finish a map from BeatSaver to earn PP.'),
-    (more || at > 1) && h('div.pages', {}, h('button', { disabled: at <= 1, onclick: () => go('/player/' + id, { sort, page: at - 1 }) }, 'Previous'), h('button', { disabled: !more, onclick: () => go('/player/' + id, { sort, page: at + 1 }) }, 'Next')),
-    own && h('div.pages', {}, h('a.button', { href: '#/account' }, 'Edit profile')),
-  ] };
-}
+function player(id, query) { return profile(id, query, { playRow, tabs, blockButton, rolesForm, banForm }); }
 
 const endings = { failed: 'Failed', quit: 'Quit', restart: 'Restarted' }, ended = s => (endings[s.ending] ?? 'Failed') + (s.reached > 0 ? ` at ${Math.round(s.reached * 100)}%` : '');
 const result = s => s.failed ? h('span.tag.wrong', { title: 'How much of the map was played' }, ended(s)) : s.state === 'ranked' ? h('span.tag.pp', {}, pp(s.pp)) : h('span.tag.dim', {}, s.state === 'pending' ? 'Rating…' : 'Unranked');
@@ -177,23 +159,28 @@ function ownRuns(m) {
 }
 
 async function map(hash, mode, difficulty, query) {
-  const at = +(query.get('page') ?? 1);
-  const board = await api(`/leaderboard/${encodeURIComponent(hash)}/${encodeURIComponent(mode)}/${difficulty}?page=${at}`), m = board.map, none = m.ratings.none;
+  const at = +(query.get('page') ?? 1), kind = query.get('kind') ?? '', scope = query.get('scope') ?? '';
+  const board = await api(`/leaderboard/${encodeURIComponent(hash)}/${encodeURIComponent(mode)}/${difficulty}?` + new URLSearchParams({ page: at, kind, scope })), m = board.map, none = m.ratings.none;
   const speeds = [['SS', 'Slower'], ['FS', 'Faster'], ['SF', 'Super fast']].filter(([key]) => m.ratings[key]);
+  const pick = (label, key, chosen, options) => h('label.inline', {}, label, h('select', { onchange: e => go(mapLink(m).slice(1), Object.fromEntries(Object.entries({ kind, scope, [key]: e.target.value }).filter(([, v]) => v))) }, options.map(([value, name]) => h('option', { value, selected: value === chosen }, name))));
   const text = [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', ');
   return { title: m.song.name, content: h('div.split.board', {},
     h('div.main', {},
       h('div.levels', { role: 'group', 'aria-label': 'Difficulties' }, board.others.map(o => h('a', { href: mapLink({ ...m, ...o }), 'aria-current': o.mode === m.mode && o.difficulty === m.difficulty && 'true' }, difficultyName(o.difficulty) + (o.mode === 'Standard' ? '' : ' ' + o.mode), h('span', {}, o.state === 'ranked' ? o.stars.toFixed(2) + '★' : 'Unranked')))),
       m.state === 'unrequested' ? board.broken ? brokenRules(board.broken) : notRequested(m, board.request) : board.broken ? brokenRules(board.broken) : m.state !== 'ranked' && message(m.state === 'pending' ? 'Waiting for BeatSaver' : 'This map is unranked', m.state === 'pending' ? 'The map is rated as soon as BeatSaver can be reached. The scores are safe.' : 'It isn\'t on BeatSaver, or it is too short to rate.'),
-      h('ul.rows', {}, board.scores.map(s => h('li.row.score', {}, rank(s.rank), avatar(s.playerId, s.playerName, board.looks[s.playerId]), h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.playerName), badge(board.badges[s.playerId])), h('div.sub', {}, [s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
+      (board.total > 0 || kind || scope) && h('div.line', {}, pick('Scores', 'scope', scope, [['', 'Everyone'], ['friends', 'Friends'], ['clan', 'My clans']]), pick('Runs', 'kind', kind, [['', 'All runs'], ['nomods', 'No modifiers'], ['nopause', 'No pauses'], ['scpm', 'Small notes and pro mode']])),
+      h('ul.rows', {}, board.scores.map(s => h('li.row.score', {}, rank(s.rank), avatar(s.playerId, s.playerName, board.looks[s.playerId]), h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.playerName), badge(board.badges[s.playerId]), clanTags(board.clans[s.playerId])), h('div.sub', {}, [s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
         h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), h('span.right.dim.extra', {}, whole(s.baseScore)), playButton(s)))),
-      board.total === 0 && message('Nobody has cleared this yet', m.state === 'ranked' ? 'Its stars are ready. The first clear takes rank 1.' : 'The first clear shows up here.'),
-      pages(at, board.pageSize, board.total, p => go(mapLink(m).slice(1), { page: p })), ownRuns(m)),
+      board.total === 0 && (kind || scope) && message('No such scores yet', scope === 'friends' ? 'Add friends on their profiles to compare with them.' : 'Choose other runs or players above.'),
+      board.total === 0 && !kind && !scope && message('Nobody has cleared this yet', m.state === 'ranked' ? 'Its stars are ready. The first clear takes rank 1.' : 'The first clear shows up here.'),
+      pages(at, board.pageSize, board.total, p => go(mapLink(m).slice(1), { ...kind && { kind }, ...scope && { scope }, page: p })), ownRuns(m)),
     h('aside', {}, h('section.panel.song', {}, glow(m.song.cover), cover(m.song.cover), h('h1', {}, m.song.name || m.hash), h('p.dim', {}, text),
         h('div.line', {}, starsTag(m.stars, m.state), typeTag(m.type), difficultyTag(m.difficulty, m.mode)), none && triangle(none),
         h('dl.figures', {}, m.notes > 0 && figure('Notes', whole(m.notes)), m.njs > 0 && figure('Jump speed', m.njs), m.song.bpm > 0 && figure('BPM', Math.round(m.song.bpm)), m.song.duration > 0 && figure('Length', clock(m.song.duration))),
         h('a.button', { href: `#/look/${m.hash}/${encodeURIComponent(m.mode)}/${m.difficulty}` }, 'Preview map'), m.state === 'ranked' && addToPlaylist(m),
         /^[0-9a-f]{1,8}$/i.test(m.song.key) && h('a.button', { href: 'https://beatsaver.com/maps/' + m.song.key, target: '_blank', rel: 'noreferrer' }, 'Open on BeatSaver')),
+      standing(board.standing),
+      m.modifiers && h('section.panel', {}, h('h2', {}, 'Modifiers here'), h('dl.figures', {}, Object.entries(m.modifiers).map(([key, v]) => figure(modifierNames[key], '+' + (v * 100).toFixed(1) + '%'))), h('p.dim', {}, 'Extra PP, worked out from how fast, dense and varied this map is. With several, the largest counts in full, the next half and so on.')),
       none && h('section.panel', {}, h('h2', {}, 'How PPv0.1 rates it'),
         h('dl.figures', {}, figure('BeatLeader v4.1', none.baseStars.toFixed(2) + '★'), figure('With patterns and objects', none.stars.toFixed(2) + '★'),
           none.stamina > 0 && figure('Stamina', none.stamina.toFixed(2)), none.length > 0 && figure('Song length', none.length.toFixed(2)),
@@ -201,6 +188,7 @@ async function map(hash, mode, difficulty, query) {
         h('p.dim', {}, patternText(none)), objectText(none.objects) && h('p.dim', {}, objectText(none.objects))))) };
 }
 
+const modifierNames = { GN: 'Ghost notes', PM: 'Pro mode', DA: 'Disappearing arrows', SC: 'Small notes', SA: 'Strict angles' };
 const figure = (name, value) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
 function patternText(rating) {
   const moves = [['Pass', rating.adjustment.pass], ['Tech', rating.adjustment.tech], ['Acc', rating.adjustment.acc]].filter(([, v]) => Math.abs(v) >= .005).map(([n, v]) => `${n} ${v > 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}%`);
@@ -218,7 +206,8 @@ function objectText(o) {
 }
 
 async function score(id) {
-  const { score: s, map: m, replay, bsrp, graph, hits, accuracy, mistakes: wrong } = await api('/scores/' + id);
+  const { score: s, map: m, replay, bsrp, graph, hits, accuracy, mistakes: wrong, more, win } = await api('/scores/' + id), me = await api('/account');
+  const own = me.player?.id === s.playerId;
   const name = () => h('h2', {}, 'Ayva');
   const coach = h('section.panel', {}, name());
   const saved = await api(`/scores/${id}/coach`).catch(() => null);
@@ -234,10 +223,14 @@ async function score(id) {
   }
   return { title: `${s.playerName} on ${s.song}`, content: [
     h('section.hero', {}, glow(s.cover), cover(s.cover), h('div.what', {}, h('h1', {}, h('a', { href: mapLink(s) }, s.song || s.hash)),
-      h('div.line', {}, difficultyTag(s.difficulty, s.mode), starsTag(s.stars, s.state), h('a', { href: '#/player/' + s.playerId }, s.playerName), h('span.dim', {}, ago(s.setAt))),
-      replay && h('div.line', {}, h('a.button.primary', { href: '#/watch/' + s.id }, 'Watch replay'), bsrp && h('a.button', { href: `/api/scores/${s.id}/replay.bsrp`, download: true }, 'Save BSRP'), h('a.button', { href: `/api/scores/${s.id}/replay.bsor`, download: true }, 'Save BSOR')))),
+      h('div.line', {}, difficultyTag(s.difficulty, s.mode), starsTag(s.stars, s.state), h('a', { href: '#/player/' + s.playerId }, s.playerName), clanTags(more.clans), h('span.dim', {}, ago(s.setAt))),
+      replay && h('div.line', {}, h('a.button.primary', { href: '#/watch/' + s.id }, 'Watch replay'), bsrp && h('a.button', { href: `/api/scores/${s.id}/replay.bsrp`, download: true }, 'Save BSRP'), h('a.button', { href: `/api/scores/${s.id}/replay.bsor`, download: true }, 'Save BSOR'), own && !s.failed && toggle(more.pinned, 'Pin to profile', 'Unpin', `/scores/${s.id}/pin`)))),
+    replay && more.removal != null && removal(s.id, more.removal),
     h('section.panel', {}, h('dl.figures', {}, s.failed ? figure('Result', ended(s)) : figure('Rank', '#' + s.rank), figure('Accuracy', percent(s.accuracy)), s.pp > 0 && figure('PP', pp(s.pp)), figure('Score', whole(s.baseScore)), figure('Missed', s.misses),
-      figure('Bad cuts', s.badCuts), figure('Bombs', s.bombs), figure('Max combo', whole(s.maxCombo)), figure('Pauses', s.pauses), s.modifiers && figure('Modifiers', s.modifiers.replaceAll(',', ' '))),
+      figure('Bad cuts', s.badCuts), figure('Bombs', s.bombs), figure('Max combo', whole(s.maxCombo)), figure('Pauses', s.pauses), s.modifiers && figure('Modifiers', s.modifiers.replaceAll(',', ' ')),
+      more.fcPp > s.pp + .005 && figure('PP without mistakes', pp(more.fcPp)), more.metrics?.fcAccuracy > s.accuracy + .00005 && figure('Accuracy without mistakes', percent(more.metrics.fcAccuracy)), more.metrics?.streak > 0 && figure('115 streak', whole(more.metrics.streak)),
+      win?.jumpDistance > 0 && figure('Jump distance', win.jumpDistance.toFixed(1) + ' m'), win?.averageHeight > 0 && figure('Player height', win.averageHeight.toFixed(2) + ' m'), more.watched > 0 && figure('Replay watched', more.watched === 1 ? 'Once' : whole(more.watched) + ' times')),
+      more.bonus > 0 && s.pp > 0 && h('p.dim', {}, `The modifiers add ${(more.bonus * 100).toFixed(1)}% PP on this map.`),
       s.pp > 0 && h('p.dim', {}, kinds.map(([key, name]) => `${name} ${pp(s[key + 'Pp'])}`).join(', ') + '.'),
       s.pausePenalty > 0 && h('p.dim', {}, `${s.pausePenalty + 5} pauses took 20 seconds or longer. Five are free, the others cost 1% of the score each: ${s.pausePenalty}% here.`),
       s.pp > 0 && s.modifiers.split(',').includes('NF') && h('p.dim', {}, 'No Fail saved this run, so it is worth 10% of its PP.'),
@@ -245,13 +238,38 @@ async function score(id) {
     graph && h('section.panel', {}, h('h2', {}, 'Accuracy through the song'), accuracyGraph(graph, wrong),
       wrong.length > 0 && h('div.legend', {}, [['miss', 'Missed'], ['bad', 'Bad cut'], ['bomb', 'Bomb']].filter(([k]) => wrong.some(w => w.kind === k)).map(([k, name]) => h('span', {}, h('i', { style: { background: kindColor[k] } }), name))),
       replay && wrong.length > 0 && h('div.moments', {}, h('span.dim', {}, 'Watch from'), moments(wrong).map(w => h('a.chip', { href: `#/watch/${s.id}?t=${Math.max(0, Math.floor(w.time - 3))}`, title: kindName[w.kind] }, h('i', { style: { background: kindColor[w.kind] } }), clock(w.time))))),
-    h('div.two', {}, accuracy && hands(hits, accuracy), h('section.panel', {}, h('h2', {}, 'Equipment'), h('dl.figures', {}, figure('Headset', s.hmd || 'Unknown'), figure('Controllers', s.controller || 'Unknown')))),
+    h('div.two', {}, accuracy && hands(hits, accuracy), accuracy && gridPanel(accuracy.gridAcc), h('section.panel', {}, h('h2', {}, 'Equipment'), h('dl.figures', {}, figure('Headset', s.hmd || 'Unknown'), figure('Controllers', s.controller || 'Unknown')))),
     replay && coach,
   ] };
 }
 
+/** A button that is on or off on the server. */
+function toggle(on, turnOn, turnOff, path, changed) {
+  const button = h('button', { type: 'button', onclick: async () => {
+    button.disabled = true;
+    try { await api(path, { method: on ? 'DELETE' : 'PUT' }); on = !on; button.textContent = on ? turnOff : turnOn; changed?.(on); } catch (error) { button.textContent = error.message; }
+    button.disabled = false;
+  } }, on ? turnOff : turnOn);
+  return button;
+}
+/** For rank admins. */
+function removal(id, on) {
+  const text = h('span', { role: 'status' }), say = on => { text.textContent = on ? 'This replay is removed when the next batch comes out. The score stays.' : 'Rank admins can have this replay removed when the next batch comes out. The score stays.'; };
+  say(on);
+  return h('section.panel.judging', {}, text, toggle(on, 'Remove replay with next batch', 'Keep replay', `/scores/${id}/removal`, say));
+}
+
+/** Average cut for each place a note can be in, as seen by the player. */
+function gridPanel(grid) {
+  if (!grid?.some(v => v > 0)) return null;
+  const seen = grid.filter(v => v > 0), low = Math.min(...seen, 108), at = (row, column) => grid[row * 4 + column];
+  return h('section.panel', {}, h('h2', {}, 'Where you cut best'), h('div.cuts', { role: 'img', 'aria-label': 'Average cut by position. ' + [2, 1, 0].map(row => ['Top', 'Middle', 'Bottom'][2 - row] + ' row: ' + [0, 1, 2, 3].map(c => at(row, c) > 0 ? at(row, c).toFixed(1) : 'no notes').join(', ')).join('. ') },
+    [2, 1, 0].flatMap(row => [0, 1, 2, 3].map(c => { const v = at(row, c), share = (v - low) / (115 - low); return h('span', { style: v > 0 ? { background: `color-mix(in oklab, var(--raised), #b93aff ${Math.round(15 + share * 75)}%)` } : {} }, v > 0 ? v.toFixed(1) : '–'); }))), h('p.dim', {}, 'Average points out of 115 for notes in each place.'));
+}
+
 function hands(hits, a) {
-  const rows = [['Average cut', a.accLeft.toFixed(2), a.accRight.toFixed(2)], ['Before the cut', percent(a.leftPreswing), percent(a.rightPreswing)], ['After the cut', percent(a.leftPostswing), percent(a.rightPostswing)],
+  const parts = c => c?.length === 3 ? c.map(v => v.toFixed(1)).join(' / ') : '–';
+  const rows = [['Average cut', a.accLeft.toFixed(2), a.accRight.toFixed(2)], ['Before, centre, after', parts(a.leftAverageCut), parts(a.rightAverageCut)], ['Time dependence', a.leftTimeDependence.toFixed(2), a.rightTimeDependence.toFixed(2)], ['Before the cut', percent(a.leftPreswing), percent(a.rightPreswing)], ['After the cut', percent(a.leftPostswing), percent(a.rightPostswing)],
     ['Missed', hits.leftMiss, hits.rightMiss], ['Bad cuts', hits.leftBadCuts, hits.rightBadCuts], ['Timing', (hits.leftTiming * 1000).toFixed(0) + ' ms', (hits.rightTiming * 1000).toFixed(0) + ' ms']];
   return h('section.panel', {}, h('h2', {}, 'Each hand'), h('table.hands', {}, h('thead', {}, h('tr', {}, h('td'), h('th.l', { scope: 'col' }, 'Left'), h('th.r', { scope: 'col' }, 'Right'))),
     h('tbody', {}, rows.map(([name, l, r]) => h('tr', {}, h('th', { scope: 'row' }, name), h('td', {}, String(l)), h('td', {}, String(r)))))));
@@ -262,7 +280,7 @@ const kindName = { miss: 'Missed', bad: 'Bad cut', bomb: 'Bomb' };
 const moments = wrong => wrong.filter((w, i) => i === 0 || w.time - wrong[i - 1].time > 3).slice(0, 12);
 const kindColor = { miss: '#ff8b7a', bad: '#ffd76a', bomb: '#8fc7ff' };
 function accuracyGraph(graph, wrong) {
-  const W = 1000, H = 190, left = 46, bottom = 24, top = 8;
+  const W = 1000, H = 190, left = 0, bottom = 24, top = 8;
   const values = graph.slice(1).filter(v => v > 0), low = Math.max(0, Math.floor((Math.min(...values.slice(Math.min(10, values.length >> 2)), .99) - .01) * 50) / 50), end = Math.max(1, graph.length - 1);
   // Nothing to show before the first note
   const first = Math.max(0, graph.findIndex(v => v > 0 && v < 1) - 1);
@@ -271,7 +289,7 @@ function accuracyGraph(graph, wrong) {
   const cursor = h('line', { y1: top, y2: H - bottom, stroke: '#fff8', visibility: 'hidden' }), label = h('text', { y: 20, fill: '#fff', 'font-size': 15, 'font-weight': 600 });
   // Drawn at its real width, so text and lines aren't stretched
   const svg = h('svg.graph', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `Accuracy from ${percent(graph[Math.min(10, end)] ?? 0)} to ${percent(graph.at(-1) ?? 0)}, ${wrong.length} mistakes` },
-    grid.map(v => [h('line', { x1: left, x2: W, y1: y(v), y2: y(v), stroke: '#3f2b55' }), h('text', { x: left - 8, y: y(v) + 5, 'text-anchor': 'end', fill: '#b9a6cc', 'font-size': 13 }, (v * 100).toFixed(low > .9 ? 1 : 0) + '%')]),
+    grid.map(v => [h('line', { x1: 0, x2: W, y1: y(v), y2: y(v), stroke: '#3f2b55' }), h('text', { x: 0, y: y(v) + (v === grid[2] ? 14 : -4), fill: '#b9a6cc', 'font-size': 13 }, (v * 100).toFixed(low > .9 ? 1 : 0) + '%')]),
     wrong.map(w => h('line', { x1: x(w.time), x2: x(w.time), y1: H - bottom - 14, y2: H - bottom, stroke: kindColor[w.kind], 'stroke-width': 2 })),
     h('path', { d: graph.map((v, i) => i < first ? '' : (i > first ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v || graph.find(g => g > 0) || 0).toFixed(1)).join(''), fill: 'none', stroke: '#ff4dff', 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' }),
     [0, .25, .5, .75, 1].map(p => h('text', { x: x(end * p), y: H - 6, 'text-anchor': p === 0 ? 'start' : p === 1 ? 'end' : 'middle', fill: '#b9a6cc', 'font-size': 13 }, clock(end * p))), cursor, label);
@@ -369,7 +387,7 @@ async function shrink(file, width, height) {
 
 const frames = [['plain', 'Plain'], ['glow', 'Glow'], ['cut', 'Cut']];
 
-function profileForm(me) {
+function profileForm(me, state) {
   const look = { color: '', frame: 'plain', ...me.look, frame: me.look?.frame || 'plain' }, chosen = {}, status = h('p', { role: 'status' }), preview = h('div.hero.preview', { 'aria-hidden': 'true' });
   const name = h('input', { name: 'name', required: true, maxlength: 36, autocomplete: 'nickname', value: me.name }), bio = h('textarea', { name: 'bio', maxlength: 500, rows: 3 }, me.look?.bio ?? '');
   const own = h('input', { type: 'color', 'aria-label': 'Your own colour', value: shadeOf(me.id, look), oninput: e => { look.color = e.target.value; show(); } });
@@ -387,7 +405,7 @@ function profileForm(me) {
     const remove = h('button', { type: 'button', onclick: () => { chosen[kind] = null; show(); } }, 'Remove');
     return { kind, remove, row: h('div.line', {}, h('span.what', {}, label), h('button', { type: 'button', onclick: () => input.click() }, 'Choose a picture'), remove, input) };
   };
-  const uploads = [upload('picture', 'Picture', 256, 256), upload('banner', 'Banner', 1200, 320)], save = h('button.primary', {}, 'Save profile');
+  const uploads = [upload('picture', 'Picture', 256, 256), ...state.mayHaveBanner ? [upload('banner', 'Banner', 1200, 320)] : []], save = h('button.primary', {}, 'Save profile');
   function show() {
     const banner = image('banner');
     preview.replaceChildren(...[banner && h('img.banner', { src: banner, alt: '' }), avatar(me.id, name.value.trim() || '?', look, image('picture')), h('div.what', {}, h('strong.name', {}, name.value.trim() || '?'), bio.value.trim() && h('p.bio', {}, bio.value.trim()))].filter(Boolean));
@@ -408,7 +426,7 @@ function profileForm(me) {
       status.textContent = 'Profile saved.';
     } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
     save.disabled = false;
-  } }, h('label', {}, 'Name', name), h('label', {}, 'About you', bio), h('fieldset', {}, h('legend', {}, 'Colour'), colors), h('fieldset', {}, h('legend', {}, 'Frame'), framePicks), uploads.map(u => u.row), h('div.line', {}, save, status));
+  } }, h('label', {}, 'Name', name), h('label', {}, 'About you', bio), h('fieldset', {}, h('legend', {}, 'Colour'), colors), h('fieldset', {}, h('legend', {}, 'Frame'), framePicks), uploads.map(u => u.row), !state.mayHaveBanner && h('p.dim', {}, `Your own banner unlocks at ${whole(state.bannerFrom)}pp.`), h('div.line', {}, save, status));
   show();
   return h('section.panel', {}, h('h2', {}, 'Your profile'), h('div.two', {}, form, h('div.stack', {}, h('span.dim', {}, 'How others see you'), preview)));
 }
@@ -454,7 +472,7 @@ async function account() {
   return { title: 'Your account', leave: () => { gone = true; clearTimeout(timer); }, content: [
     h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your profile'), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
     state.limitedUntil && h('section.panel.stack', {}, h('h2', {}, 'New account'), h('p', {}, `Until you pass ${whole(state.limitedUntil)}pp, you can send fewer scores per hour and your replays aren't kept. Scores and PP count as for everyone. Connecting Steam or BeatLeader lifts this right away.`)),
-    profileForm(me),
+    profileForm(me, state),
     h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), connected.steam || connected.beatLeader ? [status, bar, update] : h('p', {}, 'Connect Steam or BeatLeader to bring your plays over.')),
       h('section.panel.stack', {}, h('h2', {}, 'Ways to sign in'), providerNames.filter(([key]) => providers[key] || connected[key]).map(([key, name, path]) => h('div.line', {}, h('span', {}, name), connected[key] ? h('span.tag', {}, 'Connected') : h('a.button', { href: `/auth/${path}/start` }, 'Connect'))),
         state.password && changePassword(), h('a.button', { href: '#/link' }, 'Link a headset'))),

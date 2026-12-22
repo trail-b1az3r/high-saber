@@ -43,7 +43,7 @@ export function skillStar(skills, level) {
 
 export const levelText = level => h('p.dim', {}, `${level.prestige > 0 ? `Prestige ${level.prestige}. ` : ''}${whole(level.needed - level.into)} XP to level ${level.level === 50 && level.prestige < 10 ? `1 of prestige ${level.prestige + 1}` : level.level + 1}. An arm that reaches half way is typical.`);
 
-const kindsOfScores = [['ranked', 'New ranked scores', '#ff2fe6'], ['rankedImproved', 'Improved ranked', '#ffb02e'], ['unranked', 'New unranked scores', '#6f7fb0'], ['unrankedImproved', 'Improved unranked', '#b9c4e8']];
+const kindsOfScores = [['ranked', 'New ranked scores', '#ff2fe6'], ['rankedImproved', 'Improved ranked', '#ffb02e'], ['blRanked', 'New BL ranked', '#12a150'], ['blRankedImproved', 'Improved BL ranked', '#a8ef6b'], ['unranked', 'New unranked scores', '#6f7fb0'], ['unrankedImproved', 'Improved unranked', '#b9c4e8']];
 const dayText = (day, options = { day: 'numeric', month: 'short' }) => new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' }).format(day * 86400000);
 /** A round step that splits a range in about so many parts. */
 const stepOf = (range, parts) => { const rough = range / parts, size = 10 ** Math.floor(Math.log10(rough)); return [1, 2, 5, 10].find(s => s * size >= rough) * size; };
@@ -60,10 +60,10 @@ export function ppGraph(history) {
   const daysOf = () => {
     const from = range ? today - range + 1 : first, days = [];
     let total = history.findLast(d => d.day < from)?.pp ?? 0;
-    for (let day = from; day <= today; day++) { const d = byDay.get(day); total = d?.pp ?? total; days.push({ ranked: 0, rankedImproved: 0, unranked: 0, unrankedImproved: 0, ...d, day, pp: total }); }
+    for (let day = from; day <= today; day++) { const d = byDay.get(day); total = d?.pp ?? total; days.push({ ranked: 0, rankedImproved: 0, blRanked: 0, blRankedImproved: 0, unranked: 0, unrankedImproved: 0, ...d, day, pp: total }); }
     return days;
   };
-  const read = d => note.replaceChildren(h('strong', {}, dayText(d.day, { day: 'numeric', month: 'short', year: 'numeric' })), ` ${pp(d.pp)}`, ...bars.filter(([key]) => d[key] > 0).map(([key, name]) => `, ${d[key]} ${name.toLowerCase().replace(d[key] === 1 ? ' scores' : '\0', d[key] === 1 ? ' score' : '')}`));
+  const read = d => note.replaceChildren(h('strong', {}, dayText(d.day, { day: 'numeric', month: 'short', year: 'numeric' })), ` ${pp(d.pp)}`, ...bars.filter(([key]) => d[key] > 0).map(([key, name]) => `, ${d[key]} ${(name[0].toLowerCase() + name.slice(1)).replace(d[key] === 1 ? ' scores' : '\0', d[key] === 1 ? ' score' : '')}`));
 
   function draw() {
     const W = Math.round(box.clientWidth), H = 280, top = 10, bottom = 30, days = daysOf();
@@ -95,5 +95,27 @@ export function ppGraph(history) {
   return h('div.ppgraph', {}, choose, h('div.line.keys', { role: 'group', 'aria-label': 'Show or hide' }, toggle('pp', 'PP', 'var(--pass)'), bars.map(b => toggle(...b))), note, box,
     h('details', {}, h('summary', {}, 'Show as a table'), h('div.scroll', {}, h('table.sabers', {}, h('thead', {}, h('tr', {}, ['Day', 'PP', ...bars.map(b => b[1])].map(t => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, history.slice(-60).reverse().map(d => h('tr', {}, h('th', { scope: 'row' }, dayText(d.day)), h('td', {}, pp(d.pp)), bars.map(([key]) => h('td', {}, whole(d[key]))))))))),
-    h('p.dim', {}, 'Worked out from the dates of the plays HighSaber has, with today\'s PP formula.'));
+    h('p.dim', {}, 'Worked out from the dates of the plays HighSaber has, with today\'s PP formula.' + (bars.some(([key]) => key.startsWith('bl')) ? ' BL ranked: maps that BeatLeader ranks too.' : '')));
+}
+
+/** The rank on its own scale, 1 on top. HighSaber writes it down once a day, so there is nothing from before that. */
+export function rankGraph(history) {
+  const days = history.filter(d => d.rank > 0);
+  if (days.length < 2) return h('p.dim', {}, days.length ? `Rank #${whole(days[0].rank)} today. A line of the rank shows up from tomorrow on.` : 'The rank is written down from today on.');
+  const box = h('div.plot.ranks'), note = h('p.reading.short', { role: 'status' }), read = d => note.replaceChildren(h('strong', {}, dayText(d.day)), ` rank #${whole(d.rank)}`);
+  function draw() {
+    const W = Math.round(box.clientWidth), H = 130, top = 12, bottom = 26;
+    if (W < 50) return;
+    const low = Math.min(...days.map(d => d.rank)), high = Math.max(low + 1, ...days.map(d => d.rank)), left = Math.max(whole(high).length, 2) * 8 + 18, first = days[0].day, span = Math.max(1, days.at(-1).day - first);
+    const x = d => left + (d.day - first) / span * (W - left - 10), y = v => top + (v - low) / (high - low) * (H - top - bottom), cursor = h('circle', { r: 4, stroke: 'var(--panel)', 'stroke-width': 2, style: { fill: 'var(--accent)' } });
+    const mark = d => { cursor.setAttribute('cx', x(d)); cursor.setAttribute('cy', y(d.rank)); read(d); };
+    const svg = h('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Rank #${days[0].rank} on ${dayText(first)}, #${days.at(-1).rank} on ${dayText(days.at(-1).day)}` },
+      [low, high].map(v => [h('line', { x1: left, x2: W - 10, y1: y(v), y2: y(v), stroke: 'var(--line)' }), h('text', { x: left - 7, y: y(v) + 4, 'text-anchor': 'end' }, '#' + whole(v))]), h('text', { x: left, y: H - 6 }, dayText(first)), h('text', { x: W - 10, y: H - 6, 'text-anchor': 'end' }, dayText(days.at(-1).day)),
+      h('path', { d: days.map((d, i) => (i ? 'L' : 'M') + x(d).toFixed(1) + ' ' + y(d.rank).toFixed(1)).join(''), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-linejoin': 'round' }), cursor);
+    svg.addEventListener('pointermove', e => { const at = e.clientX - svg.getBoundingClientRect().left; mark(days.reduce((a, b) => Math.abs(x(b) - at) < Math.abs(x(a) - at) ? b : a)); });
+    svg.addEventListener('pointerleave', () => mark(days.at(-1)));
+    box.replaceChildren(svg); mark(days.at(-1));
+  }
+  new ResizeObserver(draw).observe(box);
+  return h('div.ppgraph', {}, h('h3', {}, 'Rank'), note, box);
 }

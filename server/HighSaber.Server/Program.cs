@@ -368,7 +368,7 @@ api.MapGet("/maps", (string? search, string? sort, string? difficulty, double? f
 api.MapGet("/ranked", (Store store) => Results.Text(string.Concat(store.RankedDifficulties())));
 api.MapGet("/home", (HttpContext context, Store store, BatchService batches, RankingService ranking, StorageService storage, BeatLeaderOptions accounts) => new { counts = store.Counts(), plays = store.LatestPlays(8), batches = batches.State, rerank = ranking.Rerank,
     // Only for the owner and admins
-    storage = SignedIn(context, store) is { } id && accounts.RolesOf(id, store).Admin ? storage.Overview(7) : null });
+    storage = SignedIn(context, store) is { } id && accounts.RolesOf(id, store).Admin ? storage.Overview(5) : null });
 // Only for admins
 api.MapPost("/rerank", (RerankWish wish, HttpContext context, Store store, RankingService ranking, BeatLeaderOptions accounts) =>
     SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : !accounts.RolesOf(id, store).Ranker ? Problem(403, "Only a rank admin of this server can do this.")
