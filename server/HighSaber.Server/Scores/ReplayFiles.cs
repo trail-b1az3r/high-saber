@@ -30,6 +30,17 @@ public sealed class ReplayFiles(string folder)
         lock (writing) Replace(PlainPathOf(score), bsor);
     }
 
+    /// <summary>Leaves only the recording of a score.</summary>
+    public void MakePlain(long score)
+    {
+        lock (writing)
+        {
+            if (Bytes(score) is not { } file || BsrpFile.Read(file)[BsrpFile.Bsor] is not { } bsor) return;
+            Replace(PlainPathOf(score), bsor);
+            File.Delete(PathOf(score));
+        }
+    }
+
     static void Replace(string path, byte[] bytes)
     {
         string temporary = path + ".tmp";

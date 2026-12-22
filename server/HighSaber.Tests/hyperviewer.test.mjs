@@ -73,3 +73,16 @@ test('the player of a preview cuts every note and moves like a person', async ()
   assert.deepEqual(new Autoplay(notes, walls).at(12.34), player.at(12.34));
   assert.ok(new Autoplay([]).at(3).left.position.every(Number.isFinite));
 });
+
+test('a ReeSabers blade gets its rings, jumps and the player\'s colour', async () => {
+  const { curveAt, paintOf, ringsOf } = await from('sabers');
+  assert.deepEqual([-1, 0, .25, .5, 2].map(t => curveAt([0, 1, .5, 3, 1, 3], 1, t)[0]), [1, 1, 2, 3, 3]);
+  const part = { kind: 'blade', own: true, size: [0, 1, .02], shape: [0, 1, .5, 1, .5, .5, 1, .5], colors: [0, 1, 0, 0, .5], alpha: [0, 1] };
+  const rings = ringsOf(part, [0, .5, 1]);
+  assert.deepEqual(rings.map(r => [r.z, r.radius]), [[0, .02], [.5, .02], [.5, .01], [1, .01]]);
+  // The red of the preset turned into the blue of the saber, half solid
+  assert.equal(rings[0].color[0], 0);
+  assert.ok(rings[0].color[2] > .99 && rings[0].color[1] > .1 && rings[0].color[3] === .5);
+  // White stays white
+  assert.deepEqual(paintOf({ ...part, colors: [0, 1, 1, 1, 1] }, [0, .5, 1], 0).map(v => +v.toFixed(3)), [1, 1, 1, 1]);
+});

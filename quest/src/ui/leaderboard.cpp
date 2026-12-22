@@ -44,7 +44,7 @@ namespace HighSaber::Leaderboard {
     static UnityW<GameObject> screen;
     static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status;
     static UnityW<UI::Button> toggle, request;
-    static UnityW<BSML::ClickableImage> up, me, down;
+    static UnityW<BSML::ClickableImage> up, me, down, own;
     static Pictures::Place portrait;
     /// What other leaderboard mods put here, hidden while HighSaber shows
     static std::vector<UnityW<GameObject>> hidden;
@@ -56,6 +56,8 @@ namespace HighSaber::Leaderboard {
     static std::optional<Score> mine;
     static std::optional<Player> player;
     static int page = 1, asked;
+    /// The board shows the player's own runs instead of everybody's best
+    static bool attempts;
 
     static bool Others_Installed() {
         static bool const installed = App::HasMod("bl") || App::HasMod("BeatLeader") || App::HasMod("ScoreSaber");
@@ -120,6 +122,40 @@ namespace HighSaber::Leaderboard {
         });
     }
 
+    static void ShowRows(bool more) {
+        up->gameObject->active = page > 1;
+        down->gameObject->active = more;
+        own->gameObject->active = true;
+        own->set_defaultColor(attempts ? Color{0.75f, 0.55f, 1, 1} : Color{1, 1, 1, 0.7f});
+        if (rows.empty()) Say(attempts ? "You haven't played this yet." : "Nobody has played this yet. Be the first.");
+        else {
+            board->_loadingControl->Hide();
+            board->_hasScoresData = true;
+        }
+        auto table = board->_leaderboardTableView;
+        table->_rowHeight = rows.size() > PageSize ? 5.5f : 6;
+        table->_specialScorePos = -1;
+        table->_scores = board->_scores;
+        table->_tableView->SetDataSource(table.cast<HMUI::TableView::IDataSource>(), true);
+    }
+
+    static void FillAttempts(Board const& data) {
+        header->text = "Your attempts";
+        request->gameObject->active = false;
+        me->gameObject->active = false;
+        page = data.page;
+        mine.reset();
+        rows = data.scores;
+        board->_scores->Clear();
+        for (size_t i = 0; i < rows.size(); i++) {
+            auto& s = rows[i];
+            if (player && player->id == s.playerId) s.picture = player->picture;
+            auto text = fmt::format("{}<pos=40%>{}   {}   <size=80%><color=#B0A8D6>{}</color></size>", s.failed ? "<color=#FF8B7A>" + Format::Ending(s) + "</color>" : "<color=#5FD38A>Cleared</color>", Format::Accuracy(s.accuracy), Format::Marks(s), Format::Ago(s.setAt));
+            board->_scores->Add(LeaderboardTableView::ScoreData::New_ctor(s.baseScore, text, (page - 1) * data.pageSize + static_cast<int>(i) + 1, false));
+        }
+        ShowRows(page * data.pageSize < data.total);
+    }
+
     static void Fill(Board const& data, int tries) {
         if (data.state == "ranked") header->text = fmt::format("<size=115%><b>{}</b></size>     {}", Format::StarRating(data.stars.stars), Format::Triangle(data.stars));
         else header->text = Unranked(data);
@@ -137,19 +173,8 @@ namespace HighSaber::Leaderboard {
             auto text = fmt::format("{}<pos=40%>{}   {} <size=80%>{}</size>", Format::Plain(s.player, 18), s.pp > 0 ? Format::Pp(s.pp) : "<color=#B0A8D6>no pp</color>", Format::Accuracy(s.accuracy), Format::Marks(s));
             board->_scores->Add(LeaderboardTableView::ScoreData::New_ctor(s.baseScore, text, s.rank, false));
         }
-        up->gameObject->active = page > 1;
-        down->gameObject->active = page * data.pageSize < data.total;
         me->gameObject->active = mine.has_value();
-        if (rows.empty()) Say("Nobody has played this yet. Be the first.");
-        else {
-            board->_loadingControl->Hide();
-            board->_hasScoresData = true;
-        }
-        auto table = board->_leaderboardTableView;
-        table->_rowHeight = rows.size() > PageSize ? 5.5f : 6;
-        table->_specialScorePos = -1;
-        table->_scores = board->_scores;
-        table->_tableView->SetDataSource(table.cast<HMUI::TableView::IDataSource>(), true);
+        ShowRows(page * data.pageSize < data.total);
         if (data.state == "pending" && tries < 10) {
             int ask = asked;
             BSML::MainThreadScheduler::ScheduleAfterTime(3, [=] { if (ask == asked && Shown()) Load(page, 0); });
@@ -174,9 +199,10 @@ namespace HighSaber::Leaderboard {
         }
         BSML::MainThreadScheduler::ScheduleAfterTime(wait, [=, tries = tries] {
             if (ask != asked) return;
-            App::Async<Answer<Board>>([=] { return GetBoard(server, hash, mode, difficulty, wanted, PageSize); }, [=](Answer<Board>& answer) {
+            App::Async<Answer<Board>>([=, attempts = attempts] { return attempts ? GetAttempts(server, hash, mode, difficulty, wanted, PageSize) : GetBoard(server, hash, mode, difficulty, wanted, PageSize); }, [=](Answer<Board>& answer) {
                 if (ask != asked || !Shown() || !screen) return;
-                if (answer.value) Fill(*answer.value, tries);
+                if (answer.value && attempts) FillAttempts(*answer.value);
+                else if (answer.value) Fill(*answer.value, tries);
                 else {
                     header->text = "HighSaber";
                     Say(answer.status == 401 ? "This headset is no longer linked." : answer.error);
@@ -201,8 +227,8 @@ namespace HighSaber::Leaderboard {
         using Kind = Uploads::State::Kind;
         switch (post.kind) {
             case Kind::Idle: status->text = ""; break;
-            case Kind::Sending: status->text = "<color=#C08BFF>Posting your score…</color>"; break;
-            case Kind::Sent: status->text = post.score->failed ? "Failed run saved for the coach" : post.score->pp > 0 ? fmt::format("<color=#5FD38A>Score posted</color>   {}", Format::Pp(post.score->pp)) : "<color=#5FD38A>Score posted</color>"; break;
+            case Kind::Sending: status->text = "<color=#C08BFF>" + post.message + "…</color>"; break;
+            case Kind::Sent: status->text = post.score->failed ? "<color=#5FD38A>Attempt saved</color>" : post.score->pp > 0 ? fmt::format("<color=#5FD38A>Score posted</color>   {}", Format::Pp(post.score->pp)) : "<color=#5FD38A>Score posted</color>"; break;
             case Kind::Refused: status->text = "<color=#FF8B7A>Not posted: " + Format::Plain(post.message, 120) + "</color>"; break;
             case Kind::Waiting: status->text = "<color=#FFB454>" + Format::Plain(post.message, 140) + "</color>"; break;
         }
@@ -290,7 +316,11 @@ namespace HighSaber::Leaderboard {
         up = Icon(PNG_SPRITE(up), "Better scores", 2, [] { Turn(page - 1); });
         me = Icon(board->_aroundPlayerLeaderboardIcon, "Your score", -10, [] { if (mine) Turn((mine->rank - 1) / PageSize + 1); });
         down = Icon(PNG_SPRITE(down), "More scores", -22, [] { Turn(page + 1); });
-        for (auto icon : {up, me, down}) icon->gameObject->active = false;
+        own = Icon(PNG_SPRITE(attempts), "Your attempts on this map, also the failed ones. Only you see those", -34, [] {
+            attempts = !attempts;
+            Turn(1);
+        });
+        for (auto icon : {up, me, down, own}) icon->gameObject->active = false;
         header = Label(board->transform->Find("HeaderPanel"), 3.6f, {0, 0}, {86, 6});
         header->name = "HighSaberHeader";
     }
@@ -301,7 +331,7 @@ namespace HighSaber::Leaderboard {
         if (screen) screen->active = ours || (toggle && IsCustom());
         for (auto text : {name, rank, status}) if (text) text->gameObject->active = ours;
         if (portrait.image) portrait.image->gameObject->active = ours && player;
-        if (!ours) for (auto icon : {up, me, down}) if (icon) icon->gameObject->active = false;
+        if (!ours) for (auto icon : {up, me, down, own}) if (icon) icon->gameObject->active = false;
         if (!ours && request) request->gameObject->active = false;
         if (header) header->gameObject->active = ours;
         if (toggle) BSML::Lite::SetButtonText(toggle, ours ? "Hide HighSaber" : "Show HighSaber");
@@ -350,7 +380,8 @@ namespace HighSaber::Leaderboard {
         if (!ours) return;
         Clean();
         header->text = "";
-        for (auto icon : {up, me, down}) icon->gameObject->active = false;
+        attempts = false;
+        for (auto icon : {up, me, down, own}) icon->gameObject->active = false;
         request->gameObject->active = false;
         Say("Loading");
         // Waits until the player stays on a map
@@ -404,7 +435,7 @@ namespace HighSaber::Leaderboard {
         background->raycastTarget = false;
         background->transform->SetAsFirstSibling();
         auto press = BSML::Lite::CreateClickableImage(cell->transform, pixel, [cell] {
-            if (auto found = cells.find(cell); found != cells.end() && found->second.score.id && board) Details::Show(board->transform, found->second.score, found->second.mine);
+            if (auto found = cells.find(cell); found != cells.end() && found->second.score.id && board) Details::Show(board->transform, found->second.score, found->second.mine || attempts);
         }, {0, 0}, {80, 5.4f});
         press->set_defaultColor(Clear);
         press->set_highlightColor(Hovered);
@@ -456,7 +487,7 @@ namespace HighSaber::Leaderboard {
             screen = nullptr;
             header = name = rank = status = nullptr;
             toggle = request = nullptr;
-            up = me = down = nullptr;
+            up = me = down = own = nullptr;
             portrait = {};
             hidden.clear();
             hiddenTexts.clear();

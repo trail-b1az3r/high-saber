@@ -105,11 +105,12 @@ static class Fixtures
         return stream.ToArray();
     }
 
-    public static byte[] Bsrp(Replay replay, object? info = null, object? look = null)
+    public static byte[] Bsrp(Replay replay, object? info = null, object? look = null, string? sabers = null)
     {
         var file = new BsrpFile { [BsrpFile.Bsor] = Bsor(replay) };
         if (info != null) file[BsrpFile.Info] = JsonSerializer.SerializeToUtf8Bytes(info);
         if (look != null) file[BsrpFile.Environment] = JsonSerializer.SerializeToUtf8Bytes(look);
+        if (sabers != null) file[BsrpFile.Sabers] = Encoding.UTF8.GetBytes(sabers);
         return file.Write();
     }
 }

@@ -41,6 +41,7 @@ Method 3 is for `BSOR`. Take the recording as little endian u32 numbers and leav
 | `BSOR` | mod, required | The complete recording in BeatLeader's [BSOR format](https://github.com/BeatLeader/BS-Open-Replay) |
 | `INFO` | mod | JSON `{mod, game, score}`. `score` is what the game showed, without modifiers. |
 | `ENVR` | mod | JSON `{environment, colors, mods}`: what the player saw |
+| `REES` | mod | JSON `{left, right}`: the player's ReeSabers presets. Only there when they use one. |
 | `LGHT` | server | JSON: the map's lights |
 | `MAPO` | server | JSON: notes, bombs, walls, chains and arcs |
 
@@ -51,6 +52,14 @@ Colours are `[r, g, b]` or `[r, g, b, a]` from 0 to 1; Chroma may go above 1. Ti
 ### ENVR
 
 `colors` has any of `left`, `right` (sabers and notes), `envLeft`, `envRight`, `envLeftBoost`, `envRightBoost`, `wall`. They win over the map's own colours, as they do in the game. `mods` lists which of `Chroma`, `NoodleExtensions` and `Vivify` were installed.
+
+### REES
+
+Each hand is `{name, preset}`, or `null` for the game's own saber. Without `right`, both hands have the left one. `preset` is the `preset.json` of ReeSabers as it is, from any version of it. At most 4 MiB. Pictures and models that belong to the preset are left out, as they are often tens of megabytes.
+
+The preset comes from a player: treat it like any other upload. HighSaber's server reads the parts it can draw and only gives those to the viewer (`Scores/SaberLook.cs`): `reezonate.blur-saber`, `reezonate.simple-trail`, `reezonate.empty` with its turning, `reezonate.clone` and `reezonate.vanilla-saber`. It doesn't draw ribbons, sparks, models, pictures and what reacts to speed or cuts.
+
+A part that forces colour mode 3, or is plain red, takes the colour of the player's saber.
 
 ### LGHT
 
@@ -76,6 +85,10 @@ An event has `t` (song time, like every other), `v` (brightness, degrees, distan
 - `walls`: `t, dur, x, y, w, h, color`
 - `chains`: `t, tt, x, y, tx, ty, c, d, n` (links), `s` (squish), `color`
 - `arcs`: `t, tt, x, y, tx, ty, c, d, td, m, tm, color`
+
+## Attempts
+
+Only a player's best score on a map is a BSRP. Runs that were failed, quit or restarted, and clears that aren't the best (any more), are plain BSOR files.
 
 ## What it doesn't hold
 

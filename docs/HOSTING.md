@@ -41,6 +41,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Batches:Range` | none | BeatLeader's weekly ranked batches to rate ahead of time, such as `1-48`, or `all` ([how](#rating-maps-ahead-of-time)) |
 | `Batches:Links` | none | Links to BeatLeader leaderboards or BeatSaver maps, separated by commas, to rate after `Batches:Range` |
 | `Batches:PauseSeconds` | 60 | The pause after each batch |
+| `Attempts:PerMap` | 50 | How many failed, quit and restarted runs of a player are kept on each difficulty, the newest. 0: all of them. A replay takes about a megabyte |
 | `Log:Days` | 14 | How long log files are kept. 0: no log files. |
 | `Log:MostMegabytes` | 50 | The most one day's log may take |
 | `Coach:Ollama` | `http://127.0.0.1:11434` | Where the model runs. Empty: no model. |

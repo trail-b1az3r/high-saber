@@ -28,6 +28,10 @@ namespace HighSaber {
         int rank = 0, baseScore = 0, misses = 0, badCuts = 0, bombs = 0, walls = 0, pauses = 0, maxCombo = 0;
         double accuracy = 0, pp = 0, passPp = 0, accPp = 0, techPp = 0, staminaPp = 0, lengthPp = 0;
         bool failed = false, fullCombo = false;
+        /// How it stopped: failed, quit or restart. Empty for a clear
+        std::string ending;
+        /// How much of the map was played, up to 1
+        double reached = 1;
         /// When their profile picture was set. 0: they have none
         int64_t picture = 0;
     };
@@ -46,6 +50,9 @@ namespace HighSaber {
         std::vector<Score> scores;
         std::optional<Score> mine;
     };
+
+    /// What is left of the pp of a run that No Fail saved
+    inline constexpr double NoFailShare = 0.1;
 
     /// pp by accuracy for one map and modifiers, in even steps from 0% to 100%
     struct PpCurve {
@@ -102,10 +109,14 @@ namespace HighSaber {
     Answer<std::string> GetPicture(Server const& server, int64_t player, int64_t version);
     Answer<PlayedRun> GetRun(Server const& server, int64_t score);
     Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count);
+    /// Every run of the player on this map, the latest first. Nobody else gets to see the failed ones.
+    Answer<Board> GetAttempts(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count);
     Answer<PpCurve> GetPpCurve(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, std::string const& modifiers);
     /// Asks for the map to be ranked. Gives how many players want that.
     Answer<int> RequestRanking(Server const& server, std::string const& hash);
     Answer<Score> SendScore(Server const& server, std::string const& bsrp);
+    /// A run that was failed, quit or restarted. `ending` as in Score
+    Answer<Score> SendAttempt(Server const& server, std::string const& bsor, std::string const& ending);
     Answer<std::string> GetReplay(Server const& server, int64_t score);
     Answer<Coaching> GetCoaching(Server const& server, int64_t score);
 }

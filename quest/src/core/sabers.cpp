@@ -1,0 +1,158 @@
+#include "core/sabers.hpp"
+
+#include <zlib.h>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdint>
+#include <fstream>
+
+#include "beatsaber-hook/shared/rapidjson/include/rapidjson/document.h"
+#include "beatsaber-hook/shared/rapidjson/include/rapidjson/stringbuffer.h"
+#include "beatsaber-hook/shared/rapidjson/include/rapidjson/writer.h"
+
+namespace fs = std::filesystem;
+
+namespace HighSaber {
+    /// Presets with big textures are tens of megabytes; the JSON in them is far smaller
+    static constexpr size_t MaxFile = 64 << 20, MaxJson = 4 << 20, MaxPresets = 500;
+
+    static std::string Lower(std::string text) {
+        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
+        return text;
+    }
+
+    static std::string ReadFile(fs::path const& path, size_t longest) {
+        std::error_code error;
+        auto size = fs::file_size(path, error);
+        if (error || size > longest) return "";
+        std::ifstream file(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(file), {}};
+    }
+
+    std::vector<SaberPreset> FindSaberPresets(std::vector<fs::path> const& folders) {
+        std::vector<SaberPreset> found;
+        for (auto& folder : folders) {
+            std::error_code error;
+            fs::recursive_directory_iterator at(folder, fs::directory_options::skip_permission_denied, error), end;
+            for (; !error && at != end && found.size() < MaxPresets; at.increment(error)) {
+                if (at.depth() > 4) at.disable_recursion_pending();
+                std::error_code wrong;
+                if (!at->is_regular_file(wrong)) continue;
+                auto& path = at->path();
+                auto kind = Lower(path.extension().string());
+                if (kind == ".reesaber" || (kind == ".json" && Lower(path.parent_path().filename().string()) == "presets")) found.push_back({path.stem().string(), path});
+            }
+        }
+        std::sort(found.begin(), found.end(), [](auto& a, auto& b) { return std::pair(Lower(a.name), a.file) < std::pair(Lower(b.name), b.file); });
+        return found;
+    }
+
+    static SaberPreset const* Named(std::string const& name, std::vector<SaberPreset> const& presets) {
+        // Settings can hold the name, the file's name or its whole path
+        auto wanted = Lower(name.substr(name.find_last_of("/\\") + 1));
+        for (auto ending : {".reesaber", ".json"}) if (wanted.ends_with(ending)) wanted.resize(wanted.size() - std::string_view(ending).size());
+        if (wanted.empty()) return nullptr;
+        auto found = std::find_if(presets.begin(), presets.end(), [&](auto& p) { return Lower(p.name) == wanted; });
+        return found == presets.end() ? nullptr : &*found;
+    }
+
+    static void Search(rapidjson::Value const& value, std::string const& under, int depth, std::vector<SaberPreset> const& presets, SaberChoice& choice, std::string& both) {
+        if (!value.IsObject() || depth > 8) return;
+        for (auto& [key, inside] : value.GetObject()) {
+            auto name = under + "/" + Lower(key.GetString());
+            // ReeSabers can also dress menus, notes and more
+            bool other = false;
+            for (auto word : {"menu", "pointer", "note", "bomb", "wall", "environment", "arrow"}) other |= name.find(word) != std::string::npos;
+            if (other) continue;
+            Search(inside, name, depth + 1, presets, choice, both);
+            if (!inside.IsString()) continue;
+            auto preset = Named(inside.GetString(), presets);
+            if (!preset) continue;
+            auto& hand = name.find("left") != std::string::npos ? choice.left : name.find("right") != std::string::npos ? choice.right : both;
+            if (hand.empty()) hand = preset->name;
+        }
+    }
+
+    SaberChoice ChosenSabers(std::vector<fs::path> const& settings, std::vector<SaberPreset> const& presets) {
+        SaberChoice choice;
+        std::string both;
+        for (auto& path : settings) {
+            rapidjson::Document document;
+            auto text = ReadFile(path, MaxJson);
+            document.Parse<rapidjson::kParseIterativeFlag>(text.data(), text.size());
+            if (!document.HasParseError()) Search(document, "", 0, presets, choice, both);
+        }
+        if (choice.left.empty()) choice.left = both;
+        if (choice.right.empty()) choice.right = both;
+        return choice;
+    }
+
+    static uint32_t Little(std::string const& bytes, size_t at, int count) {
+        uint32_t value = 0;
+        for (int i = 0; i < count; i++) if (at + i < bytes.size()) value |= static_cast<uint32_t>(static_cast<unsigned char>(bytes[at + i])) << (8 * i);
+        return value;
+    }
+
+    /// One file of a zip. Every length in it may be a lie.
+    static std::string Unzip(std::string const& zip, std::string const& wanted) {
+        auto end = zip.rfind(std::string("PK\5\6", 4));
+        if (end == std::string::npos) return "";
+        size_t at = Little(zip, end + 16, 4);
+        for (uint32_t i = Little(zip, end + 10, 2); i > 0 && at + 46 <= zip.size() && zip.compare(at, 4, "PK\1\2", 4) == 0; i--) {
+            uint32_t method = Little(zip, at + 10, 2), packed = Little(zip, at + 20, 4), raw = Little(zip, at + 24, 4), name = Little(zip, at + 28, 2);
+            size_t local = Little(zip, at + 42, 4);
+            bool found = zip.compare(at + 46, name, wanted) == 0;
+            at += 46 + size_t{name} + Little(zip, at + 30, 2) + Little(zip, at + 32, 2);
+            if (!found) continue;
+            if (raw > MaxJson || local + 30 > zip.size()) return "";
+            size_t from = local + 30 + Little(zip, local + 26, 2) + Little(zip, local + 28, 2);
+            if (from > zip.size() || packed > zip.size() - from) return "";
+            if (method == 0) return zip.substr(from, packed);
+            if (method != 8) return "";
+            std::string out(raw, '\0');
+            z_stream stream{};
+            if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) return "";
+            stream.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(zip.data() + from));
+            stream.avail_in = packed;
+            stream.next_out = reinterpret_cast<Bytef*>(out.data());
+            stream.avail_out = raw;
+            int result = inflate(&stream, Z_FINISH);
+            size_t made = stream.total_out;
+            inflateEnd(&stream);
+            return result == Z_STREAM_END && made == raw ? out : "";
+        }
+        return "";
+    }
+
+    std::string ReadSaberPreset(fs::path const& file) {
+        auto bytes = ReadFile(file, MaxFile);
+        if (bytes.starts_with("PK")) bytes = Unzip(bytes, "preset.json");
+        if (bytes.starts_with("\xEF\xBB\xBF")) bytes.erase(0, 3);
+        if (bytes.empty() || bytes.size() > MaxJson) return "";
+        rapidjson::Document document;
+        document.Parse<rapidjson::kParseIterativeFlag>(bytes.data(), bytes.size());
+        if (document.HasParseError() || !document.IsObject() || (!document.HasMember("Modules") && !document.HasMember("Roots"))) return "";
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer writer(buffer);
+        return document.Accept(writer) ? std::string(buffer.GetString(), buffer.GetSize()) : "";
+    }
+
+    std::string SaberSection(SaberChoice const& choice, std::vector<SaberPreset> const& presets) {
+        auto hand = [&](std::string const& name) -> std::string {
+            auto preset = Named(name, presets);
+            auto json = preset ? ReadSaberPreset(preset->file) : "";
+            if (json.empty()) return "null";
+            rapidjson::StringBuffer buffer;
+            rapidjson::Writer writer(buffer);
+            writer.String(preset->name.c_str());
+            return "{\"name\":" + std::string(buffer.GetString()) + ",\"preset\":" + json + "}";
+        };
+        auto left = hand(choice.left);
+        // The right hand is only written when it has another one
+        if (choice.right == choice.left) return left == "null" ? "" : "{\"left\":" + left + "}";
+        auto right = hand(choice.right);
+        return left == "null" && right == "null" ? "" : "{\"left\":" + left + ",\"right\":" + right + "}";
+    }
+}

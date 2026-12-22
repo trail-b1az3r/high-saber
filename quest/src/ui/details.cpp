@@ -280,7 +280,8 @@ namespace HighSaber::Details {
         if (!details || !coach) Build(parent);
         asked++;
         current = score;
-        title->text = fmt::format("<color=#B0A8D6>#{}</color>  {}", score.rank, Format::Plain(score.player, 24));
+        // Only a player's best run has a rank
+        title->text = score.failed ? "<color=#FF8B7A>" + Format::Ending(score) + "</color>" : score.rank > 0 ? fmt::format("<color=#B0A8D6>#{}</color>  {}", score.rank, Format::Plain(score.player, 24)) : Format::Plain(score.player, 24);
         Pictures::Show(portrait, score.playerId, score.picture, score.player);
         when->text = fmt::format("{}{}", Format::Ago(score.setAt), score.headset.empty() ? "" : "   <color=#B0A8D6>on</color>   " + Format::Plain(score.headset, 30));
         result->text = fmt::format("{}      {}      {}", Format::Number(score.baseScore), Format::Accuracy(score.accuracy), Format::Pp(score.pp));

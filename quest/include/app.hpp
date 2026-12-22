@@ -4,6 +4,7 @@
 #include <string>
 
 #include "core/client.hpp"
+#include "core/sabers.hpp"
 #include "core/uploads.hpp"
 
 namespace HighSaber::App {
@@ -17,6 +18,11 @@ namespace HighSaber::App {
 
     /// Queues a recording. Any thread.
     void Post(std::string const& bsrp);
+    void PostAttempt(std::string const& bsor, std::string const& ending);
+
+    struct Sabers { std::vector<SaberPreset> presets; std::string section; };
+    /// The ReeSabers presets on this headset, and the ones the player uses as the REES section. Reads files.
+    Sabers FindSabers(std::string const& setting);
     void RetryPosts();
     /// Main thread only
     Uploads::State const& PostState();

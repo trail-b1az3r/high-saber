@@ -5,6 +5,7 @@ import { slerp, turn } from './values.js';
 import { LANE } from './events.js';
 import { Recorded, match, mirror } from './play.js';
 import { Autoplay } from './human.js';
+import { Saber } from './sabers.js';
 
 const SIDES = [[.784, .078, .078], [.157, .557, .824]];
 // Degrees around z from a cut straight down. In the game's order: up, down, left, right, and the ones between
@@ -35,7 +36,7 @@ function links(objects) {
 
 export class Game {
   #dynamic = new Map();
-  constructor({ map, replay, shapes, events, assets }) {
+  constructor({ map, replay, shapes, events, assets, sabers }) {
     Object.assign(this, { map, replay, shapes, events, assets });
     const mods = new Set((replay?.info.modifiers ?? '').split(',')), { objects } = map;
     this.small = mods.has('SC') ? .5 : 1;
@@ -54,6 +55,7 @@ export class Game {
     this.longest = this.objects.reduce((most, o) => Math.max(most, o.last - o.first), 1);
     const own = map.lights.colors ?? {};
     this.colors = [own.left ?? SIDES[0], own.right ?? SIDES[1]];
+    this.sabers = [sabers?.left, sabers?.right].map((parts, i) => parts?.length ? new Saber(shapes, parts, this.colors[i]) : null);
     this.wall = own.wall ?? [1, .1, .1];
     this.player = replay?.times.length ? new Recorded(replay) : this.#human();
     this.trails = [0, 1].map(() => shapes.band(18));
@@ -254,7 +256,12 @@ export class Game {
         made.thing.own = new Map([['_Color', light]]);
         made.thing.update(time);
         painter.add(made.thing);
-      } else {
+      } else if (this.sabers[side]) {
+        // The map's own sabers come first, as they belong to what it shows
+        this.sabers[side].show((...what) => this.#put(painter, ...what), matrix, time, t => this.player.at(t)[name]);
+        if (!this.sabers[side].game) return;
+      }
+      if (!nodes) {
         this.#put(painter, shapes.body, shapes.handle, matrix, new Map([['_Color', [.02, .02, .025, 0]], ['_CutPlane', NOWHERE], ['_Shine', [1, 1, 0, 0]]]));
         this.#put(painter, shapes.flat, shapes.blade, matrix, new Map([['_Color', [light[0] * 1.6 + .35, light[1] * 1.6 + .35, light[2] * 1.6 + .35, .8]]]));
       }

@@ -445,7 +445,7 @@ run.MapGet("/scene", async (long id, Store store, ScoreService scores, Cancellat
 {
     if (store.GetScore(id) is not { } score || await scores.SceneAsync(score, cancel) is not { } scene) return Problem(404, "The map isn't available.");
     // The first two are JSON already
-    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}}}""", "application/json");
+    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}}}""", "application/json");
 });
 run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, Store store, ReplayFiles files) =>
 {

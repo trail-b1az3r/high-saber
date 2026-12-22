@@ -24,5 +24,7 @@ namespace HighSaber {
         std::string Clock(double seconds);
         /// What follows the accuracy in a row: FC and modifiers
         std::string Marks(Score const& score);
+        /// "Failed at 42%", or empty for a clear
+        std::string Ending(Score const& score);
     }
 }

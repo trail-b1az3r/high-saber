@@ -11,6 +11,7 @@
 #include "core/draw.hpp"
 #include "core/http.hpp"
 #include "core/replay.hpp"
+#include "core/sabers.hpp"
 #include "core/uploads.hpp"
 
 using namespace HighSaber;
@@ -184,6 +185,50 @@ int main(int count, char** args) {
     Same("queue moves on", uploads.SendAll(), 0);
     Same("same recording, same score", states.back().score ? states.back().score->id : 0, score.id);
     Same("refused one is kept", fs::exists(folder / "refused") && !fs::is_empty(folder / "refused"), true);
+
+    // A run that wasn't finished: a BSOR, and only for its player
+    auto half = replay;
+    half.info.failTime = half.notes[half.notes.size() / 2].eventTime;
+    half.notes.resize(half.notes.size() / 2);
+    auto halfBsor = EncodeBsor(half);
+    now.address = "http://127.0.0.1:9";
+    Same("attempt stored", uploads.AddAttempt(halfBsor, "restart"), true);
+    Same("attempt kept while offline", uploads.SendAll(), 1);
+    now = server;
+    Same("attempt sent later", uploads.SendAll(), 0);
+    Same("it was an attempt", states.back().kind == Uploads::State::Sent && states.back().attempt, true);
+    if (!states.back().score) return std::cerr << "FAILED " << states.back().message << "\n", 1;
+    auto attempt = *states.back().score;
+    Same("restarted", attempt.failed && attempt.ending == "restart" && attempt.reached >= 0 && attempt.reached <= 1, true);
+    Same("the attempt's recording is ours", GetReplay(server, attempt.id).value == halfBsor, true);
+    auto runs = GetAttempts(server, hash, "Standard", "Expert", 1, 10);
+    Same("both runs are listed", runs.value ? runs.value->scores.size() : 0, 2u);
+    Same("and no more", runs.value ? runs.value->total : 0, 2);
+    Same("a page of them", GetAttempts(server, hash, "Standard", "Expert", 1, 1).value->total, 2);
+    Same("no attempts without a key", GetAttempts({address, "nope"}, hash, "Standard", "Expert", 1, 10).status, 401);
+
+    // ReeSabers presets
+    auto mod = folder / "sabers" / "ReeSabers";
+    fs::create_directories(mod / "Presets" / "More");
+    auto write = [](fs::path const& path, std::string const& bytes) { std::ofstream(path, std::ios::binary) << bytes; };
+    write(mod / "Presets" / "Plain One.json", "\xEF\xBB\xBF{ \"Modules\": [ ] }");
+    write(mod / "Presets" / "Broken.reesaber", "PK\3\4 no zip");
+    write(mod / "Presets" / "More" / "Other.reesaber", "{\"Roots\":[]}");
+    write(mod / "Presets" / "Wrong.json", "{\"a\":1}");
+    write(mod / "notes.json", "{}");
+    auto presets = FindSaberPresets({mod, folder / "nowhere"});
+    Same("presets", presets.size(), 4u);
+    Same("a plain preset", ReadSaberPreset(mod / "Presets" / "Plain One.json"), "{\"Modules\":[]}");
+    Same("no preset", ReadSaberPreset(mod / "Presets" / "Wrong.json") + ReadSaberPreset(mod / "Presets" / "Broken.reesaber") + ReadSaberPreset(mod / "nothing"), "");
+    write(mod / "config.json", R"({"Version":1,"MenuPointer":"Broken","Hands":{"LeftSaber":{"Preset":"plain one.json"},"RightPreset":"x/Presets/More/Other.reesaber"},"Recent":["Broken"]})");
+    auto choice = ChosenSabers({mod / "config.json", mod / "none.json"}, presets);
+    Same("left and right", choice.left + "|" + choice.right, "Plain One|Other");
+    Same("both hands", SaberSection(choice, presets), R"({"left":{"name":"Plain One","preset":{"Modules":[]}},"right":{"name":"Other","preset":{"Roots":[]}}})");
+    write(mod / "config.json", R"({"CurrentPreset":"Other"})");
+    choice = ChosenSabers({mod / "config.json"}, presets);
+    Same("one for both", SaberSection(choice, presets), R"({"left":{"name":"Other","preset":{"Roots":[]}}})");
+    Same("nothing chosen", SaberSection(ChosenSabers({}, presets), presets) + SaberSection({"Broken", "Gone"}, presets), "");
+    for (int i = 7; i < count; i++) Same(args[i], ReadSaberPreset(args[i]).starts_with("{"), true);
 
     auto run = GetRun(server, score.id);
     Same("the run has its replay", run.value && run.value->replay && run.value->graph.size() > 20, true);

@@ -71,6 +71,9 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         var made = new NewScore(player, map.Id, fingerprint, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), score, max, accuracy, pp.Total, pp, modifiers, failed,
             misses, badCuts, bombs, replay.walls.Count, statistic.winTracker.nbOfPause, hits.maxCombo, misses + badCuts + bombs + replay.walls.Count == 0 && !failed,
             Shorten(info.hmd), Shorten(info.controller), ending);
+        // What can't be shown isn't worth its room
+        if (file[BsrpFile.Sabers] is { } sabers && SaberLook.Read(sabers) == null) file[BsrpFile.Sabers] = null;
+        var before = store.BestOf(player, map.Id);
         if (store.AddScore(made) is not { } id) return Known(store.FindFingerprint(fingerprint)!.Value, player);
         try
         {
@@ -79,6 +82,8 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             {
                 await AddSceneAsync(file, map, cancel);
                 files.Save(id, file);
+                // The one it beats is an attempt from now on
+                if (before is { } beaten) files.MakePlain(beaten);
             }
         }
         catch
@@ -113,7 +118,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         store.GetScore(id) is { } score && score.PlayerId == player ? score : throw new RejectedException("This replay was already sent.");
 
     /// <summary>Lights and objects of the score's map. Made when first asked for if the map wasn't there at upload.</summary>
-    public async Task<(byte[] Lights, byte[] Objects, Dictionary<string, float[]> Played)?> SceneAsync(ScoreRow score, CancellationToken cancel)
+    public async Task<(byte[] Lights, byte[] Objects, Dictionary<string, float[]> Played, SaberLook.Hands? Sabers)?> SceneAsync(ScoreRow score, CancellationToken cancel)
     {
         if (files.Load(score.Id) is not { } file) return null;
         if (file[BsrpFile.Lights] == null || file[BsrpFile.MapObjects] == null)
@@ -121,7 +126,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             if (!await AddSceneAsync(file, store.GetDifficulty(score.DifficultyId)!, cancel)) return null;
             if (!files.IsPlain(score.Id)) files.Save(score.Id, file);
         }
-        return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!, PlayedColors(file));
+        return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!, PlayedColors(file), SaberLook.Read(file[BsrpFile.Sabers]));
     }
 
     async Task<bool> AddSceneAsync(BsrpFile file, Difficulty map, CancellationToken cancel)

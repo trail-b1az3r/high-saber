@@ -112,6 +112,8 @@ button.chip[aria-pressed="true"] { background: var(--magenta); color: #1d0320; }
 .row.score { grid-template-columns: 42px 34px minmax(0, 1fr) 54px 84px 96px 88px 36px; }
 .row.play { grid-template-columns: 42px minmax(0, 1fr) 78px 84px 96px 92px 36px; }
 .row.attempt { grid-template-columns: minmax(0, 1fr) 78px 84px 142px 36px; }
+.attempts > .rows { width: 100%; }
+@media (min-width: 721px) { .unfinished .row.play { grid-template-columns: 42px minmax(0, 1fr) 78px 84px 142px 92px 36px; } }
 .row.player { grid-template-columns: 46px 34px minmax(0, 1fr) 80px 110px 150px 110px 110px; }
 .ask label, .ask input { width: 100%; }
 .row.request { grid-template-columns: 42px minmax(0, 1fr) auto; }

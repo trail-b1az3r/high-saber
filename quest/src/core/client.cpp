@@ -34,6 +34,7 @@ namespace HighSaber {
             // An older server doesn't send these
             s.staminaPp = Number(v, "staminaPp"); s.lengthPp = Number(v, "lengthPp");
             s.failed = Flag(v, "failed"); s.fullCombo = Flag(v, "fullCombo");
+            s.ending = Text(v, "ending"); s.reached = Child(v, "reached").IsNumber() ? Number(v, "reached") : 1;
             return s;
         }
 
@@ -182,6 +183,18 @@ namespace HighSaber {
         });
     }
 
+    Answer<Board> GetAttempts(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count) {
+        auto url = server.address + "/api/attempts/" + Escape(hash) + "/" + Escape(mode) + "/" + Escape(difficulty) + "?page=" + std::to_string(page) + "&count=" + std::to_string(count);
+        return Read<Board>(Http::Get(url, server.token), [&](Json const& v) {
+            Board b;
+            b.page = page; b.pageSize = count;
+            if (auto& scores = Child(v, "scores"); scores.IsArray()) for (auto& s : scores.GetArray()) b.scores.push_back(ReadScore(s));
+            // It only says whether there are more
+            b.total = (page - 1) * count + static_cast<int>(b.scores.size()) + (Flag(v, "more") ? 1 : 0);
+            return b;
+        });
+    }
+
     double PpCurve::At(double accuracy) const {
         if (pp.empty()) return 0;
         double at = std::clamp(accuracy, 0.0, 1.0) * static_cast<double>(pp.size() - 1);
@@ -207,6 +220,10 @@ namespace HighSaber {
 
     Answer<Score> SendScore(Server const& server, std::string const& bsrp) {
         return Read<Score>(Http::Post(server.address + "/api/scores", server.token, bsrp, 180), ReadScore);
+    }
+
+    Answer<Score> SendAttempt(Server const& server, std::string const& bsor, std::string const& ending) {
+        return Read<Score>(Http::Post(server.address + "/api/attempts?ending=" + Escape(ending), server.token, bsor, 180), ReadScore);
     }
 
     Answer<std::string> GetReplay(Server const& server, int64_t score) {

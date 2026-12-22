@@ -100,6 +100,10 @@ export class Shapes {
     this.glass = paint(wall, GLASS, 3000);
     this.veil = paint(plain, GLASS, 3050);
 
+    this.layers = new Map();
+    this.plain = plain;
+    this.paint = paint;
+
     this.cube = box(SIZE, SIZE, SIZE, .035).mesh(gpu);
     this.head = box(SIZE, SIZE, SIZE, .035);
     for (let i = 1; i < this.head.points.length; i += 3) if (this.head.points[i] < 0) this.head.points[i] = this.head.points[i] * .25;
@@ -122,6 +126,24 @@ export class Shapes {
     for (let k = 1; k < rings.length; k++) for (let i = 0; i < sides; i++) s.face([at(rings[k - 1], i), at(rings[k], i), at(rings[k], i + 1), at(rings[k - 1], i + 1)]);
     s.face(Array.from({ length: sides }, (_, i) => at(rings[0], i)));
     s.face(Array.from({ length: sides }, (_, i) => at(rings.at(-1), -i)));
+    return s.mesh(this.gpu);
+  }
+
+  /** What a part of a ReeSabers saber is drawn with. Its colours are already mixed with how solid they are. */
+  layer(cull, queue, glows) {
+    const key = `${cull},${queue},${glows}`;
+    if (!this.layers.has(key)) this.layers.set(key, this.paint(this.plain, { ...SOLID, blend: [1, 10, glows ? 1 : 0, 10, 0, 0], write: false, cull }, Math.max(3000, queue)));
+    return this.layers.get(key);
+  }
+
+  /** A tube around z through rings of any size and colour. */
+  rings(rings, sides) {
+    const s = new Shape(), at = ({ z, radius }, i) => [Math.cos(i * 2 * Math.PI / sides) * radius, Math.sin(i * 2 * Math.PI / sides) * radius, z];
+    for (let k = 1; k < rings.length; k++) {
+      // The front is outside, whichever end comes first
+      const [a, b] = rings[k - 1].z <= rings[k].z ? [rings[k], rings[k - 1]] : [rings[k - 1], rings[k]];
+      for (let i = 0; i < sides; i++) s.face([at(a, i), at(b, i), at(b, i + 1), at(a, i + 1)], { normal: [0, 0, 1], colors: [a.color, b.color, b.color, a.color] });
+    }
     return s.mesh(this.gpu);
   }
 

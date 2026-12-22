@@ -242,7 +242,11 @@ namespace HighSaber {
         bool failed = results->levelEndStateType == LevelCompletionResults::LevelEndStateType::Failed;
         bool cleared = results->levelEndStateType == LevelCompletionResults::LevelEndStateType::Cleared;
         auto hash = MapHash(map.key);
-        if ((!failed && !cleared) || hash.empty() || !done->audio) return;
+        if (hash.empty() || !done->audio) return;
+        // As the server calls them
+        std::string ending = cleared ? "" : failed ? "failed" : results->levelEndAction == LevelCompletionResults::LevelEndAction::Restart ? "restart" : "quit";
+        // Left before the first note: nothing to look at
+        if (!cleared && done->replay.notes.empty()) return;
         if (ScoringChanged()) {
             logger.info("Not posted: another mod changed the scoring or turned posting off");
             return;
@@ -258,11 +262,19 @@ namespace HighSaber {
         info.modifiers = Recorder::Modifiers(map.modifiers, results->energy);
         info.leftHanded = map.settings->leftHanded;
         info.height = map.settings->automaticPlayerHeight ? 0 : map.settings->playerHeight;
-        if (failed) info.failTime = done->audio->songTime;
+        if (!cleared) info.failTime = std::max(0.02f, done->audio->songTime);
+        // Left from the pause menu
+        if (done->pause) {
+            done->pause->duration = std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - done->pausedAt).count();
+            done->replay.pauses.push_back(*done->pause);
+        }
         auto look = Look(map.environment, map.colors);
         // Packing a megabyte takes a moment: not on the game's thread
-        std::thread([replay = std::make_shared<Replay>(std::move(done->replay)), look] {
-            App::Post(WriteBsrp({{"INFO", Details(replay->info)}, {"BSOR", EncodeBsor(*replay)}, {"ENVR", look}}));
+        std::thread([replay = std::make_shared<Replay>(std::move(done->replay)), look, ending, wanted = getConfig().Sabers.GetValue()] {
+            if (!ending.empty()) return App::PostAttempt(EncodeBsor(*replay), ending);
+            std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(replay->info)}, {"BSOR", EncodeBsor(*replay)}, {"ENVR", look}};
+            if (auto sabers = App::FindSabers(wanted).section; !sabers.empty()) sections.emplace_back("REES", std::move(sabers));
+            App::Post(WriteBsrp(sections));
         }).detach();
     }
 

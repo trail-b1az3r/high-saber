@@ -218,6 +218,20 @@ namespace HighSaber::LinkMenu {
             typed = getConfig().Found.GetValue() ? DefaultAddress : getConfig().Address.GetValue();
             addressButton = BSML::Lite::CreateUIButton(column, "", TypeAddress);
             ShowAddress();
+            // Only for who has a saber mod with presets
+            App::Async<App::Sabers>([] { return App::FindSabers(SabersOff); }, [column = UnityW<UnityEngine::UI::VerticalLayoutGroup>(column)](App::Sabers& sabers) {
+                if (!column || sabers.presets.empty()) return;
+                static std::vector<std::string> names;
+                names = {"Automatic", "Off"};
+                for (auto& preset : sabers.presets) if (names.back() != preset.name) names.push_back(preset.name);
+                std::vector<std::string_view> values(names.begin(), names.end());
+                auto now = getConfig().Sabers.GetValue();
+                auto dropdown = BSML::Lite::CreateDropdown(column, "ReeSabers preset in replays", now.empty() ? "Automatic" : now == SabersOff ? "Off" : now, std::span<std::string_view>(values), [](StringW value) {
+                    auto chosen = static_cast<std::string>(value);
+                    getConfig().Sabers.SetValue(chosen == "Automatic" ? "" : chosen == "Off" ? SabersOff : chosen);
+                });
+                BSML::Lite::AddHoverHint(dropdown, "Automatic takes the one your saber mod uses. Your next replays show it on the website");
+            });
             // Keys are 6.5 wide: eleven and eight of them around the middle
             MakeKeyboard(self->transform, AddressKeys, 14.25f, typing, keyboard, [](std::string value) { typed = std::move(value); ShowAddress(); });
             MakeKeyboard(self->transform, SecretKeys, 24, typingSecret, secretKeyboard, UseSecret);

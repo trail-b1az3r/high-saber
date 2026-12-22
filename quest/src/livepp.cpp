@@ -62,6 +62,8 @@ namespace HighSaber::LivePp {
 
 EXPOSE_API(HighSaberMapState, int) { return HighSaber::LivePp::state; }
 EXPOSE_API(HighSaberPp, float, float accuracy, bool failed) {
-    return failed || HighSaber::LivePp::state != HighSaber::LivePp::Ranked ? 0 : static_cast<float>(HighSaber::LivePp::curve.At(accuracy));
+    if (HighSaber::LivePp::state != HighSaber::LivePp::Ranked) return 0;
+    // No Fail saved the run, or it would be over
+    return static_cast<float>(HighSaber::LivePp::curve.At(accuracy) * (failed ? HighSaber::NoFailShare : 1));
 }
 EXPOSE_API(HighSaberOnPpChange, void, void (*changed)()) { HighSaber::LivePp::listeners.push_back(changed); }

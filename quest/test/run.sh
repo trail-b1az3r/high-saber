@@ -20,4 +20,4 @@ while [ ! -s "$work/good.pem" ] || [ ! -s "$work/other.pem" ]; do sleep 0.1; don
 (cd "$work" && exec openssl s_server -accept "$((port + 1))" -cert good.pem -key good.key -www > /dev/null 2>&1) &
 secure=$!
 for _ in $(seq 60); do curl -sf "http://127.0.0.1:$port/api/ping" > /dev/null && break; sleep 0.25; done
-ASAN_OPTIONS=detect_leaks=0 "$work/core_test" "http://127.0.0.1:$port" "$port" "$work/uploads" "https://127.0.0.1:$((port + 1))/" "$work/good.pem" "$work/other.pem" || { tail -20 "$work/server.log"; exit 1; }
+ASAN_OPTIONS=detect_leaks=0 "$work/core_test" "http://127.0.0.1:$port" "$port" "$work/uploads" "https://127.0.0.1:$((port + 1))/" "$work/good.pem" "$work/other.pem" "$@" || { tail -20 "$work/server.log"; exit 1; }

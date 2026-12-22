@@ -129,7 +129,7 @@ async function player(id, query) {
     me.roles?.admin && me.player.id !== who.id && who.badge?.kind !== 'owner' && (!who.roles?.admin || me.player.badge?.kind === 'owner') && banForm(who),
     h('div.bar', {}, tabs([['pp', 'Top plays'], ['recent', 'Recent plays'], ...own ? [['attempts', 'Attempts']] : []], sort, key => `#/player/${id}?sort=${key}`)),
     sort === 'attempts' && h('p.dim', {}, 'Runs you failed, quit or restarted. Only you can see them.'),
-    scores.length ? h('ul.rows', {}, scores.map(s => playRow(s))) : sort === 'attempts' ? message('No attempts yet', 'Runs you fail, quit or restart with the mod show up here.') : message(sort === 'pp' ? 'No ranked plays yet' : 'No plays yet', 'Finish a map from BeatSaver to earn PP.'),
+    scores.length ? h(sort === 'attempts' ? 'ul.rows.unfinished' : 'ul.rows', {}, scores.map(s => playRow(s))) : sort === 'attempts' ? message('No attempts yet', 'Runs you fail, quit or restart with the mod show up here.') : message(sort === 'pp' ? 'No ranked plays yet' : 'No plays yet', 'Finish a map from BeatSaver to earn PP.'),
     (more || at > 1) && h('div.pages', {}, h('button', { disabled: at <= 1, onclick: () => go('/player/' + id, { sort, page: at - 1 }) }, 'Previous'), h('button', { disabled: !more, onclick: () => go('/player/' + id, { sort, page: at + 1 }) }, 'Next')),
   ] };
 }
@@ -154,7 +154,7 @@ function notRequested(m, request) {
 
 /** Every run of the one who looks, under the leaderboard. Loads more on request. */
 function ownRuns(m) {
-  const list = h('ul.rows'), more = h('button', { onclick: () => load() }, 'Show more'), box = h('section.stack', { hidden: true }, h('h2', {}, 'Your attempts'), list, more);
+  const list = h('ul.rows'), more = h('button', { onclick: () => load() }, 'Show more'), box = h('section.stack.attempts', { hidden: true }, h('h2', {}, 'Your attempts'), list, more);
   let at = 0;
   const load = async () => {
     more.disabled = true;

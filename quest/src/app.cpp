@@ -1,5 +1,6 @@
 #include "app.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -101,7 +102,42 @@ namespace HighSaber::App {
     void Post(std::string const& bsrp) {
         if (!uploads->Add(bsrp)) logger.error("The recording could not be stored");
     }
+    void PostAttempt(std::string const& bsor, std::string const& ending) {
+        if (!uploads->AddAttempt(bsor, ending)) logger.error("The attempt could not be stored");
+    }
     void RetryPosts() { uploads->Wake(); }
+
+    Sabers FindSabers(std::string const& setting) {
+        // FreeSabers reads the same presets. A mod that is there but off dresses nothing
+        bool used = false;
+        for (auto& mod : modloader::get_all()) {
+            auto loaded = std::get_if<modloader::ModData>(&mod);
+            if (!loaded) continue;
+            std::string id = loaded->info.id;
+            std::transform(id.begin(), id.end(), id.begin(), [](unsigned char c) { return std::tolower(c); });
+            used |= id.find("reesaber") != std::string::npos;
+        }
+        if (!used) return {};
+        std::filesystem::path const data = std::filesystem::path(Folder()).lexically_normal().parent_path();
+        auto const mods = data.has_filename() && data.filename() == "highsaber" ? data.parent_path() : data;
+        std::vector<std::filesystem::path> folders, settings;
+        for (auto name : {"ReeSabers", "FreeSabers", "reesabers", "freesabers"}) {
+            auto folder = mods / name;
+            std::error_code error;
+            if (!std::filesystem::is_directory(folder, error)) continue;
+            // The headset's storage doesn't tell capitals apart
+            if (std::any_of(folders.begin(), folders.end(), [&](auto& other) { std::error_code e; return std::filesystem::equivalent(other, folder, e); })) continue;
+            folders.push_back(folder);
+            settings.push_back(mods.parent_path() / "Configs" / (std::string(name) + ".json"));
+            for (auto& entry : std::filesystem::directory_iterator(folder, error)) if (entry.path().extension() == ".json") settings.push_back(entry.path());
+        }
+        Sabers sabers{FindSaberPresets(folders), ""};
+        if (setting == SabersOff) return sabers;
+        auto choice = setting.empty() ? ChosenSabers(settings, sabers.presets) : SaberChoice{setting, setting};
+        sabers.section = SaberSection(choice, sabers.presets);
+        logger.info("Sabers for the replay: \"{}\" and \"{}\" of {} presets, {} bytes", choice.left, choice.right, sabers.presets.size(), sabers.section.size());
+        return sabers;
+    }
     Uploads::State const& PostState() { return state; }
     void OnChange(std::function<void()> callback) { listeners.push_back(std::move(callback)); }
     void Changed() { for (auto& listener : listeners) listener(); }

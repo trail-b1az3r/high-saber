@@ -9,7 +9,7 @@ public sealed class BsrpException(string message) : Exception(message);
 /// <summary>Beat Saber Replay Plus: a list of named, checksummed sections. Layout in docs/BSRP.md.</summary>
 public sealed class BsrpFile
 {
-    public const string Info = "INFO", Bsor = "BSOR", Environment = "ENVR", Lights = "LGHT", MapObjects = "MAPO";
+    public const string Info = "INFO", Bsor = "BSOR", Environment = "ENVR", Lights = "LGHT", MapObjects = "MAPO", Sabers = "REES";
     public const byte Version = 1;
     public const int MaxSectionBytes = 128 * 1024 * 1024, MaxTotalBytes = 192 * 1024 * 1024, MaxSections = 64;
     const int HeaderSize = 8, SectionHeaderSize = 17;

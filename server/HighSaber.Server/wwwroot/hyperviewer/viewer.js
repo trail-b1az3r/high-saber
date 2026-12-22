@@ -67,7 +67,7 @@ async function build({ what, scene, files, replay }, renderer) {
   }
   // Without its bundle, the map's prefabs and effects have nothing to show
   const custom = assets ? map.custom : { ...map.custom, customEvents: map.custom.customEvents?.filter(e => ['AnimateTrack', 'AssignPathAnimation', 'AssignTrackParent'].includes(e.t)) };
-  const events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets }), lights = new Lights(shapes, map.lights, scene.played, map.bpm);
+  const events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers }), lights = new Lights(shapes, map.lights, scene.played, map.bpm);
   if (assets) {
     const { wanted } = events;
     let since = performance.now();
