@@ -108,7 +108,7 @@ A tunnel program on the PC connects outwards and gives you an https address. Eve
 | `cloudflared tunnel --url http://localhost:7490` | new at every start | no account; meant for testing, without any promise that it stays up ([Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)) |
 | `ngrok http 7490` | always the same | free account; 1 GB and 20,000 requests a month, a warning page before the site ([limits](https://ngrok.com/docs/pricing-limits/free-plan-limits)) |
 
-Set `PublicUrl` to the address, or nobody can sign in through it. That makes a fixed address the better one for sign-in. Replays cost the most traffic: the viewer is 80 MB for each new visitor, so 1 GB is about 12 of them.
+Visitors have to sign in before the coach's model works for them. Set `PublicUrl` to the address, or nobody can sign in through it. That makes a fixed address the better one for sign-in. Replays cost the most traffic: the viewer is 80 MB for each new visitor, so 1 GB is about 12 of them.
 
 ## Tailscale
 

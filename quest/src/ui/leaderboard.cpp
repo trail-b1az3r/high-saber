@@ -18,6 +18,7 @@
 #include "TMPro/TextAlignmentOptions.hpp"
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/RectTransform.hpp"
+#include "UnityEngine/UI/Button.hpp"
 #include "app.hpp"
 #include "assets.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
@@ -34,12 +35,14 @@ using namespace UnityEngine;
 
 namespace HighSaber::Leaderboard {
     static constexpr int PageSize = 10;
+    /// The middle of HighSaber's own column. BeatLeader's picture ends at 188 and ScoreSaber's banner before that; the screen ends at 240.
+    static constexpr float Right = 215;
     static Color const Own{0.75f, 0.55f, 1, 0.28f}, Others{0.13f, 0.1f, 0.26f, 0.35f}, Hovered{0.75f, 0.55f, 1, 0.35f}, Clear{1, 1, 1, 0};
 
     static UnityW<PlatformLeaderboardViewController> board;
     static UnityW<GameObject> screen;
     static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status;
-    static UnityW<BSML::ClickableText> toggle;
+    static UnityW<UI::Button> toggle;
     static UnityW<BSML::ClickableImage> up, me, down;
     /// What other leaderboard mods put here, hidden while HighSaber shows
     static std::vector<UnityW<GameObject>> hidden;
@@ -182,7 +185,7 @@ namespace HighSaber::Leaderboard {
     }
 
     static BSML::ClickableImage* Icon(Sprite* sprite, char const* says, float y, std::function<void()> press) {
-        auto icon = BSML::Lite::CreateClickableImage(screen->transform, sprite, press, {100, y}, {5, 5});
+        auto icon = BSML::Lite::CreateClickableImage(screen->transform, sprite, press, {Right - 19, y}, {5, 5});
         icon->set_defaultColor({1, 1, 1, 0.7f});
         icon->set_highlightColor({0.75f, 0.55f, 1, 1});
         BSML::Lite::AddHoverHint(icon, says);
@@ -190,16 +193,6 @@ namespace HighSaber::Leaderboard {
     }
 
     static void Build() {
-        if (!toggle && Others_Installed()) {
-            toggle = BSML::Lite::CreateClickableText(board->transform->Find("HeaderPanel"), "", TMPro::FontStyles::Normal, 3, {30, 7}, {30, 5}, [] {
-                getConfig().ShowPanel.SetValue(!getConfig().ShowPanel.GetValue());
-                asked++;
-                Clean();
-                board->Refresh(true, true);
-            });
-            toggle->alignment = TMPro::TextAlignmentOptions::Right;
-            toggle->name = "HighSaberToggle";
-        }
         if (screen) return;
         // As wide as the game's curved screen, so things can stand outside of the panel
         screen = BSML::Lite::CreateCanvas();
@@ -210,14 +203,31 @@ namespace HighSaber::Leaderboard {
         if (auto container = GameObject::Find("ScreenContainer")) screen->transform->position = container->transform->position;
         screen->GetComponent<RectTransform*>()->sizeDelta = {480, 160};
 
-        auto logo = BSML::Lite::CreateImage(screen->transform, PNG_SPRITE(logo), {100, 50}, {13, 13});
+        auto logo = BSML::Lite::CreateImage(screen->transform, PNG_SPRITE(logo), {Right, 52}, {13, 13});
         logo->preserveAspect = true;
-        name = Label(screen->transform, 6, {140, 53}, {64, 7});
-        rank = Label(screen->transform, 4, {140, 46}, {64, 5});
-        status = Label(screen->transform, 3, {140, 60}, {76, 4});
-        up = Icon(PNG_SPRITE(up), "Better scores", 11, [] { Turn(page - 1); });
-        me = Icon(board->_aroundPlayerLeaderboardIcon, "Your score", -1, [] { if (mine) Turn((mine->rank - 1) / PageSize + 1); });
-        down = Icon(PNG_SPRITE(down), "More scores", -13, [] { Turn(page + 1); });
+        name = Label(screen->transform, 5, {Right, 41}, {46, 6});
+        rank = Label(screen->transform, 3.6f, {Right, 35.5f}, {46, 5});
+        status = Label(screen->transform, 3, {Right, 15}, {46, 11});
+        status->enableWordWrapping = true;
+        if (Others_Installed()) {
+            toggle = BSML::Lite::CreateUIButton(screen->transform, "", [] {
+                if (!board) return;
+                getConfig().ShowPanel.SetValue(!getConfig().ShowPanel.GetValue());
+                asked++;
+                Clean();
+                board->Refresh(true, true);
+            });
+            toggle->name = "HighSaberToggle";
+            auto rect = toggle->GetComponent<RectTransform*>();
+            rect->anchorMin = {0.5f, 0.5f};
+            rect->anchorMax = {0.5f, 0.5f};
+            rect->pivot = {0.5f, 0.5f};
+            rect->sizeDelta = {36, 8};
+            rect->anchoredPosition = {Right, 27};
+        }
+        up = Icon(PNG_SPRITE(up), "Better scores", 2, [] { Turn(page - 1); });
+        me = Icon(board->_aroundPlayerLeaderboardIcon, "Your score", -10, [] { if (mine) Turn((mine->rank - 1) / PageSize + 1); });
+        down = Icon(PNG_SPRITE(down), "More scores", -22, [] { Turn(page + 1); });
         for (auto icon : {up, me, down}) icon->gameObject->active = false;
         header = Label(board->transform->Find("HeaderPanel"), 3.6f, {0, 0}, {86, 6});
         header->name = "HighSaberHeader";
@@ -225,12 +235,12 @@ namespace HighSaber::Leaderboard {
 
     /// Hides or brings back what the game and other mods show in this place
     static void TakeOver(bool ours) {
-        if (screen) screen->active = ours;
+        // The button to bring HighSaber back stays
+        if (screen) screen->active = ours || (toggle && IsCustom());
+        for (auto text : {name, rank, status}) if (text) text->gameObject->active = ours;
+        if (!ours) for (auto icon : {up, me, down}) if (icon) icon->gameObject->active = false;
         if (header) header->gameObject->active = ours;
-        if (toggle) {
-            toggle->gameObject->active = IsCustom();
-            toggle->text = ours ? "Hide HighSaber" : "Show HighSaber";
-        }
+        if (toggle) BSML::Lite::SetButtonText(toggle, ours ? "Hide HighSaber" : "Show HighSaber");
         if (board->_scopeSegmentedControl) board->_scopeSegmentedControl->gameObject->active = !ours;
         if (!ours) {
             for (auto object : hidden) if (object) object->active = true;
@@ -249,10 +259,16 @@ namespace HighSaber::Leaderboard {
             auto called = static_cast<std::string>(child->name);
             if (child != screen->transform && !child->GetComponent<HMUI::ModalView*>() && (called.starts_with("BSML") || called.starts_with("ScoreSaber") || called.starts_with("BeatLeader") || called == "SettingsButton")) hide(child->gameObject);
         }
-        // Not ptr(): that throws for the toggle, which is only made when other leaderboard mods are there
-        TMPro::TextMeshProUGUI *ownHeader = header, *ownToggle = toggle;
-        for (auto text : board->transform->Find("HeaderPanel")->GetComponentsInChildren<TMPro::TextMeshProUGUI*>()) {
-            if (text == ownHeader || text == ownToggle || !text->enabled) continue;
+        auto panel = board->transform->Find("HeaderPanel");
+        // BeatLeader puts its icons inside of the header's picture
+        for (int i = 0; i < panel->childCount; i++) {
+            auto part = panel->GetChild(i);
+            if (!part->GetComponent<HMUI::ImageView*>()) continue;
+            for (int j = 0; j < part->childCount; j++) hide(part->GetChild(j)->gameObject);
+        }
+        TMPro::TextMeshProUGUI* ownHeader = header;
+        for (auto text : panel->GetComponentsInChildren<TMPro::TextMeshProUGUI*>()) {
+            if (text == ownHeader || !text->enabled) continue;
             text->enabled = false;
             hiddenTexts.emplace_back(text);
         }
@@ -274,15 +290,16 @@ namespace HighSaber::Leaderboard {
         Say("Loading");
         // Waits until the player stays on a map
         Load(1, 0.25f);
+        // BeatLeader can still finish showing its own a second after it was asked
+        BSML::MainThreadScheduler::ScheduleAfterTime(1.5f, [] { if (board && screen && board->isInViewControllerHierarchy && Shown()) TakeOver(true); });
     }
 
     MAKE_HOOK_MATCH(DidActivate, &PlatformLeaderboardViewController::DidActivate, void, PlatformLeaderboardViewController* self, bool first, bool added, bool enabling) {
         DidActivate(self, first, added, enabling);
         board = self;
-        if (Shown() && screen) {
-            TakeOver(true);
-            LoadPlayer();
-        }
+        if (!screen) return;
+        TakeOver(Shown());
+        if (Shown()) LoadPlayer();
     }
 
     MAKE_HOOK_MATCH(DidDeactivate, &PlatformLeaderboardViewController::DidDeactivate, void, PlatformLeaderboardViewController* self, bool removed, bool disabling) {
@@ -372,7 +389,7 @@ namespace HighSaber::Leaderboard {
             Details::Reset();
         });
         App::OnChange([] {
-            if (!screen || !screen->activeInHierarchy) return;
+            if (!screen || !screen->activeInHierarchy || !Shown()) return;
             if (App::PostState().kind == Uploads::State::Sent) {
                 LoadPlayer();
                 Load(1, 0);

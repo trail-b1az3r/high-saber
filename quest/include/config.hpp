@@ -1,6 +1,9 @@
 #pragma once
 #include "config-utils/shared/config-utils.hpp"
 
+/// Where the mod links to unless the player types something else. Empty: it looks for a PC on the Wi-Fi.
+inline constexpr char const* DefaultAddress = "https://pep-wobbly-vivacious.ngrok-free.dev";
+
 DECLARE_CONFIG(Config) {
     CONFIG_VALUE(Address, std::string, "Server address", "");
     CONFIG_VALUE(Found, bool, "Address was found on the network", true);

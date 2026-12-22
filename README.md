@@ -18,7 +18,7 @@ For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 1. On the PC, with the [.NET 10 SDK](https://dotnet.microsoft.com/download): `dotnet run -c Release --project server/HighSaber.Server`
 2. For the coach's words, install [Ollama](https://ollama.com/download) and run `ollama pull qwen3:4b`. Optional.
 3. Install `HighSaber.qmod` with your mod manager. Each push builds it: open the newest **Build qmod** run under Actions and download it there.
-4. In the game, press **HighSaber** in the left menu, then **Link headset**. Type the code at http://localhost:7490.
+4. In the game, press **HighSaber** in the left menu, then **Link headset**. Type the code at http://localhost:7490. The mod tries the address in `quest/include/config.hpp` first, then looks for a PC on the Wi-Fi. **Address** in the same menu changes it.
 
 The first start downloads ArcViewer (80 MB). Scores wait on the headset while the PC is off. The coach button needs a replay mod and Camera Utils.
 
