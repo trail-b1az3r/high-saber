@@ -1,0 +1,7 @@
+[
+  { "hash": "e5690e3c6d4dc849479913b7e38a96e1fda012d6", "mode": "Standard", "difficulty": "ExpertPlus" },
+  { "hash": "7935870dfae1bb9cb5f3ab53be8cad06b3abb261", "mode": "Standard", "difficulty": "ExpertPlus" },
+  { "hash": "8e5ec7a57b15f90cbfea6ed5e47f90266fcc96c4", "mode": "Standard", "difficulty": "Expert" },
+  { "hash": "825dbd980eadceaba54c8e9d8e68f93a1b4cb029", "mode": "Lawless", "difficulty": "ExpertPlus" },
+  { "hash": "afc2a905079d1fcdc9d82fa50e83c842d4d42118", "mode": "Standard", "difficulty": "Expert" }
+]

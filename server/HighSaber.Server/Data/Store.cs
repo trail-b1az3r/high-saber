@@ -461,6 +461,12 @@ public sealed class Store
     public RuleReport? CheckOf(string hash, string mode, string name) => List("SELECT report FROM checks WHERE hash = $hash AND mode = $mode AND name = $name",
         r => JsonSerializer.Deserialize<RuleReport>(r.GetString(0))!, ("$hash", hash), ("$mode", mode), ("$name", name)).FirstOrDefault();
 
+    const string CheckedNow = "EXISTS (SELECT 1 FROM checks c WHERE c.hash = d.hash AND c.mode = d.mode AND c.name = d.name AND c.version = $version";
+    public List<Difficulty> RankedAndUnchecked(int version) => List($"SELECT {DifficultyColumns} FROM difficulties d WHERE state = 'ranked' AND NOT {CheckedNow}) ORDER BY hash, id", ReadDifficulty, ("$version", version));
+    public List<Difficulty> RankedAndBroken(int version) => List($"SELECT {DifficultyColumns} FROM difficulties d WHERE state = 'ranked' AND {CheckedNow} AND c.breaks = 1)", ReadDifficulty, ("$version", version));
+    /// <summary>Its stars are kept, so it can come back.</summary>
+    public void Unrank(long id) => Run("UPDATE difficulties SET state = 'unranked', checked = $now WHERE id = $id", ("$now", Now), ("$id", id));
+
     /// <summary>The difficulties of one requested map that the rules of this version haven't seen.</summary>
     public List<BatchMap> NextUnchecked(int version)
     {

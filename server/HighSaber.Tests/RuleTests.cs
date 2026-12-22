@@ -175,8 +175,43 @@ public sealed class RuleTests : IDisposable
         Assert.Equal(inForce, (bool)(await App.Json(await owner.GetAsync("/api/rules")))["inForce"]!);
     }
 
+    [Theory]
+    [InlineData("2000-01-01", true, false, "unranked")]
+    [InlineData("2000-01-01", false, false, "ranked")]
+    [InlineData("2999-01-01", true, false, "ranked")]
+    [InlineData("2999-01-01", false, true, "unranked")]
+    public async Task What_is_ranked_already_is_checked_too(string from, bool breaks, bool removed, string state)
+    {
+        using var app = new App();
+        app.Settings["Ranking:RulesFrom"] = from;
+        app.Settings["Ranking:Unranked"] = Path.Combine(root, "unranked.json");
+        await File.WriteAllTextAsync(app.Settings["Ranking:Unranked"], removed ? JsonSerializer.Serialize(new[] { new { hash = Fixtures.Hash, mode = "Standard", difficulty = "Expert" } }) : "[]");
+        string file = Path.Combine((await app.Source.GetFolderAsync(Fixtures.Hash, default))!, "Expert.dat");
+        var map = JsonNode.Parse(await File.ReadAllTextAsync(file))!.AsObject();
+        // The test map has no song, so its end can't be checked
+        if (breaks) Add(map, "colorNotes", Note(3, 0, 0, 0, 1), Note(3, 1, 0, 0, 1));
+        await File.WriteAllTextAsync(file, map.ToJsonString());
+        // Ranked before the server knew any rules
+        Directory.CreateDirectory(app.Data);
+        var before = new Store(Path.Combine(app.Data, "highsaber.db"));
+        long id = before.AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), true).Id;
+        var rated = new MapRater(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance).Rate((await app.Source.GetFolderAsync(Fixtures.Hash, default))!, "Standard", "Expert");
+        before.SetRating(id, "ranked", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), rated);
+        var store = app.Services.GetRequiredService<Store>();
+        bool Settled() => removed ? store.GetDifficulty(id)!.State == state : store.CheckOf(Fixtures.Hash, "Standard", "Expert") != null && store.GetDifficulty(id)!.State == state;
+        for (int i = 0; i < 200 && !Settled(); i++) await Task.Delay(50);
+        await Task.Delay(300);
+        Assert.Equal(state, store.GetDifficulty(id)!.State);
+        Assert.True(store.GetDifficulty(id)!.Stars > 0);
+        if (!removed) Assert.Equal(breaks, store.CheckOf(Fixtures.Hash, "Standard", "Expert")!.Breaks);
+        // Opening its page doesn't bring it back
+        using var headset = await app.Headset("Owner");
+        var board = await App.Json(await headset.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert"));
+        Assert.Equal((state, state == "unranked"), ((string?)board["map"]!["state"], board["broken"] != null));
+    }
+
     [Fact]
-    public void What_is_ranked_stays_ranked()
+    public void A_ranked_map_shows_no_verdict_before_it_leaves()
     {
         using var app = new App();
         app.Settings["Ranking:RulesFrom"] = "2000-01-01";

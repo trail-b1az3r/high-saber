@@ -12,6 +12,7 @@
     <ProjectReference Include="..\third_party\replay-decoder\ReplayDecoder.csproj" />
     <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="events.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="unranked.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Downloads\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="HighSaber.Tests" />
   </ItemGroup>

@@ -6,10 +6,12 @@ namespace HighSaber.Server.Ratings;
 
 public sealed class RankingOptions
 {
-    /// <summary>The day from which new maps must follow the rules, on this PC's clock.</summary>
-    public DateTime RulesFrom { get; set; } = new(2026, 12, 25);
+    /// <summary>The moment from which every ranked map must follow the rules, on this PC's clock.</summary>
+    public DateTime RulesFrom { get; set; } = new(2026, 12, 22, 22, 52, 0);
     /// <summary>Maps first published before this day are too old.</summary>
     public DateTime MadeFrom { get; set; } = new(2021, 4, 1);
+    /// <summary>A list of difficulties that are off the ranking whatever the rules say. Empty: unranked.json beside the server.</summary>
+    public string Unranked { get; set; } = "";
 }
 
 /// <summary>Level: "breaks" keeps the map from getting ranked, "look" is for a person to judge. At: song seconds of the first places, out of Count.</summary>
@@ -35,6 +37,9 @@ public static class RankingRules
     static readonly HashSet<string> Mods = ["Noodle Extensions", "Chroma", "Vivify", "Cinema"];
 
     /// <summary>Null when the map doesn't have this difficulty. Made: when it was first published, null when nobody knows.</summary>
+    /// <summary>The one rule that needs no download.</summary>
+    public static Finding? Age(DateTimeOffset? made, DateTimeOffset madeFrom) => made < madeFrom ? new("age", "breaks", "The map is too old.", 0, []) : null;
+
     public static RuleReport? Check(string folder, string mode, string difficulty, DateTimeOffset? made, DateTimeOffset madeFrom)
     {
         if (MapSceneReader.Find(folder, mode, difficulty) is not { } files || MapSceneReader.Read(folder, mode, difficulty) is not { } scene) return null;
@@ -47,7 +52,7 @@ public static class RankingRules
         }
 
         if (made == null) Add("age", "look", "BeatSaver doesn't say when this map was made.");
-        else if (made < madeFrom) Add("age", "breaks", "The map is too old.");
+        else if (Age(made, madeFrom) is { } old) found.Add(old);
 
         var needs = (files.Entry.Any("_customData", "customData").Any("_requirements", "requirements") as JsonArray ?? []).Select(n => n.Text()).OfType<string>().ToList();
         if (needs.Where(n => !Mods.Contains(n)).ToList() is { Count: > 0 } others) Add("mods", "look", "The map needs " + string.Join(", ", others) + ".");
