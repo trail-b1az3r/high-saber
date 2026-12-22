@@ -66,6 +66,15 @@ test('the player of a preview cuts every note and moves like a person', async ()
   const speed = (time, name) => apart(tip(time + .002, name), tip(time - .002, name)) / .004, middle = list => list.sort((a, b) => a - b)[list.length >> 1];
   assert.ok(middle(notes.map(n => speed(n.time, hand(n)))) > 20);
   for (let t = 0; t < 47; t += .005) for (const name of ['left', 'right']) assert.ok(speed(t, name) < 75 && Math.abs(speed(t + .005, name) - speed(t, name)) < 25, `${name} at ${t}`);
+  // The way there and the way back aren't one flat line, and the saber never stops dead where it turns
+  const bows = [], slowest = [], right = notes.filter(n => n.side);
+  for (let i = 1; i < right.length; i++) {
+    const { time } = right[i], points = [-.08, -.04, .04, .08].map(d => rotate(player.at(time + d).right.rotation, [0, 0, 1])), [a, b, c, d] = points, line = [d[0] - a[0], d[1] - a[1]], far = Math.hypot(...line);
+    bows.push(Math.max(...[b, c].map(p => Math.abs((p[0] - a[0]) * line[1] - (p[1] - a[1]) * line[0]) / far)));
+    if (time - right[i - 1].time < .5) slowest.push(Math.min(...Array.from({ length: 21 }, (_, k) => speed(right[i - 1].time + (time - right[i - 1].time) * k / 20, 'right'))));
+  }
+  assert.ok(middle(bows) > .06, `bow ${middle(bows)}`);
+  assert.ok(middle(slowest) > 1.5, `slowest ${middle(slowest)}`);
   // Beside the first wall and under the second
   assert.ok(Math.abs(player.at(40.5).head.position[0]) > .75);
   assert.ok(player.at(45.5).head.position[1] < 1.2);
