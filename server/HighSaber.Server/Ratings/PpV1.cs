@@ -95,6 +95,12 @@ public static class PpV1
         return new(Math.Max(0, pp), pass, acc, tech);
     }
 
+    public const int CurveSteps = 1000;
+
+    /// <summary>pp at 0%, 0.1%, … 100% with these modifiers, so the headset can show it during a run without knowing the formula.</summary>
+    public static double[] PpCurve(string modifiers, IReadOnlyDictionary<string, SpeedRating> ratings) =>
+        [.. Enumerable.Range(0, CurveSteps + 1).Select(i => Math.Round(Score(i / (double)CurveSteps, modifiers, ratings).Total, 3))];
+
     public static double PlayerTotal(IEnumerable<double> pps) =>
         pps.Where(p => p > 0).OrderDescending().Select((p, i) => p * Math.Pow(Weight, i)).Sum();
 }

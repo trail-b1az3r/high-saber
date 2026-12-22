@@ -10,6 +10,7 @@ For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 - **Coach**: one press after a run. It reads the replay, your best and worst plays and your settings, and a small local model puts it into words.
 - **Sign in with Steam or BeatLeader** and your BeatLeader plays get HighSaber's pp and ranks ([setup](docs/HOSTING.md#steam-and-beatleader-sign-in)).
 - **Your own profile**: name, picture, banner, colour, frame and a few words about you, on your account page.
+- **Live pp during a run** with [Qounters Qounts](https://github.com/trail-b1az3r/qounters-qounts), beside BeatLeader's and ScoreSaber's.
 - **Leaderboard beside song select**, stars and your best under the play button.
 
 ## Start

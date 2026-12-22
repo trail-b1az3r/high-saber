@@ -129,6 +129,22 @@ namespace HighSaber {
         });
     }
 
+    double PpCurve::At(double accuracy) const {
+        if (pp.empty()) return 0;
+        double at = std::clamp(accuracy, 0.0, 1.0) * static_cast<double>(pp.size() - 1);
+        auto below = static_cast<size_t>(at);
+        return below + 1 < pp.size() ? pp[below] + (pp[below + 1] - pp[below]) * (at - static_cast<double>(below)) : pp.back();
+    }
+
+    Answer<PpCurve> GetPpCurve(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, std::string const& modifiers) {
+        auto url = server.address + "/api/pp/" + Escape(hash) + "/" + Escape(mode) + "/" + Escape(difficulty) + "?modifiers=" + Escape(modifiers);
+        return Read<PpCurve>(Http::Get(url, server.token), [](Json const& v) {
+            PpCurve curve{Text(v, "state"), {}};
+            if (auto& list = Child(v, "pp"); list.IsArray()) for (auto& p : list.GetArray()) curve.pp.push_back(p.IsNumber() ? p.GetDouble() : 0);
+            return curve;
+        });
+    }
+
     Answer<Score> SendScore(Server const& server, std::string const& bsrp) {
         return Read<Score>(Http::Post(server.address + "/api/scores", server.token, bsrp, 180), ReadScore);
     }

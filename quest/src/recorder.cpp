@@ -147,7 +147,7 @@ namespace HighSaber {
 
     // ---- after the run ----
 
-    static std::string Modifiers(GameplayModifiers* m, float energy) {
+    std::string Recorder::Modifiers(GameplayModifiers* m, float energy) {
         std::vector<char const*> list;
         if (m->disappearingArrows) list.push_back("DA");
         if (m->songSpeed == GameplayModifiers::SongSpeed::Faster) list.push_back("FS");
@@ -255,7 +255,7 @@ namespace HighSaber {
         info.difficulty = DifficultyName(map.key.difficulty);
         info.mode = ModeName(map.key);
         info.environment = map.environment;
-        info.modifiers = Modifiers(map.modifiers, results->energy);
+        info.modifiers = Recorder::Modifiers(map.modifiers, results->energy);
         info.leftHanded = map.settings->leftHanded;
         info.height = map.settings->automaticPlayerHeight ? 0 : map.settings->playerHeight;
         if (failed) info.failTime = done->audio->songTime;

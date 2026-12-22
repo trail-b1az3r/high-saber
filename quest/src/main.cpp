@@ -5,6 +5,7 @@
 #include "bsml/shared/BSML.hpp"
 #include "config.hpp"
 #include "custom-types/shared/register.hpp"
+#include "livepp.hpp"
 #include "recorder.hpp"
 #include "ui/leaderboard.hpp"
 #include "ui/levelinfo.hpp"
@@ -24,6 +25,7 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     BSML::Init();
     HighSaber::App::Init();
     HighSaber::Recorder::Install();
+    HighSaber::LivePp::Install();
     HighSaber::LinkMenu::Install();
     HighSaber::Leaderboard::Install();
     HighSaber::LevelInfo::Install();

@@ -10,6 +10,7 @@ using HighSaber.Server.Bsrp;
 using HighSaber.Server.Coach;
 using HighSaber.Server.Data;
 using HighSaber.Server.Maps;
+using HighSaber.Server.Ratings;
 using HighSaber.Server.Scores;
 using HighSaber.Server.Viewer;
 using Microsoft.AspNetCore.Http.Features;
@@ -246,6 +247,14 @@ api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode,
     int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
     var looks = store.Looks();
     return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine = all.FirstOrDefault(s => s.PlayerId == player) });
+});
+// For the pp shown during a run
+api.MapGet("/pp/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, string? modifiers, HttpContext context, Store store, ScoreService scores) =>
+{
+    if (HeadsetOf(context, store) == null) return Problem(401, "This headset isn't linked.");
+    if (modifiers?.Length > 100) return Problem(400, "These modifiers don't exist.");
+    if (scores.Look(hash, mode, difficulty) is not { } map) return Problem(404, "This map isn't ranked.");
+    return Results.Ok(new { map.State, pp = map.State == "ranked" ? PpV1.PpCurve(modifiers ?? "", map.Ratings) : [] });
 });
 api.MapGet("/players", (Store store) => store.Players());
 api.MapGet("/players/{id:long}", (long id, Store store) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player)) : Problem(404, "There is no such player."));

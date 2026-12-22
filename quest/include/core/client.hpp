@@ -40,6 +40,13 @@ namespace HighSaber {
         std::optional<Score> mine;
     };
 
+    /// pp by accuracy for one map and modifiers, in even steps from 0% to 100%
+    struct PpCurve {
+        std::string state;
+        std::vector<double> pp;
+        double At(double accuracy) const;
+    };
+
     struct Player { int64_t id = 0; std::string name; double pp = 0; int rank = 0; };
 
     struct Finding { std::string title, detail, advice; std::optional<double> time; };
@@ -61,6 +68,7 @@ namespace HighSaber {
     Answer<LinkState> PollLink(std::string const& address, std::string const& poll);
     Answer<Player> GetMe(Server const& server);
     Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count);
+    Answer<PpCurve> GetPpCurve(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, std::string const& modifiers);
     Answer<Score> SendScore(Server const& server, std::string const& bsrp);
     Answer<std::string> GetReplay(Server const& server, int64_t score);
     Answer<Coaching> GetCoaching(Server const& server, int64_t score);

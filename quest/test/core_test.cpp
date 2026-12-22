@@ -141,6 +141,11 @@ int main(int count, char** args) {
     Same("on the board", board.value ? board.value->total : 0, 1);
     Same("mine", board.value && board.value->mine ? board.value->mine->id : 0, score.id);
     Same("no such map", GetBoard(server, "nothash", "Standard", "Expert", 1, 10).status, 404);
+    auto curve = GetPpCurve(server, hash, "Standard", "Expert", "");
+    Same("pp curve", curve.value ? curve.value->pp.size() : 0, size_t(1001));
+    Same("live pp is the score's pp", curve.value && std::abs(curve.value->At(score.accuracy) - score.pp) < 0.5, true);
+    Same("pp curve at both ends", curve.value && curve.value->At(-1) == curve.value->pp.front() && curve.value->At(2) == curve.value->pp.back(), true);
+    Same("no pp without a curve", PpCurve{}.At(0.9), 0.0);
     auto coaching = GetCoaching(server, score.id);
     Same("coach finds something", coaching.value && !coaching.value->findings.empty(), true);
 

@@ -41,6 +41,25 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task The_pp_shown_during_a_run_is_the_pp_it_gets()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        string map = $"/api/pp/{Fixtures.Hash}/Standard/Expert";
+        var score = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(result: i => i % 9 == 5 ? NoteEventType.miss : NoteEventType.good))));
+        double at = (double)score["accuracy"]! * 1000;
+        async Task<double[]> Curve(string modifiers) => [.. (await App.Json(await ann.GetAsync(map + "?modifiers=" + modifiers)))["pp"]!.AsArray().Select(p => (double)p!)];
+        var pp = await Curve("");
+        Assert.Equal(1001, pp.Length);
+        int below = Math.Min((int)at, 999);
+        Assert.Equal((double)score["pp"]!, pp[below] + (pp[below + 1] - pp[below]) * (at - below), 0.5);
+        Assert.All(await Curve("NF"), p => Assert.Equal(0, p));
+        Assert.True((await Curve("SS"))[950] < pp[950]);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync(map)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync("/api/pp/nothash/Standard/Expert")).StatusCode);
+    }
+
+    [Fact]
     public async Task The_viewer_gets_the_colours_the_run_was_played_with()
     {
         using var app = new App();
