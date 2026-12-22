@@ -26,6 +26,7 @@ h2 { font-size: 20px; font-weight: 650; line-height: 1.3; }
 nav { display: flex; align-self: stretch; gap: 4px; }
 nav a { display: flex; align-items: center; padding: 0 12px; color: var(--dim); font-weight: 550; white-space: nowrap; border-block: 3px solid transparent; }
 nav a:hover { color: var(--text); }
+nav a[hidden] { display: none; }
 nav a[aria-current] { color: var(--text); border-bottom-color: var(--magenta); }
 #find { flex: 1; display: block; max-width: 420px; margin-left: auto; }
 #find input { width: 100%; }
@@ -111,6 +112,14 @@ button.chip[aria-pressed="true"] { background: var(--magenta); color: #1d0320; }
 .row.score { grid-template-columns: 42px 34px minmax(0, 1fr) 54px 84px 96px 88px 36px; }
 .row.play { grid-template-columns: 42px minmax(0, 1fr) 78px 84px 96px 92px 36px; }
 .row.player { grid-template-columns: 46px 34px minmax(0, 1fr) 80px 110px 150px 110px 110px; }
+.ask label, .ask input { width: 100%; }
+.row.request { grid-template-columns: 42px minmax(0, 1fr) auto; }
+.row.request .title { white-space: normal; }
+.row.request .title a::after { content: none; }
+.row.request a:hover { text-decoration: underline; }
+.row.request .sub { white-space: normal; }
+.row.request .line { margin-top: 4px; }
+.row.request .line .tag { justify-self: start; }
 .row.head, .row.head:hover { background: none; min-height: 0; padding-block: 0 8px; color: var(--dim); font-size: 14px; }
 .row.head a:hover { color: var(--text); }
 .row.head a[aria-current] { color: var(--accent); font-weight: 650; }
@@ -301,6 +310,9 @@ html:has(.viewer) { scrollbar-gutter: auto; overflow: hidden; }
   .row.play > .tag { grid-column: 3; }
   .row.score > .tag + .tag, .row.play > .tag + .tag { grid-row: 2; }
   .row.score, .row.play { row-gap: 3px; }
+  .row.request { grid-template-columns: 42px minmax(0, 1fr); }
+  .row.request > .cover { align-self: start; }
+  .row.request > .line:last-child { grid-column: 2; }
   .row.player { grid-template-columns: 34px 34px minmax(0, 1fr) auto; }
   .row .extra { display: none; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

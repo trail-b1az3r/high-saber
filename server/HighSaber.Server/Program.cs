@@ -66,6 +66,8 @@ services.AddSingleton(builder.Configuration.GetSection("Batches").Get<BatchOptio
 services.AddSingleton<IBatchSource, BeatLeaderBatches>();
 services.AddSingleton<BatchService>();
 services.AddHostedService(s => s.GetRequiredService<BatchService>());
+services.AddSingleton<RequestService>();
+services.AddHostedService(s => s.GetRequiredService<RequestService>());
 services.AddSingleton<ScoreService>();
 services.AddSingleton<CoachService>();
 services.AddSingleton<LinkService>();
@@ -170,11 +172,12 @@ app.MapGet("/auth/{provider:regex(^(steam|beatleader)$)}/callback", async (strin
 });
 
 var api = app.MapGroup("/api");
-api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService imports, Store store) =>
+api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService imports, Store store, BeatLeaderOptions accounts) =>
 {
     var providers = new { steam = signIn.Has(SignIn.Steam), beatLeader = signIn.Has(SignIn.BeatLeader) };
     if (SignedIn(context, store) is not { } id || store.Players().FirstOrDefault(p => p.Id == id) is not { } player) return Results.Ok(new { player = (Player?)null, providers });
-    return Results.Ok(new { player, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id) });
+    var roles = accounts.RolesOf(id, store);
+    return Results.Ok(new { player, roles, openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id) });
 });
 api.MapPost("/account/import", (HttpContext context, ImportService imports, Store store) =>
     SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : imports.Start(id) ? Results.Ok(imports.StateOf(id)) : Problem(429, "Your plays were just updated. Try again in a few minutes."));
@@ -292,10 +295,38 @@ api.MapGet("/maps", (string? search, string? sort, string? difficulty, double? f
 // Everything ranked, for mods that search songs. One difficulty a line: hash, difficulty, stars, mode
 api.MapGet("/ranked", (Store store) => Results.Text(string.Concat(store.RankedDifficulties())));
 api.MapGet("/home", (Store store, BatchService batches, RankingService ranking) => new { counts = store.Counts(), plays = store.LatestPlays(8), batches = batches.State, rerank = ranking.Rerank });
-// Only for whoever runs this server
+// Only for admins
 api.MapPost("/rerank", (RerankWish wish, HttpContext context, Store store, RankingService ranking, BeatLeaderOptions accounts) =>
-    SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : id != accounts.Owner ? Problem(403, "Only the owner of this server can do this.")
+    SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : !accounts.RolesOf(id, store).Admin ? Problem(403, "Only an admin of this server can do this.")
         : ranking.StartRerank(wish.Measure) ? Results.Ok(new { }) : Problem(409, "The maps are already being ranked again."));
+// Only the owner decides who helps
+api.MapPut("/players/{id:long}/roles", (long id, Roles roles, HttpContext context, Store store, BeatLeaderOptions accounts) =>
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (me != accounts.Owner) return Problem(403, "Only the owner of this server can do this.");
+    if (id == accounts.Owner) return Problem(400, "The owner can already do everything.");
+    if (store.NameOf(id) == null) return Problem(404, "There is no such player.");
+    store.SetRoles(id, roles);
+    app.Logger.LogInformation("Player {Player} now has the roles {Roles}", id, roles);
+    return Results.Ok(roles);
+});
+
+// ---- maps that players want ranked ----
+
+api.MapGet("/requests/mine", (HttpContext context, Store store) => SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : Results.Ok(store.Requests(id, most: 50)));
+api.MapPost("/requests", async (RequestWish wish, HttpContext context, Store store, RequestService requests, CancellationToken cancel) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    var (song, status, problem) = await requests.AskAsync(id, wish.Link ?? "", cancel);
+    return problem != null ? Problem(status, problem) : Results.Ok(new { song });
+});
+// Hidden: for everyone else these don't exist
+api.MapGet("/requests", (HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
+    SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
+        : Results.Ok(new { ready = requests.Ready, open = store.Requests(null, "open"), approved = store.Requests(null, "approved"), declined = store.Requests(null, "declined", 30), done = store.Requests(null, "done", 30) }));
+api.MapPost("/requests/{hash}", (string hash, RequestAnswer answer, HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
+    SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
+        : requests.Judge(hash.ToLowerInvariant(), answer.From, answer.Approve, id) ? Results.Ok(new { }) : Problem(409, "Somebody else has already answered this request."));
 api.MapGet("/maps/{hash}/audio", async (string hash, IMapSource source, Store store, CancellationToken cancel) =>
 {
     // Or anyone could fill this PC with maps
@@ -416,5 +447,7 @@ static object View(Difficulty d) => new
 public sealed record Approval(string? Code, string? Name, string? Key = null);
 sealed record SecretLogin(string? Secret);
 sealed record RerankWish(bool Measure);
+sealed record RequestWish(string? Link);
+sealed record RequestAnswer(bool Approve, string From = "open");
 
 public partial class Program;

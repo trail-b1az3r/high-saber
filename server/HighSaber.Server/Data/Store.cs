@@ -9,7 +9,10 @@ using Microsoft.Data.Sqlite;
 namespace HighSaber.Server.Data;
 
 /// <summary>Ranked: maps that earned pp. Accuracy: average over those.</summary>
-public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays, int Ranked = 0, double Accuracy = 0, double TopPp = 0, Look? Look = null, Badge? Badge = null);
+public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays, int Ranked = 0, double Accuracy = 0, double TopPp = 0, Look? Look = null, Badge? Badge = null, Roles? Roles = null);
+
+/// <summary>Admin: may use the tools of this server. Ranker: decides which requested maps get ranked.</summary>
+public sealed record Roles(bool Admin, bool Ranker);
 
 /// <summary>Kind: "owner" or "first".</summary>
 public sealed record Badge(string Kind, string Text);
@@ -78,6 +81,10 @@ public sealed class Store
             CREATE TABLE IF NOT EXISTS secretTokens (hash TEXT PRIMARY KEY, player INTEGER NOT NULL REFERENCES players(id));
             CREATE TABLE IF NOT EXISTS wantedImports (player INTEGER PRIMARY KEY REFERENCES players(id));
             CREATE TABLE IF NOT EXISTS imported (score INTEGER PRIMARY KEY REFERENCES scores(id) ON DELETE CASCADE, replay TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS roles (player INTEGER PRIMARY KEY REFERENCES players(id), admin INTEGER NOT NULL, ranker INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS requests (
+                hash TEXT NOT NULL, mode TEXT NOT NULL, name TEXT NOT NULL, song TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id),
+                at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'open', judge INTEGER REFERENCES players(id), judged INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (hash, mode, name));
             """);
         AddColumn("scores", "staminaPp REAL NOT NULL DEFAULT 0");
         AddColumn("scores", "lengthPp REAL NOT NULL DEFAULT 0");
@@ -283,10 +290,45 @@ public sealed class Store
         var pps = List($"WITH {Best} SELECT player, pp, accuracy FROM best WHERE place = 1", r => (Id: r.GetInt64(0), Pp: r.GetDouble(1), Accuracy: r.GetDouble(2))).ToLookup(r => r.Id);
         var plays = List("SELECT player, COUNT(*) FROM scores WHERE rejected = 0 GROUP BY player", r => (r.GetInt64(0), r.GetInt32(1))).ToDictionary(r => r.Item1, r => r.Item2);
         var looks = Looks();
+        var roles = AllRoles();
         return List("SELECT id, name FROM players", r => (Id: r.GetInt64(0), Name: r.GetString(1)))
             .Select(p => (p.Id, p.Name, Pp: PpV1.PlayerTotal(pps[p.Id].Select(s => s.Pp)), Ranked: pps[p.Id].Where(s => s.Pp > 0).ToList())).OrderByDescending(p => p.Pp).ThenBy(p => p.Id)
-            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max(), looks.GetValueOrDefault(p.Id), BadgeOf(p.Id))).ToList();
+            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max(), looks.GetValueOrDefault(p.Id), BadgeOf(p.Id), roles.GetValueOrDefault(p.Id))).ToList();
     }
+
+    // ---- roles and requests ----
+
+    public Dictionary<long, Roles> AllRoles() => List("SELECT player, admin, ranker FROM roles WHERE admin OR ranker", r => (r.GetInt64(0), new Roles(r.GetBoolean(1), r.GetBoolean(2)))).ToDictionary(r => r.Item1, r => r.Item2);
+    public Roles RolesOf(long player) => AllRoles().GetValueOrDefault(player) ?? new(false, false);
+    public void SetRoles(long player, Roles roles) => Run("INSERT OR REPLACE INTO roles (player, admin, ranker) VALUES ($id, $admin, $ranker)", ("$id", player), ("$admin", roles.Admin), ("$ranker", roles.Ranker));
+
+    /// <summary>False when all of them were requested before.</summary>
+    public bool AddRequest(long player, IEnumerable<BatchMap> map) => map.Sum(m =>
+        Run("INSERT OR IGNORE INTO requests (hash, mode, name, song, player, at) VALUES ($hash, $mode, $name, $song, $player, $now)",
+            ("$hash", m.Song.Hash), ("$mode", m.Mode), ("$name", m.Difficulty), ("$song", JsonSerializer.Serialize(m.Song)), ("$player", player), ("$now", Now))) > 0;
+
+    public int OpenRequestsOf(long player) => (int)(Number("SELECT COUNT(DISTINCT hash) FROM requests WHERE state = 'open' AND player = $id", ("$id", player)) ?? 0);
+    public int OpenRequests() => (int)(Number("SELECT COUNT(DISTINCT hash) FROM requests WHERE state = 'open'") ?? 0);
+    public bool WasDeclined(string hash) => Number("SELECT 1 FROM requests WHERE hash = $hash AND state = 'declined'", ("$hash", hash)) != null;
+
+    /// <summary>Answers what is in this state. Until a map is rated, the answer can be changed.</summary>
+    public bool JudgeRequest(string hash, string from, bool approve, long judge) =>
+        Run("UPDATE requests SET state = $state, judge = $judge, judged = $now WHERE hash = $hash AND state = $from AND state NOT IN ('done', $state)", ("$hash", hash), ("$from", from), ("$state", approve ? "approved" : "declined"), ("$judge", judge), ("$now", Now)) > 0;
+
+    /// <summary>The approved difficulties of the map that waits longest.</summary>
+    public List<BatchMap> NextApproved() => List("SELECT song, mode, name FROM requests WHERE state = 'approved' AND hash = (SELECT hash FROM requests WHERE state = 'approved' ORDER BY judged, hash LIMIT 1)",
+        r => new BatchMap(BeatLeaderBatches.Linked, JsonSerializer.Deserialize<SongInfo>(r.GetString(0))!, r.GetString(1), r.GetString(2)));
+
+    public void FinishRequest(string hash, string mode, string name) => Run("UPDATE requests SET state = 'done' WHERE hash = $hash AND mode = $mode AND name = $name AND state = 'approved'", ("$hash", hash), ("$mode", mode), ("$name", name));
+
+    /// <summary>Requests, newest first: of one player, or everyone's in one state. A map is in several when its difficulties are.</summary>
+    public List<MapRequest> Requests(long? player, string? state = null, int most = 100) => List("""
+            SELECT r.hash, r.song, r.state, r.at, r.player, p.name, j.name, r.mode, r.name, d.state, COALESCE(d.stars, 0) FROM requests r
+            JOIN players p ON p.id = r.player LEFT JOIN players j ON j.id = r.judge LEFT JOIN difficulties d ON d.hash = r.hash AND d.mode = r.mode AND d.name = r.name
+            WHERE ($player IS NULL OR r.player = $player) AND ($state IS NULL OR r.state = $state) ORDER BY r.at DESC, r.rowid
+            """, r => (Hash: r.GetString(0), State: r.GetString(2), Request: new MapRequest(JsonSerializer.Deserialize<SongInfo>(r.GetString(1))!, r.GetString(2), r.GetInt64(3), r.GetInt64(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6),
+                [new(r.GetString(7), r.GetString(8), r.IsDBNull(9) ? null : r.GetString(9), r.GetDouble(10))])), ("$player", player), ("$state", state))
+        .GroupBy(r => (r.Hash, r.State)).Take(most).Select(g => g.First().Request with { Difficulties = [.. g.SelectMany(r => r.Request.Difficulties)] }).ToList();
 
     // ---- maps ----
 
@@ -393,7 +435,7 @@ public sealed class Store
         int Between(double from, double below) => best.Count(b => b.Accuracy >= from && b.Accuracy < below);
         return new
         {
-            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, fullCombos = best.Count(b => b.Clean),
+            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, fullCombos = best.Count(b => b.Clean),
             skills = Skills.Of(best.Select(b => b.Parts)),
             level = Levels.Of(List("SELECT baseScore, failed FROM scores WHERE player = $id AND rejected = 0", r => Levels.Xp(r.GetInt32(0), r.GetBoolean(1)), ("$id", p.Id)).Sum()),
             grades = new[] { new { name = "SS+", count = Between(.95, 2) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },

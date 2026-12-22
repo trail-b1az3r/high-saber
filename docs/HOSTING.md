@@ -84,6 +84,12 @@ A map is rated when someone first plays it. `Batches:Range=1-48` also rates what
 
 The website shows how far it is. After a restart it goes on where it was, and map files are deleted once they are rated.
 
+## Requested maps and helpers
+
+Signed-in players can request a map with **Maps > Request a map**. Rank admins see a **Requests** page and approve or decline. Approved maps are rated once the batches and any re-ranking are done.
+
+As the owner, open a player's page to make them an **Admin** (can re-rank everything) or a **Rank admin** (answers requests). Only the owner can change roles.
+
 ## Logs
 
 One file a day in `logs` in the data folder: starts, sign-ins, uploads, imports, errors, and requests that change something or fail. The same lines go to the console. `Logging:LogLevel:HighSaber.Requests=Debug` adds every request.

@@ -26,6 +26,9 @@ public sealed class BeatLeaderOptions
     // Players are numbered in the order they came and are never deleted
     public bool IsFirst(long player) => player == Owner || (player > Owner ? player - 1 : player) <= FirstPlayers;
 
+    /// <summary>What a player may do on this server. The owner may do everything.</summary>
+    public Roles RolesOf(long player, Store store) => player == Owner ? new(true, true) : store.RolesOf(player);
+
     public Badge? BadgeOf(long player) => player == Owner ? new("owner", "HighSaber's owner") : IsFirst(player) ? new("first", string.Create(CultureInfo.InvariantCulture, $"One of the first {FirstPlayers:N0} players")) : null;
 }
 
