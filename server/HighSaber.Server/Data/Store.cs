@@ -73,6 +73,8 @@ public sealed class Store
                 picture INTEGER NOT NULL DEFAULT 0, banner INTEGER NOT NULL DEFAULT 0);
             -- 0: still open, 1: came from BeatLeader, 2: chosen here
             CREATE TABLE IF NOT EXISTS carried (player INTEGER PRIMARY KEY REFERENCES players(id), bio INTEGER NOT NULL DEFAULT 0, picture INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS secrets (player INTEGER PRIMARY KEY REFERENCES players(id), version INTEGER NOT NULL, mark TEXT NOT NULL UNIQUE);
+            CREATE TABLE IF NOT EXISTS secretTokens (hash TEXT PRIMARY KEY, player INTEGER NOT NULL REFERENCES players(id));
             CREATE TABLE IF NOT EXISTS wantedImports (player INTEGER PRIMARY KEY REFERENCES players(id));
             CREATE TABLE IF NOT EXISTS imported (score INTEGER PRIMARY KEY REFERENCES scores(id) ON DELETE CASCADE, replay TEXT NOT NULL);
             """);
@@ -139,6 +141,20 @@ public sealed class Store
         Run("INSERT INTO tokens (hash, player, created) VALUES ($hash, $id, $now)", ("$hash", TokenHash(token)), ("$id", player), ("$now", Now));
         return token;
     }
+
+    public int? SecretVersion(long player) => (int?)Number("SELECT version FROM secrets WHERE player = $id", ("$id", player));
+    public void SetSecret(long player, int version, string mark) => Run("INSERT INTO secrets (player, version, mark) VALUES ($id, $version, $mark) ON CONFLICT (player) DO UPDATE SET version = $version, mark = $mark", ("$id", player), ("$version", version), ("$mark", mark));
+    public long? PlayerOfSecret(string mark) => Number("SELECT player FROM secrets WHERE mark = $mark", ("$mark", mark));
+
+    /// <summary>A token for a headset that knew the player's secret. It ends when the secret changes.</summary>
+    public string AddSecretToken(long player)
+    {
+        string token = AddToken(player);
+        Run("INSERT INTO secretTokens (hash, player) VALUES ($hash, $id)", ("$hash", TokenHash(token)), ("$id", player));
+        return token;
+    }
+
+    public void DropSecretTokens(long player) => Run("DELETE FROM tokens WHERE hash IN (SELECT hash FROM secretTokens WHERE player = $id); DELETE FROM secretTokens WHERE player = $id", ("$id", player));
 
     // ---- signing in on the website ----
 

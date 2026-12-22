@@ -5,6 +5,7 @@
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/TextAnchor.hpp"
 #include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/UI/HorizontalLayoutGroup.hpp"
 #include "UnityEngine/UI/VerticalLayoutGroup.hpp"
 #include "app.hpp"
 #include "assets.hpp"
@@ -23,9 +24,9 @@
 namespace HighSaber::LinkMenu {
     static UnityW<HMUI::ViewController> view;
     static UnityW<TMPro::TextMeshProUGUI> status, code;
-    static UnityW<UnityEngine::UI::Button> linkButton, addressButton;
-    static UnityW<BSML::ModalView> typing;
-    static SafePtr<BSML::Keyboard> keyboard;
+    static UnityW<UnityEngine::UI::Button> linkButton, secretButton, addressButton;
+    static UnityW<BSML::ModalView> typing, typingSecret;
+    static SafePtr<BSML::Keyboard> keyboard, secretKeyboard;
     static std::string typed;
     static int attempt;
 
@@ -39,11 +40,16 @@ namespace HighSaber::LinkMenu {
         BSML::Lite::SetButtonText(linkButton, server.Linked() ? "Link again" : "Link headset");
     }
 
+    static void Allow(bool buttons) {
+        linkButton->interactable = buttons;
+        secretButton->interactable = buttons;
+    }
+
     static void Fail(std::string const& why) {
         attempt++;
         code->text = "";
         status->text = Format::Plain(why, 300);
-        linkButton->interactable = true;
+        Allow(true);
     }
 
     static void Poll(int mine, std::string const& address, bool found, std::string const& poll, int misses) {
@@ -56,7 +62,7 @@ namespace HighSaber::LinkMenu {
                 if (answer.value && answer.value->linked) {
                     attempt++;
                     code->text = "";
-                    linkButton->interactable = true;
+                    Allow(true);
                     App::SetServer(address, found);
                     App::SetLink(answer.value->token, answer.value->name);
                 } else if (answer.status == 404) Fail("The code has expired. Press Link headset for a new one.");
@@ -66,26 +72,37 @@ namespace HighSaber::LinkMenu {
         });
     }
 
+    struct Place { std::string address; bool found; std::string error; };
+
+    /// Where HighSaber answers. Blocks.
+    static Place Find(std::string const& typed, bool alsoNearby) {
+        if (!typed.empty()) {
+            auto candidates = Candidates(typed);
+            if (candidates.empty()) return {"", false, "That address doesn't look right. It should be like 192.168.1.20, or a Tailscale name."};
+            for (auto& candidate : candidates) if (IsHighSaber(candidate)) return {candidate, false, ""};
+        }
+        if (typed.empty() || alsoNearby)
+            if (auto address = Discover(4000); !address.empty()) return {address, true, ""};
+        return {"", false, typed.empty() ? "No PC with HighSaber was found. Start HighSaber on it, and check that both are on the same Wi-Fi. Or type the PC's address."
+                                         : "HighSaber didn't answer at this address. Check that it runs there, and that this headset can reach it."};
+    }
+
+    static int Begin() {
+        Allow(false);
+        code->text = "";
+        status->text = typed.empty() ? "Looking for your PC…" : "Connecting…";
+        return ++attempt;
+    }
+
     struct Started { std::string address; bool found; Answer<LinkCode> code; };
 
     static void Link() {
-        int mine = ++attempt;
-        linkButton->interactable = false;
-        code->text = "";
-        status->text = typed.empty() ? "Looking for your PC…" : "Connecting…";
+        int mine = Begin();
         App::Async<Started>([typed = typed]() -> Started {
-            std::string address;
-            if (!typed.empty()) {
-                auto candidates = Candidates(typed);
-                if (candidates.empty()) return {"", false, {{}, "That address doesn't look right. It should be like 192.168.1.20, or a Tailscale name."}};
-                for (auto& candidate : candidates) if (address.empty() && IsHighSaber(candidate)) address = candidate;
-            }
             // At home the PC also answers while the address on the internet is down
-            bool found = address.empty() && (typed.empty() || typed == DefaultAddress);
-            if (found) address = Discover(4000);
-            if (address.empty()) return {"", false, {{}, typed.empty() ? "No PC with HighSaber was found. Start HighSaber on it, and check that both are on the same Wi-Fi. Or type the PC's address."
-                                                               : "HighSaber didn't answer at this address. Check that it runs there, and that this headset can reach it."}};
-            return {address, found, StartLink(address)};
+            auto place = Find(typed, typed == DefaultAddress);
+            if (place.address.empty()) return {"", false, {{}, place.error}};
+            return {place.address, place.found, StartLink(place.address)};
         }, [mine](Started& started) {
             if (mine != attempt || !view) return;
             if (!started.code.value) return Fail(started.code.error);
@@ -93,8 +110,28 @@ namespace HighSaber::LinkMenu {
                 ? fmt::format("Open <b>{}</b> and sign in, or <b>localhost:7490</b> on the PC itself. Choose Link headset and type this code:", Format::Plain(started.address, 80))
                 : "Open <b>localhost:7490</b> on that PC, choose Link headset and type this code:";
             code->text = started.code.value->code;
-            linkButton->interactable = true;
+            Allow(true);
             Poll(mine, started.address, started.found, started.code.value->poll, 0);
+        });
+    }
+
+    struct SignedIn { Place place; Answer<LinkState> link; };
+
+    static void UseSecret(std::string const& secret) {
+        if (secret.empty()) return;
+        int mine = Begin();
+        App::Async<SignedIn>([typed = typed, secret]() -> SignedIn {
+            // Not to whatever else answers on the Wi-Fi when the address is down: it would learn the secret
+            auto place = Find(typed, false);
+            if (place.address.empty()) return {place, {{}, place.error}};
+            return {place, LinkWithSecret(place.address, secret)};
+        }, [mine](SignedIn& done) {
+            if (mine != attempt || !view) return;
+            if (!done.link.value || !done.link.value->linked) return Fail(done.link.error.empty() ? "That didn't work. Try again." : done.link.error);
+            attempt++;
+            Allow(true);
+            App::SetServer(done.place.address, done.place.found);
+            App::SetLink(done.link.value->token, done.link.value->name);
         });
     }
 
@@ -103,19 +140,28 @@ namespace HighSaber::LinkMenu {
     }
 
     /// The game's own keyboard has no colon, slash or dot
-    static void MakeKeyboard(UnityEngine::Transform* parent) {
-        static constexpr char const* Keys =
-            "[1] [2] [3] [4] [5] [6] [7] [8] [9] [0] [-]\n"
-            "[q] [w] [e] [r] [t] [y] [u] [i] [o] [p] [:]\n"
-            "[a] [s] [d] [f] [g] [h] [j] [k] [l] [/] [.]\n"
-            "[z] [x] [c] [v] [b] [n] [m] [<--]/51\n"
-            "[CLEAR]/25 [https://]/38 [:7490]/25 [ENTER]/51";
-        typing = BSML::Lite::CreateModal(parent, {112, 62}, nullptr);
+    static constexpr char const* AddressKeys =
+        "[1] [2] [3] [4] [5] [6] [7] [8] [9] [0] [-]\n"
+        "[q] [w] [e] [r] [t] [y] [u] [i] [o] [p] [:]\n"
+        "[a] [s] [d] [f] [g] [h] [j] [k] [l] [/] [.]\n"
+        "[z] [x] [c] [v] [b] [n] [m] [<--]/51\n"
+        "[CLEAR]/25 [https://]/38 [:7490]/25 [ENTER]/51";
+
+    /// Only what a secret is made of
+    static constexpr char const* SecretKeys =
+        "[2] [3] [4] [5] [6] [7] [8] [9]\n"
+        "[Q] [W] [E] [R] [T] [Y] [U] [P]\n"
+        "[A] [S] [D] [F] [G] [H] [J] [K]\n"
+        "[Z] [X] [C] [V] [B] [N] [M]\n"
+        "[<--]/25 [CLEAR]/31 [ENTER]/43";
+
+    static void MakeKeyboard(UnityEngine::Transform* parent, char const* keys, float left, UnityW<BSML::ModalView>& window, SafePtr<BSML::Keyboard>& keyboard, std::function<void(std::string)> done) {
+        auto modal = BSML::Lite::CreateModal(parent, {112, 62}, nullptr);
+        window = modal;
         auto room = UnityEngine::GameObject::New_ctor("HighSaberKeyboard")->AddComponent<UnityEngine::RectTransform*>();
-        room->SetParent(typing->transform, false);
+        room->SetParent(modal->transform, false);
         room->localScale = {1.4f, 1.4f, 1.4f};
-        // Eleven keys of 6.5 around the middle
-        keyboard = BSML::Keyboard::construct(room, Keys, true, 14.25f, -12);
+        keyboard = BSML::Keyboard::construct(room, keys, true, left, -12);
         auto text = keyboard->keyboardText;
         text->rectTransform->sizeDelta = {74, 6};
         text->enableAutoSizing = true;
@@ -123,10 +169,9 @@ namespace HighSaber::LinkMenu {
         text->fontSizeMax = 4;
         // It is placed for a text of fixed size
         keyboard->keyboardCursor->gameObject->active = false;
-        keyboard->enterPressed = [](StringW value) {
-            typed = value ? static_cast<std::string>(value) : "";
-            ShowAddress();
-            if (typing) typing->Hide();
+        keyboard->enterPressed = [&window, done](StringW value) {
+            if (window) window->Hide();
+            done(value ? static_cast<std::string>(value) : "");
         };
     }
 
@@ -134,6 +179,12 @@ namespace HighSaber::LinkMenu {
         if (!typing || !keyboard) return;
         keyboard->keyboardText->text = typed;
         typing->Show();
+    }
+
+    static void TypeSecret() {
+        if (!typingSecret || !secretKeyboard) return;
+        secretKeyboard->keyboardText->text = "";
+        typingSecret->Show();
     }
 
     static void Activated(HMUI::ViewController* self, bool first, bool, bool) {
@@ -157,14 +208,22 @@ namespace HighSaber::LinkMenu {
             status = text(4, 17);
             code = text(11, 13);
             code->characterSpacing = 12;
-            linkButton = BSML::Lite::CreateUIButton(column, "Link headset", "PlayButton", Link);
+            auto row = BSML::Lite::CreateHorizontalLayoutGroup(column);
+            row->childAlignment = UnityEngine::TextAnchor::MiddleCenter;
+            row->childForceExpandWidth = false;
+            row->spacing = 3;
+            linkButton = BSML::Lite::CreateUIButton(row, "Link headset", "PlayButton", Link);
+            secretButton = BSML::Lite::CreateUIButton(row, "Use my secret", TypeSecret);
+            BSML::Lite::AddHoverHint(secretButton, "Your secret is on your account page on the HighSaber website");
             typed = getConfig().Found.GetValue() ? DefaultAddress : getConfig().Address.GetValue();
             addressButton = BSML::Lite::CreateUIButton(column, "", TypeAddress);
             ShowAddress();
-            MakeKeyboard(self->transform);
+            // Keys are 6.5 wide: eleven and eight of them around the middle
+            MakeKeyboard(self->transform, AddressKeys, 14.25f, typing, keyboard, [](std::string value) { typed = std::move(value); ShowAddress(); });
+            MakeKeyboard(self->transform, SecretKeys, 24, typingSecret, secretKeyboard, UseSecret);
         }
         code->text = "";
-        linkButton->interactable = true;
+        Allow(true);
         ShowState();
     }
 
@@ -172,6 +231,6 @@ namespace HighSaber::LinkMenu {
         BSML::Register::RegisterMainMenuViewControllerMethod("HighSaber", "HighSaber", "Link this headset to your HighSaber server", Activated);
         // While a code is up, the text belongs to it
         App::OnChange([] { if (code && code->text == "") ShowState(); });
-        MetaCore::Events::AddCallback(MetaCore::Events::SoftRestart, [] { attempt++; view = nullptr; status = code = nullptr; linkButton = addressButton = nullptr; typing = nullptr; });
+        MetaCore::Events::AddCallback(MetaCore::Events::SoftRestart, [] { attempt++; view = nullptr; status = code = nullptr; linkButton = secretButton = addressButton = nullptr; typing = typingSecret = nullptr; });
     }
 }

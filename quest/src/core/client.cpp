@@ -64,6 +64,8 @@ namespace HighSaber {
         }
     }
 
+    static LinkState ReadLink(Json const& v) { return {Flag(v, "linked"), Text(v, "token"), Text(v, "name")}; }
+
     std::string NormalizeAddress(std::string typed) {
         std::erase_if(typed, [](unsigned char c) { return std::isspace(c); });
         std::transform(typed.begin(), typed.end(), typed.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -107,7 +109,14 @@ namespace HighSaber {
     }
 
     Answer<LinkState> PollLink(std::string const& address, std::string const& poll) {
-        return Read<LinkState>(Http::Get(address + "/api/link/" + Escape(poll)), [](Json const& v) { return LinkState{Flag(v, "linked"), Text(v, "token"), Text(v, "name")}; });
+        return Read<LinkState>(Http::Get(address + "/api/link/" + Escape(poll)), ReadLink);
+    }
+
+    Answer<LinkState> LinkWithSecret(std::string const& address, std::string const& secret) {
+        // Letters and digits only, so nothing in it has to be escaped
+        std::string plain;
+        for (unsigned char c : secret) if (std::isalnum(c)) plain.push_back(static_cast<char>(c));
+        return Read<LinkState>(Http::Post(address + "/api/link/secret", "", "{\"secret\":\"" + plain + "\"}", 15, "application/json"), ReadLink);
     }
 
     Answer<Player> GetMe(Server const& server) {

@@ -287,3 +287,5 @@ html:has(.viewer) { scrollbar-gutter: auto; overflow: hidden; }
   .big { font-size: 34px; }
 }
 @media (prefers-reduced-motion: no-preference) { button, .button, .row, .card { transition: background .12s; } }
+.secret { font-size: 24px; font-weight: 700; letter-spacing: .06em; color: var(--cyan); user-select: all; }
+[hidden] { display: none !important; }

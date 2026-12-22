@@ -367,12 +367,30 @@ async function account() {
   };
   update.addEventListener('click', async () => { try { show(await api('/account/import', { method: 'POST' })); } catch (error) { status.textContent = error.message; } });
   show(state.import);
+  const secret = h('code.secret', {}, '••••-••••-••••'), told = h('p.dim', { role: 'status' }), reveal = h('button', {}, 'Show'), copy = h('button', { hidden: true }, 'Copy'), renew = h('button', { hidden: true }, 'Make a new one');
+  let sure = false;
+  const load = async method => {
+    try { secret.textContent = (await api('/account/secret', { method })).secret; reveal.textContent = 'Hide'; copy.hidden = !navigator.clipboard; renew.hidden = false; return true; }
+    catch (error) { told.textContent = error.message; }
+  };
+  reveal.addEventListener('click', () => {
+    if (reveal.textContent === 'Show') return load('GET');
+    secret.textContent = '••••-••••-••••'; reveal.textContent = 'Show'; copy.hidden = renew.hidden = true; told.textContent = ''; sure = false; renew.textContent = 'Make a new one';
+  });
+  copy.addEventListener('click', async () => { told.textContent = await navigator.clipboard.writeText(secret.textContent).then(() => 'Copied.', () => 'This browser didn\'t allow copying. Select the secret instead.'); });
+  renew.addEventListener('click', async () => {
+    if (!sure) { sure = true; renew.textContent = 'Yes, make a new one'; told.textContent = 'The old secret stops working, and headsets that used it have to sign in again.'; return; }
+    sure = false; renew.textContent = 'Make a new one';
+    if (await load('POST')) told.textContent = 'This is your new secret.';
+  });
   return { title: 'Your account', leave: () => { gone = true; clearTimeout(timer); }, content: [
     h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your plays'), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
     profileForm(me),
     h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), status, bar, update),
       h('section.panel.stack', {}, h('h2', {}, 'Ways to sign in'), providerNames.filter(([key]) => providers[key] || connected[key]).map(([key, name, path]) => h('div.line', {}, h('span', {}, name), connected[key] ? h('span.tag', {}, 'Connected') : h('a.button', { href: `/auth/${path}/start` }, 'Connect'))),
-        h('a.button', { href: '#/link' }, 'Link a headset')))] };
+        h('a.button', { href: '#/link' }, 'Link a headset'))),
+    h('section.panel.stack', {}, h('h2', {}, 'Your HighSaber secret'), h('p', {}, 'Type this in the mod to link your Quest: open HighSaber in the left menu and choose Use my secret. Anyone who has it can post scores as you, so keep it to yourself.'),
+      h('div.line', {}, secret, reveal, copy, renew), told)] };
 }
 
 whoAmI().catch(() => {});

@@ -69,6 +69,7 @@ services.AddHostedService(s => s.GetRequiredService<BatchService>());
 services.AddSingleton<ScoreService>();
 services.AddSingleton<CoachService>();
 services.AddSingleton<LinkService>();
+services.AddSingleton(s => new SecretService(s.GetRequiredService<Store>(), Path.Combine(data, "secret.key"), s.GetRequiredService<TimeProvider>()));
 services.AddHttpClient("accounts", c =>
 {
     c.Timeout = TimeSpan.FromSeconds(30);
@@ -196,6 +197,9 @@ api.MapGet("/players/{id:long}/{kind:regex(^(picture|banner)$)}", (long id, stri
     context.Response.Headers.CacheControl = "public, max-age=31536000";
     return Results.File(file, Profiles.TypeOf(file));
 });
+// Only ever the secret of whoever is signed in
+api.MapGet("/account/secret", (HttpContext context, SecretService secrets, Store store) => SecretFor(context, store, secrets.Of));
+api.MapPost("/account/secret", (HttpContext context, SecretService secrets, Store store) => SecretFor(context, store, secrets.Renew));
 api.MapPost("/account/signout", (HttpContext context, Store store) =>
 {
     if (SignedIn(context, store) != null) store.EndSession(context.Request.Cookies[SessionCookie]!);
@@ -207,6 +211,12 @@ api.MapGet("/ping", () => new { name = "HighSaber", version = 1 });
 // ---- linking a headset ----
 
 api.MapPost("/link/start", (LinkService links) => links.Start() is { } made ? Results.Ok(new { code = made.Code, poll = made.Poll }) : Problem(429, "Too many headsets are waiting. Try again in a few minutes."));
+api.MapPost("/link/secret", (SecretLogin login, SecretService secrets) => secrets.Link(login.Secret) switch
+{
+    { Busy: true } => Problem(429, "Too many wrong secrets were tried. Wait a minute, or link with a code."),
+    { Token: { } token, Name: var name } => Results.Ok(new { linked = true, token, name }),
+    _ => Problem(403, "This secret is wrong. You find yours on your account page on the website."),
+});
 api.MapGet("/link/{poll}", (string poll, LinkService links) =>
 {
     var (known, token, name) = links.Poll(poll);
@@ -350,6 +360,13 @@ static long? HeadsetOf(HttpContext context, Store store) =>
     context.Request.Headers.Authorization.ToString() is { Length: > 7 } header && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? store.PlayerOf(header[7..].Trim()) : null;
 
 // A website of someone else can make a browser send requests here, but not hide that it did
+static IResult SecretFor(HttpContext context, Store store, Func<long, string> get)
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(new { secret = get(id) });
+}
+
 static long? SignedIn(HttpContext context, Store store) =>
     context.Request.Cookies[SessionCookie] is { Length: > 0 } session && (HttpMethods.IsGet(context.Request.Method) || context.Request.Headers["Sec-Fetch-Site"].ToString() is "" or "same-origin")
         ? store.PlayerOfSession(session) : null;
@@ -388,5 +405,6 @@ static object View(Difficulty d) => new
 };
 
 public sealed record Approval(string? Code, string? Name, string? Key = null);
+sealed record SecretLogin(string? Secret);
 
 public partial class Program;

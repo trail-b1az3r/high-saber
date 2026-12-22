@@ -196,6 +196,46 @@ public sealed class AccountTests : IDisposable
     public void Pictures_only_come_from_BeatLeader_and_Steam(string address, bool allowed) => Assert.Equal(allowed, BeatLeaderApi.IsPicture(address));
 
     [Fact]
+    public async Task A_player_links_a_headset_with_the_secret_from_their_own_page()
+    {
+        var headset = app.CreateClient();
+        Task<HttpResponseMessage> Use(string? secret) => headset.PostAsJsonAsync("/api/link/secret", new { secret });
+        async Task<HttpStatusCode> Me(string token) { using var ask = new HttpRequestMessage(HttpMethod.Get, "/api/me"); ask.Headers.Authorization = new("Bearer", token); return (await headset.SendAsync(ask)).StatusCode; }
+        Assert.Equal(HttpStatusCode.Unauthorized, (await headset.GetAsync("/api/account/secret")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await headset.PostAsync("/api/account/secret", null)).StatusCode);
+
+        var browser = Browser();
+        await Finish(browser, await SteamAnswer(browser));
+        var answer = await browser.GetAsync("/api/account/secret");
+        Assert.True(answer.Headers.CacheControl!.NoStore);
+        string secret = (string)(await App.Json(answer))["secret"]!;
+        Assert.Matches("^[A-HJKMNP-Z2-9]{4}(-[A-HJKMNP-Z2-9]{4}){2}$", secret);
+        Assert.Equal(secret, (string?)(await App.Json(await browser.GetAsync("/api/account/secret")))["secret"]);
+
+        foreach (string? wrong in new[] { null, "", "AAAA-AAAA-AAAA", secret[..^1], secret + "A" }) Assert.Equal(HttpStatusCode.Forbidden, (await Use(wrong)).StatusCode);
+        // However it is typed
+        var linked = await App.Json(await Use(secret.ToLowerInvariant().Replace('-', ' ')));
+        string token = (string)linked["token"]!;
+        Assert.Equal((true, "Ann"), ((bool)linked["linked"]!, (string?)linked["name"]));
+        Assert.Equal(HttpStatusCode.OK, await Me(token));
+        // Public pages don't have it
+        Assert.DoesNotContain(secret, await headset.GetStringAsync("/api/players"));
+
+        // A new secret ends the old one and the headsets that used it, and no others
+        var code = await App.Json(await browser.PostAsync("/api/link/start", null));
+        await browser.PostAsJsonAsync("/api/link/approve", new { code = (string?)code["code"] });
+        string other = (string)(await App.Json(await headset.GetAsync("/api/link/" + code["poll"])))["token"]!;
+        string next = (string)(await App.Json(await browser.PostAsync("/api/account/secret", null)))["secret"]!;
+        Assert.NotEqual(secret, next);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Use(secret)).StatusCode);
+        Assert.Equal((HttpStatusCode.Unauthorized, HttpStatusCode.OK), (await Me(token), await Me(other)));
+        Assert.Equal(HttpStatusCode.OK, (await Use(next)).StatusCode);
+
+        for (int i = 0; i < 300; i++) await Use("AAAA-AAAA-AAAA");
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await Use(next)).StatusCode);
+    }
+
+    [Fact]
     public void Texts_are_cut_at_a_word()
     {
         string text = LookCarrier.TextOf(string.Concat(Enumerable.Repeat("<p>word</p>", 300)), 500);

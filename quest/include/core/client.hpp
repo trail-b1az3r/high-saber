@@ -66,6 +66,8 @@ namespace HighSaber {
     bool IsHighSaber(std::string const& address);
     Answer<LinkCode> StartLink(std::string const& address);
     Answer<LinkState> PollLink(std::string const& address, std::string const& poll);
+    /// With the secret from the player's page on the website, however it was typed
+    Answer<LinkState> LinkWithSecret(std::string const& address, std::string const& secret);
     Answer<Player> GetMe(Server const& server);
     Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count);
     Answer<PpCurve> GetPpCurve(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, std::string const& modifiers);

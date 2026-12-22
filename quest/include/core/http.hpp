@@ -13,5 +13,5 @@ namespace HighSaber::Http {
     void Init(std::string certificates);
     /// Blocks. Not for the main thread.
     Response Get(std::string const& url, std::string const& token = "", int timeoutSeconds = 15);
-    Response Post(std::string const& url, std::string const& token = "", std::string const& body = "", int timeoutSeconds = 120);
+    Response Post(std::string const& url, std::string const& token = "", std::string const& body = "", int timeoutSeconds = 120, char const* type = "application/octet-stream");
 }

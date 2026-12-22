@@ -95,6 +95,7 @@ int main(int count, char** args) {
     auto linked = PollLink(address, link.value->poll);
     if (!linked.value || !linked.value->linked) return std::cerr << "FAILED linking\n", 1;
     Same("name", linked.value->name, "Mod test");
+    Same("wrong secret", LinkWithSecret(address, "aaaa-\"aaa").status, 403);
     Same("unknown code", PollLink(address, "../me").status, 404);
     Server server{address, linked.value->token};
     Same("me", GetMe(server).value->name, "Mod test");
