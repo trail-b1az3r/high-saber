@@ -60,6 +60,23 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task Strangers_on_the_internet_cannot_put_this_pc_to_work()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        var score = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay())));
+        // What a tunnel adds
+        var stranger = app.CreateClient();
+        stranger.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.5");
+        ann.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.5");
+        string coach = $"/api/scores/{score["id"]}/coach";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.PostAsync(coach, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await ann.PostAsync(coach, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await app.CreateClient().PostAsync(coach, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"/api/maps/{new string('a', 40)}/audio")).StatusCode);
+    }
+
+    [Fact]
     public async Task The_viewer_gets_the_colours_the_run_was_played_with()
     {
         using var app = new App();

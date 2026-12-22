@@ -246,6 +246,9 @@ public sealed class Store
         List($"SELECT {DifficultyColumns} FROM difficulties d WHERE hash = $hash AND mode = $mode AND name = $name", ReadDifficulty,
             ("$hash", hash), ("$mode", mode), ("$name", name)).FirstOrDefault();
 
+    public bool HasMap(string hash) =>
+        List("SELECT id FROM difficulties WHERE hash = $hash LIMIT 1", r => r.GetInt64(0), ("$hash", hash.ToLowerInvariant())).Count > 0;
+
     public Difficulty? GetDifficulty(long id) => List($"SELECT {DifficultyColumns} FROM difficulties d WHERE id = $id", ReadDifficulty, ("$id", id)).FirstOrDefault();
 
     public Difficulty AddDifficulty(string hash, string mode, string name, SongInfo song)

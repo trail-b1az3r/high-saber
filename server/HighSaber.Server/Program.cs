@@ -271,8 +271,10 @@ api.MapGet("/maps", (string? search, string? sort, string? difficulty, double? f
     return new { maps = rows.Select(r => new { map = View(r.Map), players = r.Players }), total, page = Page(page), pageSize = MapsPerPage };
 });
 api.MapGet("/home", (Store store, BatchService batches) => new { counts = store.Counts(), plays = store.LatestPlays(8), batches = batches.State });
-api.MapGet("/maps/{hash}/audio", async (string hash, IMapSource source, CancellationToken cancel) =>
+api.MapGet("/maps/{hash}/audio", async (string hash, IMapSource source, Store store, CancellationToken cancel) =>
 {
+    // Or anyone could fill this PC with maps
+    if (!store.HasMap(hash)) return Problem(404, "The song isn't available.");
     string? folder;
     try { folder = await source.GetFolderAsync(hash, cancel); }
     catch (MapUnavailableException) { return Problem(503, "BeatSaver could not be reached."); }
@@ -311,8 +313,9 @@ run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, Store s
     return Results.File(kind == "bsor" ? file[BsrpFile.Bsor]! : file.Write(), "application/octet-stream", $"highsaber-{score.Id}.{kind}");
 });
 run.MapGet("/coach", (long id, CoachService coach) => coach.Cached(id) is { } report ? Results.Ok(report) : Problem(404, "This run hasn't been coached yet."));
-run.MapPost("/coach", async (long id, Store store, CoachService coach) =>
-    store.GetScore(id) is { } score && await coach.CoachAsync(score, CancellationToken.None) is { } report ? Results.Ok(report) : Problem(404, "There is no such replay."));
+// The model runs on this PC, so a visitor from the internet has to be known here
+run.MapPost("/coach", async (long id, HttpContext context, Store store, CoachService coach) =>
+    IsForwarded(context) && HeadsetOf(context, store) == null && SignedIn(context, store) == null ? Problem(401, "Sign in to ask the coach.") : store.GetScore(id) is { } score && await coach.CoachAsync(score, CancellationToken.None) is { } report ? Results.Ok(report) : Problem(404, "There is no such replay."));
 api.MapFallback("/{**rest}", () => Problem(404, "Not found."));
 
 app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("HighSaber is at http://localhost:{Port} (data in {Folder})", port, data));
@@ -351,9 +354,9 @@ static bool HasKey(string? given, string key) => key.Length > 0
 
 // The host name too, so another website can't reach this through a name that points here. A tunnel or proxy on this PC also
 // connects from here, but says who it forwards for.
+static bool IsForwarded(HttpContext context) => context.Request.Headers.Keys.Any(h => h.StartsWith("X-Forwarded", StringComparison.OrdinalIgnoreCase) || h.StartsWith("Cf-", StringComparison.OrdinalIgnoreCase) || h.Equals("Forwarded", StringComparison.OrdinalIgnoreCase));
 static bool IsThisPc(HttpContext context) =>
-    !context.Request.Headers.Keys.Any(h => h.StartsWith("X-Forwarded", StringComparison.OrdinalIgnoreCase) || h.StartsWith("Cf-", StringComparison.OrdinalIgnoreCase) || h.Equals("Forwarded", StringComparison.OrdinalIgnoreCase)) &&
-    (context.Connection.RemoteIpAddress is null || IPAddress.IsLoopback(context.Connection.RemoteIpAddress)) && context.Request.Host.Host is "localhost" or "127.0.0.1" or "[::1]";
+    !IsForwarded(context) && (context.Connection.RemoteIpAddress is null || IPAddress.IsLoopback(context.Connection.RemoteIpAddress)) && context.Request.Host.Host is "localhost" or "127.0.0.1" or "[::1]";
 
 // Without the pp curves, which only the server uses
 static object View(Difficulty d) => new
