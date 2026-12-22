@@ -36,6 +36,19 @@ public class ApiTests
         var stored = BsrpFile.Read(await ann.GetByteArrayAsync($"/api/scores/{id}/replay.bsrp"));
         Assert.Equal(["BSOR", "LGHT", "MAPO"], stored.SectionIds);
         Assert.Equal(stored["BSOR"], await ann.GetByteArrayAsync($"/api/scores/{id}/replay.bsor"));
+        // The browser gets it as it is on the disk, and undoes the rest
+        foreach (string encoding in new[] { "br", "identity" })
+        {
+            var ask = new HttpRequestMessage(HttpMethod.Get, $"/api/scores/{id}/replay.packed");
+            ask.Headers.Add("Accept-Encoding", encoding);
+            var packed = await ann.SendAsync(ask);
+            Assert.Equal("split", packed.Headers.GetValues("X-Replay-Layout").Single());
+            Assert.Equal(encoding == "br" ? ["br"] : [], packed.Content.Headers.ContentEncoding);
+            Stream body = await packed.Content.ReadAsStreamAsync();
+            using var plain = new MemoryStream();
+            await (encoding == "br" ? new System.IO.Compression.BrotliStream(body, System.IO.Compression.CompressionMode.Decompress) : body).CopyToAsync(plain);
+            Assert.Equal(stored["BSOR"], BsrpFile.Join(plain.ToArray()));
+        }
         var players = await App.Json(await ann.GetAsync("/api/players"));
         Assert.Equal([1, 2], players.AsArray().Select(p => (int)p!["rank"]!));
     }

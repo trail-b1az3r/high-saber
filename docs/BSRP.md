@@ -12,7 +12,7 @@ Little endian, no padding.
 |---|---|---|
 | magic | 4 bytes | `BSRP` |
 | version | u8 | 1. Refuse others. |
-| flags | u8 | 0 |
+| flags | u8 | 0. The server sets 1 in its own storage when a file is as small as it gets |
 | sections | u16 | at most 64 |
 
 Then every section, one after the other:
@@ -20,13 +20,19 @@ Then every section, one after the other:
 | Section | Type | |
 |---|---|---|
 | id | 4 ASCII characters | appears once |
-| compression | u8 | 0 none, 1 zlib |
+| compression | u8 | 0 none, 1 zlib, 2 Brotli, 3 split and Brotli (see below) |
 | raw length | u32 | after unpacking, at most 128 MiB (192 MiB for all sections) |
 | stored length | u32 | |
 | checksum | u32 | CRC-32 (as in zlib) of the raw bytes |
 | data | stored length bytes | |
 
 Keep sections you don't know, and skip them when reading. Never trust the lengths: stop unpacking once the raw length is reached.
+
+### Smaller storage
+
+The server stores files with methods 2 and 3, about a quarter smaller than zlib. Files it gives away only use 0 and 1, so a reader outside of HighSaber needs no more than that.
+
+Method 3 is for `BSOR`. Take the recording as little endian u32 numbers and leave up to 3 bytes at the end as they are. Replace each number by its difference to the one 23 places earlier, which is one frame, and let it wrap around. Then write the highest byte of the numbers 0, 23, 46 and so on, their second byte, third and lowest, then the same from number 1, up to 22. Nothing gets lost, also in the parts of the file that aren't frames. `Split` and `Join` in `BsrpFile.cs` do this, and `replay.js` undoes it in the browser.
 
 ## Sections
 

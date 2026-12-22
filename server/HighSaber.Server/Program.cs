@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 
 const long MaxUpload = 64 * 1024 * 1024;
+const string ReplayType = "application/x-bsor";
 const int PageSize = 20, MapsPerPage = 24;
 const string SessionCookie = "highsaber_session", StateCookie = "highsaber_signin";
 
@@ -80,12 +81,16 @@ services.AddSingleton<AccountService>();
 services.AddSingleton<ImportService>();
 services.AddSingleton(s => new Profiles(s.GetRequiredService<Store>(), Path.Combine(data, "pictures"), s.GetRequiredService<ILogger<Profiles>>()));
 services.AddHostedService(s => s.GetRequiredService<ImportService>());
+services.AddSingleton<LookCarrier>();
+services.AddHostedService(s => s.GetRequiredService<LookCarrier>());
+services.AddHostedService<ReplayPacker>();
 if (builder.Configuration.GetValue("Discovery", true)) services.AddHostedService(s => new Discovery(port, port, s.GetRequiredService<ILogger<Discovery>>()));
-services.AddResponseCompression(o => o.EnableForHttps = true);
+services.AddResponseCompression(o => { o.EnableForHttps = true; o.MimeTypes = [.. ResponseCompressionDefaults.MimeTypes, ReplayType]; });
 services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
 services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
 
 var app = builder.Build();
+app.Services.GetRequiredService<Store>().BadgeOf = app.Services.GetRequiredService<BeatLeaderOptions>().BadgeOf;
 var requests = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("HighSaber.Requests");
 app.Use(async (context, next) =>
 {
@@ -136,7 +141,7 @@ app.MapGet("/auth/{provider:regex(^(steam|beatleader)$)}/start", (string provide
     context.Response.Cookies.Append(StateCookie, state, Cookie(origin, TimeSpan.FromMinutes(10), "/auth"));
     return Results.Redirect(signIn.Address(provider, origin, state));
 });
-app.MapGet("/auth/{provider:regex(^(steam|beatleader)$)}/callback", async (string provider, HttpContext context, SignIn signIn, AccountService accounts, ImportService imports, Store store, CancellationToken cancel) =>
+app.MapGet("/auth/{provider:regex(^(steam|beatleader)$)}/callback", async (string provider, HttpContext context, SignIn signIn, AccountService accounts, ImportService imports, LookCarrier looks, Store store, CancellationToken cancel) =>
 {
     if (!signIn.Has(provider) || SignIn.Origin(context, publicUrl) is not { } origin) return SignInProblem("address");
     string state = context.Request.Cookies[StateCookie] ?? "";
@@ -150,6 +155,7 @@ app.MapGet("/auth/{provider:regex(^(steam|beatleader)$)}/callback", async (strin
         if (context.Request.Cookies[SessionCookie] is { } old) store.EndSession(old);
         context.Response.Cookies.Append(SessionCookie, store.AddSession(player), Cookie(origin, TimeSpan.FromDays(30), "/"));
         app.Logger.LogInformation("Player {Player} signed in with {Provider}", player, provider);
+        looks.Start(player);
         imports.Start(player);
         return Results.Redirect("/#/account");
     }
@@ -188,7 +194,7 @@ api.MapGet("/players/{id:long}/{kind:regex(^(picture|banner)$)}", (long id, stri
     if (profiles.FileOf(id, kind) is not { } file) return Problem(404, "There is no picture.");
     // Its address has a new number each time it changes
     context.Response.Headers.CacheControl = "public, max-age=31536000";
-    return Results.File(file, "image/jpeg");
+    return Results.File(file, Profiles.TypeOf(file));
 });
 api.MapPost("/account/signout", (HttpContext context, Store store) =>
 {
@@ -246,7 +252,7 @@ api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode,
     var all = store.Leaderboard(map.Id);
     int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
     var looks = store.Looks();
-    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine = all.FirstOrDefault(s => s.PlayerId == player) });
+    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine = all.FirstOrDefault(s => s.PlayerId == player) });
 });
 // For the pp shown during a run
 api.MapGet("/pp/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, string? modifiers, HttpContext context, Store store, ScoreService scores) =>
@@ -310,7 +316,23 @@ run.MapMethods("/map.zip", ["GET", "HEAD"], async (long id, Store store, ScoreSe
 run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, Store store, ReplayFiles files) =>
 {
     if (store.GetScore(id) is not { } score || files.Load(id) is not { } file) return Problem(404, "There is no such replay.");
-    return Results.File(kind == "bsor" ? file[BsrpFile.Bsor]! : file.Write(), "application/octet-stream", $"highsaber-{score.Id}.{kind}");
+    return Results.File(kind == "bsor" ? file[BsrpFile.Bsor]! : file.Write(), kind == "bsor" ? ReplayType : "application/octet-stream", $"highsaber-{score.Id}.{kind}");
+});
+// For the website, which unpacks it: this PC only sends what is on its disk
+run.MapGet("/replay.packed", (long id, HttpContext context, Store store, ReplayFiles files) =>
+{
+    if (store.GetScore(id) == null || !files.Has(id)) return Problem(404, "There is no such replay.");
+    if (files.Packed(id) is not { } packed) return files.Load(id)?[BsrpFile.Bsor] is { } plain ? Results.Bytes(plain, ReplayType) : Problem(404, "There is no such replay.");
+    var headers = context.Response.Headers;
+    headers["X-Replay-Layout"] = "split";
+    headers.Vary = "Accept-Encoding";
+    // Browsers only take Brotli over https and from this PC itself. The others get it compressed in the way they know
+    if (context.Request.GetTypedHeaders().AcceptEncoding.Any(e => e.Value == "br" && e.Quality != 0))
+    {
+        headers.ContentEncoding = "br";
+        return Results.Bytes(packed, ReplayType);
+    }
+    return Results.Stream(new BrotliStream(new MemoryStream(packed), CompressionMode.Decompress), ReplayType);
 });
 run.MapGet("/coach", (long id, CoachService coach) => coach.Cached(id) is { } report ? Results.Ok(report) : Problem(404, "This run hasn't been coached yet."));
 // The model runs on this PC, so a visitor from the internet has to be known here

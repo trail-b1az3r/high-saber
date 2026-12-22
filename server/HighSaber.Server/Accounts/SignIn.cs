@@ -1,3 +1,5 @@
+using System.Globalization;
+using HighSaber.Server.Data;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -16,6 +18,15 @@ public sealed class BeatLeaderOptions
     public string ClientSecret { get; set; } = "";
     /// <summary>How many plays of a player are brought over: highest pp first, then newest.</summary>
     public int MostPlays { get; set; } = 1000;
+    /// <summary>How many of the first players get a badge and their BeatLeader picture. The owner doesn't count.</summary>
+    public int FirstPlayers { get; set; } = 1500;
+    /// <summary>The HighSaber player whose server this is: normally the first one.</summary>
+    public long Owner { get; set; } = 1;
+
+    // Players are numbered in the order they came and are never deleted
+    public bool IsFirst(long player) => player == Owner || (player > Owner ? player - 1 : player) <= FirstPlayers;
+
+    public Badge? BadgeOf(long player) => player == Owner ? new("owner", "HighSaber's owner") : IsFirst(player) ? new("first", string.Create(CultureInfo.InvariantCulture, $"One of the first {FirstPlayers:N0} players")) : null;
 }
 
 /// <summary>Why signing in didn't work. The website has a sentence for each.</summary>

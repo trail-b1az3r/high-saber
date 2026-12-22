@@ -35,6 +35,8 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `PublicUrl` | none | The address others use, such as `https://my-name.ngrok-free.app`. Signing in through a public address needs it. |
 | `BeatLeader:ClientId`, `BeatLeader:ClientSecret` | none | Turns on [BeatLeader sign-in](#steam-and-beatleader-sign-in). |
 | `BeatLeader:MostPlays` | 1000 | How many of a player's best plays are brought over |
+| `BeatLeader:FirstPlayers` | 1500 | How many of the first players get a badge and their BeatLeader picture. Everyone gets the text about them |
+| `BeatLeader:Owner` | 1 | Your player number. You get your own badge and don't count towards the first players |
 | `Batches:Range` | none | BeatLeader's weekly ranked batches to rate ahead of time, such as `1-48` ([how](#rating-maps-ahead-of-time)) |
 | `Batches:PauseSeconds` | 60 | The pause after each batch |
 | `Log:Days` | 14 | How long log files are kept. 0: no log files. |

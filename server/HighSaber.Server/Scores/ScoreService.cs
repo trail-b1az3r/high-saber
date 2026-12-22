@@ -57,7 +57,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         try
         {
             await AddSceneAsync(file, map, cancel);
-            files.Save(id, file.Write());
+            files.Save(id, file);
         }
         catch
         {
@@ -94,7 +94,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         if (file[BsrpFile.Lights] == null || file[BsrpFile.MapObjects] == null)
         {
             if (!await AddSceneAsync(file, store.GetDifficulty(score.DifficultyId)!, cancel)) return null;
-            files.Save(score.Id, file.Write());
+            files.Save(score.Id, file);
         }
         return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!, PlayedColors(file));
     }

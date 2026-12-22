@@ -63,6 +63,10 @@ export const imageOf = (id, look, kind) => look?.[kind] ? `/api/players/${id}/${
 export const avatar = (id, name, look, picture = imageOf(id, look, 'picture')) => h('span.avatar' + (['glow', 'cut'].includes(look?.frame) ? '.' + look.frame : ''), { 'aria-hidden': 'true', vars: { '--shade': shadeOf(id, look) } },
   picture ? h('img', { src: picture, alt: '' }) : h('b', {}, [...name][0]?.toUpperCase() ?? '?'));
 
+/** A small emblem next to the name: a crown for the owner, a star for the first players. */
+export const badge = (of, plain) => of && h('svg.badge.' + (of.kind === 'owner' ? 'owner' : 'first'), { viewBox: '0 0 24 24', ...plain ? { 'aria-hidden': 'true' } : { role: 'img', 'aria-label': of.text } }, plain ? null : h('title', {}, of.text),
+  h('path', { d: 'M12 1 22 6.5v11L12 23 2 17.5v-11z' }), h('path', { d: of.kind === 'owner' ? 'M6 16.5V8.5l3.5 3L12 7l2.5 4.5 3.5-3v8z' : 'm12 5.800 1.900 4 4.300.5-3.200 3 .9 4.300-3.900-2.200-3.900 2.200.9-4.300-3.200-3 4.300-.5z' }));
+
 /** BeatLeader's skill triangle: how much of the map is tech, accuracy and passing. */
 export function triangle(rating) {
   const top = 15, center = [95, 92], corners = [['Tech', rating.tech, -90, 'var(--tech)'], ['Acc', rating.acc, 150, 'var(--acc)'], ['Pass', rating.pass, 30, 'var(--pass)']];

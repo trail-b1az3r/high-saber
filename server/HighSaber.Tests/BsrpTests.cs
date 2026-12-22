@@ -65,4 +65,35 @@ public class BsrpTests
         file[4] = 2;
         Assert.Contains("version 2", Assert.Throws<BsrpException>(() => BsrpFile.Read(file)).Message);
     }
+
+    [Theory]
+    [InlineData(0)] [InlineData(3)] [InlineData(91)] [InlineData(92)] [InlineData(100_003)]
+    public void Packing_loses_nothing(int length)
+    {
+        var data = new byte[length];
+        new Random(5).NextBytes(data);
+        Assert.Equal(data, BsrpFile.Join(BsrpFile.Split(data)));
+        var file = new BsrpFile { ["BSOR"] = data, ["LGHT"] = "{}"u8.ToArray() };
+        foreach (bool small in new[] { false, true }) Assert.True(BsrpFile.Read(file.Pack(small)).HasSame(file));
+    }
+
+    [Fact]
+    public void Old_files_are_packed_and_a_replaced_one_is_left_alone()
+    {
+        string folder = Directory.CreateTempSubdirectory("highsaber-pack").FullName;
+        try
+        {
+            var files = new HighSaber.Server.Scores.ReplayFiles(folder);
+            var file = new BsrpFile { ["BSOR"] = Fixtures.Bsor(Fixtures.Replay()) };
+            File.WriteAllBytes(Path.Combine(folder, "7.bsrp"), file.Write());
+            Assert.Null(files.Packed(7));
+            Assert.True(files.Pack(7) is { } sizes && sizes.After < sizes.Before);
+            Assert.True(files.Load(7)!.HasSame(file));
+            Assert.NotNull(files.Packed(7));
+            Assert.Null(files.Pack(7));
+            files.Delete(7);
+            Assert.Null(files.Pack(7));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
 }

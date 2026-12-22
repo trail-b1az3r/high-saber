@@ -7,7 +7,7 @@ using HighSaber.Server.Maps;
 
 namespace HighSaber.Server.Accounts;
 
-public sealed record BeatLeaderPlayer(string Id, string Name, bool Banned);
+public sealed record BeatLeaderPlayer(string Id, string Name, bool Banned, string Avatar = "", long BioAt = 0);
 
 /// <summary>One play as BeatLeader lists it. Its pp isn't here: HighSaber works out its own.</summary>
 public sealed record BeatLeaderPlay(string Id, SongInfo Song, string Mode, string Difficulty, long SetAt, int BaseScore, int MaxScore, string Modifiers,
@@ -20,13 +20,17 @@ public interface IPlayerSource
     Task<BeatLeaderPlayer?> GetPlayerAsync(string id, CancellationToken cancel);
     Task<List<BeatLeaderPlay>> GetPlaysAsync(string id, int page, int count, CancellationToken cancel);
     Task<string?> GetSteamNameAsync(string id, CancellationToken cancel);
+    /// <summary>The web page a player made about themselves. Null when it is gone or huge.</summary>
+    Task<string?> GetBioAsync(string id, long at, CancellationToken cancel);
+    /// <summary>Null when it is gone, too large or somewhere else than at BeatLeader or Steam.</summary>
+    Task<byte[]?> GetPictureAsync(string address, int most, CancellationToken cancel);
     /// <summary>Null when the replay is gone.</summary>
     Task<byte[]?> GetReplayAsync(string address, CancellationToken cancel);
 }
 
 public sealed class BeatLeaderApi(IHttpClientFactory clients) : IPlayerSource
 {
-    const int MostReplayBytes = 64 * 1024 * 1024;
+    const int MostReplayBytes = 64 * 1024 * 1024, MostBioBytes = 16 * 1024 * 1024;
 
     async Task<string?> GetAsync(string address, CancellationToken cancel)
     {
@@ -43,7 +47,7 @@ public sealed class BeatLeaderApi(IHttpClientFactory clients) : IPlayerSource
         string address = "https://api.beatleader.com/player/" + Uri.EscapeDataString(id);
         if (await GetAsync(address + "/exists", cancel) == null || await GetAsync(address + "?stats=false", cancel) is not { } text) return null;
         var player = JsonNode.Parse(text);
-        return player?["id"].Text() is { Length: > 0 } main ? new(main, player["name"].Text() ?? "", player["banned"]?.GetValue<bool>() == true) : null;
+        return player?["id"].Text() is { Length: > 0 } main ? new(main, player["name"].Text() ?? "", player["banned"]?.GetValue<bool>() == true, player["avatar"].Text() ?? "", (long)player["richBioTimeset"].Num()) : null;
     }
 
     public async Task<List<BeatLeaderPlay>> GetPlaysAsync(string id, int page, int count, CancellationToken cancel)
@@ -75,9 +79,30 @@ public sealed class BeatLeaderApi(IHttpClientFactory clients) : IPlayerSource
 
     public async Task<byte[]?> GetReplayAsync(string address, CancellationToken cancel)
     {
-        if (!IsReplay(address)) return null;
+        return IsReplay(address) ? await GetFileAsync(address, MostReplayBytes, cancel) : null;
+    }
+
+    public async Task<string?> GetBioAsync(string id, long at, CancellationToken cancel)
+    {
+        try { return await GetFileAsync($"https://cdn.assets.beatleader.com/player-{Uri.EscapeDataString(id)}-richbio-{at}.html", MostBioBytes, cancel) is { } page ? System.Text.Encoding.UTF8.GetString(page) : null; }
+        catch (HttpRequestException e) when (e.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded) { return null; }
+    }
+
+    // Anything else could make this PC ask for addresses in its own network
+    internal static bool IsPicture(string address) => Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri is { Scheme: "https", IsDefaultPort: true } &&
+        (uri.Host == "cdn.assets.beatleader.com" || uri.Host.EndsWith(".steamstatic.com", StringComparison.Ordinal));
+
+    public async Task<byte[]?> GetPictureAsync(string address, int most, CancellationToken cancel)
+    {
+        if (!IsPicture(address)) return null;
+        try { return await GetFileAsync(address, most, cancel); }
+        catch (HttpRequestException e) when (e.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded) { return null; }
+    }
+
+    async Task<byte[]?> GetFileAsync(string address, int most, CancellationToken cancel)
+    {
         using var http = clients.CreateClient("accounts");
-        http.MaxResponseContentBufferSize = MostReplayBytes;
+        http.MaxResponseContentBufferSize = most;
         using var response = await http.GetAsync(address, cancel);
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden) return null;
         response.EnsureSuccessStatusCode();

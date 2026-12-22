@@ -130,6 +130,12 @@ button.chip[aria-pressed="true"] { background: var(--magenta); color: #1d0320; }
 .avatar.cut::before { content: ""; position: absolute; inset: -3px; border: inherit; border-color: var(--shade); border-radius: inherit; clip-path: polygon(0 0, 38% 0, 44% 50%, 56% 50%, 62% 0, 100% 0, 100% 100%, 78% 100%, 74% 60%, 68% 60%, 70% 100%, 0 100%); }
 .tag { justify-self: end; display: inline-block; padding: 1px 9px; border-radius: 6px; font-weight: 650; background: var(--raised); white-space: nowrap; }
 .row:hover .tag { background: var(--line); }
+.badge { width: 18px; height: 18px; flex: none; margin-left: 6px; vertical-align: -4px; }
+.badge path:first-of-type { fill: #c400c4; }
+.badge path:last-of-type { fill: #fff; }
+.badge.owner path:first-of-type { fill: var(--cyan); }
+.badge.owner path:last-of-type { fill: #160f2e; }
+.badged .badge { margin: 0 6px 0 -3px; }
 .tag.pp { color: var(--cyan); }
 .tag.stars { color: #ff9dff; }
 .tag.diff { background: var(--diff, var(--raised)); color: #160f2e; }

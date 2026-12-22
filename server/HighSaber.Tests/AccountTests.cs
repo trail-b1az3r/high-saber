@@ -17,11 +17,15 @@ sealed class FakePlayers : IPlayerSource
     public List<BeatLeaderPlay> Plays { get; } = [];
     public bool Banned, Offline;
     public int Replays;
+    public string Avatar = "https://cdn.assets.beatleader.com/a.png", Bio = "<style>b{}</style><h1>Hi, I&#39;m <b>A</b>nn</h1><script>alert(1)</script><img alt=\"a > b\" src=\"data:x\"><p>Tech\u202e &amp; speed</p>";
+    public byte[] Image = [0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 0, 200, 0, 0, 0, 200, 8, 6, 0, 0, 0, 1, 2, 3, 4, 5];
+    public Task<string?> GetBioAsync(string id, long at, CancellationToken cancel) => Task.FromResult<string?>(Bio);
+    public Task<byte[]?> GetPictureAsync(string address, int most, CancellationToken cancel) => Task.FromResult<byte[]?>(Image);
 
     public static BeatLeaderPlay Play(string id, int score, string modifiers = "", string hash = Fixtures.Hash) => new(id, new(hash, "1a", "Test", "Someone", "Mapper", "", 120, 60),
         "Standard", "Expert", 1_700_000_000, score, 176_755, modifiers, 1, 2, 0, 0, 0, 90, false, "https://cdn.replays.beatleader.com/" + id + ".bsor");
 
-    public Task<BeatLeaderPlayer?> GetPlayerAsync(string id, CancellationToken cancel) => Offline ? throw new HttpRequestException("offline") : Task.FromResult<BeatLeaderPlayer?>(id is SteamId or Id ? new(Id, "Ann", Banned) : null);
+    public Task<BeatLeaderPlayer?> GetPlayerAsync(string id, CancellationToken cancel) => Offline ? throw new HttpRequestException("offline") : Task.FromResult<BeatLeaderPlayer?>(id is SteamId or Id ? new(Id, "Ann", Banned, Avatar, Bio == "" ? 0 : 5) : id.StartsWith("7656119800000001") ? new(id, "Bob" + id[^1], false, Avatar) : null);
     public Task<List<BeatLeaderPlay>> GetPlaysAsync(string id, int page, int count, CancellationToken cancel) => Task.FromResult(Plays.Skip((page - 1) * count).Take(count).ToList());
     public Task<string?> GetSteamNameAsync(string id, CancellationToken cancel) => Task.FromResult<string?>("Ann");
     public Task<byte[]?> GetReplayAsync(string address, CancellationToken cancel) { Replays++; return Task.FromResult<byte[]?>(address.EndsWith("/gone.bsor") ? null : Fixtures.Bsor(Fixtures.Replay())); }
@@ -96,6 +100,7 @@ public sealed class AccountTests : IDisposable
     [Fact]
     public async Task Players_change_only_their_own_profile()
     {
+        (players.Bio, players.Image) = ("", []);
         await app.Headset("Taken");
         var browser = Browser();
         Task<HttpResponseMessage> Put(object change) => browser.PutAsJsonAsync("/api/account/profile", change);
@@ -104,7 +109,7 @@ public sealed class AccountTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await browser.DeleteAsync("/api/account/banner")).StatusCode);
         await Finish(browser, await SteamAnswer(browser));
 
-        foreach (var wrong in new object[] { new { name = "" }, new { name = "taken" }, new { name = new string('a', 37) }, new { name = "An\u202en" }, new { bio = new string('b', 201) }, new { color = "red;" }, new { frame = "url(x)" } })
+        foreach (var wrong in new object[] { new { name = "" }, new { name = "taken" }, new { name = new string('a', 37) }, new { name = "An\u202en" }, new { bio = new string('b', 501) }, new { color = "red;" }, new { frame = "url(x)" } })
             Assert.Equal(HttpStatusCode.BadRequest, (await Put(wrong)).StatusCode);
         var saved = await App.Json(await Put(new { name = " Neon ", bio = "Plays\n  tech", color = "#8CFFFF", frame = "glow" }));
         long id = (long)saved["id"]!;
@@ -124,6 +129,79 @@ public sealed class AccountTests : IDisposable
         Assert.True((long)(await App.Json(await browser.GetAsync($"/api/players/{id}")))["look"]!["picture"]! > 0);
         await browser.DeleteAsync("/api/account/picture");
         Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync($"/api/players/{id}/picture")).StatusCode);
+    }
+
+    static async Task<JsonNode?> Look(HttpClient browser, Func<JsonNode?, bool> until)
+    {
+        for (int i = 0; ; i++)
+        {
+            var look = (await App.Json(await browser.GetAsync("/api/account")))["player"]!["look"];
+            if (until(look) || i > 100) return look;
+            await Task.Delay(50);
+        }
+    }
+
+    async Task Settled(int players)
+    {
+        var store = app.Services.GetRequiredService<HighSaber.Server.Data.Store>();
+        for (int i = 0; i < 100 && (store.NotCarried().Count > 0 || store.Players().Count < players); i++) await Task.Delay(50);
+    }
+
+    [Fact]
+    public async Task Signing_in_brings_the_text_and_picture_from_BeatLeader_once()
+    {
+        var browser = Browser();
+        await Finish(browser, await SteamAnswer(browser));
+        var look = await Look(browser, l => (long?)l?["picture"] > 0);
+        Assert.Equal("Hi, I'm Ann Tech & speed", (string?)look!["bio"]);
+        long id = (long)(await App.Json(await browser.GetAsync("/api/account")))["player"]!["id"]!;
+        var picture = await browser.GetAsync($"/api/players/{id}/picture");
+        Assert.Equal("image/png", picture.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(players.Image, await picture.Content.ReadAsByteArrayAsync());
+
+        // What a player removes here doesn't come back
+        await browser.DeleteAsync("/api/account/picture");
+        await browser.PutAsJsonAsync("/api/account/profile", new { bio = "" });
+        await Finish(browser, await SteamAnswer(browser));
+        await Task.Delay(300);
+        look = await Look(browser, _ => true);
+        Assert.Equal(("", 0L), ((string?)look!["bio"], (long)look["picture"]!));
+    }
+
+    [Fact]
+    public async Task Only_the_first_players_get_their_picture_and_the_owner_does_not_count()
+    {
+        app.Settings["BeatLeader:FirstPlayers"] = "2";
+        var has = new List<bool>();
+        for (int i = 0; i < 4; i++)
+        {
+            var browser = Browser();
+            await Finish(browser, await SteamAnswer(browser, "7656119800000001" + i));
+            await Settled(i + 1);
+            has.Add((long?)(await Look(browser, _ => true))?["picture"] > 0);
+        }
+        Assert.Equal([true, true, true, false], has);
+        var badges = (await App.Json(await Browser().GetAsync("/api/players"))).AsArray().OrderBy(p => (long)p!["id"]!).Select(p => (string?)p!["badge"]?["kind"]);
+        Assert.Equal(["owner", "first", "first", null], badges);
+        Assert.Equal("owner", (string?)(await App.Json(await Browser().GetAsync("/api/players/1")))["badge"]!["kind"]);
+    }
+
+    [Theory]
+    [InlineData("https://cdn.assets.beatleader.com/1.png", true)]
+    [InlineData("https://avatars.akamai.steamstatic.com/a_full.jpg", true)]
+    [InlineData("http://cdn.assets.beatleader.com/1.png", false)]
+    [InlineData("https://192.168.1.1/1.png", false)]
+    [InlineData("https://cdn.assets.beatleader.com.example.com/1.png", false)]
+    [InlineData("https://notsteamstatic.com/1.png", false)]
+    public void Pictures_only_come_from_BeatLeader_and_Steam(string address, bool allowed) => Assert.Equal(allowed, BeatLeaderApi.IsPicture(address));
+
+    [Fact]
+    public void Texts_are_cut_at_a_word()
+    {
+        string text = LookCarrier.TextOf(string.Concat(Enumerable.Repeat("<p>word</p>", 300)), 500);
+        Assert.True(text.Length <= 500 && text.EndsWith("word…"));
+        Assert.Equal("1 < 2 end", LookCarrier.TextOf("1 < 2<br>end<!-- <p>x", 500));
+        Assert.Equal("", LookCarrier.TextOf("<style>unfinished", 500));
     }
 
     [Fact]

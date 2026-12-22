@@ -8,7 +8,10 @@ using Microsoft.Data.Sqlite;
 namespace HighSaber.Server.Data;
 
 /// <summary>Ranked: maps that earned pp. Accuracy: average over those.</summary>
-public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays, int Ranked = 0, double Accuracy = 0, double TopPp = 0, Look? Look = null);
+public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays, int Ranked = 0, double Accuracy = 0, double TopPp = 0, Look? Look = null, Badge? Badge = null);
+
+/// <summary>Kind: "owner" or "first".</summary>
+public sealed record Badge(string Kind, string Text);
 
 /// <summary>How a player wants to appear. Picture and Banner count up with each new one, so that browsers don't keep the old one; 0: none.</summary>
 public sealed record Look(string Bio, string Color, string Frame, long Picture, long Banner);
@@ -68,6 +71,8 @@ public sealed class Store
             CREATE TABLE IF NOT EXISTS looks (
                 player INTEGER PRIMARY KEY REFERENCES players(id), bio TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', frame TEXT NOT NULL DEFAULT '',
                 picture INTEGER NOT NULL DEFAULT 0, banner INTEGER NOT NULL DEFAULT 0);
+            -- 0: still open, 1: came from BeatLeader, 2: chosen here
+            CREATE TABLE IF NOT EXISTS carried (player INTEGER PRIMARY KEY REFERENCES players(id), bio INTEGER NOT NULL DEFAULT 0, picture INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS wantedImports (player INTEGER PRIMARY KEY REFERENCES players(id));
             CREATE TABLE IF NOT EXISTS imported (score INTEGER PRIMARY KEY REFERENCES scores(id) ON DELETE CASCADE, replay TEXT NOT NULL);
             """);
@@ -186,6 +191,16 @@ public sealed class Store
     public Dictionary<long, Look> Looks() => List("SELECT player, bio, color, frame, picture, banner FROM looks",
         r => (r.GetInt64(0), new Look(r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt64(4), r.GetInt64(5)))).ToDictionary(r => r.Item1, r => r.Item2);
 
+    static string Part(string part) => part == "picture" ? "picture" : "bio";
+
+    /// <summary>Remembers where a part of the look came from. The first answer stays.</summary>
+    public void Settle(long player, string part, int from) =>
+        Run($"INSERT OR IGNORE INTO carried (player) VALUES ($id); UPDATE carried SET {Part(part)} = $from WHERE player = $id AND {Part(part)} = 0", ("$id", player), ("$from", from));
+
+    public bool IsOpen(long player, string part) => List($"SELECT 1 FROM carried WHERE player = $id AND {Part(part)} != 0 UNION ALL SELECT 1 FROM looks WHERE player = $id AND {Part(part)} NOT IN ('', 0)", r => r.GetInt32(0), ("$id", player)).Count == 0;
+
+    public List<long> NotCarried() => List("SELECT DISTINCT player FROM accounts WHERE player NOT IN (SELECT player FROM carried) ORDER BY player", r => r.GetInt64(0));
+
     // ---- plays from BeatLeader ----
 
     public List<long> WantedImports() => List("SELECT player FROM wantedImports", r => r.GetInt64(0));
@@ -224,6 +239,9 @@ public sealed class Store
             FROM scores s WHERE s.failed = 0 AND s.rejected = 0)
         """;
 
+    /// <summary>Set by the program, which knows whose server this is.</summary>
+    public Func<long, Badge?> BadgeOf { get; set; } = _ => null;
+
     public List<Player> Players()
     {
         var pps = List($"WITH {Best} SELECT player, pp, accuracy FROM best WHERE place = 1", r => (Id: r.GetInt64(0), Pp: r.GetDouble(1), Accuracy: r.GetDouble(2))).ToLookup(r => r.Id);
@@ -231,7 +249,7 @@ public sealed class Store
         var looks = Looks();
         return List("SELECT id, name FROM players", r => (Id: r.GetInt64(0), Name: r.GetString(1)))
             .Select(p => (p.Id, p.Name, Pp: PpV1.PlayerTotal(pps[p.Id].Select(s => s.Pp)), Ranked: pps[p.Id].Where(s => s.Pp > 0).ToList())).OrderByDescending(p => p.Pp).ThenBy(p => p.Id)
-            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max(), looks.GetValueOrDefault(p.Id))).ToList();
+            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max(), looks.GetValueOrDefault(p.Id), BadgeOf(p.Id))).ToList();
     }
 
     // ---- maps ----
@@ -323,7 +341,7 @@ public sealed class Store
         double Share(Func<(double Accuracy, double Pp, bool Clean, double Pass, double Acc, double Tech), double> part) => best.Sum(b => b.Pass + b.Acc + b.Tech) is > 0 and var all ? best.Sum(part) / all : 0;
         return new
         {
-            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, fullCombos = best.Count(b => b.Clean),
+            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, fullCombos = best.Count(b => b.Clean),
             shares = new { pass = Share(b => b.Pass), acc = Share(b => b.Acc), tech = Share(b => b.Tech) },
             grades = new[] { new { name = "SS+", count = Between(.95, 2) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },
         };

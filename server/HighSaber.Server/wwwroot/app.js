@@ -1,4 +1,5 @@
-import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mapLink, mistakes, message, pages, triangle, avatar, imageOf, shadeOf, shades } from './ui.js';
+import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mapLink, mistakes, message, pages, triangle, avatar, imageOf, shadeOf, shades, badge } from './ui.js';
+import { openReplay } from './replay.js';
 
 const page = document.getElementById('page'), find = document.getElementById('find');
 let leave = null, visit = 0;
@@ -102,7 +103,7 @@ async function players(query) {
   const head = (key, name, extra) => h('a.right' + (extra ? '.extra' : ''), { href: '#/players?sort=' + key, 'aria-current': key === sort && 'true' }, name);
   return { title: 'Ranking', content: [h('div.bar', {}, h('h1', {}, 'Ranking'), h('span.dim', {}, all.length === 1 ? '1 player' : whole(all.length) + ' players')),
     all.length ? h('div.table', {}, h('div.row.player.head', {}, h('span', {}, 'Rank'), h('span'), h('span', {}, 'Player'), head('plays', 'Plays', true), h('span.right.extra', {}, 'Ranked maps'), head('accuracy', 'Average accuracy', true), head('best', 'Best play', true), head('pp', 'PP')),
-      h('ul.rows', {}, sorted.map(p => h('li.row.player', {}, rank(p.rank), avatar(p.id, p.name, p.look), h('div.title', {}, h('a', { href: '#/player/' + p.id }, p.name)),
+      h('ul.rows', {}, sorted.map(p => h('li.row.player', {}, rank(p.rank), avatar(p.id, p.name, p.look), h('div.title', {}, h('a', { href: '#/player/' + p.id }, p.name), badge(p.badge)),
         h('span.right.extra', {}, whole(p.plays)), h('span.right.extra', {}, whole(p.ranked)), h('span.right.extra', {}, p.ranked ? percent(p.accuracy) : '–'), h('span.right.extra', {}, p.ranked ? pp(p.topPp) : '–'), h('span.tag.pp', {}, pp(p.pp))))))
     : message('No players yet', 'Sign in or link a headset to be the first.', h('a.button.primary', { href: '#/link' }, 'Link headset'))] };
 }
@@ -112,7 +113,7 @@ async function player(id, query) {
   const [who, { scores, more }] = await Promise.all([api('/players/' + id), api(`/players/${id}/scores?` + new URLSearchParams({ sort, page: at }))]);
   const parts = [['Pass', who.shares.pass, 'var(--pass)'], ['Accuracy', who.shares.acc, 'var(--acc)'], ['Tech', who.shares.tech, 'var(--tech)']];
   return { title: who.name, content: [
-    h('section.profile', { vars: { '--shade': shadeOf(who.id, who.look) } }, h('div.hero', {}, who.look?.banner ? h('img.banner', { src: imageOf(who.id, who.look, 'banner'), alt: '' }) : glow(scores[0]?.cover), avatar(who.id, who.name, who.look), h('div.what', {}, h('h1', {}, who.name), who.look?.bio && h('p.bio', {}, who.look.bio), h('div.line', {}, h('span.tag', {}, 'Rank #' + who.rank), h('span.dim', {}, who.plays === 1 ? '1 play' : whole(who.plays) + ' plays')))),
+    h('section.profile', { vars: { '--shade': shadeOf(who.id, who.look) } }, h('div.hero', {}, who.look?.banner ? h('img.banner', { src: imageOf(who.id, who.look, 'banner'), alt: '' }) : glow(scores[0]?.cover), avatar(who.id, who.name, who.look), h('div.what', {}, h('h1', {}, who.name), who.look?.bio && h('p.bio', {}, who.look.bio), h('div.line', {}, who.badge && h('span.tag.badged', {}, badge(who.badge, true), who.badge.text), h('span.tag', {}, 'Rank #' + who.rank), h('span.dim', {}, who.plays === 1 ? '1 play' : whole(who.plays) + ' plays')))),
       h('div.stats', {}, h('p.big', {}, pp(who.pp)),
         who.ranked > 0 && h('div.numbers', {},
           h('div.line', {}, [['Best play', pp(who.topPp)], ['Average accuracy', percent(who.accuracy)], ['Ranked maps', whole(who.ranked)], ['Full combos', whole(who.fullCombos)]].map(([name, v]) => h('span.chip', {}, name, h('strong', {}, v)))),
@@ -139,7 +140,7 @@ async function map(hash, mode, difficulty, query) {
     h('div.main', {},
       h('div.levels', { role: 'group', 'aria-label': 'Difficulties' }, board.others.map(o => h('a', { href: mapLink({ ...m, ...o }), 'aria-current': o.mode === m.mode && o.difficulty === m.difficulty && 'true' }, difficultyName(o.difficulty) + (o.mode === 'Standard' ? '' : ' ' + o.mode), h('span', {}, o.state === 'ranked' ? o.stars.toFixed(2) + '★' : 'Unranked')))),
       m.state !== 'ranked' && message(m.state === 'pending' ? 'Waiting for BeatSaver' : 'This map is unranked', m.state === 'pending' ? 'The map is rated as soon as BeatSaver can be reached. The scores are safe.' : 'It isn\'t on BeatSaver, or it is too short to rate.'),
-      h('ul.rows', {}, board.scores.map(s => h('li.row.score', {}, rank(s.rank), avatar(s.playerId, s.playerName, board.looks[s.playerId]), h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.playerName)), h('div.sub', {}, [s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
+      h('ul.rows', {}, board.scores.map(s => h('li.row.score', {}, rank(s.rank), avatar(s.playerId, s.playerName, board.looks[s.playerId]), h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.playerName), badge(board.badges[s.playerId])), h('div.sub', {}, [s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
         h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), h('span.right.dim.extra', {}, whole(s.baseScore))))),
       board.total === 0 && message('Nobody has cleared this yet', m.state === 'ranked' ? 'Its stars are ready. The first clear takes rank 1.' : 'Failed runs are on each player\'s page.'),
       pages(at, board.pageSize, board.total, p => go(mapLink(m).slice(1), { page: p }))),
@@ -246,9 +247,10 @@ async function watch(id, query) {
   }
   const found = await fetch(map, { method: 'HEAD' });
   if (!found.ok) return { title, content: message('This replay can\'t be shown', 'Its map isn\'t on BeatSaver, or BeatSaver can\'t be reached.', h('a.button', { href: '#/score/' + id }, 'Back to the score')) };
-  const settings = new URLSearchParams({ score: id, replayURL: own(`/api/scores/${id}/replay.bsor`), url: own(map), noProxy: 'true' });
+  const replay = await openReplay(id);
+  const settings = new URLSearchParams({ score: id, replayURL: replay, url: own(map), noProxy: 'true' });
   if (+query.get('t') > 0) settings.set('t', +query.get('t'));
-  return { title, wide: true, content: h('div.watch', {}, h('iframe.viewer', { src: 'viewer/index.html?' + settings, title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write' }), h('p.dim', {}, 'Turn your phone sideways for a bigger picture.')) };
+  return { title, wide: true, leave: () => URL.revokeObjectURL(replay), content: h('div.watch', {}, h('iframe.viewer', { src: 'viewer/index.html?' + settings, title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write' }), h('p.dim', {}, 'Turn your phone sideways for a bigger picture.')) };
 }
 
 async function link() {
@@ -302,7 +304,7 @@ const frames = [['plain', 'Plain'], ['glow', 'Glow'], ['cut', 'Cut']];
 
 function profileForm(me) {
   const look = { color: '', frame: 'plain', ...me.look, frame: me.look?.frame || 'plain' }, chosen = {}, status = h('p', { role: 'status' }), preview = h('div.hero.preview', { 'aria-hidden': 'true' });
-  const name = h('input', { name: 'name', required: true, maxlength: 36, autocomplete: 'nickname', value: me.name }), bio = h('textarea', { name: 'bio', maxlength: 200, rows: 3 }, me.look?.bio ?? '');
+  const name = h('input', { name: 'name', required: true, maxlength: 36, autocomplete: 'nickname', value: me.name }), bio = h('textarea', { name: 'bio', maxlength: 500, rows: 3 }, me.look?.bio ?? '');
   const own = h('input', { type: 'color', 'aria-label': 'Your own colour', value: shadeOf(me.id, look), oninput: e => { look.color = e.target.value; show(); } });
   const image = kind => chosen[kind] === null ? null : chosen[kind]?.shown ?? imageOf(me.id, me.look, kind);
   const pick = (key, value, label, props = {}, text = label) => h('button.pick' + (key === 'color' ? '.swatch' : ''), { type: 'button', 'data-key': key, 'data-value': value, 'aria-label': label, onclick: () => { look[key] = value; show(); }, ...props }, text);
