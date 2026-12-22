@@ -776,7 +776,7 @@ void ViewControllers::SongListController::RequestRanking() {
     requestButton->set_interactable(false);
     BSML::Lite::SetButtonText(requestButton, "Requesting…");
     auto hash = std::string(currentSong->hash());
-    HighSaber::Request(hash, [self = UnityW<ViewControllers::SongListController>(this), hash](std::string says) {
+    HighSaber::Request(hash, [self = UnityW<ViewControllers::SongListController>(this), hash](std::string says) mutable {
         // Another song may be selected by now
         if (!self || !self->GetCurrentSong() || std::string(self->GetCurrentSong()->hash()) != hash) {
             return;
