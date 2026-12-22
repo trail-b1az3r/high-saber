@@ -14,7 +14,7 @@ async function open() {
   const path = decodeURI(location.hash.slice(1)), mine = ++visit;
   leave?.(); leave = null;
   const [pattern, section, show] = routes.find(r => r[0].test(path)) ?? [];
-  document.querySelectorAll('.top [data-page]').forEach(a => a.dataset.page === section ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  mark();
   find.search.value = section === 'maps' ? new URLSearchParams(path.split('?')[1]).get('search') ?? '' : '';
   const waiting = setTimeout(() => mine === visit && page.replaceChildren(message('Loading…')), 250);
   let content, title;
@@ -31,6 +31,11 @@ async function open() {
   page.replaceChildren(...[content].flat().filter(Boolean));
   scrollTo(0, 0);
 }
+/** Which of the links on top is open. Your own profile is under your name, not under the ranking. */
+function mark() {
+  const path = location.hash.slice(1).split('?')[0], section = document.getElementById('me').hash === '#' + path ? 'account' : routes.find(([pattern]) => pattern.test(path))?.[1];
+  document.querySelectorAll('.top [data-page]').forEach(a => a.dataset.page === section ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+}
 async function run(show, values, query) { const made = await show(...values, query); return { ...made, wide: made.wide ? 'wide' : '' }; }
 const go = (path, query) => { location.hash = path + '?' + new URLSearchParams(query); };
 addEventListener('hashchange', open);
@@ -40,7 +45,8 @@ find.addEventListener('submit', e => { e.preventDefault(); go('/maps', { search:
 async function whoAmI() {
   const state = await api('/account'), me = document.getElementById('me');
   me.textContent = state.player?.name ?? 'Sign in';
-  me.href = state.player ? '#/account' : '#/signin';
+  me.href = state.player ? '#/player/' + state.player.id : '#/signin';
+  mark();
   const judge = document.getElementById('judge');
   judge.hidden = !state.roles?.ranker;
   judge.textContent = state.openRequests ? `Requests (${whole(state.openRequests)})` : 'Requests';
@@ -131,6 +137,7 @@ async function player(id, query) {
     sort === 'attempts' && h('p.dim', {}, 'Runs you failed, quit or restarted. Only you can see them.'),
     scores.length ? h(sort === 'attempts' ? 'ul.rows.unfinished' : 'ul.rows', {}, scores.map(s => playRow(s))) : sort === 'attempts' ? message('No attempts yet', 'Runs you fail, quit or restart with the mod show up here.') : message(sort === 'pp' ? 'No ranked plays yet' : 'No plays yet', 'Finish a map from BeatSaver to earn PP.'),
     (more || at > 1) && h('div.pages', {}, h('button', { disabled: at <= 1, onclick: () => go('/player/' + id, { sort, page: at - 1 }) }, 'Previous'), h('button', { disabled: !more, onclick: () => go('/player/' + id, { sort, page: at + 1 }) }, 'Next')),
+    own && h('div.pages', {}, h('a.button', { href: '#/account' }, 'Edit profile')),
   ] };
 }
 
@@ -443,7 +450,7 @@ async function account() {
     if (await load('POST')) told.textContent = 'This is your new secret.';
   });
   return { title: 'Your account', leave: () => { gone = true; clearTimeout(timer); }, content: [
-    h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your plays'), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
+    h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your profile'), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
     profileForm(me),
     h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), status, bar, update),
       h('section.panel.stack', {}, h('h2', {}, 'Ways to sign in'), providerNames.filter(([key]) => providers[key] || connected[key]).map(([key, name, path]) => h('div.line', {}, h('span', {}, name), connected[key] ? h('span.tag', {}, 'Connected') : h('a.button', { href: `/auth/${path}/start` }, 'Connect'))),
@@ -511,7 +518,7 @@ function banForm(who) {
     e.preventDefault();
     if (!time.value && !sure) { sure = true; ban.textContent = 'Yes, ban for good'; status.className = ''; status.textContent = `This also takes ${who.name} out of every ranking.`; return; }
     sure = false; ban.textContent = 'Ban';
-    act('ban', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hours: time.value ? +time.value : null, reason: reason.value }) }, `${who.name} is banned ${time.value ? 'for ' + time.selectedOptions[0].textContent : 'for good'}. You can lift the ban on your account page.`);
+    act('ban', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hours: time.value ? +time.value : null, reason: reason.value }) }, `${who.name} is banned ${time.value ? 'for ' + time.selectedOptions[0].textContent : 'for good'}. You can lift the ban under Edit profile on your page.`);
   } }, h('h2', {}, 'Moderation'), h('p', {}, 'A kick signs the player out on every browser and headset. A ban also keeps them from signing in, posting scores and requesting maps.'),
     h('div.line', {}, h('label', {}, 'Ban time', time), h('label', {}, 'Reason, shown to the player', reason)), h('div.line', {}, ban, kick), status);
 }

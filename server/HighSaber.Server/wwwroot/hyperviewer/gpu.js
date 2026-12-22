@@ -10,6 +10,14 @@ export const COMPARE = ['always', 'never', 'less', 'equal', 'less-equal', 'great
 const ALIGN = 256;
 const hidden = 'hlslcc_mtx4x4';
 
+/** DirectX has the picture upside down, and depth from 1 close by to 0 far away. Unity gives its shaders other values for that. */
+const flip = m => Float32Array.from(m, (v, i) => i % 4 === 1 ? -v : i % 4 === 2 ? (m[i + 1] - v) / 2 : v);
+const other = new Map([['unity_MatrixVP', flip], ['glstate_matrix_projection', flip], ['_ProjectionParams', ([, ...rest]) => [-1, ...rest]],
+  ['_ZBufferParams', ([, y, , w]) => [y - 1, 1, (y - 1) * w / y, w / y]]]);
+
+/** Even light from everywhere for shaders that want some. The game's own light isn't known here, and without any they are black. */
+const plain = { unity_SHAr: [0, .1, 0, .5], unity_SHAg: [0, .1, 0, .5], unity_SHAb: [0, .1, 0, .5], _WorldSpaceLightPos0: [0, 1, 0, 0] };
+
 export class Frame {
   constructor(gpu) { this.gpu = gpu; this.steps = []; this.bytes = new ArrayBuffer(1 << 20); this.#views(); this.used = 0; this.draws = 0; }
   #views() { this.floats = new Float32Array(this.bytes); this.ints = new Int32Array(this.bytes); }
@@ -34,8 +42,10 @@ export class Frame {
     const base = this.used / 4;
     this.floats.fill(0, base, base + size / 4);
     for (const u of program.values) {
-      const value = look(u.key);
+      let value = look(u.key);
+      if (value == null && program.direct) value = plain[u.key];
       if (value == null) continue;
+      if (program.direct && other.has(u.key)) value = other.get(u.key)(value);
       const to = u.whole ? this.ints : this.floats, at = base + u.at;
       if (typeof value === 'number') to[at] = value;
       else for (let i = 0, count = u.count ? u.count * 4 : u.words; i < count && i < value.length; i++) to[at + i] = value[i];

@@ -61,6 +61,7 @@ export class WebGl {
     gl.bindTexture(at, texture);
     const faces = kind === 'samplerCube' ? levels ?? Array(6).fill([null]) : [levels ?? [null]];
     faces.forEach((list, face) => list.forEach((bytes, level) => {
+      if (bytes && format === 'rgba16f') bytes = new Uint16Array(bytes.slice().buffer);
       const w = Math.max(1, width >> level), h = Math.max(1, height >> level), to = kind === 'samplerCube' ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + face : at;
       if (kind === 'sampler3D') gl.texImage3D(to, level, inside, w, h, 1, 0, outside, type, bytes);
       else if (outside) gl.texImage2D(to, level, inside, w, h, 0, outside, type, bytes);
@@ -73,6 +74,16 @@ export class WebGl {
     gl.texParameteri(at, gl.TEXTURE_WRAP_S, side(wrap[0]));
     gl.texParameteri(at, gl.TEXTURE_WRAP_T, side(wrap[1]));
     return { texture, at, kind, width, height, free: () => gl.deleteTexture(texture) };
+  }
+
+  /** Puts the picture a video has now into a texture. */
+  film({ texture }, video) {
+    const { gl } = this;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   }
 
   blank(kind) {

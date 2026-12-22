@@ -93,6 +93,9 @@ export class WebGpu {
     return { id: ++ids, texture, kind, width, height, sampler: this.#sampler(smooth, wrap), view: texture.createView(cube ? { dimension: 'cube' } : {}), free: () => texture.destroy() };
   }
 
+  /** Puts the picture a video has now into a texture. */
+  film({ texture, width, height }, video) { this.device.queue.copyExternalImageToTexture({ source: video, flipY: true }, { texture }, [Math.min(width, video.videoWidth), Math.min(height, video.videoHeight)]); }
+
   blank(kind) {
     if (!this.#blank.has(kind)) this.#blank.set(kind, this.texture({ width: 1, height: 1, kind, levels: kind === 'samplerCube' ? Array(6).fill([new Uint8Array(4)]) : [new Uint8Array([255, 255, 255, 255])] }));
     return this.#blank.get(kind);

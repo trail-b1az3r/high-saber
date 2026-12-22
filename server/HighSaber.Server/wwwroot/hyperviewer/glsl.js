@@ -63,6 +63,7 @@ export function forWebGPU({ parts, samplers, varyings, block }) {
     const used = samplers.map((s, i) => [s, i]).filter(([s]) => new RegExp(`\\b${s.name}\\b`).test(text));
     const names = used.map(([s, i]) => `layout(set = 0, binding = ${1 + i * 2}) uniform ${s.type.replace('sampler', 'texture')} hyper_t${i};\nlayout(set = 0, binding = ${2 + i * 2}) uniform sampler hyper_s${i};\n`).join('');
     for (const [s, i] of used) text = text.replace(new RegExp(`\\b${s.name}\\b`, 'g'), `${s.type}(hyper_t${i}, hyper_s${i})`);
+    text = text.replace(/\bgl_VertexID\b/g, 'gl_VertexIndex');
     text = text.replace(/\btexture2DLodEXT\b|\btextureLodEXT\b/g, 'textureLod');
     if (second) text = text.replace(/^([ \t]*)((?:flat\s+|centroid\s+)?in\s+\w+\s+(\w+)\s*;)/gm, (_, space, rest, name) => `${space}layout(location = ${place(name)}) ${rest}`);
     else {

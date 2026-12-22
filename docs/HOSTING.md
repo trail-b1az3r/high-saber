@@ -90,7 +90,7 @@ Signed-in players can request a map with **Maps > Requested maps**, or from the 
 
 As the owner, open a player's page to make them an **Admin** (can kick and ban players) or a **Rank admin** (answers requests, can re-rank everything, and until `Launched` is `true`, maps they open are ranked right away). Only the owner can change roles.
 
-Admins find **Moderation** on a player's page: a kick signs the player out everywhere, a ban for a time or for good also keeps them out. Bans are lifted on the account page. Only the owner can kick or ban an admin. Every player can **Block** another, who then can't open their page, plays and replays while signed in. Admins still can.
+Admins find **Moderation** on a player's page: a kick signs the player out everywhere, a ban for a time or for good also keeps them out. Bans are lifted under **Edit profile** on your own page. Only the owner can kick or ban an admin. Every player can **Block** another, who then can't open their page, plays and replays while signed in. Admins still can.
 
 ## Logs
 

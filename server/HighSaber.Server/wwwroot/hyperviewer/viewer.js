@@ -8,6 +8,7 @@ import { mapFiles } from './load.js';
 import { readMap } from './map.js';
 import { facing, lens, rotate, times, viewFrom } from './math.js';
 import { Numbers, numbersOf } from './numbers.js';
+import { ready } from './picture.js';
 import { posesAt, readReplay } from './replay.js';
 import { scoreboard } from './play.js';
 import { Qounters, clock } from './qounters.js';
@@ -17,6 +18,7 @@ import { Sound } from './sound.js';
 import { Stage } from './stage.js';
 import { Bundle } from './unity.js';
 import { slerp } from './values.js';
+import { Films } from './film.js';
 import { openReplay } from '../replay.js';
 
 const $ = id => document.getElementById(id), query = new URLSearchParams(location.search), store = {
@@ -64,10 +66,10 @@ async function build({ what, scene, files, replay }, renderer) {
   if (map.bundle && map.special) {
     say('Reading the map\'s own things…');
     await breathe();
-    try { assets = new Assets(new Bundle(await map.bundle()), gpu); } catch (error) { console.warn(error); map.problems.add('This map\'s own things can\'t be shown: ' + error.message); }
+    try { await ready(); assets = new Assets(new Bundle(await map.bundle()), gpu); } catch (error) { console.warn(error); map.problems.add('This map\'s own things can\'t be shown: ' + error.message); }
   }
   // Without its bundle, the map's prefabs and effects have nothing to show
-  const custom = assets ? map.custom : { ...map.custom, customEvents: map.custom.customEvents?.filter(e => ['AnimateTrack', 'AssignPathAnimation', 'AssignTrackParent'].includes(e.t)) };
+  const custom = assets ? map.custom : { ...map.custom, customEvents: map.custom.customEvents?.filter(e => ['AnimateTrack', 'AssignPathAnimation', 'AssignTrackParent', 'AssignPlayerToTrack'].includes(e.t)) };
   const events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers }), lights = new Lights(shapes, map.lights, scene.played, map.bpm);
   if (assets) {
     const { wanted } = events;
@@ -78,7 +80,7 @@ async function build({ what, scene, files, replay }, renderer) {
     }
   }
   stage.glow = assets && !events.empty ? 0 : .8;
-  return { gpu, stage, shapes, map, assets, events, game, lights, own: Boolean(assets) && !events.empty, canvas: gpu.canvas };
+  return { gpu, stage, films: new Films(gpu), shapes, map, assets, events, game, lights, own: Boolean(assets) && !events.empty, canvas: gpu.canvas };
 }
 
 let detail = 1;
@@ -201,7 +203,8 @@ async function start() {
     if (gpu.problem && gpu.name === 'WebGPU') return again();
     last = time;
     size(canvas);
-    const beat = map.clock.beat(time), { things, blits } = events.update(beat, stage.painter), eye = eyeAt($('camera').value, game.player, replay?.times.length ? replay : null, time);
+    const beat = map.clock.beat(time), { things, blits } = events.update(beat, stage.painter), eye = game.carried(eyeAt($('camera').value, game.player, replay?.times.length ? replay : null, time), beat);
+    shown.films.show(things, sound.playing ? +$('speed').value : 0);
     // Calm: no effects over the whole picture, which is where the flashing is
     const effects = calm ? [] : blits.map(b => ({ material: assets?.materialAt(b.asset), pass: b.pass })).filter(b => b.material);
     stage.draw(eye, time, delta, own || map.bare ? [0, 0, 0, 0] : [.0025, .0015, .005, 0], painter => {
@@ -222,6 +225,7 @@ async function start() {
     before = now;
   };
   const again = async () => {
+    shown.films.free();
     // WebGPU can go away, for example when the driver restarts. WebGL 2 shows the same
     busy = true;
     console.warn('WebGPU stopped:', shown.gpu.problem);

@@ -56,8 +56,27 @@ export function etc2(from, width, height, alpha = true) {
   return to;
 }
 
+// Pictures for PC graphics cards, where the card can't read them itself
+let packed = null;
+/** Has to be done once before pictures are read. from: the file's bytes, only where there is no address to get it from. */
+export const ready = async from => {
+  if (packed) return;
+  const { instance } = await WebAssembly.instantiate(from ?? await (await fetch(new URL('./bcdec/unpack.wasm', import.meta.url))).arrayBuffer());
+  packed = instance.exports;
+};
+
+/** kind: 1 to 7 as in BC1 to BC7 → RGBA, for BC6H as half floats. */
+export function bc(kind, from, width, height) {
+  if (!packed) throw new Error('A picture of this map couldn\'t be unpacked.');
+  const start = packed.start(), to = start + Math.ceil(from.length / 16) * 16, size = width * height * (kind === 6 ? 8 : 4), missing = to + size - packed.memory.buffer.byteLength;
+  if (missing > 0) packed.memory.grow(Math.ceil(missing / 65536));
+  new Uint8Array(packed.memory.buffer).set(from, start);
+  packed.unpack(kind, start, to, width, height);
+  return new Uint8Array(packed.memory.buffer).slice(to, to + size);
+}
+
 // Unity's number → our name, bytes for a block of 4×4 or for one point
-const kinds = { 1: ['a8', 1], 2: ['argb4', 2], 3: ['rgb8', 3], 4: ['rgba8', 4], 5: ['argb8', 4], 7: ['rgb565', 2], 9: ['r16', 2], 10: ['bc1', 8, true], 12: ['bc3', 16, true], 13: ['rgba4', 2], 14: ['bgra8', 4], 17: ['rgba16f', 8], 34: ['etc2rgb', 8, true], 45: ['etc2rgb', 8, true], 47: ['etc2', 16, true], 62: ['rg8', 2], 63: ['r8', 1] };
+const kinds = { 1: ['a8', 1], 2: ['argb4', 2], 3: ['rgb8', 3], 4: ['rgba8', 4], 5: ['argb8', 4], 7: ['rgb565', 2], 9: ['r16', 2], 10: ['bc1', 8, true], 12: ['bc3', 16, true], 13: ['rgba4', 2], 14: ['bgra8', 4], 17: ['rgba16f', 8], 24: ['bc6', 16, true], 25: ['bc7', 16, true], 26: ['bc4', 8, true], 27: ['bc5', 16, true], 34: ['etc2rgb', 8, true], 45: ['etc2rgb', 8, true], 47: ['etc2', 16, true], 62: ['rg8', 2], 63: ['r8', 1] };
 
 function spread(kind, from, width, height) {
   const count = width * height, to = new Uint8Array(count * 4), wide = from.length >= count * 2 ? (i => from[i * 2] | from[i * 2 + 1] << 8) : null;
@@ -87,9 +106,8 @@ export function readTexture(texture, bundle, gpu) {
   for (let i = 0; i < mips; i++) {
     const w = Math.max(1, width >> i), h = Math.max(1, height >> i), length = blocks ? Math.ceil(w / 4) * Math.ceil(h / 4) * size : w * h * size, part = bytes.subarray(at, at += length);
     if (part.length < length) break;
-    levels.push(native ? part : kind === 'etc2' || kind === 'etc2rgb' ? etc2(part, w, h, kind === 'etc2') : kind.startsWith('bc') ? null : spread(kind, part, w, h));
+    levels.push(native ? part : kind === 'etc2' || kind === 'etc2rgb' ? etc2(part, w, h, kind === 'etc2') : kind.startsWith('bc') ? bc(+kind[2], part, w, h) : spread(kind, part, w, h));
   }
-  if (levels.includes(null)) throw new Error('A picture of this map has a format that this device doesn\'t support.');
   const sides = ['repeat', 'clamp', 'mirror', 'mirror'];
-  return gpu.texture({ width, height, format: native ? kind : 'rgba8', srgb: texture.m_ColorSpace === 1 && kind !== 'r8', levels, smooth: look.m_FilterMode !== 0, wrap: [sides[look.m_WrapU], sides[look.m_WrapV]] });
+  return gpu.texture({ width, height, format: native ? kind : kind === 'bc6' ? 'rgba16f' : 'rgba8', srgb: texture.m_ColorSpace === 1 && !['r8', 'rgba16f', 'bc4', 'bc5', 'bc6'].includes(kind), levels, smooth: look.m_FilterMode !== 0, wrap: [sides[look.m_WrapU], sides[look.m_WrapV]] });
 }

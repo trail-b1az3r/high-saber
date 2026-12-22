@@ -1,10 +1,10 @@
 // Notes, bombs, walls, chains and arcs on their way to the player, and the sabers that cut them. Everything follows from the time.
-import { IDENTITY, facing, lightOf, place, point, rotate, spin, times } from './math.js';
+import { IDENTITY, facing, inverse, lightOf, place, point, rotate, spin, times } from './math.js';
 import { Thing } from './scene.js';
 import { slerp, turn } from './values.js';
 import { LANE } from './events.js';
 import { Recorded, cutsOf, match, mirror } from './play.js';
-import { Autoplay } from './human.js';
+import { Autoplay, Facing, yawed } from './human.js';
 import { Saber } from './sabers.js';
 
 const SIDES = [[.784, .078, .078], [.157, .557, .824]];
@@ -45,7 +45,7 @@ export class Game {
     this.lost = replay ? match(this.objects, replay) : 0;
     for (const o of this.objects) {
       // Notes the replay doesn't know about are cut on time, so that nothing piles up
-      o.gone = o.fake || o.kind === 'wall' || o.kind === 'arc' ? Infinity : replay ? o.hit ? o.hit.event === 'miss' ? Infinity : o.hit.time : o.kind === 'bomb' ? Infinity : o.time : o.kind === 'bomb' ? Infinity : o.time;
+      o.gone = o.fake || o.idle && !replay || o.kind === 'wall' || o.kind === 'arc' ? Infinity : replay ? o.hit ? o.hit.event === 'miss' ? Infinity : o.hit.time : o.kind === 'bomb' ? Infinity : o.time : o.kind === 'bomb' ? Infinity : o.time;
       if (mods.has('NA') && o.kind === 'note') o.way = 8;
       o.last = Math.min(o.gone + DEBRIS, (o.kind === 'wall' ? o.time + o.lasts : o.end ?? o.time) + o.half + .1);
       if (o.gone === Infinity) o.last = (o.kind === 'wall' ? o.time + o.lasts : o.end ?? o.time) + o.half;
@@ -66,25 +66,75 @@ export class Game {
 
   /** Somebody to play a map that nobody has played here. */
   #human() {
-    const notes = this.objects.filter(o => o.kind === 'note' && !o.fake).map(o => {
-      const w = wayOf(o), lane = [laneOf(o.x), topOf(o.y), REACH];
-      let spot = lane;
-      if (o.tracks.length || Object.keys(o.moves).length) {
-        const at = this.where(o, o.time, this.map.clock.beat(o.time), [0, 1.7, 0]);
-        spot = point(at.parent, at.position);
-        // Too far for an arm: then as if it had come the usual way
-        if (!spot.every(Number.isFinite) || Math.abs(spot[0]) > 1.6 || spot[1] < .2 || spot[1] > 2.6 || Math.abs(spot[2] - REACH) > .4) spot = lane;
-      }
-      return { time: o.time, side: o.side, spot, kind: o.chained ? 4 : 1, way: w === null ? null : [Math.sin(w), -Math.cos(w)] };
+    const { clock } = this.map, { tracks } = this.events, EYES = [0, 1.7, 0], moved = o => o.tracks.length || Object.keys(o.moves).length || o.world;
+    // As the player has it, who may have been moved by the map
+    const own = (p, beat) => { const m = this.events.player(beat); return m ? point(inverse(m), p) : p; };
+    const see = (o, time) => { const beat = clock.beat(time), at = this.where(o, time, beat, EYES); o.looks = undefined; return { at, beat, spot: own(point(at.parent, at.position), beat) }; };
+    const alive = (o, beat) => o.tracks.every(t => (tracks.value(t, 'interactable', beat) ?? tracks.path(t, 'interactable', beat, .5) ?? [1])[0] > 0);
+    const near = ([x, y, z]) => Math.abs(x) <= 1.6 && y >= .2 && y <= 2.6 && Math.abs(z - REACH) <= .4;
+    const real = this.objects.filter(o => !o.fake && !o.idle && alive(o, clock.beat(o.time)));
+
+    // First which way the notes come from, as everything else is seen from there
+    const played = real.filter(o => o.kind === 'note').map(o => {
+      const lane = [laneOf(o.x), topOf(o.y), REACH];
+      if (!moved(o)) return { o, spot: lane, point: lane, angle: 0 };
+      const { at, beat, spot } = see(o, o.time), from = own(point(at.parent, [0, 0, 0]), beat), ahead = own(point(at.parent, rotate(at.world ?? STILL, [0, 0, 1])), beat), angle = Math.atan2(ahead[0] - from[0], ahead[2] - from[2]), turned = Number.isFinite(angle) ? rotate(yawed(-angle), spot) : spot;
+      // Too far for an arm: then as if it had come the usual way
+      return near(turned) ? { o, spot, point: point(at.parent, at.position), angle } : { o, spot: lane, point: lane, angle: 0 };
     });
-    // Only walls that come straight at the player. The ones that move by themselves are nearly always scenery
-    const walls = this.objects.filter(o => o.kind === 'wall' && !o.fake && !o.tracks.length && !Object.keys(o.moves).length && !o.world && o.wide > 0 && o.lasts >= 0).map(o => {
-      const left = (o.x - 2) * LANE, low = o.free ? rowOf(o.y) - .15 : Math.max(0, .1 + o.y * LANE), high = low + (o.free ? o.high * LANE : Math.min(o.high * LANE, 3.1 - low));
-      return { from: o.time, to: o.time + o.lasts, left, right: left + o.wide * LANE, low, high };
-    }).filter(w => w.high > 1.4 && w.low < 1.95 && w.right > -1.3 && w.left < 1.3);
-    const player = new Autoplay(notes, walls);
+    const ways = new Facing(played.map(p => ({ time: p.o.time, angle: p.angle }))), before = (p, time) => ways.still ? p : rotate(yawed(-ways.at(time)), p);
+    const notes = played.map(({ o, spot, point }) => {
+      const w = wayOf(o), seen = [];
+      for (const early of [.75, .5, .28]) {
+        const { at, spot } = see(o, o.time - early), [x, y, z] = before(spot, o.time - early);
+        if (at.shown > .1 && o.time - early > o.first && Number.isFinite(x + y + z) && Math.hypot(x, z) > .5) seen.push([early, Math.atan2(x, z), Math.atan2(EYES[1] - y, Math.hypot(x, z))]);
+      }
+      return { time: o.time, side: o.side, spot: before(spot, o.time), point, seen, kind: o.chained ? 4 : 1, way: w === null ? null : [Math.sin(w), -Math.cos(w)] };
+    });
+
+    const walls = [], bombs = [];
+    let looks = 60000;
+    for (const o of real) {
+      if (o.kind === 'bomb') {
+        const lane = [laneOf(o.x), topOf(o.y), REACH];
+        if (!moved(o)) { bombs.push({ time: o.time, spot: lane, speed: o.njs }); continue; }
+        const now = see(o, o.time), spot = before(now.spot, o.time);
+        if (now.at.shown > .1 && Math.abs(spot[0]) < 2 && spot[1] > -.5 && spot[1] < 3 && Math.abs(spot[2] - REACH) < 1) bombs.push({ time: o.time, spot, speed: Math.max(1, (spot[2] - before(see(o, o.time + .04).spot, o.time + .04)[2]) / .04) });
+      } else if (o.kind === 'wall' && !(moved(o) || !ways.still)) {
+        const left = (o.x - 2) * LANE, low = o.free ? rowOf(o.y) - .15 : Math.max(0, .1 + o.y * LANE), high = low + (o.free ? o.high * LANE : Math.min(o.high * LANE, 3.1 - low));
+        if (!(o.wide > 0 && o.lasts >= 0) || high <= 1 || low >= 1.95 || left > 1.3 || left + o.wide * LANE < -1.3) continue;
+        const late = REACH / o.njs;
+        walls.push({ from: o.time + late * .6, to: o.time + o.lasts + late * 1.2, left, right: left + o.wide * LANE, low, high });
+      } else if (o.kind === 'wall') {
+        // One that goes its own way: what of it is around the head, moment by moment
+        for (let time = o.first; time <= o.last && looks > 0; time += .05, looks--) {
+          const { at, beat } = see(o, time), [w, h, l] = at.middle;
+          if (at.shown <= .1 || o.tracks.length && !alive(o, beat)) continue;
+          const matrix = times(at.parent, place(at.position, at.rotation, at.scale)), corners = [0, 1, 2, 3, 4, 5, 6, 7].map(i => before(own(point(matrix, [i & 1 ? w / 2 : -w / 2, i & 2 ? h : 0, i & 4 ? l : 0]), beat), time)), part = [];
+          if (corners.every(c => c[2] > .25) || corners.every(c => c[2] < -.25) || !corners.flat().every(Number.isFinite)) continue;
+          for (const c of corners) if (Math.abs(c[2]) <= .25) part.push(c);
+          corners.forEach((a, i) => { for (const bit of [1, 2, 4]) if (!(i & bit)) { const b = corners[i | bit]; for (const z of [-.25, .25]) if ((a[2] - z) * (b[2] - z) < 0) { const t = (z - a[2]) / (b[2] - a[2]); part.push(a.map((v, k) => v + (b[k] - v) * t)); } } });
+          const range = k => [Math.min(...part.map(p => p[k])), Math.max(...part.map(p => p[k]))], [left, right] = range(0), [low, high] = range(1);
+          if (right - left > .02 && high - low > .02 && right > -1.3 && left < 1.3 && high > .9 && low < 1.95) walls.push({ from: time, to: time, left, right, low, high });
+        }
+      }
+    }
+    walls.sort((a, b) => a.from - b.from);
+    const player = new Autoplay(notes, walls, bombs, ways);
     this.cutsMade = cutsOf(player, notes);
     return player;
+  }
+
+  /** A pose where the map has moved the player to. */
+  carried(pose, beat) {
+    const m = this.events.player(beat);
+    if (!m) return pose;
+    const way = facing([m[8], m[9], m[10]], [m[4], m[5], m[6]]);
+    return { ...pose, position: point(m, pose.position), rotation: spin(way, pose.rotation) };
+  }
+  #pose(time) {
+    const pose = this.player.at(time), beat = this.map.clock.beat(time);
+    return this.events.player(beat) ? { head: this.carried(pose.head, beat), left: this.carried(pose.left, beat), right: this.carried(pose.right, beat) } : pose;
   }
 
   #height(time) {
@@ -146,7 +196,7 @@ export class Game {
     let world = o.world ? turn(o.world) : null;
     if (m?.world) world = world ? spin(world, m.world) : m.world;
     if (world) { position = rotate(world, position); rotation = spin(world, rotation); }
-    return { position, rotation, scale: size, middle, parent: m?.parent ?? IDENTITY, shown: m?.shown ?? 1, arrow: m?.arrow ?? 1, color: m?.color ?? o.color, life };
+    return { position, rotation, scale: size, middle, world, parent: m?.parent ?? IDENTITY, shown: m?.shown ?? 1, arrow: m?.arrow ?? 1, color: m?.color ?? o.color, life };
   }
 
   #put(painter, material, mesh, matrix, own, order = 0) {
@@ -174,7 +224,7 @@ export class Game {
   add(painter, time, beat, calm) {
     this.time = time;
     this.beat = beat;
-    const { shapes, starts } = this, pose = this.player.at(time), head = pose.head.position;
+    const { shapes, starts } = this, pose = this.#pose(time), head = (this.player.within ?? this.player.at).call(this.player, time).head.position;
     let low = 0, high = starts.length;
     while (low < high) { const m = low + high >> 1; if (starts[m].first < time - this.longest) low = m + 1; else high = m; }
     for (let i = low; i < starts.length && starts[i].first <= time; i++) {
@@ -210,7 +260,7 @@ export class Game {
   #debris(painter, o, time) {
     if (o.kind === 'bomb' || !(o.gone < Infinity)) return;
     if (!o.cutAt) {
-      const pose = this.player.at(o.gone), at = this.where(o, o.gone, this.map.clock.beat(o.gone), pose.head.position), hand = o.side ? 'right' : 'left', before = this.player.at(o.gone - .02), after = this.player.at(o.gone + .02);
+      const pose = this.#pose(o.gone), at = this.where(o, o.gone, this.map.clock.beat(o.gone), pose.head.position), hand = o.side ? 'right' : 'left', before = this.#pose(o.gone - .02), after = this.#pose(o.gone + .02);
       const tip = p => { const f = rotate(p[hand].rotation, [0, 0, .8]); return p[hand].position.map((v, i) => v + f[i]); };
       const blade = rotate(pose[hand].rotation, [0, 0, 1]), swing = tip(after).map((v, i) => v - tip(before)[i]);
       let normal = o.hit?.cut?.normal ?? [blade[1] * swing[2] - blade[2] * swing[1], blade[2] * swing[0] - blade[0] * swing[2], blade[0] * swing[1] - blade[1] * swing[0]];
@@ -260,7 +310,7 @@ export class Game {
         painter.add(made.thing);
       } else if (this.sabers[side]) {
         // The map's own sabers come first, as they belong to what it shows
-        this.sabers[side].show((...what) => this.#put(painter, ...what), matrix, time, t => this.player.at(t)[name]);
+        this.sabers[side].show((...what) => this.#put(painter, ...what), matrix, time, t => this.#pose(t)[name]);
         if (!this.sabers[side].game) return;
       }
       if (!nodes) {
@@ -270,7 +320,7 @@ export class Game {
       const band = this.trails[side], steps = band.points.length / 6 - 1, long = given?.trailDuration ?? .1, own = given?.trailAsset ? this.assets.materialAt(given.trailAsset) : null, top = given?.trailTopPos ?? [0, 0, .99], bottom = given?.trailBottomPos ?? [0, 0, .5];
       if (given && 'trailAsset' in given && !own) return;
       for (let i = 0; i <= steps; i++) {
-        const p = i ? this.player.at(time - i / steps * long)[name] : pose[name], put = (at, k) => { const r = rotate(p.rotation, at); band.points.set([p.position[0] + r[0], p.position[1] + r[1], p.position[2] + r[2]], (i * 2 + k) * 3); }, fade = (1 - i / steps) ** 1.5;
+        const p = i ? this.#pose(time - i / steps * long)[name] : pose[name], put = (at, k) => { const r = rotate(p.rotation, at); band.points.set([p.position[0] + r[0], p.position[1] + r[1], p.position[2] + r[2]], (i * 2 + k) * 3); }, fade = (1 - i / steps) ** 1.5;
         put(top, 0);
         put(bottom, 1);
         band.tints.set([light[0], light[1], light[2], .4 * fade], i * 8);

@@ -56,6 +56,7 @@ services.AddHttpClient("beatsaver", c =>
 // A home PC that is off never answers: don't keep the player waiting
 services.AddHttpClient("ollama", c => c.Timeout = Timeout.InfiniteTimeSpan).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) });
 services.AddSingleton<IMapSource>(s => new BeatSaverSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), maps));
+services.AddSingleton(s => new BundleSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), s.GetRequiredService<ILogger<BundleSource>>()));
 services.AddSingleton<MapRater>();
 services.AddSingleton<RankingService>();
 services.AddHostedService(s => s.GetRequiredService<RankingService>());
@@ -118,7 +119,7 @@ app.Use(async (context, next) =>
 {
     var headers = context.Response.Headers;
     // The viewer is shown inside the watch page, makes sound and pictures out of what it unpacks, and translates shaders with a small WebAssembly program
-    if (context.Request.Path.StartsWithSegments("/hyperviewer")) headers.ContentSecurityPolicy = "default-src 'self'; connect-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'self'";
+    if (context.Request.Path.StartsWithSegments("/hyperviewer")) headers.ContentSecurityPolicy = "default-src 'self'; connect-src 'self' blob:; media-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'self'";
     else headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' https://*.beatsaver.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
     headers.XContentTypeOptions = "nosniff";
     // Pages, scripts and answers change with updates and new scores
@@ -226,7 +227,7 @@ api.MapPost("/link/secret", (SecretLogin login, SecretService secrets) => secret
 {
     { Busy: true } => Problem(429, "Too many wrong secrets were tried. Wait a minute, or link with a code."),
     { Token: { } token, Name: var name } => Results.Ok(new { linked = true, token, name }),
-    _ => Problem(403, "This secret is wrong. You find yours on your account page on the website."),
+    _ => Problem(403, "This secret is wrong. On the website, click your name and then Edit profile to see yours."),
 });
 api.MapGet("/link/{poll}", (string poll, LinkService links) =>
 {
@@ -387,14 +388,15 @@ api.MapPost("/requests/{hash}", (string hash, RequestAnswer answer, HttpContext 
     SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
         : requests.Judge(hash.ToLowerInvariant(), answer.From, answer.Approve, id) ? Results.Ok(new { }) : Problem(409, "Somebody else has already answered this request."));
 // A map's files never change under the same hash, so the browser can keep them
-api.MapGet("/maps/{hash}/files.zip", async (string hash, HttpContext context, IMapSource source, Store store, CancellationToken cancel) =>
+api.MapGet("/maps/{hash}/files.zip", async (string hash, HttpContext context, IMapSource source, BundleSource bundles, Store store, CancellationToken cancel) =>
 {
     if (!store.HasMap(hash)) return Problem(404, "The map isn't available.");
     string? folder;
     try { folder = await source.GetFolderAsync(hash, cancel); }
     catch (MapUnavailableException) { return Problem(503, "BeatSaver could not be reached."); }
     if (folder == null) return Problem(404, "The map isn't available.");
-    context.Response.Headers.CacheControl = "private, max-age=31536000, immutable";
+    // Without its bundle, a map isn't worth keeping
+    context.Response.Headers.CacheControl = await bundles.AddAsync(folder, cancel) ? "private, max-age=31536000, immutable" : "no-store";
     return Results.File(MapPackage.Pack(folder), "application/zip");
 });
 api.MapGet("/maps/{hash}/{mode}/{difficulty}/scene", async (string hash, string mode, string difficulty, IMapSource source, Store store, CancellationToken cancel) =>

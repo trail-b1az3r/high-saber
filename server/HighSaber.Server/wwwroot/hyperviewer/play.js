@@ -80,14 +80,15 @@ export function scoreboard(replay) {
 
 /** What the made-up player of a preview would have got, as the notes of a replay. `notes`: { time, side, spot, kind } */
 export function cutsOf(player, notes) {
-  return notes.map(({ time, side, spot, kind }) => {
-    const hand = side ? 'right' : 'left', blade = t => rotate(player.at(t)[hand].rotation, [0, 0, 1]), at = player.at(time), here = blade(time), next = blade(time + .004), id = (kind + 2) * 10000 + side * 10;
+  return notes.map(({ time, side, spot, kind, point = spot }) => {
+    const poseAt = t => (player.within ? player.within(t) : player.at(t));
+    const hand = side ? 'right' : 'left', blade = t => rotate(poseAt(t)[hand].rotation, [0, 0, 1]), at = poseAt(time), here = blade(time), next = blade(time + .004), id = (kind + 2) * 10000 + side * 10;
     // How far the blade turned, up to where it turns back
     const swing = way => { let far = 0; for (let i = 1; i <= 12; i++) { const b = blade(time + way * i * .015), angle = Math.acos(Math.max(-1, Math.min(1, b[0] * here[0] + b[1] * here[1] + b[2] * here[2]))) * 180 / Math.PI; if (angle < far) break; far = angle; } return far; };
     // The middle of the note, away from the plane of the cut
     const n = [here[1] * next[2] - here[2] * next[1], here[2] * next[0] - here[0] * next[2], here[0] * next[1] - here[1] * next[0]], long = Math.hypot(...n) || 1;
     const distance = Math.abs(spot.reduce((all, v, i) => all + (v + (i === 2 ? at.head.position[2] : 0) - at[hand].position[i]) * n[i] / long, 0));
-    return { id, time, spawn: time, event: 'good', cut: { before: swing(-1) / 100, after: swing(1) / 60, distance, point: spot, saber: side } };
+    return { id, time, spawn: time, event: 'good', cut: { before: swing(-1) / 100, after: swing(1) / 60, distance, point, saber: side } };
   });
 }
 

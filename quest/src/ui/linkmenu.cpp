@@ -214,7 +214,7 @@ namespace HighSaber::LinkMenu {
             row->spacing = 3;
             linkButton = BSML::Lite::CreateUIButton(row, "Link headset", "PlayButton", Link);
             secretButton = BSML::Lite::CreateUIButton(row, "Use my secret", TypeSecret);
-            BSML::Lite::AddHoverHint(secretButton, "Your secret is on your account page on the HighSaber website");
+            BSML::Lite::AddHoverHint(secretButton, "On the HighSaber website, click your name and then Edit profile to see your secret");
             typed = getConfig().Found.GetValue() ? DefaultAddress : getConfig().Address.GetValue();
             addressButton = BSML::Lite::CreateUIButton(column, "", TypeAddress);
             ShowAddress();

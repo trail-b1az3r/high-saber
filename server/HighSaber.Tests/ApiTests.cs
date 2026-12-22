@@ -33,6 +33,11 @@ public class ApiTests
         long id = (long)first["id"]!;
         var scene = await App.Json(await ann.GetAsync($"/api/scores/{id}/scene"));
         Assert.True((bool)scene["lights"]!["chroma"]!);
+        // What a run with each accuracy is worth, in tenths of a percent
+        var pp = scene["pp"]!.AsArray();
+        int at = (int)Math.Floor((double)first["accuracy"]! * 1000);
+        Assert.Equal(1001, pp.Count);
+        Assert.InRange((double)first["pp"]!, (double)pp[at]! - .01, (double)pp[Math.Min(1000, at + 1)]! + .01);
         var stored = BsrpFile.Read(await ann.GetByteArrayAsync($"/api/scores/{id}/replay.bsrp"));
         Assert.Equal(["BSOR", "LGHT", "MAPO"], stored.SectionIds);
         Assert.Equal(stored["BSOR"], await ann.GetByteArrayAsync($"/api/scores/{id}/replay.bsor"));

@@ -130,7 +130,7 @@ function read(node, file) {
 }
 
 /** Class numbers of what the viewer uses. */
-export const Kind = { GameObject: 1, Transform: 4, Camera: 20, Material: 21, MeshRenderer: 23, Texture2D: 28, MeshFilter: 33, Mesh: 43, Shader: 48, AnimationClip: 74, AnimatorController: 91, Animator: 95, Light: 108, MonoBehaviour: 114, MonoScript: 115, LineRenderer: 120, SkinnedMeshRenderer: 137, AssetBundle: 142, ParticleSystem: 198, ParticleSystemRenderer: 199, SpriteRenderer: 212, Sprite: 213, AnimatorOverrideController: 221, RectTransform: 224 };
+export const Kind = { GameObject: 1, Transform: 4, Camera: 20, Material: 21, MeshRenderer: 23, Texture2D: 28, MeshFilter: 33, Mesh: 43, Shader: 48, AnimationClip: 74, AnimatorController: 91, RenderTexture: 84, Animator: 95, Light: 108, MonoBehaviour: 114, MonoScript: 115, LineRenderer: 120, SkinnedMeshRenderer: 137, AssetBundle: 142, ParticleSystem: 198, ParticleSystemRenderer: 199, SpriteRenderer: 212, Sprite: 213, AnimatorOverrideController: 221, RectTransform: 224, VideoPlayer: 328, VideoClip: 329 };
 
 export class Bundle {
   constructor(bytes) {

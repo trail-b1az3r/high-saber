@@ -3,6 +3,7 @@ import { Kind } from './unity.js';
 import { Clip, crc } from './clip.js';
 import { IDENTITY, inverse, lightOf, place, point, times, toLight, volume } from './math.js';
 import { readMesh } from './mesh.js';
+import { primitive } from './primitives.js';
 import { readTexture } from './picture.js';
 import { Shader } from './shader.js';
 import { turn } from './values.js';
@@ -89,11 +90,14 @@ export class Assets {
     if (!made) throw new Error('A material of this map has no shader that can be used here.');
     return made;
   }
-  texture(reference) { return this.#from(reference, asset => asset.kind === Kind.Texture2D ? readTexture(asset, this.bundle, this.gpu) : null); }
+  texture(reference) { return this.#from(reference, asset => asset.kind === Kind.Texture2D ? readTexture(asset, this.bundle, this.gpu) : asset.kind === Kind.RenderTexture ? this.#screen(asset) : null); }
   material(reference) { return this.#from(reference, asset => new Material(asset, this)); }
   materialAt(path) { const asset = this.bundle.asset(path); return asset?.kind === Kind.Material ? this.#once(asset.id, () => new Material(asset, this)) : null; }
   textureAt(path) { const asset = this.bundle.asset(path); return asset?.kind === Kind.Texture2D ? this.#once(asset.id, () => readTexture(asset, this.bundle, this.gpu)) : null; }
-  mesh(reference) { return this.#from(reference, asset => { const read = readMesh(asset, this.bundle); return Object.assign(this.gpu.mesh(read), { parts: read.parts, box: read.box }); }); }
+  mesh(reference) {
+    const upload = read => read && Object.assign(this.gpu.mesh(read), { parts: read.parts, box: read.box });
+    return this.#from(reference, asset => upload(readMesh(asset, this.bundle))) ?? this.#once('primitive ' + reference?.m_PathID, () => upload(primitive(reference)));
+  }
 
   sprite(reference) {
     return this.#from(reference, asset => {
@@ -125,6 +129,17 @@ export class Assets {
     return this.#once('plain ' + name, () => this.gpu.texture({ width: 1, height: 1, levels: [new Uint8Array(color)] }));
   }
 
+  /** What a video plays into. Black until it does. */
+  #screen(target) {
+    const clip = this.bundle.of(Kind.VideoPlayer).filter(p => this.bundle.at(p.m_TargetTexture)?.id === target.id).map(p => this.bundle.at(p.m_VideoClip)).find(Boolean);
+    return this.gpu.texture({ width: clip?.Width || target.m_Width, height: clip?.Height || target.m_Height, srgb: true, target: true, wrap: ['clamp', 'clamp'] });
+  }
+
+  #film(player) {
+    const clip = player?.m_Enabled ? this.bundle.at(player.m_VideoClip) : null, texture = clip && this.texture(player.m_TargetTexture), { m_Source: path, m_Offset: offset, m_Size: size } = clip?.m_ExternalResources ?? {};
+    return texture ? { texture, bytes: () => this.bundle.stream({ path, offset, size: Number(size) }), length: Number(clip.m_FrameCount) / clip.m_FrameRate, speed: player.m_PlaybackSpeed || 1, loops: Boolean(player.m_Looping) } : null;
+  }
+
   /** The objects in a prefab, parents first. */
   prefab(path) {
     const root = this.bundle.asset(path);
@@ -136,6 +151,7 @@ export class Assets {
       const parts = object.m_Component.map(c => this.bundle.at(c.component)).filter(Boolean), find = (...kinds) => parts.find(p => kinds.includes(p.kind));
       const body = find(Kind.Transform, Kind.RectTransform), index = nodes.length, node = { name: object.m_Name, parent, path, active: Boolean(object.m_IsActive), position: xyz(body.m_LocalPosition), rotation: xyzw(body.m_LocalRotation), scale: xyz(body.m_LocalScale), draws: null, enabled: true };
       nodes.push(node);
+      node.film = this.#film(find(Kind.VideoPlayer));
       const flat = find(Kind.MeshRenderer), picture = find(Kind.SpriteRenderer), animator = find(Kind.Animator);
       if (flat) {
         const mesh = this.mesh(find(Kind.MeshFilter)?.m_Mesh);
@@ -198,6 +214,7 @@ export class Thing {
 
   /** values: what the map set for the animator, name → number. seconds: since it is there. */
   update(seconds, values) {
+    this.age = seconds;
     const { nodes } = this;
     if (!this.moving && !this.stale) return;
     for (const node of nodes) {

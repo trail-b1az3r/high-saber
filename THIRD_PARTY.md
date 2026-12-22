@@ -2,13 +2,12 @@
 
 | Part | From | Licence |
 |---|---|---|
-| `server/third_party/*` | BeatLeader's rating, analyzer, parser and replay decoder ([commits](server/third_party/README.md)) | MIT, in each folder |
+| `server/third_party`: `rating`, `analyzer`, `parser`, `replay-decoder` | BeatLeader's rating, analyzer, parser and replay decoder ([commits](server/third_party/README.md)) | MIT, in each folder |
+| `server/third_party/bcdec`, built into `wwwroot/hyperviewer/bcdec/unpack.wasm` | [bcdec](https://github.com/iOrange/bcdec) by Sergii Kudlai | MIT or Unlicense, at the end of `bcdec.h` |
 | `quest/src/recorder.cpp` | Ported from `src/Core/ReplayRecorder.cpp` and `src/Enhancers` of [beatleader-qmod](https://github.com/BeatLeader/beatleader-qmod) | MIT, below |
 | `quest/src/ui/leaderboard.cpp` | Layout and table handling follow `src/UI/LeaderboardUI.cpp` of beatleader-qmod | MIT, below |
 | `song-search/` | A fork of [BetterSongSearchQuest](https://github.com/bsq-ports/BetterSongSearchQuest) 2.2.13 for Beat Saber 1.40.8 | MIT, `song-search/LICENSE` |
 | `server/HighSaber.Server/wwwroot/vendor/saira*.woff2` | [Saira](https://github.com/Omnibus-Type/Saira) | SIL OFL 1.1, `saira-LICENSE` |
-
-[ArcViewer](https://github.com/AllPoland/ArcViewer) by AllPoland shows the replays on the website. It isn't in this repository: the server downloads version 0.8.1 as its author published it ([build](https://github.com/AllPoland/ArcViewer/tree/c776256497b66f7c91a74162cfcd943b0f45ee2e), [source](https://github.com/AllPoland/ArcViewer/tree/a7b2d984f91346ade9f25e523afb5ed67cb2cb84)) and serves it unchanged. Licence: [GPL 3](https://github.com/AllPoland/ArcViewer/blob/a7b2d984f91346ade9f25e523afb5ed67cb2cb84/LICENSE). The page around it, `wwwroot/viewer`, is HighSaber's.
 
 HighSaber isn't affiliated with BeatLeader, ScoreSaber or Beat Games.
 

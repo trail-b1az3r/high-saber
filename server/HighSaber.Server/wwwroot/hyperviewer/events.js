@@ -48,6 +48,7 @@ export class Events {
   #blits = [];
   #assigned = [];
   #parents = new Map();
+  #players = [];
   #placed = new Map();
 
   constructor(custom, clock, assets) {
@@ -73,6 +74,7 @@ export class Events {
           // No time at all is one picture, which is about a sixtieth of a second
           if (d.asset) { material(); this.#blits.push({ start: b, end: b + Math.max(d.duration ?? 0, .05), asset: d.asset, priority: d.priority ?? 0, pass: d.pass ?? null, whole: (d.source ?? '_Main') === '_Main' && [d.destination ?? '_Main'].flat().includes('_Main') }); }
         } else if (t === 'AssignObjectPrefab') this.#assigned.push({ start: b, more: d.loadMode === 'Additive', d });
+        else if (t === 'AssignPlayerToTrack') { if (!d.target || d.target === 'Root') this.#players.push({ start: b, track: d.track }); }
         else if (t === 'AssignTrackParent') for (const child of d.childrenTracks ?? []) add(this.#parents, child, { start: b, track: d.parentTrack });
       } catch (e) { this.problems.add(e.message); }
     }
@@ -92,7 +94,16 @@ export class Events {
   /** Where a track's parent has got to, or nothing. */
   parent(track, beat) {
     const entry = this.#parents.has(track) && latest(this.#parents.get(track), beat);
-    if (!entry) return null;
+    return entry ? this.#place(entry, beat) : null;
+  }
+
+  /** Where the map has moved the whole player to: a matrix, or nothing. */
+  player(beat) {
+    const entry = this.#players.length && latest(this.#players, beat);
+    return entry ? this.#place(entry, beat) : null;
+  }
+
+  #place(entry, beat) {
     if (this.#placed.beat !== beat) { this.#placed.clear(); this.#placed.beat = beat; }
     if (!this.#placed.has(entry.track)) {
       this.#placed.set(entry.track, IDENTITY);

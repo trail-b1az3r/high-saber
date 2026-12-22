@@ -103,6 +103,85 @@ test('the player of a preview cuts every note and moves like a person', async ()
   assert.ok(new Autoplay([]).at(3).left.position.every(Number.isFinite));
 });
 
+test('the player of a preview keeps the blades off bombs, and cuts the same way again after a reset', async () => {
+  const { Autoplay } = await from('human'), { rotate } = await from('math');
+  const apart = (player, { time, spot, speed }, name) => Math.min(...Array.from({ length: 12 }, (_, i) => {
+    const t = time + Math.min(.25, 1.5 / speed) * i / 11, { position, rotation } = player.at(t)[name], blade = rotate(rotation, [0, 0, 1]), to = [spot[0] - position[0], spot[1] - position[1], spot[2] + player.at(time).head.position[2] - (t - time) * speed - position[2]], along = Math.max(.05, Math.min(1, to.reduce((sum, v, k) => sum + v * blade[k], 0)));
+    return Math.hypot(...to.map((v, k) => v - blade[k] * along));
+  }));
+  for (const [what, up, gap, dots] of [['bottom', -1, .6, false], ['bottom', -1, .4, false], ['bottom', -1, .6, true], ['top', 1, .6, false], ['top', 1, .45, true]]) for (const sides of [[0], [1], [0, 1]]) {
+    const notes = [], bombs = [];
+    for (let i = 0; i < 12; i++) for (const side of sides) {
+      const x = side ? .3 : -.3;
+      notes.push({ time: 2 + i * gap, side, spot: [x, up < 0 ? .86 : 1.91, 1.05], way: dots && i ? null : [0, up] });
+      bombs.push({ time: 2 + (i + .5) * gap, spot: [x, up < 0 ? .86 : 1.91, 1.05], speed: 17 });
+    }
+    const player = new Autoplay(notes, [], bombs), label = `${what} ${gap} ${dots ? 'dots ' : ''}${sides}`;
+    for (const b of bombs) for (const name of ['left', 'right']) assert.ok(apart(player, b, name) > .17, `${label}: ${name} is ${apart(player, b, name).toFixed(2)} from the bomb at ${b.time.toFixed(2)}`);
+    for (const n of notes) {
+      const name = n.side ? 'right' : 'left', a = rotate(player.at(n.time - .01)[name].rotation, [0, 0, 1]), b = rotate(player.at(n.time + .01)[name].rotation, [0, 0, 1]), { head, [name]: hand } = player.at(n.time), blade = rotate(hand.rotation, [0, 0, 1]), to = n.spot.map((v, k) => v + (k === 2 ? head.position[2] : 0) - hand.position[k]), along = to.reduce((sum, v, k) => sum + v * blade[k], 0);
+      assert.ok((b[1] - a[1]) * up > .1, `${label}: the cut at ${n.time.toFixed(2)} goes the wrong way`);
+      assert.ok(Math.hypot(...to.map((v, k) => v - blade[k] * along)) < .08, `${label}: the note at ${n.time.toFixed(2)}`);
+    }
+    for (let t = 1; t < 2 + 12 * gap; t += .01) for (const name of ['left', 'right']) { const a = rotate(player.at(t)[name].rotation, [0, 0, 1]), b = rotate(player.at(t + .004)[name].rotation, [0, 0, 1]); assert.ok(Math.hypot(...a.map((v, k) => v - b[k])) / .004 < 70, `${label}: ${name} jumps at ${t.toFixed(2)}`); }
+  }
+});
+
+test('the head of a preview turns to the notes, goes through gaps and faces the way the map turns', async () => {
+  const { Autoplay, Facing } = await from('human'), { rotate } = await from('math');
+  const notes = Array.from({ length: 40 }, (_, i) => ({ time: 1 + i * .5, side: i % 2, spot: [i % 2 ? .3 : -.3, 1.3, 1.05], way: [0, i % 4 < 2 ? 1 : -1], seen: i < 20 ? [[.5, .8, 0]] : [[.5, -.8, 0]] }));
+  const ahead = (player, t) => { const f = rotate(player.at(t).head.rotation, [0, 0, 1]); return Math.atan2(f[0], f[2]); }, player = new Autoplay(notes);
+  assert.ok(ahead(player, 5) > .4 && ahead(player, 17) < -.4);
+  // A window to the right at chest height: down and across at once
+  const gap = [{ left: -3, right: -.1, low: 0, high: 3 }, { left: .7, right: 3, low: 0, high: 3 }, { left: -.1, right: .7, low: 0, high: .9 }, { left: -.1, right: .7, low: 1.6, high: 3 }].map(w => ({ from: 9, to: 9.1, ...w }));
+  const { position: [x, y] } = new Autoplay(notes, gap).at(9.05).head;
+  assert.ok(x > .05 && x < .55 && y > 1.05 && y < 1.45, `${x} ${y}`);
+  const turned = new Autoplay(notes, [], [], new Facing([{ time: 1, angle: 0 }, { time: 10, angle: Math.PI / 2 }]));
+  assert.ok(Math.abs(ahead(turned, 9) - ahead(player, 9)) < .01 && Math.abs(ahead(turned, 10) - ahead(player, 10) - Math.PI / 2) < .01);
+  assert.ok(turned.at(10).left.position[2] > 0);
+});
+
+test('shapes that bundles only name are Unity\'s, with their fronts outside', async () => {
+  const { primitive } = await from('primitives');
+  for (const [id, extent] of [[10202, [.5, .5, .5]], [10206, [.5, 1, .5]], [10207, [.5, .5, .5]], [10208, [.5, 1, .5]], [10209, [5, 0, 5]], [10210, [.5, .5, 0]]]) {
+    const { attributes, indices } = primitive({ m_FileID: 1, m_PathID: BigInt(id) }), p = attributes.get('in_POSITION0').data, n = attributes.get('in_NORMAL0').data, at = (list, i) => [...list.slice(i * 3, i * 3 + 3)];
+    near(extent.map((_, k) => Math.max(...p.filter((_, i) => i % 3 === k))), extent);
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map(k => at(p, indices[i + k])), x = b.map((v, k) => v - a[k]), y = c.map((v, k) => v - a[k]), out = [0, 1, 2].map(k => at(n, indices[i + k])).reduce((s, v) => s.map((q, k) => q + v[k]));
+      assert.ok((x[1] * y[2] - x[2] * y[1]) * out[0] + (x[2] * y[0] - x[0] * y[2]) * out[1] + (x[0] * y[1] - x[1] * y[0]) * out[2] > 0, `${id}, triangle ${i / 3}`);
+    }
+  }
+  assert.equal(primitive({ m_FileID: 0, m_PathID: 10207n }), null);
+});
+
+test('pictures packed for Windows are unpacked', async () => {
+  const { readFile } = await import('node:fs/promises'), { bc, ready } = await from('picture');
+  await ready(await readFile(new URL('../HighSaber.Server/wwwroot/hyperviewer/bcdec/unpack.wasm', import.meta.url)));
+  // Red and blue as 565, and the first row in blue
+  const block = Uint8Array.of(0x00, 0xF8, 0x1F, 0x00, 0x55, 0, 0, 0), made = bc(1, block, 4, 4);
+  assert.deepEqual([...made.slice(0, 4), ...made.slice(16, 20)], [0, 0, 255, 255, 255, 0, 0, 255]);
+});
+
+test('a DirectX shader becomes one for the browser', async () => {
+  const { translate } = await from('dxbc');
+  const words = (...list) => new Uint8Array(Uint32Array.from(list).buffer), text = t => new TextEncoder().encode(t), join = (...list) => Uint8Array.from(list.flatMap(p => [...p]));
+  const signature = (name, element, system) => { const label = text(element.padEnd(Math.ceil((element.length + 1) / 4) * 4, '\0')); return [name, join(words(1, 8, 32, 0, system, 3, 0, 0x0F0F), label)]; };
+  const file = (...chunks) => {
+    let at = 32 + chunks.length * 4;
+    const starts = chunks.map(([, data]) => { const start = at; at += 8 + data.length; return start; });
+    return join(text('DXBC'), words(0, 0, 0, 0, 1, at, chunks.length, ...starts), ...chunks.map(([name, data]) => join(text(name), words(data.length), data)));
+  };
+  const program = (kind, ...body) => ['SHDR', words(kind << 16 | 0x40, body.length + 2, ...body)], o0 = [0x001020F2, 0], v0 = [0x00101E46, 0];
+  const vertex = file(signature('ISGN', 'POSITION', 0), signature('OSGN', 'SV_POSITION', 1), program(1, 0x0300005F, 0x001010F2, 0, 0x04000067, ...o0, 1, 0x05000036, ...o0, ...v0, 0x0100003E));
+  const fragment = file(signature('ISGN', 'SV_POSITION', 1), signature('OSGN', 'SV_TARGET', 0), program(0, 0x03000065, ...o0, 0x08000036, ...o0, 0x00004002, 0x3F000000, 0, 0, 0x3F800000, 0x0100003E));
+  const made = translate({ code: vertex, buffers: new Map(), textures: new Map() }, { code: fragment, buffers: new Map(), textures: new Map() }, ['in_POSITION0']);
+  assert.match(made, /in vec4 in_POSITION0;/);
+  assert.match(made, /gl_Position = vec4\(place\.x, -place\.y/);
+  assert.match(made, /o0\.xyzw = ivec4\(1056964608, 0, 0, 1065353216\);/);
+  assert.match(made, /SV_Target0 = intBitsToFloat\(o0\)/);
+  assert.throws(() => translate({ code: vertex.slice(4) }, { code: fragment }, []), /DirectX/);
+});
+
 test('a ReeSabers blade gets its rings, jumps and the player\'s colour', async () => {
   const { curveAt, paintOf, ringsOf } = await from('sabers');
   assert.deepEqual([-1, 0, .25, .5, 2].map(t => curveAt([0, 1, .5, 3, 1, 3], 1, t)[0]), [1, 1, 2, 3, 3]);

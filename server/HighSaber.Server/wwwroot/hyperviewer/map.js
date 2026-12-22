@@ -68,7 +68,7 @@ export async function readMap(files, scene, { mode, difficulty }, replay) {
     const definitions = custom.pointDefinitions ?? {};
     const own = (o, fake) => {
       const c = o.customData ?? {}, njs = c.noteJumpMovementSpeed ?? usual.njs, has = c.noteJumpMovementSpeed !== undefined || c.noteJumpStartBeatOffset !== undefined, [x, y] = c.coordinates ?? [];
-      return { beat: o.b, x: x === undefined || x === null ? o.x : x + 2, y: y ?? row(o.y), color: c.color ?? null, njs, half: has ? jump(njs, c.noteJumpStartBeatOffset ?? usual.offset, bpm) : half, tracks: [c.track ?? []].flat(), moves: look(c, definitions, problems), fake: fake || Boolean(c.fake),
+      return { beat: o.b, x: x === undefined || x === null ? o.x : x + 2, y: y ?? row(o.y), color: c.color ?? null, njs, half: has ? jump(njs, c.noteJumpStartBeatOffset ?? usual.offset, bpm) : half, tracks: [c.track ?? []].flat(), moves: look(c, definitions, problems), fake: fake || Boolean(c.fake), idle: Boolean(c.uninteractable) || c.interactable === false,
         gravity: !c.disableNoteGravity, still: Boolean(c.disableNoteLook), world: typeof c.worldRotation === 'number' ? [0, c.worldRotation, 0] : c.worldRotation, turned: c.localRotation, cut: { x: o.x, y: o.y, c: o.c, d: o.d } };
     };
     const read = (kind, list, fake, more) => { for (const o of list ?? []) add(kind, { ...own(o, fake), ...more(o) }); };

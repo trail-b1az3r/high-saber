@@ -6,14 +6,14 @@ For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 
 - **Any map can be ranked**: players request it on the headset or the website, a rank admin approves it, and the approved maps are ranked together once a month. Until the public launch, a map the owner or a rank admin opens is ranked right away. Stars come from BeatLeader's own rating code.
 - **PPv0.1**: BeatLeader's v4.1 pp, with more attention to patterns, plus pp for stamina and song length. The same map always gets the same stars, and notes that are only decoration in Noodle Extensions maps don't count. Bombs in the way, jump walls and arcs count too (a note on an arc is worth about 0.875 of a normal one).
-- **Re-ranking**: when the pp formula changes, all maps and scores are worked out again by themselves. The owner and rank admins can also start it on the account page.
+- **Re-ranking**: when the pp formula changes, all maps and scores are worked out again by themselves. The owner and rank admins can also start it with **Edit profile** at the bottom of their own page.
 - **Progress**: each player's page has a skill star with their level and prestige, and a graph of pp and new scores.
 - **BSRP replays**: BeatLeader's recording plus Chroma, v2, v3 and v4 lights, walls and your colours. Watch them on the website in HyperViewer or, with the Replay mod or Replay4Vivify, in the game. They also keep your ReeSabers preset, and HyperViewer shows it.
 - **Attempts**: every run you fail, quit or restart is kept with its replay, as an ordinary BSOR. Only you can see them: on your page, on the map's page, and in the game behind the clock beside the leaderboard. They never count for PP.
 - **No Fail**: when it saves your run, the run is worth 10% of the PP it would have had. It costs nothing when you don't fail.
 - **Coach**: one press after a run. It reads the replay, your best and worst plays and your settings, and a small local model puts it into words.
 - **Sign in with Steam or BeatLeader** and your BeatLeader plays get HighSaber's pp and ranks ([setup](docs/HOSTING.md#steam-and-beatleader-sign-in)).
-- **Your own profile**: name, picture, banner, colour, frame and a few words about you, on your account page.
+- **Your own profile**: name, picture, banner, colour, frame and a few words about you. Click your name, then **Edit profile** at the bottom.
 - **Live pp during a run** with [Qounters Qounts](https://github.com/trail-b1az3r/qounters-qounts), beside BeatLeader's and ScoreSaber's.
 - **Leaderboard beside song select**, stars and your best under the play button.
 
@@ -22,7 +22,7 @@ For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 1. On the PC, with the [.NET 10 SDK](https://dotnet.microsoft.com/download): `dotnet run -c Release --project server/HighSaber.Server`
 2. For the coach's words, install [Ollama](https://ollama.com/download) and run `ollama pull qwen3:4b`. Optional.
 3. Install `HighSaber.qmod` with your mod manager. Each push builds it: open the newest **Build qmod** run under Actions and download it there.
-4. In the game, press **HighSaber** in the left menu, then **Link headset**. Type the code at http://localhost:7490. Or sign in on the website, show your secret on your account page, and type it with **Use my secret**. The mod tries the address in `quest/include/config.hpp` first, then looks for a PC on the Wi-Fi. **Address** in the same menu changes it.
+4. In the game, press **HighSaber** in the left menu, then **Link headset**. Type the code at http://localhost:7490. Or sign in on the website, click your name and then **Edit profile**, show your secret there, and type it with **Use my secret**. The mod tries the address in `quest/include/config.hpp` first, then looks for a PC on the Wi-Fi. **Address** in the same menu changes it.
 
 Scores wait on the headset while the PC is off. The coach button needs a replay mod and Camera Utils.
 
@@ -33,12 +33,14 @@ To play away from home, host it for others, or run the coach's model on another 
 Replays and map previews on the website, drawn with WebGPU, or WebGL 2 where a browser doesn't have it. Nothing to install, and it works in the headset's browser.
 
 - The map is downloaded once and kept in the browser (the last 12 maps).
-- **Vivify maps** show what they bring: HyperViewer reads their Quest asset bundle and draws its prefabs, materials, animations and effects with the map's own shaders. Noodle Extensions movement is played too.
+- **Vivify maps** show what they bring: HyperViewer reads their asset bundle and draws its prefabs, materials, animations, videos and effects with the map's own shaders. It takes the Quest bundle, or the Windows one with its DirectX shaders translated in the browser. Bundles that aren't in the map's download come from the [Vivify bundle repository](https://repo.totalbs.dev) through the server. Noodle Extensions movement is played too, also when a map moves the player.
+- **Previews** are played by a made-up player who faces the notes, ducks and steps aside for walls, and keeps the sabers off bombs, resets included. The score and pp shown there are that player's.
+- Hit scores and counters (score, accuracy, pp, combo and more) can be turned on and off below the picture, and there is a button for full screen.
 - Other maps get a stage with their lights, Chroma colours included. Light groups of v3 and v4 maps are played on that stage with their timing, colours and brightness; how single lights turn and move isn't shown.
 - Not shown: a map's own saber trails with special shapes, particle systems, text made with TextMesh Pro, and extra cameras.
 - **Calm lights** leaves out flashing lights and effects over the whole picture. The scenery of a Vivify map can still flash.
 
-Shaders are translated for WebGPU by [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) (MIT or Apache 2.0), included as a WebAssembly file.
+Shaders are translated for WebGPU by [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) (MIT or Apache 2.0), included as a WebAssembly file. Windows textures are unpacked by [bcdec](https://github.com/iOrange/bcdec) (MIT or Unlicense) where the graphics card can't.
 
 ## Stars and pp
 
