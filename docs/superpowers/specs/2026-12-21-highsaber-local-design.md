@@ -59,6 +59,25 @@ Limits: pass and tech +/-8%, acc +/-5%. Weights are hand-set, not trained on sco
 
 **The same map file always gives the same stars.** Nothing but the file goes in: no plays, no time, no random numbers.
 
+**Bombs, walls and arcs** (`ObjectAnalyzer`, measure 4) multiply the ratings after the pattern step. The engine already rates the swings of bomb resets, dodges and ducks, so those are only counted and shown.
+
+| Object | Kind | When | What it does |
+|---|---|---|---|
+| Bomb | bottom / top reset | between two cuts of a hand the same way round, at most 2 s apart, in or next to its lane | left to the engine |
+| | obstacle | in a cell next to a note, within 0.15 s of it | up to Tech +10%, Acc +5%, Pass +3%, by the share of swings with one |
+| | decor | any other | nothing |
+| Wall | obstacle | covers a middle lane at head height | left to the engine (swings x 1.1) |
+| | duck | over both middle lanes, from the top row | left to the engine (swings x 2) |
+| | inside | all four lanes, floor to head, 0.1 s or longer | left to the engine, which takes it for a dodge |
+| | jump | low, over both middle lanes, and over within 0.7 s | swings within 0.5 s of it x 1.5 for Pass |
+| | decor | beside the player, a flash, or a low wall too long to jump (a floor) | hidden from the engine, which takes low walls for dodges |
+| | fake | Noodle Extensions says it can't be touched | removed by `NoodleNotes` |
+| Arc | on a note | see below | the note's share of Pass, Tech and Acc |
+
+A note on an arc is worth 0.875 of a normal note: less with an arc at both ends (-0.025) or one longer than 1.5 s (-0.025), more with one shorter than 0.2 s (+0.075) or when both of its cuts go the same way round (+0.1). An arc on no note is decoration. The engine doesn't get the arcs, because its accuracy AI has its own idea of them and they would count twice.
+
+The factors are set by hand. The engine's parity AI also reads bombs and walls, so adding one can move its own numbers a little either way.
+
 **Re-ranking** has two steps, each with its own version in `PpV1`. `FormulaVersion`: stars and pp are worked out again from what is stored, in seconds. `MeasureVersion`: every map is also downloaded and measured again, in the background. Maps that left BeatSaver keep what is known. Until a map is measured, stamina is estimated from its notes and length.
 
 **Skill star**: the pp of each kind in the player's total, divided by its usual share (`Skills.Typical`, printed by the Calibrate tool). 20% on every arm is the typical mix. **Levels** come from playing: score / 10,000, plus 50 for a finished run. After level 50 a new prestige starts, up to 10.

@@ -6,6 +6,7 @@ using beatleader_analyzer;
 using beatleader_parser;
 using HighSaber.Server.Ratings;
 using Parser.Map;
+using Parser.Map.Difficulty.V3.Grid;
 using Parser.Utils;
 using RatingAPI.Controllers;
 using RatingAPI.Pp;
@@ -133,7 +134,7 @@ public sealed class MapRater(ILoggerFactory logs)
 
     public static bool IsDifficulty(string name) => Ranks.ContainsKey(name);
 
-    /// <summary>What the engine's Get does with a map it read itself.</summary>
+    /// <summary>What the engine's Get does with a map it reads itself.</summary>
     static Dictionary<string, RatingResult> RateSet(RatingsController engine, DifficultySet set, string mode, string difficulty, double bpm)
     {
         if (set.Data.Notes.Count < 20) return [];
@@ -155,12 +156,17 @@ public sealed class MapRater(ILoggerFactory logs)
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["MapsPath"] = Path.GetDirectoryName(Path.GetFullPath(folder)) }).Build();
         using var engine = new RatingsController(configuration, logs.CreateLogger<RatingsController>());
-        var results = noodle == null ? engine.Get(Path.GetFileName(folder), mode, Ranks[difficulty], Speeds).Value : RateSet(engine, set, mode, difficulty, map.Info._beatsPerMinute);
         var scored = noodle?.Scored ?? set;
+        int maxScore = scored.MaxScore();
+        // The engine gets the walls that matter, and no arcs: ObjectAnalyzer says what a note on one is worth
+        List<Wall> walls = set.Data.Walls;
+        List<Arc> arcs = set.Data.Arcs;
+        set.Data.Walls = ObjectAnalyzer.Walls(walls);
+        set.Data.Arcs = [];
+        var results = RateSet(engine, set, mode, difficulty, map.Info._beatsPerMinute);
 
         var ratings = new Dictionary<string, SpeedRating>();
-        int maxScore = scored.MaxScore();
-        if (results != null && results.TryGetValue("none", out var nomod) && nomod.LackMapCalculation.PassRating > 0)
+        if (results.TryGetValue("none", out var nomod) && nomod.LackMapCalculation.PassRating > 0)
         {
             var swings = new Analyze().GetRating(set.Data, mode, difficulty, map.Info._beatsPerMinute)?.SwingData ?? [];
             foreach (var (name, result) in results)
@@ -170,7 +176,8 @@ public sealed class MapRater(ILoggerFactory logs)
                     PpCalculator.ToCurve(result.PointList), (float)result.PredictedAcc);
                 string speed = name == "SFS" ? "SF" : name;
                 double timescale = PpV1.TimescaleOf(speed);
-                ratings[speed] = PpV1.Adjust(v41, PatternAnalyzer.Measure(swings, timescale), StaminaAnalyzer.Measure(swings, timescale));
+                ratings[speed] = PpV1.Adjust(v41, PatternAnalyzer.Measure(swings, timescale), StaminaAnalyzer.Measure(swings, timescale),
+                    ObjectAnalyzer.Measure(set.Data, walls, arcs, swings, timescale));
             }
         }
         return new(maxScore, scored.Data.Notes.Count, scored.BeatMap._noteJumpMovementSpeed, ratings);

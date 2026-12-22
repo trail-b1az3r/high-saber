@@ -10,7 +10,7 @@ public sealed class NoodleTests : IDisposable
     readonly string root = Directory.CreateTempSubdirectory("noodle").FullName;
     public void Dispose() => Directory.Delete(root, true);
 
-    static JsonObject Note(double beat, int x, int color, int direction, object? custom = null, bool old = false)
+    internal static JsonObject Note(double beat, int x, int color, int direction, object? custom = null, bool old = false)
     {
         var note = old ? new JsonObject { ["_time"] = beat, ["_lineIndex"] = x, ["_lineLayer"] = 0, ["_type"] = color, ["_cutDirection"] = direction }
             : new JsonObject { ["b"] = beat, ["x"] = x, ["y"] = 0, ["c"] = color, ["d"] = direction, ["a"] = 0 };
@@ -19,22 +19,25 @@ public sealed class NoodleTests : IDisposable
     }
 
     /// <summary>Both hands by turns, up and down: 60 plain notes, one a beat at 120 bpm.</summary>
-    static List<JsonObject> Plain(bool old = false) => [.. Enumerable.Range(0, 60).Select(i => Note(4 + i, i % 2 == 0 ? 1 : 2, i % 2, i / 2 % 2 == 0 ? 1 : 0, old: old))];
+    internal static List<JsonObject> Plain(bool old = false) => [.. Enumerable.Range(0, 60).Select(i => Note(4 + i, i % 2 == 0 ? 1 : 2, i % 2, i / 2 % 2 == 0 ? 1 : 0, old: old))];
 
-    string Map(IEnumerable<JsonObject> notes, bool noodle = true, bool old = false, object? custom = null)
+    string Map(IEnumerable<JsonObject> notes, bool noodle = true, bool old = false, object? custom = null) => MapIn(root, notes, noodle, old, custom);
+
+    internal static string MapIn(string root, IEnumerable<JsonObject> notes, bool noodle = false, bool old = false, object? custom = null, object[]? bombs = null, object[]? walls = null, object[]? arcs = null)
     {
+        static JsonNode List(object[]? things) => JsonSerializer.SerializeToNode(things ?? [])!;
         string folder = Path.Combine(root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var difficulty = new { _difficulty = "Expert", _difficultyRank = 7, _beatmapFilename = "Expert.dat", _noteJumpMovementSpeed = 14, _noteJumpStartBeatOffset = 0, _customData = new { _requirements = noodle ? new[] { "Noodle Extensions" } : [] } };
         File.WriteAllText(Path.Combine(folder, "Info.dat"), JsonSerializer.Serialize(new { _version = "2.0.0", _songName = "Test", _beatsPerMinute = 120, _songFilename = "song.egg", _difficultyBeatmapSets = new[] { new { _beatmapCharacteristicName = "Standard", _difficultyBeatmaps = new[] { difficulty } } } }));
         var list = new JsonArray([.. notes]);
         var map = old ? new JsonObject { ["_version"] = "2.6.0", ["_notes"] = list, ["_obstacles"] = new JsonArray(), ["_events"] = new JsonArray(), ["_customData"] = JsonSerializer.SerializeToNode(custom) }
-            : new JsonObject { ["version"] = "3.2.0", ["bpmEvents"] = new JsonArray(), ["rotationEvents"] = new JsonArray(), ["colorNotes"] = list, ["bombNotes"] = new JsonArray(), ["obstacles"] = new JsonArray(), ["sliders"] = new JsonArray(), ["burstSliders"] = new JsonArray(), ["basicBeatmapEvents"] = new JsonArray(), ["colorBoostBeatmapEvents"] = new JsonArray(), ["customData"] = JsonSerializer.SerializeToNode(custom) };
+            : new JsonObject { ["version"] = "3.2.0", ["bpmEvents"] = new JsonArray(), ["rotationEvents"] = new JsonArray(), ["colorNotes"] = list, ["bombNotes"] = List(bombs), ["obstacles"] = List(walls), ["sliders"] = List(arcs), ["burstSliders"] = new JsonArray(), ["basicBeatmapEvents"] = new JsonArray(), ["colorBoostBeatmapEvents"] = new JsonArray(), ["customData"] = JsonSerializer.SerializeToNode(custom) };
         File.WriteAllText(Path.Combine(folder, "Expert.dat"), map.ToJsonString());
         return folder;
     }
 
-    static RatedMap Rate(string folder) => new MapRater(NullLoggerFactory.Instance).Rate(folder, "Standard", "Expert")!;
+    internal static RatedMap Rate(string folder) => new MapRater(NullLoggerFactory.Instance).Rate(folder, "Standard", "Expert")!;
     static string Ratings(RatedMap map) => JsonSerializer.Serialize(map.Ratings);
     static NoodleNotes.Loaded Load(string folder) => NoodleNotes.Load(folder, "Standard", "Expert")!;
 

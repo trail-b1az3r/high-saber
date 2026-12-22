@@ -28,6 +28,7 @@ public sealed record SpeedRating
     public double Length { get; init; }
     public PatternProfile Patterns { get; init; } = new(0, 0, 0, 0, 0);
     public PatternAdjustment Adjustment { get; init; } = new(0, 0, 0);
+    public ObjectProfile Objects { get; init; } = ObjectProfile.None;
     /// <summary>Accuracy curve as x, y pairs from 100% down.</summary>
     public List<float[]> Curve { get; init; } = [];
 
@@ -44,7 +45,7 @@ public sealed record ScorePp(double Total, double Pass, double Acc, double Tech,
 public static class PpV1
 {
     /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
-    public const int MeasureVersion = 3;
+    public const int MeasureVersion = 4;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
     public const int FormulaVersion = 2;
     public const double Highest = 15;
@@ -98,18 +99,19 @@ public static class PpV1
             var curve = old.Curve.Select(p => new Vector2(p[0], p[1])).ToList();
             var effort = old.Seconds > 0 ? new Effort(old.Sustained, old.Seconds) : StaminaAnalyzer.Guess(notes, songSeconds, TimescaleOf(r.Key));
             // A guess isn't stored, so a measurement can still be told apart
-            var made = Adjust(v41 with { Curve = curve, PredictedAcc = (float)old.PredictedAcc }, old.Patterns, effort);
+            var made = Adjust(v41 with { Curve = curve, PredictedAcc = (float)old.PredictedAcc }, old.Patterns, effort, old.Objects);
             return old.Seconds > 0 ? made : made with { Sustained = 0, Seconds = 0 };
         });
 
-    public static SpeedRating Adjust(MapRatings v41, PatternProfile patterns, Effort effort = default)
+    public static SpeedRating Adjust(MapRatings v41, PatternProfile patterns, Effort effort = default, ObjectProfile? objects = null)
     {
+        objects ??= ObjectProfile.None;
         var move = Adjustment(patterns);
         var made = new SpeedRating
         {
-            Pass = v41.PassRating * (1 + move.Pass),
-            Tech = v41.TechRating * (1 + move.Tech),
-            Acc = v41.AccRating * (1 + move.Acc),
+            Pass = v41.PassRating * (1 + move.Pass) * objects.Pass,
+            Tech = v41.TechRating * (1 + move.Tech) * objects.Tech,
+            Acc = v41.AccRating * (1 + move.Acc) * objects.Acc,
             PredictedAcc = v41.PredictedAcc,
             BaseStars = PpCalculator.ToStars(v41),
             BasePass = v41.PassRating, BaseTech = v41.TechRating, BaseAcc = v41.AccRating,
@@ -117,6 +119,7 @@ public static class PpV1
             Stamina = StaminaRating(effort.Sustained), Length = LengthRating(effort.Seconds),
             Patterns = patterns,
             Adjustment = move,
+            Objects = objects,
             Curve = v41.Curve?.Select(p => new[] { p.X, p.Y }).ToList() ?? [],
         };
         return made with { Stars = PpCalculator.ToStars(made.ToRatings()) };

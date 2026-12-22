@@ -169,10 +169,10 @@ async function map(hash, mode, difficulty, query) {
         h('dl.figures', {}, m.notes > 0 && figure('Notes', whole(m.notes)), m.njs > 0 && figure('Jump speed', m.njs), m.song.bpm > 0 && figure('BPM', Math.round(m.song.bpm)), m.song.duration > 0 && figure('Length', clock(m.song.duration))),
         /^[0-9a-f]{1,8}$/i.test(m.song.key) && h('a.button', { href: 'https://beatsaver.com/maps/' + m.song.key, target: '_blank', rel: 'noreferrer' }, 'Open on BeatSaver')),
       none && h('section.panel', {}, h('h2', {}, 'How PPv1 rates it'),
-        h('dl.figures', {}, figure('BeatLeader v4.1', none.baseStars.toFixed(2) + '★'), figure('With patterns', none.stars.toFixed(2) + '★'),
+        h('dl.figures', {}, figure('BeatLeader v4.1', none.baseStars.toFixed(2) + '★'), figure('With patterns and objects', none.stars.toFixed(2) + '★'),
           none.stamina > 0 && figure('Stamina', none.stamina.toFixed(2)), none.length > 0 && figure('Song length', none.length.toFixed(2)),
           speeds.map(([key, name]) => figure(name, m.ratings[key].stars.toFixed(2) + '★'))),
-        h('p.dim', {}, patternText(none))))) };
+        h('p.dim', {}, patternText(none)), objectText(none.objects) && h('p.dim', {}, objectText(none.objects))))) };
 }
 
 const figure = (name, value) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
@@ -180,6 +180,15 @@ function patternText(rating) {
   const moves = [['Pass', rating.adjustment.pass], ['Tech', rating.adjustment.tech], ['Acc', rating.adjustment.acc]].filter(([, v]) => Math.abs(v) >= .005).map(([n, v]) => `${n} ${v > 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}%`);
   const p = rating.patterns, share = v => Math.round(v * 100) + '%';
   return `${share(p.crossover)} crossovers, ${share(p.rhythm)} rhythm changes, ${share(p.repetition)} repeated swings. ` + (moves.length ? `The patterns change ${moves.join(', ')}.` : 'These patterns are typical, so nothing changes.');
+}
+
+/** Decor isn't listed: it changes nothing. */
+function objectText(o) {
+  if (!o) return '';
+  const some = [[o.bottomResets, 'bottom reset'], [o.topResets, 'top reset'], [o.bombObstacles, 'bomb in the way', 'bombs in the way'], [o.ducks, 'duck wall'], [o.jumps, 'jump wall'], [o.inside, 'wall to stand in', 'walls to stand in'], [o.wallObstacles, 'wall to dodge', 'walls to dodge']]
+    .filter(([n]) => n > 0).map(([n, one, many = one + 's']) => `${whole(n)} ${n === 1 ? one : many}`);
+  if (o.arcNotes > 0) some.push(`${o.arcNotes === 1 ? '1 note on an arc,' : whole(o.arcNotes) + ' notes on arcs, each'} worth ${Math.round(o.arcWorth * 100)}% of a normal one`);
+  return some.length ? some.join(', ') + '.' : '';
 }
 
 async function score(id) {

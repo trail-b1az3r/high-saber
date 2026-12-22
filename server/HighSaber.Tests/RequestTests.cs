@@ -178,8 +178,9 @@ public sealed class RequestTests
         Assert.Equal("unrequested", (string?)(await Board())["map"]!["state"]);
         store.SetRoles(2, new(false, true));
         var board = await Board();
-        for (int i = 0; i < 100 && (string?)board["map"]!["state"] != "ranked"; i++, await Task.Delay(50)) board = await Board();
-        // The score from before has its pp now
+        // The scores from before get their pp right after the map's rating is stored
+        for (int i = 0; i < 200 && !((double?)board["mine"]?["pp"] > 0); i++, await Task.Delay(50)) board = await Board();
+        Assert.Equal("ranked", (string?)board["map"]!["state"]);
         Assert.True((double)board["mine"]!["pp"]! > 0);
     }
 
