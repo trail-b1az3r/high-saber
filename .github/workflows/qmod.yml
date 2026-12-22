@@ -1,9 +1,9 @@
 name: Build qmod
 on:
   push:
-    paths: [quest/**, server/HighSaber.Server/**, .github/workflows/qmod.yml]
+    paths: [quest/**, server/HighSaber.Server/**, '!server/HighSaber.Server/wwwroot/**', .github/workflows/qmod.yml]
   pull_request:
-    paths: [quest/**, server/HighSaber.Server/**, .github/workflows/qmod.yml]
+    paths: [quest/**, server/HighSaber.Server/**, '!server/HighSaber.Server/wwwroot/**', .github/workflows/qmod.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,9 +32,18 @@ jobs:
         run: |
           unzip -p quest/HighSaber.qmod mod.json | jq -e '.packageVersion == "1.40.8_7379" and (.lateModFiles | index("libhighsaber.so")) and (.dependencies | length > 0)'
           unzip -l quest/HighSaber.qmod | grep -q libhighsaber.so
+          test -s quest/build/debug/libhighsaber.so
+      # Storage is shared by all builds, so files are kept for a short time, and full storage doesn't fail a good build.
       # Not zipped again, so the download can go straight into a mod manager
       - uses: actions/upload-artifact@v7
-        with: { path: quest/HighSaber.qmod, archive: false, if-no-files-found: error }
+        id: mod
+        continue-on-error: true
+        with: { path: quest/HighSaber.qmod, archive: false, if-no-files-found: error, retention-days: 3 }
       # Turns the addresses in a crash report into lines of code
       - uses: actions/upload-artifact@v7
-        with: { name: debug-symbols, path: quest/build/debug/libhighsaber.so, if-no-files-found: error }
+        id: symbols
+        continue-on-error: true
+        with: { name: debug-symbols, path: quest/build/debug/libhighsaber.so, if-no-files-found: error, retention-days: 1 }
+      - name: Say so if it could not be stored
+        if: steps.mod.outcome == 'failure' || steps.symbols.outcome == 'failure'
+        run: echo "::warning title=No download for this build::The build passed, but GitHub didn't store the file. The upload step says why, and it is mostly full storage."

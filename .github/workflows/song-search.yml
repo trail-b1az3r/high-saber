@@ -31,6 +31,12 @@ jobs:
         run: |
           unzip -p BetterSongSearch.qmod mod.json | jq -e '.packageVersion == "1.40.8_7379" and (.lateModFiles | index("libBetterSongSearch.so")) and (.dependencies | length > 0)'
           unzip -l BetterSongSearch.qmod | grep -q libBetterSongSearch.so
+      # Storage is shared by all builds, so files are kept for a short time, and full storage doesn't fail a good build.
       # Not zipped again, so the download can go straight into a mod manager
       - uses: actions/upload-artifact@v7
-        with: { path: song-search/BetterSongSearch.qmod, archive: false, if-no-files-found: error }
+        id: mod
+        continue-on-error: true
+        with: { path: song-search/BetterSongSearch.qmod, archive: false, if-no-files-found: error, retention-days: 3 }
+      - name: Say so if it could not be stored
+        if: steps.mod.outcome == 'failure'
+        run: echo "::warning title=No download for this build::The build passed, but GitHub didn't store the file. The upload step says why, and it is mostly full storage."
