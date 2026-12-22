@@ -268,6 +268,15 @@ int main(int count, char** args) {
     Same("mistakes in the run", run.value ? run.value->mistakes.size() : 0, 3u);
     Same("average cut of each hand", run.value && run.value->left > 90 && run.value->left <= 115 && run.value->right > 90 && run.value->right <= 115, true);
     Same("a chart of it", run.value && Draw::AccuracyChart(*run.value).has_value(), true);
+    Same("the run in numbers", run.value && run.value->stats && run.value->stats->jumpDistance == 18 && run.value->stats->left.cut[0] > 0 && run.value->stats->left.cut[0] <= 70 && run.value->stats->fcAccuracy > 0.5, true);
+    Same("cuts by place", run.value && run.value->stats && std::any_of(run.value->stats->grid.begin(), run.value->stats->grid.end(), [](double v) { return v > 90 && v <= 115; }), true);
+    Same("misses by hand", run.value && run.value->stats ? run.value->stats->left.misses + run.value->stats->right.misses : 0, 1);
+    Same("nobody follows themselves", run.value && !run.value->isFriend, true);
+    Same("not even when asked", !SetFriend(server, score.playerId, true).error.empty(), true);
+    Same("no friend without a key", SetFriend({address, "nope"}, score.playerId, true).status, 401);
+    Same("no friend nobody knows", SetFriend(server, 999999, true).status, 404);
+    Same("a loading circle", Draw::Spinner().starts_with("\x89PNG"), true);
+    if (auto to = std::getenv("SPINNER")) std::ofstream(to, std::ios::binary) << Draw::Spinner();
     Same("no such run", GetRun(server, 999999).status, 404);
     auto profile = GetProfile(server, score.playerId);
     Same("whose profile", profile.value ? profile.value->name : "", "Mod test");
@@ -286,6 +295,11 @@ int main(int count, char** args) {
     auto board = GetBoard(server, hash, "Standard", "Expert", 1, 10);
     Same("on the board", board.value ? board.value->total : 0, 1);
     Same("mine", board.value && board.value->mine ? board.value->mine->id : 0, score.id);
+    Same("none with modifiers here", GetBoard(server, hash, "Standard", "Expert", 1, 10, {"nomods", ""}).value->total, 0);
+    Same("nor with pauses", GetBoard(server, hash, "Standard", "Expert", 1, 10, {"nopause", ""}).value->total, 0);
+    Same("friends and me", GetBoard(server, hash, "Standard", "Expert", 1, 10, {"", "friends"}).value->total, 1);
+    Same("no such kind", GetBoard(server, hash, "Standard", "Expert", 1, 10, {"golf", ""}).status, 400);
+    Same("nobody holds it", board.value && !board.value->captor && board.value->mine->clans.empty(), true);
     Same("no such map", GetBoard(server, "nothash", "Standard", "Expert", 1, 10).status, 404);
     // The first player of a server may rank maps, others have to ask. Without BeatSaver's answer there is nothing to ask for
     auto asked = RequestRanking(server, hash);

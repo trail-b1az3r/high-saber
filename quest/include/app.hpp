@@ -23,6 +23,9 @@ namespace HighSaber::App {
     struct Sabers { std::vector<SaberPreset> presets; std::string section; };
     /// The ReeSabers presets on this headset, and the ones the player uses as the REES section. Reads files.
     Sabers FindSabers(std::string const& setting);
+    /// Whether runs are sent at all. The player's choice, kept when the game closes. Main thread only.
+    bool Sends();
+    void SetSends(bool on);
     void RetryPosts();
     /// Main thread only
     Uploads::State const& PostState();

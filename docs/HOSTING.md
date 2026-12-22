@@ -33,7 +33,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `DataFolder` | `HighSaber` in your user's application data | Scores, replays and maps. Back this up. |
 | `AdminKey` | none | At least 16 characters. Lets you link headsets from another device than the server. |
 | `PublicUrl` | none | The address others use, such as `https://my-name.ngrok-free.app`. Signing in through a public address needs it. |
-| `Launched` | 2026-12-26 | `true`, `false`, or the day from which it is true, such as `2026-12-26`. Maps are then only ranked through requests, also for the owner and rank admins. |
+| `Launched` | 2026-12-23 | `true`, `false`, or the day from which it is true, such as `2026-12-23`. Maps are then only ranked through requests, also for the owner and rank admins. |
 | `Downloads` | 2026-12-24 | `true`, `false`, or the day from which everyone can download the mod from the website. Before that only the owner and admins can. The files are those in the `Downloads` folder beside the server. |
 | `NewAccounts:FreeAbovePp` | 1700 | Accounts with only a password have the limits below, and no replays are kept, until they have more pp than this or connect Steam or BeatLeader |
 | `NewAccounts:ScoresPerHour`, `NewAccounts:AttemptsPerHour`, `NewAccounts:RequestsPerDay` | 20, 20, 3 | The most such an account can send. The headset sends the rest later |
@@ -52,6 +52,9 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Batches:Links` | none | Links to BeatLeader leaderboards or BeatSaver maps, separated by commas, to rate after `Batches:Range` |
 | `Batches:PauseSeconds` | 60 | The pause after each batch |
 | `Attempts:PerMap` | 50 | How many failed, quit and restarted runs of a player are kept on each difficulty, the newest. 0: all of them. A replay takes about a megabyte |
+| `Storage:PerPlayerMB` | 500 | The most a player's replays may take. The oldest attempts go first, then replays of beaten runs. Best runs and pinned ones stay, and no score is ever lost |
+| `Storage:TotalGB`, `Storage:KeepFreeGB` | 50, 5 | The most all replays may take, and what must stay free on the disk |
+| `Monthly:LeastMaps` | 14 | A monthly batch with fewer approved maps is filled up with the most requested ones that follow the rules. 0: no filling |
 | `Log:Days` | 14 | How long log files are kept. 0: no log files. |
 | `Log:MostMegabytes` | 50 | The most one day's log may take |
 | `Coach:Address` | `http://127.0.0.1:11435` | Where [Ayva](#ayva)'s model runs. Empty: no model. `Coach:Ollama`, the old name, still works |
@@ -111,7 +114,9 @@ The website shows how far it is. After a restart it goes on where it was, and ma
 
 ## Requested maps and helpers
 
-Signed-in players can request a map with **Maps > Requested maps**, or from the headset with **Request ranking** in HighSaber and in the Better Song Search fork. Everyone can see that list. Rank admins also have a **Requests** page to approve or decline. The maps most players asked for come first. Approved maps are rated together on the 1st of each month, at midnight on the server's clock, or as soon as the server is on and has finished its other ranking. Scores set before then get their pp at that moment.
+Signed-in players can request a map with **Maps > Requested maps**, or from the headset with **Request ranking** in HighSaber and in the Better Song Search fork. Everyone can see that list. Rank admins also have a **Requests** page to approve or decline. The maps most players asked for come first. Approved maps are rated together on the 1st of each month, at midnight on the server's clock, or as soon as the server is on and has finished its other ranking. Scores set before then get their pp at that moment. With fewer than 14 approved maps, the most requested ones that follow the rules are added.
+
+On a run's page, rank admins can also have its replay removed when the next batch comes out. The score stays.
 
 As the owner, open a player's page to make them an **Admin** (can kick and ban players) or a **Rank admin** (answers requests, can re-rank everything, and until `Launched` is `true`, maps they open are ranked right away). Only the owner can change roles.
 

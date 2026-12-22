@@ -12,6 +12,8 @@ For now: **Quest, Beat Saber 1.40.8 and 1.40.6**, with a server on your own PC.
 - **Attempts**: every run you fail, quit or restart is kept with its replay, as an ordinary BSOR. Only you can see them: on your page, on the map's page, and in the game behind the clock beside the leaderboard. They never count for PP.
 - **Pauses**: five long ones (20 seconds or more) are free. Each one after that costs 1% of the score.
 - **Tech, speed or acc**: every ranked map says which of them it is, worked out from its ratings.
+- **Modifiers**: Ghost Notes, Pro Mode, Disappearing Arrows, Small Notes and Strict Angles give more pp. How much is worked out for each map from its patterns, and shown on its page and beside the leaderboard in the game.
+- **Clans** of any size, up to three per player, and a clan map that shows who holds each ranked map.
 - **No Fail**: when it saves your run, the run is worth 10% of the PP it would have had. It costs nothing when you don't fail.
 - **Ayva**, the Assistant for Your VR Accuracy: one press after a run. Ayva looks at the replay, listens to the song, reads your best and worst plays and your settings, and tells you what to work on. The model runs on your own PC.
 - **Sign in with Steam or BeatLeader** and your BeatLeader plays get HighSaber's pp and ranks ([setup](docs/HOSTING.md#steam-and-beatleader-sign-in)).
@@ -20,7 +22,8 @@ For now: **Quest, Beat Saber 1.40.8 and 1.40.6**, with a server on your own PC.
 - **Playlists**: players with 2635pp or more make their own on the website. Everyone can download them for the game.
 - **Your own profile**: name, picture, banner, colour, frame and a few words about you. Click your name, then **Edit profile** at the bottom.
 - **Live pp during a run** with [Qounters Qounts](https://github.com/trail-b1az3r/qounters-qounts), beside BeatLeader's and ScoreSaber's.
-- **Leaderboard beside song select**, stars and your best under the play button.
+- **Leaderboard beside song select**: everyone, friends or clans; all runs, or only those without modifiers or pauses. A click on a score shows its replay, both hands, timing, the average cut for each place and more. The logo turns into a loading circle while a score is sent.
+- **Stars and your best under the play button**, with a button to turn sending scores off.
 - **News in the main menu**, right of BeatLeader's: events with their deadline and a button that puts their playlist on the headset, and short posts.
 
 ## Start

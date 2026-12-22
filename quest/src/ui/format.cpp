@@ -56,6 +56,16 @@ namespace HighSaber {
         std::string Triangle(HighSaber::Stars const& s) {
             return fmt::format("<color=#5FD38A>Pass {:.1f}</color>   <color=#C08BFF>Acc {:.1f}</color>   <color=#FFB454>Tech {:.1f}</color>", s.pass, s.acc, s.tech);
         }
+        std::string Clans(std::vector<HighSaber::ClanTag> const& clans, size_t most) {
+            std::string out;
+            for (size_t i = 0; i < std::min(most, clans.size()); i++) out += fmt::format("<color={}>{}</color> ", clans[i].color, Plain(clans[i].tag, 4));
+            return out;
+        }
+        std::string Modifiers(std::vector<std::pair<std::string, double>> const& modifiers) {
+            std::string out;
+            for (auto& [name, share] : modifiers) out += fmt::format("{}<color=#B0A8D6>{}</color> +{:.0f}%", out.empty() ? "" : "   ", Plain(name, 4), share * 100);
+            return out;
+        }
         std::string Number(int value) {
             auto text = std::to_string(value);
             for (int at = static_cast<int>(text.size()) - 3; at > (value < 0 ? 1 : 0); at -= 3) text.insert(at, " ");

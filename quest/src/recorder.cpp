@@ -247,6 +247,10 @@ namespace HighSaber {
         std::string ending = cleared ? "" : failed ? "failed" : results->levelEndAction == LevelCompletionResults::LevelEndAction::Restart ? "restart" : "quit";
         // Left before the first note: nothing to look at
         if (!cleared && done->replay.notes.empty()) return;
+        if (!getConfig().Submit.GetValue()) {
+            logger.info("Not posted: the player turned sending off");
+            return;
+        }
         if (ScoringChanged()) {
             logger.info("Not posted: another mod changed the scoring or turned posting off");
             return;

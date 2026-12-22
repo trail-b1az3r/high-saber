@@ -38,6 +38,35 @@ namespace HighSaber {
             return s;
         }
 
+        std::vector<ClanTag> ReadClans(Json const& list) {
+            std::vector<ClanTag> clans;
+            if (list.IsArray()) for (auto& c : list.GetArray()) {
+                ClanTag clan{Text(c, "tag"), Text(c, "color")};
+                // It ends up inside of a tag TextMeshPro follows
+                bool plain = clan.color.size() == 7 && clan.color[0] == '#' && std::all_of(clan.color.begin() + 1, clan.color.end(), [](unsigned char l) { return std::isxdigit(l); });
+                if (!plain) clan.color = "#B0A8D6";
+                if (!clan.tag.empty()) clans.push_back(std::move(clan));
+            }
+            return clans;
+        }
+
+        template <size_t N>
+        std::array<double, N> Numbers(Json const& list) {
+            std::array<double, N> all{};
+            if (list.IsArray()) for (size_t i = 0; i < N && i < list.Size(); i++) all[i] = list[static_cast<rapidjson::SizeType>(i)].IsNumber() ? list[static_cast<rapidjson::SizeType>(i)].GetDouble() : 0;
+            return all;
+        }
+
+        HandStats ReadHand(Json const& hits, Json const& accuracy, std::string const& hand) {
+            auto of = [&](char const* what) { return hand + what; };
+            HandStats h;
+            h.cut = Numbers<3>(Child(accuracy, of("AverageCut").c_str()));
+            h.before = Number(accuracy, of("Preswing").c_str()); h.after = Number(accuracy, of("Postswing").c_str());
+            h.timeDependence = Number(accuracy, of("TimeDependence").c_str()); h.timing = Number(hits, of("Timing").c_str());
+            h.misses = Int(hits, of("Miss").c_str()); h.badCuts = Int(hits, of("BadCuts").c_str()); h.bombs = Int(hits, of("Bombs").c_str());
+            return h;
+        }
+
         /// From a player as the server sends one
         Player ReadPlayer(Json const& v) { return {Long(v, "id"), Text(v, "name"), Number(v, "pp"), Int(v, "rank"), Long(Child(v, "look"), "picture")}; }
 
@@ -176,13 +205,22 @@ namespace HighSaber {
             run.replay = Flag(v, "replay");
             if (auto& graph = Child(v, "graph"); graph.IsArray()) for (auto& a : graph.GetArray()) run.graph.push_back(a.IsNumber() ? a.GetDouble() : 0);
             if (auto& list = Child(v, "mistakes"); list.IsArray()) for (auto& m : list.GetArray()) run.mistakes.push_back({Number(m, "time"), Text(m, "kind")});
+            if (auto& accuracy = Child(v, "accuracy"); run.replay && accuracy.IsObject()) {
+                auto& hits = Child(v, "hits"); auto& win = Child(v, "win"); auto& head = Child(win, "averageHeadPosition");
+                run.stats = RunStats{ReadHand(hits, accuracy, "left"), ReadHand(hits, accuracy, "right"), Numbers<12>(Child(accuracy, "gridAcc")), Int(hits, "maxStreak"),
+                    Number(accuracy, "fcAcc"), Number(win, "jumpDistance"), Number(win, "averageHeight"), Number(win, "totalPauseDuration"), {Number(head, "x"), Number(head, "y"), Number(head, "z")}};
+            }
+            auto& more = Child(v, "more");
+            run.fcPp = Number(more, "fcPp"); run.bonus = Number(more, "bonus"); run.watched = Int(more, "watched");
+            run.clans = ReadClans(Child(more, "clans"));
+            if (auto& known = Child(more, "friend"); known.IsBool()) run.isFriend = known.GetBool();
             run.left = Number(Child(v, "accuracy"), "accLeft"); run.right = Number(Child(v, "accuracy"), "accRight");
             return run;
         });
     }
 
-    Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count) {
-        auto url = server.address + "/api/leaderboard/" + Escape(hash) + "/" + Escape(mode) + "/" + Escape(difficulty) + "?page=" + std::to_string(page) + "&count=" + std::to_string(count);
+    Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count, BoardView const& view) {
+        auto url = server.address + "/api/leaderboard/" + Escape(hash) + "/" + Escape(mode) + "/" + Escape(difficulty) + "?page=" + std::to_string(page) + "&count=" + std::to_string(count) + "&kind=" + Escape(view.kind) + "&scope=" + Escape(view.scope);
         return Read<Board>(Http::Get(url, server.token), [](Json const& v) {
             Board b;
             auto& map = Child(v, "map");
@@ -195,9 +233,20 @@ namespace HighSaber {
             if (auto& scores = Child(v, "scores"); scores.IsArray()) for (auto& s : scores.GetArray()) b.scores.push_back(ReadScore(s));
             if (auto& mine = Child(v, "mine"); mine.IsObject()) b.mine = ReadScore(mine);
             auto& looks = Child(v, "looks");
-            auto dress = [&](Score& s) { s.picture = Long(Child(looks, std::to_string(s.playerId).c_str()), "picture"); };
+            auto& clans = Child(v, "clans");
+            auto dress = [&](Score& s) {
+                auto id = std::to_string(s.playerId);
+                s.picture = Long(Child(looks, id.c_str()), "picture");
+                s.clans = ReadClans(Child(clans, id.c_str()));
+            };
             for (auto& s : b.scores) dress(s);
             if (b.mine) dress(*b.mine);
+            // The first one holds the map
+            if (auto& standing = Child(Child(v, "standing"), "clans"); standing.IsArray() && !standing.Empty()) {
+                if (auto tags = ReadClans(standing); !tags.empty()) b.captor = Captor{Text(standing[0], "name"), tags.front(), Number(standing[0], "pp")};
+            }
+            if (auto& worth = Child(map, "modifiers"); worth.IsObject()) for (auto& m : worth.GetObject())
+                if (m.value.IsNumber()) b.modifiers.emplace_back(m.name.GetString(), m.value.GetDouble());
             return b;
         });
     }
@@ -243,6 +292,10 @@ namespace HighSaber {
 
     Answer<Score> SendAttempt(Server const& server, std::string const& bsor, std::string const& ending) {
         return Read<Score>(Http::Post(server.address + "/api/attempts?ending=" + Escape(ending), server.token, bsor, 180), ReadScore);
+    }
+
+    Answer<bool> SetFriend(Server const& server, int64_t player, bool on) {
+        return Read<bool>(Http::Do(on ? "PUT" : "DELETE", server.address + "/api/players/" + std::to_string(player) + "/friend", server.token), [](Json const& v) { return Flag(v, "friend"); });
     }
 
     Answer<std::string> GetReplay(Server const& server, int64_t score) {

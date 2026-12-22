@@ -16,10 +16,15 @@
 #include "metacore/shared/songs.hpp"
 #include "ui/format.hpp"
 
-/// One line under the play button in song select: the map's stars and your best run
+/// Under the play button in song select: the map's stars and your best run, and whether scores are sent
 namespace HighSaber::LevelInfo {
     static UnityW<HMUI::CurvedTextMeshPro> line;
+    static UnityW<UnityEngine::UI::Button> sends;
     static int asked;
+
+    static void ShowSends() {
+        if (sends) BSML::Lite::SetButtonText(sends, App::Sends() ? "Send scores: <color=#5FD38A>on</color>" : "Send scores: <color=#FF8B7A>off</color>");
+    }
 
     static bool Build() {
         if (line) return true;
@@ -37,6 +42,17 @@ namespace HighSaber::LevelInfo {
         rect->pivot = {0.5f, 0.5f};
         rect->sizeDelta = {80, 5};
         rect->anchoredPosition = {0, buttons->anchoredPosition.y - 8};
+        sends = BSML::Lite::CreateUIButton(buttons->parent, "", [] { App::SetSends(!App::Sends()); });
+        sends->name = "HighSaberSends";
+        sends->gameObject->AddComponent<UnityEngine::UI::LayoutElement*>()->ignoreLayout = true;
+        auto place = sends->GetComponent<UnityEngine::RectTransform*>();
+        place->anchorMin = buttons->anchorMin;
+        place->anchorMax = buttons->anchorMax;
+        place->pivot = {0.5f, 0.5f};
+        place->sizeDelta = {38, 6.5f};
+        place->anchoredPosition = {0, buttons->anchoredPosition.y - 14};
+        BSML::Lite::AddHoverHint(sends, "Whether HighSaber gets your scores and replays. Runs you play while this is off are never sent");
+        ShowSends();
         return true;
     }
 
@@ -69,7 +85,8 @@ namespace HighSaber::LevelInfo {
         using namespace MetaCore::Events;
         AddCallback(MapSelected, [] { Refresh(); });
         AddCallback(MapDeselected, [] { asked++; if (line) line->text = ""; });
-        Restart::OnRestart([] { asked++; line = nullptr; });
+        Restart::OnRestart([] { asked++; line = nullptr; sends = nullptr; });
+        App::OnChange(ShowSends);
         App::OnChange([] { if (App::PostState().kind == Uploads::State::Sent && line) Refresh(); });
     }
 }

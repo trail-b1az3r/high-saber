@@ -22,6 +22,9 @@ namespace HighSaber {
     /// Asks the network for a HighSaber server. Empty when none answers.
     std::string Discover(int waitMs = 1500, int port = 7490);
 
+    /// How a clan stands beside a name. The colour is always "#rrggbb"
+    struct ClanTag { std::string tag, color; };
+
     struct Score {
         int64_t id = 0, playerId = 0, setAt = 0;
         std::string player, modifiers, headset, state;
@@ -36,12 +39,24 @@ namespace HighSaber {
         double reached = 1;
         /// When their profile picture was set. 0: they have none
         int64_t picture = 0;
+        std::vector<ClanTag> clans;
     };
 
     struct Stars {
         double stars = 0, pass = 0, acc = 0, tech = 0;
         /// tech, speed or acc. Empty on servers that don't say it
         std::string type;
+    };
+
+    /// The clan with the most pp on a map
+    struct Captor { std::string name; ClanTag tag; double pp = 0; };
+
+    /// Which runs a leaderboard shows, as the server calls them
+    struct BoardView {
+        /// Empty for all, nomods, nopause or scpm
+        std::string kind;
+        /// Empty for everyone, friends or clan
+        std::string scope;
     };
 
     struct Board {
@@ -55,6 +70,9 @@ namespace HighSaber {
         int total = 0, page = 1, pageSize = 10;
         std::vector<Score> scores;
         std::optional<Score> mine;
+        std::optional<Captor> captor;
+        /// How much more pp a modifier gives on this map: 0.35 is 35% more
+        std::vector<std::pair<std::string, double>> modifiers;
     };
 
     /// What is left of the pp of a run that No Fail saved
@@ -80,6 +98,25 @@ namespace HighSaber {
     };
 
     struct Mistake { double time = 0; /** miss, bad or bomb */ std::string kind; };
+    /// What one hand did in a run
+    struct HandStats {
+        /// Average points before the cut, for the centre and after it
+        std::array<double, 3> cut{};
+        /// Swing before and after the cut, 1 is a full one
+        double before = 0, after = 0, timeDependence = 0;
+        /// How far from the beat, in seconds
+        double timing = 0;
+        int misses = 0, badCuts = 0, bombs = 0;
+    };
+    struct RunStats {
+        HandStats left, right;
+        /// Average cut for each place, from the bottom left. 0 where no notes were
+        std::array<double, 12> grid{};
+        /// The most cuts of 115 in a row
+        int streak = 0;
+        double fcAccuracy = 0, jumpDistance = 0, height = 0, pausedSeconds = 0;
+        std::array<double, 3> head{};
+    };
     /// What the server read from the replay of a score
     struct PlayedRun {
         bool replay = false;
@@ -88,6 +125,14 @@ namespace HighSaber {
         std::vector<Mistake> mistakes;
         /// The average score of a hand's cuts, out of 115. 0 without any
         double left = 0, right = 0;
+        /// Only with a replay
+        std::optional<RunStats> stats;
+        /// pp without mistakes, and what modifiers added: 0.35 is 35%
+        double fcPp = 0, bonus = 0;
+        int watched = 0;
+        std::vector<ClanTag> clans;
+        /// Whether the player of this headset follows them. Empty for their own runs
+        std::optional<bool> isFriend;
     };
 
     struct Finding { std::string title, detail, advice; std::optional<double> time; };
@@ -123,7 +168,7 @@ namespace HighSaber {
     /// A PNG or JPEG
     Answer<std::string> GetPicture(Server const& server, int64_t player, int64_t version);
     Answer<PlayedRun> GetRun(Server const& server, int64_t score);
-    Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count);
+    Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count, BoardView const& view = {});
     /// Every run of the player on this map, the latest first. Nobody else gets to see the failed ones.
     Answer<Board> GetAttempts(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count);
     Answer<PpCurve> GetPpCurve(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, std::string const& modifiers);
@@ -132,6 +177,8 @@ namespace HighSaber {
     Answer<Score> SendScore(Server const& server, std::string const& bsrp);
     /// A run that was failed, quit or restarted. `ending` as in Score
     Answer<Score> SendAttempt(Server const& server, std::string const& bsor, std::string const& ending);
+    /// Adds or removes a friend. Gives whether they are one now
+    Answer<bool> SetFriend(Server const& server, int64_t player, bool on);
     Answer<std::string> GetReplay(Server const& server, int64_t score);
     /// The headset doesn't have to be linked for these two
     Answer<std::vector<NewsItem>> GetNews(Server const& server);

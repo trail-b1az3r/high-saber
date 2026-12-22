@@ -18,7 +18,7 @@ namespace HighSaber::Http {
         return size * count;
     }
 
-    static Response Send(std::string const& url, std::string const& token, std::string const* body, int timeoutSeconds, char const* type = nullptr) {
+    static Response Send(std::string const& url, std::string const& token, std::string const* body, int timeoutSeconds, char const* type = nullptr, char const* method = nullptr) {
         Response response;
         auto curl = curl_easy_init();
         if (!curl) return response;
@@ -31,6 +31,7 @@ namespace HighSaber::Http {
             curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body->data());
             curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body->size()));
         }
+        if (method) curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
         curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
         curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
@@ -51,4 +52,8 @@ namespace HighSaber::Http {
 
     Response Get(std::string const& url, std::string const& token, int timeoutSeconds) { return Send(url, token, nullptr, timeoutSeconds); }
     Response Post(std::string const& url, std::string const& token, std::string const& body, int timeoutSeconds, char const* type) { return Send(url, token, &body, timeoutSeconds, type); }
+    Response Do(char const* method, std::string const& url, std::string const& token, int timeoutSeconds) {
+        std::string const nothing;
+        return Send(url, token, &nothing, timeoutSeconds, "application/octet-stream", method);
+    }
 }

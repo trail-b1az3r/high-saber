@@ -14,4 +14,5 @@ DECLARE_CONFIG(Config) {
     CONFIG_VALUE(Name, std::string, "Player name", "");
     CONFIG_VALUE(Sabers, std::string, "ReeSabers preset in replays", "");
     CONFIG_VALUE(ShowPanel, bool, "Show the HighSaber leaderboard", true);
+    CONFIG_VALUE(Submit, bool, "Send scores", true);
 };

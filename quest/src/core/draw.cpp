@@ -191,6 +191,29 @@ namespace HighSaber::Draw {
         return Chart{canvas.Png(), low, end};
     }
 
+    std::string Spinner() {
+        // Pixel by pixel: with a colour that changes all the way round, pieces next to each other would show their seams
+        constexpr int size = 200;
+        constexpr double middle = size / 2.0, reach = 82, half = 11, around = Turn * 0.75;
+        std::vector<uint8_t> pixels(size * size * 4);
+        Point const head{middle + std::sin(around) * reach, middle - std::cos(around) * reach};
+        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
+            double dx = x + 0.5 - middle, dy = y + 0.5 - middle, angle = std::atan2(dx, -dy);
+            if (angle < 0) angle += Turn;
+            double t = angle / around, cover = angle <= around ? std::clamp(half + 0.5 - std::abs(std::hypot(dx, dy) - reach), 0.0, 1.0) * t : 0;
+            // A round end where it is brightest
+            double end = std::clamp(half + 0.5 - std::hypot(x + 0.5 - head.x, y + 0.5 - head.y), 0.0, 1.0);
+            if (end > cover) { cover = end; t = 1; }
+            // The website's violet to its pink
+            auto* pixel = &pixels[(static_cast<size_t>(y) * size + x) * 4];
+            pixel[0] = static_cast<uint8_t>(255 * (0.75 + 0.25 * t));
+            pixel[1] = static_cast<uint8_t>(255 * (0.55 - 0.25 * t));
+            pixel[2] = 255;
+            pixel[3] = static_cast<uint8_t>(255 * cover);
+        }
+        return Canvas(size, size, std::move(pixels)).Png();
+    }
+
     // ---- GIF ----
 
     namespace {

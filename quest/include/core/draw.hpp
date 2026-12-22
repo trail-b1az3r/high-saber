@@ -47,6 +47,8 @@ namespace HighSaber::Draw {
         /// How long the run was, in seconds
         double end = 0;
     };
+    /// Three quarters of a circle that fades out, to be turned while something loads
+    std::string Spinner();
     constexpr int ChartWidth = 700, ChartHeight = 200;
     /// Empty when there is nothing to show
     std::optional<Chart> AccuracyChart(PlayedRun const& run);

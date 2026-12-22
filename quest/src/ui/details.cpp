@@ -1,5 +1,6 @@
 #include "ui/details.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -14,6 +15,7 @@
 #include "UnityEngine/UI/VerticalLayoutGroup.hpp"
 #include "app.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
+#include "bsml/shared/Helpers/utilities.hpp"
 #include "core/draw.hpp"
 #include "main.hpp"
 #include "metacore/shared/ui.hpp"
@@ -29,7 +31,14 @@ namespace HighSaber::Details {
     static std::array<UnityW<TMPro::TextMeshProUGUI>, 3> heights, times;
     static UnityW<HMUI::ImageView> star, chart;
     static Pictures::Place portrait;
-    static UnityW<UI::Button> replayButton, coachButton, backButton, nextButton, coachReplayButton;
+    static UnityW<UI::Button> replayButton, coachButton, backButton, nextButton, coachReplayButton, statsButton, friendButton;
+    /// The second page of a run: a table with both hands, the average cut for each place, and what is left
+    static constexpr size_t Lines = 8;
+    static std::array<UnityW<TMPro::TextMeshProUGUI>, (Lines + 1) * 3> table;
+    static std::array<UnityW<HMUI::ImageView>, 12> cells;
+    static std::array<UnityW<TMPro::TextMeshProUGUI>, 12> cellTexts;
+    static UnityW<TMPro::TextMeshProUGUI> gridNote, figures;
+    static bool inStats, isFriend;
     static Score current;
     static Coaching coaching;
     static size_t page;
@@ -163,8 +172,15 @@ namespace HighSaber::Details {
             skills[i] = Label(2.5f, at[i], i == 0 ? Vector2{54, 4} : Vector2{18, 10}, i == 0 ? Side::Center : i < 3 ? Side::Right : Side::Left);
             skills[i]->lineSpacing = -20;
         }
-        level = Label(3.2f, {Who, -33}, {54, 5});
+        level = Label(3, {Who - 14, -33}, {27, 5});
+        level->enableAutoSizing = true;
+        level->fontSizeMin = 2;
+        level->fontSizeMax = 3;
     }
+
+    static void BuildStats();
+    static void ShowPageOf(bool stats);
+    static void AskFriend();
 
     static void BuildRun() {
         using Side = TMPro::TextAlignmentOptions;
@@ -180,19 +196,123 @@ namespace HighSaber::Details {
         }
         hands = Label(3.6f, {This, -12.5f}, {Wide, 6});
         counts = Label(3, {This, -20}, {Wide, 9});
-        auto button = [](char const* says, float x, float width, std::function<void()> press) {
+        auto button = [](char const* says, float x, float width, std::function<void()> press, float y = -29.5f) {
             auto made = BSML::Lite::CreateUIButton(details->transform, says, press);
             auto rect = made->GetComponent<RectTransform*>();
             rect->anchorMin = {0.5f, 0.5f};
             rect->anchorMax = {0.5f, 0.5f};
             rect->pivot = {0.5f, 0.5f};
             rect->sizeDelta = {width, 8};
-            rect->anchoredPosition = {x, -29.5f};
+            rect->anchoredPosition = {x, y};
             return made;
         };
-        replayButton = button("Watch replay", This - 13, 34, [] { WatchReplay(hint); });
-        coachButton = button("Ask Ayva", This + 20, 24, AskCoach);
+        replayButton = button("Watch replay", This - 23, 30, [] { WatchReplay(hint); });
+        statsButton = button("More", This + 5, 22, [] { ShowPageOf(!inStats); });
+        BSML::Lite::AddHoverHint(statsButton, "Both hands, timing, where the cuts were best, and more");
+        coachButton = button("Ask Ayva", This + 28, 20, AskCoach);
+        friendButton = button("Add friend", Who + 14, 26, AskFriend, -33);
+        BuildStats();
         hint = Label(2.6f, {This, -36.5f}, {Wide, 4});
+    }
+
+    // ---- the second page ----
+
+    static void BuildStats() {
+        using Side = TMPro::TextAlignmentOptions;
+        constexpr float left = This - Wide / 2, high = 4.1f;
+        for (size_t line = 0; line <= Lines; line++) {
+            float y = 23.5f - static_cast<float>(line) * high;
+            table[line * 3] = Label(2.5f, {left + 11, y}, {22, 4}, Side::Left);
+            table[line * 3 + 1] = Label(2.6f, {left + 28, y}, {13, 4});
+            table[line * 3 + 2] = Label(2.6f, {left + 41, y}, {13, 4});
+        }
+        // As the player sees them, the bottom row at the bottom
+        for (size_t i = 0; i < cells.size(); i++) {
+            Vector2 at{left + 52 + static_cast<float>(i % 4) * 7, -3.5f + static_cast<float>(i / 4) * 7};
+            cells[i] = BSML::Lite::CreateImage(details->transform, BSML::Utilities::ImageResources::GetWhitePixel(), at, {6.5f, 6.5f});
+            cells[i]->raycastTarget = false;
+            cellTexts[i] = Label(2.3f, at, {7, 4});
+        }
+        gridNote = Label(2.4f, {left + 62.5f, 19.5f}, {30, 8});
+        figures = Label(2.7f, {This, -18}, {Wide, 14});
+        figures->lineSpacing = 6;
+    }
+
+    static void ShowPageOf(bool stats) {
+        inStats = stats;
+        for (auto text : {points, chartNote, hands, counts}) text->gameObject->active = !stats;
+        for (auto& text : heights) text->gameObject->active = !stats;
+        for (auto& text : times) text->gameObject->active = !stats;
+        // An empty chart has no picture and would be a white box
+        chart->gameObject->active = !stats && chart->sprite;
+        for (auto& text : table) text->gameObject->active = stats;
+        for (auto& text : cellTexts) text->gameObject->active = stats;
+        for (auto& cell : cells) cell->gameObject->active = stats;
+        for (auto text : {gridNote, figures}) text->gameObject->active = stats;
+        BSML::Lite::SetButtonText(statsButton, stats ? "Overview" : "More");
+    }
+
+    static void ShowStats(PlayedRun const& run) {
+        statsButton->interactable = run.stats.has_value();
+        if (!run.stats) {
+            ShowPageOf(false);
+            return;
+        }
+        auto const& s = *run.stats;
+        auto line = [](size_t at, std::string const& what, std::string const& l, std::string const& r) {
+            table[at * 3]->text = Dim + what + "</color>";
+            table[at * 3 + 1]->text = l;
+            table[at * 3 + 2]->text = r;
+        };
+        auto parts = [](std::array<double, 3> const& c) { return fmt::format("{:.1f} {:.1f} {:.1f}", c[0], c[1], c[2]); };
+        auto share = [](double v) { return fmt::format("{:.0f}%", v * 100); };
+        line(0, "", "<color=#FF5C8A><b>Left</b></color>", "<color=#7FD4FF><b>Right</b></color>");
+        line(1, "Average cut", fmt::format("{:.2f}", run.left), fmt::format("{:.2f}", run.right));
+        line(2, "Before, centre, after", "<size=80%>" + parts(s.left.cut) + "</size>", "<size=80%>" + parts(s.right.cut) + "</size>");
+        line(3, "Swing before the cut", share(s.left.before), share(s.right.before));
+        line(4, "Swing after the cut", share(s.left.after), share(s.right.after));
+        line(5, "Time dependence", fmt::format("{:.3f}", s.left.timeDependence), fmt::format("{:.3f}", s.right.timeDependence));
+        line(6, "Off the beat", fmt::format("{:.0f} ms", s.left.timing * 1000), fmt::format("{:.0f} ms", s.right.timing * 1000));
+        line(7, "Misses", std::to_string(s.left.misses), std::to_string(s.right.misses));
+        line(8, "Bad cuts, bombs", fmt::format("{}, {}", s.left.badCuts, s.left.bombs), fmt::format("{}, {}", s.right.badCuts, s.right.bombs));
+        double low = 108;
+        for (double v : s.grid) if (v > 0) low = std::min(low, v);
+        for (size_t i = 0; i < cells.size(); i++) {
+            double v = s.grid[i];
+            // From the window's violet to the website's, the better the brighter
+            auto t = v > 0 ? static_cast<float>(std::clamp((v - low) / (115 - low), 0.0, 1.0) * 0.8 + 0.2) : 0;
+            cells[i]->color = Color{0.16f + t * 0.4f, 0.11f + t * 0.06f, 0.24f + t * 0.6f, 1};
+            cellTexts[i]->text = v > 0 ? fmt::format("{:.1f}", v) : std::string(Dim) + "–</color>";
+        }
+        gridNote->text = std::string(Dim) + "Average cut\nfor each place</color>";
+        auto figure = [](char const* what, std::string const& value) { return fmt::format("{}{}</color> {}     ", Dim, what, value); };
+        std::string text;
+        if (run.fcPp > 0 && !current.fullCombo) text += figure("With a full combo", Format::Pp(run.fcPp));
+        if (s.fcAccuracy > 0) text += figure("Accuracy of the cuts", Format::Accuracy(s.fcAccuracy));
+        text += "\n";
+        if (run.bonus > 0) text += figure("Modifiers", fmt::format("<color=#5FD38A>+{:.0f}% pp</color>", run.bonus * 100));
+        text += figure("115s in a row", std::to_string(s.streak)) + figure("Watched", fmt::format("{}×", run.watched));
+        if (s.pausedSeconds > 0) text += figure("Paused", Format::Clock(s.pausedSeconds));
+        text += "\n";
+        if (s.jumpDistance > 0) text += figure("Jump distance", fmt::format("{:.1f} m", s.jumpDistance));
+        if (s.height > 0) text += figure("Height", fmt::format("{:.2f} m", s.height));
+        text += figure("Head", fmt::format("{:+.2f}, {:.2f}, {:+.2f} m", s.head[0], s.head[1], s.head[2]));
+        figures->text = text;
+    }
+
+    // ---- friends ----
+
+    static void ShowFriend() { BSML::Lite::SetButtonText(friendButton, isFriend ? "Remove friend" : "Add friend"); }
+
+    static void AskFriend() {
+        friendButton->interactable = false;
+        App::Async<Answer<bool>>([server = App::CurrentServer(), id = current.playerId, on = !isFriend] { return SetFriend(server, id, on); }, [open = opened](Answer<bool>& answer) {
+            if (open != opened || !details) return;
+            friendButton->interactable = true;
+            if (answer.value) isFriend = *answer.value;
+            else hint->text = "<color=#FF8B7A>" + Format::Plain(answer.error, 80) + "</color>";
+            ShowFriend();
+        });
     }
 
     static void ShowPlayer(Profile const& profile, std::string const& picture) {
@@ -209,6 +329,11 @@ namespace HighSaber::Details {
     }
 
     static void ShowRun(PlayedRun const& run, std::optional<Draw::Chart> const& drawn) {
+        if (!run.clans.empty() && current.clans.empty()) title->text = title->text + "   <size=70%>" + Format::Clans(run.clans) + "</size>";
+        friendButton->gameObject->active = run.isFriend.has_value();
+        isFriend = run.isFriend.value_or(false);
+        ShowFriend();
+        ShowStats(run);
         if (!run.replay) {
             watchable = false;
             replayButton->interactable = false;
@@ -220,6 +345,7 @@ namespace HighSaber::Details {
         hands->text = fmt::format("<color=#FF5C8A>Left hand</color> {}    <color=#7FD4FF>Right hand</color> {}   <size=75%>{}out of 115</color></size>", average(run.left), average(run.right), Dim);
         if (!drawn) return;
         Pictures::Set(chart, drawn->png);
+        chart->gameObject->active = !inStats;
         for (int i = 0; i < 3; i++) {
             heights[i]->text = fmt::format("{}{:.0f}%</color>", Dim, (drawn->low + (1 - drawn->low) * i / 2) * 100);
             times[i]->text = fmt::format("{}{}</color>", Dim, Format::Clock(drawn->end * i / 2));
@@ -233,6 +359,10 @@ namespace HighSaber::Details {
         Pictures::Set(chart, "");
         for (auto const& list : {std::span<UnityW<TMPro::TextMeshProUGUI>>(skills), std::span<UnityW<TMPro::TextMeshProUGUI>>(heights), std::span<UnityW<TMPro::TextMeshProUGUI>>(times)}) for (auto& text : list) text->text = "";
         for (auto text : {standing, hands}) text->text = "";
+        statsButton->interactable = false;
+        friendButton->gameObject->active = false;
+        friendButton->interactable = true;
+        ShowPageOf(false);
         level->text = std::string(Dim) + "Loading…</color>";
         chartNote->text = std::string(Dim) + "Loading…</color>";
         struct Who { Answer<Profile> profile; std::string star; };
@@ -282,6 +412,7 @@ namespace HighSaber::Details {
         current = score;
         // Only a player's best run has a rank
         title->text = score.failed ? "<color=#FF8B7A>" + Format::Ending(score) + "</color>" : score.rank > 0 ? fmt::format("<color=#B0A8D6>#{}</color>  {}", score.rank, Format::Plain(score.player, 24)) : Format::Plain(score.player, 24);
+        if (!score.failed && !score.clans.empty()) title->text = title->text + "   <size=70%>" + Format::Clans(score.clans) + "</size>";
         Pictures::Show(portrait, score.playerId, score.picture, score.player);
         when->text = fmt::format("{}{}", Format::Ago(score.setAt), score.headset.empty() ? "" : "   <color=#B0A8D6>on</color>   " + Format::Plain(score.headset, 30));
         result->text = fmt::format("{}      {}      {}", Format::Number(score.baseScore), Format::Accuracy(score.accuracy), Format::Pp(score.pp));

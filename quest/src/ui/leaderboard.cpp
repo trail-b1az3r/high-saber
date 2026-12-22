@@ -2,6 +2,8 @@
 // BeatLeader's beatleader-qmod, src/UI/LeaderboardUI.cpp (MIT, see THIRD_PARTY.md).
 #include "ui/leaderboard.hpp"
 
+#include <array>
+#include <cmath>
 #include <unordered_map>
 
 #include "GlobalNamespace/LeaderboardTableCell.hpp"
@@ -18,6 +20,8 @@
 #include "TMPro/TextAlignmentOptions.hpp"
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/RectTransform.hpp"
+#include "UnityEngine/Time.hpp"
+#include "UnityEngine/Vector3.hpp"
 #include "UnityEngine/UI/Button.hpp"
 #include "app.hpp"
 #include "assets.hpp"
@@ -25,6 +29,7 @@
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "bsml/shared/Helpers/utilities.hpp"
 #include "config.hpp"
+#include "core/draw.hpp"
 #include "main.hpp"
 #include "restart.hpp"
 #include "metacore/shared/events.hpp"
@@ -43,8 +48,9 @@ namespace HighSaber::Leaderboard {
 
     static UnityW<PlatformLeaderboardViewController> board;
     static UnityW<GameObject> screen;
-    static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status;
-    static UnityW<UI::Button> toggle, request;
+    static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status, captor, worth;
+    static UnityW<UI::Button> toggle, request, scope, kind;
+    static UnityW<HMUI::ImageView> logo, spinner;
     static UnityW<BSML::ClickableImage> up, me, down, own;
     static Pictures::Place portrait;
     /// What other leaderboard mods put here, hidden while HighSaber shows
@@ -59,6 +65,12 @@ namespace HighSaber::Leaderboard {
     static int page = 1, asked;
     /// The board shows the player's own runs instead of everybody's best
     static bool attempts;
+
+    /// What the two buttons under the request go through. They stay as they are from map to map
+    struct Choice { char const* value; char const* says; };
+    static constexpr std::array<Choice, 3> Scopes{{{"", "Everyone"}, {"friends", "Friends"}, {"clan", "My clans"}}};
+    static constexpr std::array<Choice, 4> Kinds{{{"", "All runs"}, {"nomods", "No modifiers"}, {"nopause", "No pauses"}, {"scpm", "Small notes + pro"}}};
+    static size_t chosenScope, chosenKind;
 
     static bool Others_Installed() {
         static bool const installed = App::HasMod("bl") || App::HasMod("BeatLeader") || App::HasMod("ScoreSaber");
@@ -82,6 +94,35 @@ namespace HighSaber::Leaderboard {
     }
 
     static void Load(int wanted, float wait);
+
+    // ---- the logo, which is a loading circle while something is sent ----
+
+    /// 0 is the logo, 1 the circle
+    static float turned;
+    static bool turning;
+
+    static bool Sending() { return App::PostState().kind == Uploads::State::Sending; }
+
+    static void Spin() {
+        turning = false;
+        if (!logo || !spinner) return;
+        float to = Sending() ? 1 : 0, step = Time::get_deltaTime() * 5;
+        // Nobody sees it: jump to the end, so nothing runs during a song
+        if (!screen || !screen->activeInHierarchy) turned = to;
+        else turned = turned < to ? std::min(to, turned + step) : std::max(to, turned - step);
+        logo->transform->localScale = {1 - turned, 1 - turned, 1};
+        spinner->transform->localScale = {turned, turned, 1};
+        spinner->gameObject->active = turned > 0;
+        if (turned > 0) {
+            static float angle;
+            angle = std::fmod(angle + Time::get_deltaTime() * 300, 360.0f);
+            spinner->transform->localEulerAngles = {0, 0, -angle};
+        }
+        if (turned == to && (to == 0 || !screen || !screen->activeInHierarchy)) return;
+        turning = true;
+        BSML::MainThreadScheduler::ScheduleNextFrame(Spin);
+    }
+    static void Animate() { if (!turning) Spin(); }
 
     static std::string Unranked(Board const& data) {
         if (data.state == "pending") return "Rating this map…";
@@ -123,12 +164,20 @@ namespace HighSaber::Leaderboard {
         });
     }
 
+    static void ShowChoices(bool shown) {
+        for (auto button : {scope, kind}) if (button) button->gameObject->active = shown;
+        if (!shown || !scope || !kind) return;
+        BSML::Lite::SetButtonText(scope, Scopes[chosenScope].says);
+        BSML::Lite::SetButtonText(kind, Kinds[chosenKind].says);
+    }
+    static bool Filtered() { return chosenScope || chosenKind; }
+
     static void ShowRows(bool more) {
         up->gameObject->active = page > 1;
         down->gameObject->active = more;
         own->gameObject->active = true;
         own->set_defaultColor(attempts ? Color{0.75f, 0.55f, 1, 1} : Color{1, 1, 1, 0.7f});
-        if (rows.empty()) Say(attempts ? "You haven't played this yet." : "Nobody has played this yet. Be the first.");
+        if (rows.empty()) Say(attempts ? "You haven't played this yet." : Filtered() ? "No scores like that here." : "Nobody has played this yet. Be the first.");
         else {
             board->_loadingControl->Hide();
             board->_hasScoresData = true;
@@ -144,6 +193,7 @@ namespace HighSaber::Leaderboard {
         header->text = "Your attempts";
         request->gameObject->active = false;
         me->gameObject->active = false;
+        ShowChoices(false);
         page = data.page;
         mine.reset();
         rows = data.scores;
@@ -161,6 +211,9 @@ namespace HighSaber::Leaderboard {
         if (data.state == "ranked") header->text = fmt::format("<size=115%><b>{}</b></size>     {}", Format::StarRating(data.stars.stars), Format::MapType(data.stars) + Format::Triangle(data.stars));
         else header->text = Unranked(data);
         ShowRequest(data);
+        ShowChoices(true);
+        captor->text = data.captor ? fmt::format("<size=80%><color=#B0A8D6>Captured by</color></size>\n{}{}", Format::Clans({data.captor->tag}), Format::Plain(data.captor->name, 22)) : "";
+        worth->text = data.state == "ranked" ? Format::Modifiers(data.modifiers) : "";
         page = data.page;
         mine = data.mine;
         rows = data.scores;
@@ -171,7 +224,7 @@ namespace HighSaber::Leaderboard {
             else rows.push_back(*mine);
         }
         for (auto const& s : rows) {
-            auto text = fmt::format("{}<pos=40%>{}   {} <size=80%>{}</size>", Format::Plain(s.player, 18), s.pp > 0 ? Format::Pp(s.pp) : "<color=#B0A8D6>no pp</color>", Format::Accuracy(s.accuracy), Format::Marks(s));
+            auto text = fmt::format("{}{}<pos=40%>{}   {} <size=80%>{}</size>", s.clans.empty() ? "" : "<size=75%>" + Format::Clans(s.clans, 1) + "</size>", Format::Plain(s.player, s.clans.empty() ? 18 : 14), s.pp > 0 ? Format::Pp(s.pp) : "<color=#B0A8D6>no pp</color>", Format::Accuracy(s.accuracy), Format::Marks(s));
             board->_scores->Add(LeaderboardTableView::ScoreData::New_ctor(s.baseScore, text, s.rank, false));
         }
         me->gameObject->active = mine.has_value();
@@ -200,7 +253,7 @@ namespace HighSaber::Leaderboard {
         }
         BSML::MainThreadScheduler::ScheduleAfterTime(wait, [=, tries = tries] {
             if (ask != asked) return;
-            App::Async<Answer<Board>>([=, attempts = attempts] { return attempts ? GetAttempts(server, hash, mode, difficulty, wanted, PageSize) : GetBoard(server, hash, mode, difficulty, wanted, PageSize); }, [=](Answer<Board>& answer) {
+            App::Async<Answer<Board>>([=, attempts = attempts, view = BoardView{Kinds[chosenKind].value, Scopes[chosenScope].value}] { return attempts ? GetAttempts(server, hash, mode, difficulty, wanted, PageSize) : GetBoard(server, hash, mode, difficulty, wanted, PageSize, view); }, [=](Answer<Board>& answer) {
                 if (ask != asked || !Shown() || !screen) return;
                 if (answer.value && attempts) FillAttempts(*answer.value);
                 else if (answer.value) Fill(*answer.value, tries);
@@ -224,10 +277,11 @@ namespace HighSaber::Leaderboard {
         rank->text = player ? fmt::format("<color=#B0A8D6>#</color>{}     {}", player->rank, Format::Pp(player->pp)) : "";
         portrait.image->gameObject->active = player.has_value();
         if (player) Pictures::Show(portrait, player->id, player->picture, player->name);
+        Animate();
         auto const& post = App::PostState();
         using Kind = Uploads::State::Kind;
         switch (post.kind) {
-            case Kind::Idle: status->text = ""; break;
+            case Kind::Idle: status->text = App::Sends() ? "" : "<color=#FFB454>Your scores aren't sent. Turn that on under the play button</color>"; break;
             case Kind::Sending: status->text = "<color=#C08BFF>" + post.message + "…</color>"; break;
             case Kind::Sent: status->text = post.score->failed ? "<color=#5FD38A>Attempt saved</color>" : post.score->pp > 0 ? fmt::format("<color=#5FD38A>Score posted</color>   {}", Format::Pp(post.score->pp)) : "<color=#5FD38A>Score posted</color>"; break;
             case Kind::Refused: status->text = "<color=#FF8B7A>Not posted: " + Format::Plain(post.message, 120) + "</color>"; break;
@@ -275,8 +329,13 @@ namespace HighSaber::Leaderboard {
         if (auto container = GameObject::Find("ScreenContainer")) screen->transform->position = container->transform->position;
         screen->GetComponent<RectTransform*>()->sizeDelta = {480, 160};
 
-        auto logo = BSML::Lite::CreateImage(screen->transform, PNG_SPRITE(logo), {Right, 52}, {13, 13});
+        logo = BSML::Lite::CreateImage(screen->transform, PNG_SPRITE(logo), {Right, 52}, {13, 13});
         logo->preserveAspect = true;
+        spinner = BSML::Lite::CreateImage(screen->transform, nullptr, {Right, 52}, {13, 13});
+        spinner->raycastTarget = false;
+        Pictures::Set(spinner, Draw::Spinner());
+        turned = 0;
+        spinner->gameObject->active = false;
         portrait = Pictures::Make(screen->transform, {Right - 18.5f, 38.5f}, 9);
         name = Label(screen->transform, 5, {Right + 5.5f, 41}, {37, 6});
         // Long names get smaller instead of running over the picture
@@ -314,6 +373,31 @@ namespace HighSaber::Leaderboard {
         place->anchoredPosition = {Right + 4, 2};
         BSML::Lite::AddHoverHint(request, "Ask for this map to be ranked. Rank admins decide, and approved maps are ranked once a month");
         request->gameObject->active = false;
+        auto choice = [](float y, char const* hint, std::function<void()> press) {
+            auto button = BSML::Lite::CreateUIButton(screen->transform, "", press);
+            auto at = button->GetComponent<RectTransform*>();
+            at->anchorMin = {0.5f, 0.5f};
+            at->anchorMax = {0.5f, 0.5f};
+            at->pivot = {0.5f, 0.5f};
+            at->sizeDelta = {34, 7};
+            at->anchoredPosition = {Right + 4, y};
+            BSML::Lite::AddHoverHint(button, hint);
+            button->gameObject->active = false;
+            return button;
+        };
+        scope = choice(-7, "Whose scores to show", [] {
+            chosenScope = (chosenScope + 1) % Scopes.size();
+            Turn(1);
+        });
+        kind = choice(-15, "Which runs to show", [] {
+            chosenKind = (chosenKind + 1) % Kinds.size();
+            Turn(1);
+        });
+        captor = Label(screen->transform, 3, {Right + 4, -24}, {36, 8});
+        captor->enableWordWrapping = false;
+        // What each modifier adds to the pp on this map
+        worth = Label(screen->transform, 2.5f, {Right + 4, -33}, {36, 8});
+        worth->enableWordWrapping = true;
         up = Icon(PNG_SPRITE(up), "Better scores", 2, [] { Turn(page - 1); });
         me = Icon(board->_aroundPlayerLeaderboardIcon, "Your score", -10, [] { if (mine) Turn((mine->rank - 1) / PageSize + 1); });
         down = Icon(PNG_SPRITE(down), "More scores", -22, [] { Turn(page + 1); });
@@ -330,10 +414,11 @@ namespace HighSaber::Leaderboard {
     static void TakeOver(bool ours) {
         // The button to bring HighSaber back stays
         if (screen) screen->active = ours || (toggle && IsCustom());
-        for (auto text : {name, rank, status}) if (text) text->gameObject->active = ours;
+        for (auto text : {name, rank, status, captor, worth}) if (text) text->gameObject->active = ours;
         if (portrait.image) portrait.image->gameObject->active = ours && player;
         if (!ours) for (auto icon : {up, me, down, own}) if (icon) icon->gameObject->active = false;
         if (!ours && request) request->gameObject->active = false;
+        if (!ours) ShowChoices(false);
         if (header) header->gameObject->active = ours;
         if (toggle) BSML::Lite::SetButtonText(toggle, ours ? "Hide HighSaber" : "Show HighSaber");
         if (board->_scopeSegmentedControl) board->_scopeSegmentedControl->gameObject->active = !ours;
@@ -384,6 +469,8 @@ namespace HighSaber::Leaderboard {
         attempts = false;
         for (auto icon : {up, me, down, own}) icon->gameObject->active = false;
         request->gameObject->active = false;
+        ShowChoices(false);
+        for (auto text : {captor, worth}) text->text = "";
         Say("Loading");
         // Waits until the player stays on a map
         Load(1, 0.25f);
@@ -486,8 +573,9 @@ namespace HighSaber::Leaderboard {
             asked++;
             board = nullptr;
             screen = nullptr;
-            header = name = rank = status = nullptr;
-            toggle = request = nullptr;
+            header = name = rank = status = captor = worth = nullptr;
+            toggle = request = scope = kind = nullptr;
+            logo = spinner = nullptr;
             up = me = down = own = nullptr;
             portrait = {};
             hidden.clear();

@@ -105,6 +105,11 @@ namespace HighSaber::App {
     void PostAttempt(std::string const& bsor, std::string const& ending) {
         if (!uploads->AddAttempt(bsor, ending)) logger.error("The attempt could not be stored");
     }
+    bool Sends() { return getConfig().Submit.GetValue(); }
+    void SetSends(bool on) {
+        getConfig().Submit.SetValue(on);
+        Changed();
+    }
     void RetryPosts() { uploads->Wake(); }
 
     Sabers FindSabers(std::string const& setting) {
