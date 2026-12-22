@@ -264,7 +264,7 @@ ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
 html:has(.viewer) { scrollbar-gutter: auto; overflow: hidden; }
 .viewer { display: block; width: 100%; height: calc(100vh - var(--top)); height: calc(100dvh - var(--top)); min-height: 240px; border: 0; background: var(--ground); }
 .watch p { display: none; }
-/* ArcViewer's windows are wider than an upright phone is, unless the picture is a wide one */
+/* An upright phone sees more of the notes in a wide picture */
 @media (max-aspect-ratio: 1) {
   html:has(.viewer) { overflow: auto; }
   .viewer { height: auto; min-height: 0; aspect-ratio: 16 / 10; }

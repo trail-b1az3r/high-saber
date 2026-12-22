@@ -14,6 +14,7 @@ const ACTIVE = crc('m_IsActive'), ENABLED = crc('m_Enabled');
 export class Material {
   changes = new Map();
   #states = new Map();
+  #asked = new Map();
   #known = new Map();
 
   constructor(asset, assets) {
@@ -50,8 +51,16 @@ export class Material {
 
   state(pass, globals) {
     const number = name => { const v = this.get(name) ?? globals.get(name); return typeof v === 'number' ? Math.round(v) : undefined; };
-    const state = Shader.state(pass, number), key = JSON.stringify(state);
-    if (!this.#states.has(key)) this.#states.set(key, state);
+    if (!this.#asked.has(pass)) {
+      const names = new Set();
+      Shader.state(pass, name => { names.add(name); return undefined; });
+      this.#asked.set(pass, { names: [...names], id: this.#asked.size });
+    }
+    // Only what the material can choose makes a difference
+    const { names, id } = this.#asked.get(pass);
+    let key = id + '';
+    for (const name of names) key += ',' + number(name);
+    if (!this.#states.has(key)) this.#states.set(key, Shader.state(pass, number));
     return this.#states.get(key);
   }
 }
@@ -100,6 +109,14 @@ export class Assets {
       }
       return Object.assign(this.gpu.mesh(read), { parts: read.parts, texture, box: { center: low.map((v, i) => (v + high[i]) / 2), extent: low.map((v, i) => (high[i] - v) / 2) } });
     });
+  }
+
+  /** Makes a prefab or a material ready, so that it doesn't hold up the picture when it is first seen. */
+  warm(path) {
+    const ready = m => { try { for (const pass of m.shader.passes) if (!pass.grab) m.shader.program(pass, m.on); } catch (e) { this.problems.add(e.message); } };
+    for (const node of this.prefab(path) ?? []) for (const { material } of node.draws?.list ?? []) ready(material);
+    const alone = this.materialAt(path);
+    if (alone) ready(alone);
   }
 
   /** The textures that shaders name instead of having one. */
@@ -162,7 +179,7 @@ export class Assets {
 /** One prefab in the world. */
 export class Thing {
   constructor(nodes) {
-    this.nodes = nodes.map(n => ({ ...n, matrix: new Float32Array(16), back: null, seen: n.active }));
+    this.nodes = nodes.map(n => ({ ...n, position: [...n.position], rotation: [...n.rotation], scale: [...n.scale], matrix: new Float32Array(16), back: null, seen: false, changed: true, moved: true }));
     this.root = this.nodes[0];
     this.parent = IDENTITY;
     this.own = null;
@@ -173,43 +190,58 @@ export class Thing {
   /** Puts the whole thing somewhere. What is left out stays as it is. */
   set({ position, rotation, scale, parent }) {
     const r = this.root, same = (a, b) => a === b || a.every((v, i) => v === b[i]);
-    if (position && !same(r.position, position)) { r.position = position; this.stale = true; }
-    if (rotation && !same(r.rotation, rotation)) { r.rotation = rotation; this.stale = true; }
-    if (scale && !same(r.scale, scale)) { r.scale = scale; this.stale = true; }
+    if (position && !same(r.position, position)) { r.position = [...position]; this.stale = true; }
+    if (rotation && !same(r.rotation, rotation)) { r.rotation = [...rotation]; this.stale = true; }
+    if (scale && !same(r.scale, scale)) { r.scale = [...scale]; this.stale = true; }
     if (parent && !same(this.parent, parent)) { this.parent = parent; this.stale = true; }
   }
 
   /** values: what the map set for the animator, name → number. seconds: since it is there. */
   update(seconds, values) {
-    for (const node of this.nodes) {
+    const { nodes } = this;
+    if (!this.moving && !this.stale) return;
+    for (const node of nodes) {
       const a = node.animator;
       if (!a?.moves) continue;
-      const by = a.by ? values?.get(a.by) ?? a.start[a.by] ?? 0 : null;
-      let time = (by ?? a.offset + seconds * a.speed / (a.clip.length || 1)) * a.clip.length;
-      time = a.clip.start + (a.clip.loops ? (time % a.clip.length + a.clip.length) % a.clip.length : Math.min(Math.max(time, 0), a.clip.length));
-      const { clip } = a;
+      const by = a.by ? values?.get(a.by) ?? a.start[a.by] ?? 0 : null, { clip } = a;
+      const time = (by ?? a.offset + seconds * a.speed / (clip.length || 1)) * clip.length;
+      a.time = clip.start + (clip.loops ? (time % clip.length + clip.length) % clip.length : Math.min(Math.max(time, 0), clip.length));
       for (const m of a.moves) {
-        const target = this.nodes[m.node], v = i => clip.value(m.at + i, time);
-        if (m.kind === 4) {
-          if (m.what === 1) target.position = [v(0), v(1), v(2)];
-          else if (m.what === 2) target.rotation = [v(0), v(1), v(2), v(3)];
-          else if (m.what === 3) target.scale = [v(0), v(1), v(2)];
-          else if (m.what === 4) target.rotation = turn([v(0), v(1), v(2)]);
-        } else if (m.kind === 1 && m.what === ACTIVE) target.active = v(0) > .5;
-        else if (m.what === ENABLED) target.enabled = v(0) > .5;
+        if (m.kind === 1 && m.what === ACTIVE) nodes[m.node].active = clip.value(m.at, a.time) > .5;
+        else if (m.kind !== 4 && m.what === ENABLED) nodes[m.node].enabled = clip.value(m.at, a.time) > .5;
       }
-      this.stale = true;
     }
-    if (!this.stale) return;
+    for (const node of nodes) {
+      const seen = node.active && (nodes[node.parent]?.seen ?? true);
+      if (seen && !node.seen) node.changed = true;
+      node.seen = seen;
+    }
+    // What nobody sees doesn't have to move. Where it is follows from the time, so it is right when it is back
+    for (const node of nodes) {
+      const a = node.animator;
+      if (!a?.moves) continue;
+      for (const m of a.moves) {
+        const target = nodes[m.node];
+        if (m.kind !== 4 || !target.seen) continue;
+        const to = m.what === 1 ? target.position : m.what === 2 ? target.rotation : m.what === 3 ? target.scale : angles;
+        for (let i = 0; i < m.size; i++) { const v = a.clip.value(m.at + i, a.time); if (to[i] !== v) { to[i] = v; target.changed = true; } }
+        if (m.what === 4) { target.rotation = turn(angles); target.changed = true; }
+      }
+    }
+    if (this.stale) this.root.changed = true;
     this.stale = false;
-    for (const node of this.nodes) {
-      const above = this.nodes[node.parent];
-      node.seen = node.active && (above?.seen ?? true);
-      if (node.seen) times(above?.matrix ?? this.parent, place(node.position, node.rotation, node.scale, local), node.matrix);
+    for (const node of nodes) {
+      if (!node.seen) { node.moved = true; continue; }
+      const above = nodes[node.parent];
+      node.moved = node.changed || (above?.moved ?? false);
+      if (!node.moved) continue;
+      times(above?.matrix ?? this.parent, place(node.position, node.rotation, node.scale, local), node.matrix);
+      node.changed = false;
       node.back = null;
     }
   }
 }
+const angles = [0, 0, 0];
 const local = new Float32Array(16);
 
 /** Draws lists of things the way Unity orders them. */

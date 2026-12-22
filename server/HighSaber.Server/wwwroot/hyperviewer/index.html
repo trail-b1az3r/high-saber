@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HyperViewer – HighSaber</title>
+<link rel="icon" href="../icon.png" type="image/png">
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<div id="picture"></div>
+<div id="board" hidden>
+  <p id="who"></p>
+  <p id="percent"></p>
+  <p id="combo"></p>
+</div>
+<div id="controls" hidden>
+  <div id="track">
+    <canvas id="marks" aria-hidden="true"></canvas>
+    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Place in the song">
+  </div>
+  <div id="buttons">
+    <button id="play" type="button" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg></button>
+    <span id="clock">0:00</span>
+    <label><span>Camera</span><select id="camera"><option value="player">Player's view</option><option value="behind">From behind</option><option value="side">From the side</option></select></label>
+    <label><span>Speed</span><select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+    <label class="slide"><span>Volume</span><input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+    <label class="check"><input id="calm" type="checkbox"><span>Calm lights</span></label>
+    <button id="full" type="button">Full screen</button>
+  </div>
+</div>
+<div id="loading">
+  <img src="../logo.webp" alt="" width="120" height="120">
+  <progress id="progress" max="1" aria-label="Loading"></progress>
+  <p id="message" role="status">Loading the map…</p>
+  <div id="ask" hidden>
+    <p id="flashing">Maps can have fast, flashing lights and effects. If you are sensitive to them, watch with calm lights.</p>
+    <button type="button" class="main" value="watch">Watch</button>
+    <button type="button" value="calm">Watch with calm lights</button>
+  </div>
+</div>
+<p id="note" role="status" hidden></p>
+<script type="module" src="viewer.js"></script>
+</body>
+</html>

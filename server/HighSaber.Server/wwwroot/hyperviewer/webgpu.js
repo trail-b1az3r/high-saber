@@ -36,7 +36,7 @@ export class WebGpu {
     Object.assign(this, { canvas, device, context });
     this.screen = navigator.gpu.getPreferredCanvasFormat();
     context.configure({ device, format: this.screen, alphaMode: 'opaque' });
-    this.lost = device.lost;
+    device.lost.then(({ message }) => { this.problem ??= message || 'The device was lost.'; });
     device.addEventListener('uncapturederror', e => { this.problem ??= e.error.message; console.error(e.error.message); });
     this.#grow(1 << 20);
     const constant = device.createBuffer({ size: 32, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });

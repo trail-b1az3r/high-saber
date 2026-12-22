@@ -83,6 +83,12 @@ export class Events {
 
   get empty() { return !this.#prefabs.length && !this.#blits.length && !this.#assigned.length; }
 
+  /** The names of everything this map takes out of its bundle, in the order it is needed. */
+  get wanted() {
+    const own = this.#assigned.flatMap(({ d }) => Object.values(d).flatMap(o => o && typeof o === 'object' ? [o.asset, o.anyDirectionAsset, o.debrisAsset, o.trailAsset] : []));
+    return [...new Set([...own, ...this.#prefabs.map(p => p.asset), ...this.#blits.map(b => b.asset)].filter(a => typeof a === 'string'))];
+  }
+
   /** Where a track's parent has got to, or nothing. */
   parent(track, beat) {
     const entry = this.#parents.has(track) && latest(this.#parents.get(track), beat);
@@ -98,13 +104,13 @@ export class Events {
   }
 
   /** The prefabs a kind of note has now: paths, or null for the game's own. kind: colorNotes, bombNotes … */
-  prefabsFor(kind, tracks, beat, dot = false) {
+  prefabsFor(kind, tracks, beat, dot = false, debris = false) {
     let found = null;
     for (const { start, more, d } of this.#assigned) {
       if (start > beat) break;
       const one = d[kind];
       if (!one || ![one.track].flat().some(t => tracks.includes(t))) continue;
-      const path = dot && one.anyDirectionAsset !== undefined ? one.anyDirectionAsset : one.asset;
+      const path = debris ? one.debrisAsset : dot && one.anyDirectionAsset !== undefined ? one.anyDirectionAsset : one.asset;
       if (path === undefined) continue;
       found = path === null ? null : more ? [...found ?? [], path] : [path];
     }

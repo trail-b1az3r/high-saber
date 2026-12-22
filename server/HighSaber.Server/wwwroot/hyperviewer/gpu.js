@@ -53,7 +53,7 @@ export function describe(source) {
   return { ...made, values: [...made.uniforms].map(([name, u]) => ({ ...u, key: name.startsWith(hidden) ? name.slice(hidden.length) : name })) };
 }
 
-/** Picks the newest the browser has. ?gpu=webgl or ?gpu=webgpu asks for one. */
+/** Picks the newest the browser has. */
 export async function openGpu(canvas, wanted) {
   if (wanted !== 'webgl' && navigator.gpu) {
     try {
@@ -61,6 +61,9 @@ export async function openGpu(canvas, wanted) {
       if (gpu) return gpu;
     } catch (e) { console.warn('WebGPU isn\'t usable here:', e); }
     // A canvas that was given to one kind can't be used by the other
+    const fresh = canvas.cloneNode();
+    canvas.replaceWith(fresh);
+    canvas = fresh;
   }
   const { WebGl } = await import('./webgl.js');
   return WebGl.open(canvas);

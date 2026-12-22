@@ -138,7 +138,7 @@ public sealed class App : WebApplicationFactory<Program>
 {
     readonly string root = Directory.CreateTempSubdirectory("highsaber").FullName;
     internal FakeSource Source { get; }
-    public Dictionary<string, string> Settings { get; } = new() { ["Coach:Ollama"] = "", ["Viewer:Download"] = "false" };
+    public Dictionary<string, string> Settings { get; } = new() { ["Coach:Ollama"] = "" };
 
     public string Data => Path.Combine(root, "data");
     /// <summary>Replaces more services.</summary>

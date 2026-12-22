@@ -8,7 +8,7 @@ For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 - **PPv0.1**: BeatLeader's v4.1 pp, with more attention to patterns, plus pp for stamina and song length. The same map always gets the same stars, and notes that are only decoration in Noodle Extensions maps don't count. Bombs in the way, jump walls and arcs count too (a note on an arc is worth about 0.875 of a normal one).
 - **Re-ranking**: when the pp formula changes, all maps and scores are worked out again by themselves. The owner and rank admins can also start it on the account page.
 - **Progress**: each player's page has a skill star with their level and prestige, and a graph of pp and new scores.
-- **BSRP replays**: BeatLeader's recording plus Chroma, v2, v3 and v4 lights, walls and your colours. Watch them on the website in [ArcViewer](https://github.com/AllPoland/ArcViewer) or, with the Replay mod or Replay4Vivify, in the game.
+- **BSRP replays**: BeatLeader's recording plus Chroma, v2, v3 and v4 lights, walls and your colours. Watch them on the website in HyperViewer or, with the Replay mod or Replay4Vivify, in the game.
 - **Coach**: one press after a run. It reads the replay, your best and worst plays and your settings, and a small local model puts it into words.
 - **Sign in with Steam or BeatLeader** and your BeatLeader plays get HighSaber's pp and ranks ([setup](docs/HOSTING.md#steam-and-beatleader-sign-in)).
 - **Your own profile**: name, picture, banner, colour, frame and a few words about you, on your account page.
@@ -22,18 +22,21 @@ For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 3. Install `HighSaber.qmod` with your mod manager. Each push builds it: open the newest **Build qmod** run under Actions and download it there.
 4. In the game, press **HighSaber** in the left menu, then **Link headset**. Type the code at http://localhost:7490. Or sign in on the website, show your secret on your account page, and type it with **Use my secret**. The mod tries the address in `quest/include/config.hpp` first, then looks for a PC on the Wi-Fi. **Address** in the same menu changes it.
 
-The first start downloads ArcViewer (80 MB). Scores wait on the headset while the PC is off. The coach button needs a replay mod and Camera Utils.
+Scores wait on the headset while the PC is off. The coach button needs a replay mod and Camera Utils.
 
 To play away from home, host it for others, or run the coach's model on another PC, see [Hosting](docs/HOSTING.md).
 
-## Replays on the website
+## HyperViewer
 
-ArcViewer runs unchanged; HighSaber adapts what it's given:
+Replays and map previews on the website, drawn with WebGPU, or WebGL 2 where a browser doesn't have it. Nothing to install, and it works in the headset's browser.
 
-- your name, your links and the colours you played with
-- light groups of v3 and v4 maps, which ArcViewer doesn't know, played on the lights of a classic stage with their timing, colours and brightness. How single lights turn and move isn't shown.
+- The map is downloaded once and kept in the browser (the last 12 maps).
+- **Vivify maps** show what they bring: HyperViewer reads their Quest asset bundle and draws its prefabs, materials, animations and effects with the map's own shaders. Noodle Extensions movement is played too.
+- Other maps get a stage with their lights, Chroma colours included. Light groups of v3 and v4 maps are played on that stage with their timing, colours and brightness; how single lights turn and move isn't shown.
+- Not shown: a map's own saber trails with special shapes, particle systems, text made with TextMesh Pro, and extra cameras.
+- **Calm lights** leaves out flashing lights and effects over the whole picture. The scenery of a Vivify map can still flash.
 
-Maps that aren't on BeatSaver and Vivify scenes can't be shown there.
+Shaders are translated for WebGPU by [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) (MIT or Apache 2.0), included as a WebAssembly file.
 
 ## Stars and pp
 
@@ -49,6 +52,7 @@ The pattern weights are set by hand, not learned from scores ([how it works](doc
 
 ```
 dotnet test server/HighSaber.slnx     # server
+node --test server/HighSaber.Tests/hyperviewer.test.mjs   # HyperViewer
 bash quest/test/run.sh                # the mod's network and file code, against a real server
 bash quest/build.sh                   # HighSaber.qmod
 bash song-search/build.sh             # BetterSongSearch.qmod

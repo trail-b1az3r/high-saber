@@ -57,9 +57,12 @@ export class Shader {
 
   /** on: a Set of keywords. The version with the most of them, and with as few others as can be. */
   program(pass, on) {
+    const known = pass.known ??= new WeakMap();
+    if (known.has(on)) return known.get(on);
     const score = v => v.keywords.reduce((sum, k) => sum + (on.has(k) || k === 'DIRECTIONAL' ? 1 : -100), 0), best = pass.versions.reduce((a, b) => score(b) > score(a) ? b : a);
     if (!this.#programs.has(best.blob)) this.#programs.set(best.blob, this.gpu.program(this.#source(best.blob)));
-    return this.#programs.get(best.blob);
+    known.set(on, this.#programs.get(best.blob));
+    return known.get(on);
   }
 
   /** The pass's settings, some of which a material can choose. number: name → value. */

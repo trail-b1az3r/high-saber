@@ -1,0 +1,222 @@
+// HyperViewer: shows a replay or a map in the browser, with what Vivify maps bring in their bundles.
+// ?score=12 plays a replay, ?map=hash&mode=Standard&difficulty=9 a map. &t=30 starts there. &renderer=webgl leaves WebGPU out.
+import { Events } from './events.js';
+import { Game } from './game.js';
+import { openGpu } from './gpu.js';
+import { Lights } from './lights.js';
+import { mapFiles } from './load.js';
+import { readMap } from './map.js';
+import { facing, rotate } from './math.js';
+import { posesAt, readReplay } from './replay.js';
+import { scoreboard } from './play.js';
+import { Assets } from './scene.js';
+import { Shapes } from './shapes.js';
+import { Sound } from './sound.js';
+import { Stage } from './stage.js';
+import { Bundle } from './unity.js';
+import { slerp } from './values.js';
+import { openReplay } from '../replay.js';
+
+const $ = id => document.getElementById(id), query = new URLSearchParams(location.search), store = {
+  // Private windows can refuse this
+  get(name) { try { return localStorage.getItem('hyperviewer-' + name); } catch { return null; } },
+  set(name, value) { try { localStorage.setItem('hyperviewer-' + name, value); } catch { /* Then it is asked again */ } },
+};
+const say = text => { $('message').textContent = text; };
+const fail = error => { console.error(error); $('ask').hidden = $('progress').hidden = true; $('message').hidden = $('loading').hidden = false; say(error?.message ?? String(error)); };
+const note = text => { $('note').textContent = text; $('note').hidden = !text; };
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const breathe = () => new Promise(done => setTimeout(done));
+
+async function ask(path) {
+  const response = await fetch('/api' + path), body = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(body?.error ?? 'HighSaber can\'t be reached. Try again in a moment.');
+  return body;
+}
+
+/** Everything that has to be downloaded. */
+async function gather() {
+  const id = /^\d+$/.test(query.get('score') ?? '') ? query.get('score') : null;
+  let what = { hash: query.get('map') ?? '', mode: query.get('mode') ?? 'Standard', difficulty: query.get('difficulty') ?? '' }, score = null;
+  if (id) { ({ score } = await ask('/scores/' + id)); what = score; }
+  if (!what.hash) throw new Error('There is nothing to show. Open a replay or a map from HighSaber.');
+  const where = `/maps/${encodeURIComponent(what.hash)}/${encodeURIComponent(what.mode)}/${encodeURIComponent(what.difficulty)}/scene`;
+  const recording = async () => {
+    const url = await openReplay(id);
+    try { return readReplay(await (await fetch(url)).arrayBuffer()); } finally { URL.revokeObjectURL(url); }
+  };
+  // The server has to have the map first
+  const scene = await ask(id ? `/scores/${id}/scene` : where), megabytes = v => (v / 1048576).toFixed(1);
+  const [files, replay] = await Promise.all([mapFiles(what.hash, (got, size) => { $('progress').value = size ? got / size : 0; say(`Downloading the map, ${megabytes(got)}${size ? ' of ' + megabytes(size) : ''} MB`); }), id ? recording() : null]);
+  return { what, score, scene, files, replay };
+}
+
+async function build({ what, scene, files, replay }, renderer) {
+  $('picture').replaceChildren(Object.assign(document.createElement('canvas'), { id: 'canvas' }));
+  size($('canvas'));
+  $('progress').removeAttribute('value');
+  say('Reading the map…');
+  await breathe();
+  const gpu = await openGpu($('canvas'), renderer), stage = new Stage(gpu), shapes = new Shapes(gpu), map = await readMap(files, scene, { mode: what.mode, difficulty: what.difficulty }, replay);
+  map.lights.colors = { ...map.lights.colors, ...scene.played };
+  let assets = null;
+  if (map.bundle && map.special) {
+    say('Reading the map\'s own things…');
+    await breathe();
+    try { assets = new Assets(new Bundle(await map.bundle()), gpu); } catch (error) { console.warn(error); map.problems.add('This map\'s own things can\'t be shown: ' + error.message); }
+  }
+  // Without its bundle, the map's prefabs and effects have nothing to show
+  const custom = assets ? map.custom : { ...map.custom, customEvents: map.custom.customEvents?.filter(e => ['AnimateTrack', 'AssignPathAnimation', 'AssignTrackParent'].includes(e.t)) };
+  const events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets }), lights = new Lights(shapes, map.lights, scene.played, map.bpm);
+  if (assets) {
+    const { wanted } = events;
+    let since = performance.now();
+    for (let i = 0; i < wanted.length; i++) {
+      assets.warm(wanted[i]);
+      if (performance.now() - since > 40) { $('progress').value = i / wanted.length; await breathe(); since = performance.now(); }
+    }
+  }
+  stage.glow = assets && !events.empty ? 0 : .8;
+  return { gpu, stage, shapes, map, assets, events, game, lights, own: Boolean(assets) && !events.empty, canvas: gpu.canvas };
+}
+
+let detail = 1;
+function size(canvas) {
+  const sharp = Math.min(devicePixelRatio || 1, 1.5) * detail, width = Math.max(2, Math.round(innerWidth * sharp)), height = Math.max(2, Math.round(innerHeight * sharp));
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+}
+
+/** Where it is seen from. */
+function eyeAt(kind, player, replay, time) {
+  if (kind === 'behind') return { position: [0, 2.5, -2.6], rotation: facing([0, -.16, 1]), angle: 70 };
+  if (kind === 'side') return { position: [3.2, 2.2, -1.4], rotation: facing([-.75, -.2, 1]), angle: 70 };
+  if (!replay) return { ...player.at(time).head, angle: 80 };
+  // A head shakes more than a screen can take, so this is where it was on average
+  let position = [0, 0, 0], rotation = null;
+  const steps = 9;
+  for (let i = 0; i < steps; i++) { const { head } = posesAt(replay, time + (i / (steps - 1) - .5) * .24); position = position.map((v, k) => v + head.position[k] / steps); rotation = rotation ? slerp(rotation, head.rotation, 1 / (i + 1)) : head.rotation; }
+  return { position, rotation: facing(rotate(rotation, [0, 0, 1])), angle: 80 };
+}
+
+const icons = { play: 'M7 4l13 8-13 8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z' };
+
+async function start() {
+  const Context = window.AudioContext ?? window.webkitAudioContext, context = new Context(), known = store.get('lights');
+  let calm = known === 'calm';
+  // The map is on its way while the question is on the screen
+  const coming = gather();
+  coming.catch(() => {});
+  const running = await Promise.race([context.resume().then(() => context.state === 'running'), new Promise(done => setTimeout(done, 300, false))]).catch(() => false);
+  if (!known || !running) {
+    $('flashing').hidden = $('ask').querySelector('[value=calm]').hidden = Boolean(known);
+    $('progress').hidden = $('message').hidden = true;
+    $('ask').hidden = false;
+    const answer = await new Promise(done => $('ask').addEventListener('click', e => { if (e.target.value) { context.resume(); done(e.target.value); } }));
+    if (!known) { calm = answer === 'calm'; store.set('lights', calm ? 'calm' : 'all'); }
+    $('ask').hidden = true;
+    $('progress').hidden = $('message').hidden = false;
+  }
+  const got = await coming, { score, replay, files } = got;
+  let shown = await build(got, query.get('renderer') ?? undefined);
+  const { map, game } = shown, sound = new Sound(context, game.cuts), end = Math.max(0, ...game.objects.map(o => o.time)) + 2;
+  say('Getting the song ready…');
+  await breathe();
+  const heard = await sound.load(await map.song?.(), end);
+  if (!heard) note('This browser can\'t play the song of this map.');
+  else if (calm && shown.own) note('This map brings its own scenery, which can still flash with calm lights.');
+  else if (map.problems.size) note([...map.problems][0]);
+  setTimeout(note, 8000, '');
+
+  // ---- the page ----
+  const board = replay ? scoreboard(replay) : null;
+  $('who').textContent = score ? `${score.playerName}, ${score.song}` : map.info._songName ?? map.info.song?.title ?? '';
+  $('board').hidden = $('controls').hidden = false;
+  $('percent').hidden = $('combo').hidden = !board;
+  $('seek').max = sound.length;
+  $('calm').checked = calm;
+  $('volume').value = store.get('volume') ?? .7;
+  $('camera').value = store.get('camera') ?? 'player';
+  if (!$('camera').value) $('camera').value = 'player';
+  sound.volume = +$('volume').value;
+  const marks = () => {
+    const canvas = $('marks'), sharp = devicePixelRatio || 1, width = canvas.width = Math.round(canvas.clientWidth * sharp), height = canvas.height = Math.round(canvas.clientHeight * sharp), c = canvas.getContext('2d');
+    for (const n of replay?.notes ?? []) if (n.event !== 'good') { c.fillStyle = { miss: '#ff8b7a', bad: '#ffd76a', bomb: '#8fc7ff' }[n.event]; c.fillRect(Math.round((8 * sharp) + n.time / sound.length * (width - 16 * sharp)), 0, Math.max(1, 2 * sharp), height * .22); }
+  };
+  marks();
+  const button = () => { $('play').setAttribute('aria-label', sound.playing ? 'Pause' : 'Play'); $('play').querySelector('path').setAttribute('d', sound.playing ? icons.pause : icons.play); };
+  const toggle = async () => { if (sound.playing) sound.pause(); else await sound.play(); button(); wake(); };
+  let quiet = 0;
+  const wake = () => { document.body.classList.remove('quiet'); clearTimeout(quiet); quiet = setTimeout(() => { if (sound.playing) document.body.classList.add('quiet'); }, 2500); };
+  for (const kind of ['pointermove', 'pointerdown', 'keydown']) addEventListener(kind, wake);
+  $('play').onclick = toggle;
+  // While the controls are hidden, a tap brings them back first
+  let hidden = false;
+  addEventListener('pointerdown', () => { hidden = document.body.classList.contains('quiet'); }, true);
+  $('picture').onclick = () => { if (!hidden) toggle(); };
+  $('seek').oninput = () => sound.seek(+$('seek').value);
+  $('speed').onchange = () => sound.speed(+$('speed').value);
+  $('camera').onchange = () => store.set('camera', $('camera').value);
+  $('volume').oninput = () => { sound.volume = +$('volume').value; store.set('volume', $('volume').value); };
+  $('calm').onchange = () => { calm = $('calm').checked; if (calm && shown.own) note('This map brings its own scenery, which can still flash with calm lights.'); else note(''); store.set('lights', calm ? 'calm' : 'all'); };
+  $('full').hidden = !document.fullscreenEnabled;
+  $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+  document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });
+  addEventListener('resize', marks);
+  addEventListener('keydown', e => {
+    if (e.target.matches('select, button, input[type=checkbox]') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Space') { e.preventDefault(); toggle(); } else if (e.target.matches('input')) return;
+    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') sound.seek(sound.time + (e.code === 'ArrowLeft' ? -5 : 5));
+  });
+  // A page that isn't looked at shouldn't sing
+  document.addEventListener('visibilitychange', () => { if (document.hidden && sound.playing) { sound.pause(); button(); } });
+
+  // ---- every picture ----
+  let before = 0, last = -1, slow = 0, seen = 0, entry = -1, busy = false;
+  const draw = now => {
+    if (busy) return;
+    const { stage, events, lights, own, canvas, assets, gpu } = shown, time = sound.time, delta = Math.min(.1, Math.max(0, time - (last < 0 ? time : last)));
+    if (gpu.problem && gpu.name === 'WebGPU') return again();
+    last = time;
+    size(canvas);
+    const beat = map.clock.beat(time), { things, blits } = events.update(beat, stage.painter), eye = eyeAt($('camera').value, game.player, replay?.times.length ? replay : null, time);
+    // Calm: no effects over the whole picture, which is where the flashing is
+    const effects = calm ? [] : blits.map(b => ({ material: assets?.materialAt(b.asset), pass: b.pass })).filter(b => b.material);
+    stage.draw(eye, time, delta, own || map.bare ? [0, 0, 0, 0] : [.0025, .0015, .005, 0], painter => {
+      for (const thing of things) painter.add(thing);
+      if (!own && !map.bare) shown.lights.add(painter, time, calm);
+      shown.game.add(painter, time, beat, calm);
+    }, effects);
+    sound.tick();
+    if (document.activeElement !== $('seek') || sound.playing) $('seek').value = time;
+    $('clock').textContent = `${clock(time)} / ${clock(sound.length)}`;
+    if (board) {
+      let low = 0, high = board.length;
+      while (low < high) { const m = low + high >> 1; if (board[m].time <= time) low = m + 1; else high = m; }
+      if (low !== entry) { entry = low; const e = board[low - 1]; $('percent').textContent = e?.most ? (e.score / e.most * 100).toFixed(2) + '%' : '100.00%'; $('combo').textContent = `${e?.combo ?? 0} combo${e?.misses ? `, ${e.misses} missed` : ''}`; }
+    }
+    if (sound.playing && time >= sound.length - .01) { sound.pause(); button(); wake(); }
+    // Too much for this device: fewer pixels
+    if (before && now - before < 250) { slow += now - before; if (++seen === 90) { if (slow / seen > 26 && detail > .45) detail *= .8; seen = slow = 0; } }
+    before = now;
+  };
+  const again = async () => {
+    // WebGPU can go away, for example when the driver restarts. WebGL 2 shows the same
+    busy = true;
+    console.warn('WebGPU stopped:', shown.gpu.problem);
+    const from = sound.time;
+    try { const next = await build({ ...got, files }, 'webgl'); next.map = map; shown = next; before = 0; } catch (error) { sound.pause(); return fail(error); }
+    if (Math.abs(sound.time - from) > 5) await sound.seek(from);
+    $('loading').hidden = true;
+    busy = false;
+  };
+  const loop = now => { try { draw(now); } catch (error) { sound.pause(); return fail(error); } requestAnimationFrame(loop); };
+  await sound.seek(+query.get('t') || 0);
+  $('loading').hidden = true;
+  await sound.play().catch(() => {});
+  button();
+  wake();
+  // For tests, which look at one moment after another
+  window.hyperviewer = { sound, get shown() { return shown; }, draw: () => draw(0), lost: game.lost };
+  requestAnimationFrame(loop);
+}
+start().catch(fail);

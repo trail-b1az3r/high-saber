@@ -4,7 +4,6 @@ using System.Text.Json.Nodes;
 using HighSaber.Server.Bsrp;
 using HighSaber.Server.Data;
 using HighSaber.Server.Maps;
-using HighSaber.Server.Viewer;
 
 namespace HighSaber.Server.Scores;
 
@@ -118,17 +117,6 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             log.LogWarning("The lights of {Hash} could not be read: {Reason}", map.Hash, e.Message);
             return false;
         }
-    }
-
-    /// <summary>The run's map, packed for ArcViewer, or null when the map isn't available.</summary>
-    public async Task<byte[]?> ViewerMapAsync(ScoreRow score, CancellationToken cancel)
-    {
-        if (await SceneAsync(score, cancel) is not { } scene) return null;
-        var map = store.GetDifficulty(score.DifficultyId)!;
-        if (await source.GetFolderAsync(map.Hash, cancel) is not { } folder) return null;
-        var read = new MapScene(JsonSerializer.Deserialize<Lightshow>(scene.Lights, Json)!, JsonSerializer.Deserialize<MapObjects>(scene.Objects, Json)!);
-        using var zip = new MemoryStream();
-        return ViewerMap.Write(zip, folder, map.Mode, map.Name, read, scene.Played) ? zip.ToArray() : null;
     }
 
     static readonly string[] ColorNames = ["left", "right", "envLeft", "envRight", "envLeftBoost", "envRightBoost", "wall"];

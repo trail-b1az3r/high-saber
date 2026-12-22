@@ -1,13 +1,12 @@
 import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mapLink, mistakes, message, pages, triangle, avatar, imageOf, shadeOf, shades, badge, playButton } from './ui.js';
 import { kinds, skillStar, levelText, ppGraph } from './progress.js';
-import { openReplay } from './replay.js';
 
 const page = document.getElementById('page'), find = document.getElementById('find');
 let leave = null, visit = 0;
 
 const routes = [
   [/^\/?$/, 'home', home], [/^\/maps(?:\?.*)?$/, 'maps', maps], [/^\/players(?:\?.*)?$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
-  [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/link$/, 'link', link],
+  [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
   [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/request$/, 'maps', request], [/^\/requests(?:\?.*)?$/, 'requests', requests],
 ];
 
@@ -167,6 +166,7 @@ async function map(hash, mode, difficulty, query) {
     h('aside', {}, h('section.panel.song', {}, glow(m.song.cover), cover(m.song.cover), h('h1', {}, m.song.name || m.hash), h('p.dim', {}, text),
         h('div.line', {}, starsTag(m.stars, m.state), difficultyTag(m.difficulty, m.mode)), none && triangle(none),
         h('dl.figures', {}, m.notes > 0 && figure('Notes', whole(m.notes)), m.njs > 0 && figure('Jump speed', m.njs), m.song.bpm > 0 && figure('BPM', Math.round(m.song.bpm)), m.song.duration > 0 && figure('Length', clock(m.song.duration))),
+        h('a.button', { href: `#/look/${m.hash}/${encodeURIComponent(m.mode)}/${m.difficulty}` }, 'Preview map'),
         /^[0-9a-f]{1,8}$/i.test(m.song.key) && h('a.button', { href: 'https://beatsaver.com/maps/' + m.song.key, target: '_blank', rel: 'noreferrer' }, 'Open on BeatSaver')),
       none && h('section.panel', {}, h('h2', {}, 'How PPv0.1 rates it'),
         h('dl.figures', {}, figure('BeatLeader v4.1', none.baseStars.toFixed(2) + '★'), figure('With patterns and objects', none.stars.toFixed(2) + '★'),
@@ -271,20 +271,17 @@ function coaching(r) {
   ].filter(Boolean);
 }
 
+/** HyperViewer, over the whole page. */
+const viewer = (settings, title) => h('div.watch', {}, h('iframe.viewer', { src: 'hyperviewer/index.html?' + new URLSearchParams(settings), title, allow: 'fullscreen; autoplay' }), h('p.dim', {}, 'Turn your phone sideways for a bigger picture.'));
+
 async function watch(id, query) {
-  const [{ score }, state] = await Promise.all([api('/scores/' + id), api('/viewer')]);
-  const map = `/api/scores/${id}/map.zip`, own = path => new URL(path, location.origin).href, title = `Replay: ${score.song}`;
-  if (!state.ready) {
-    // It is fetched once, when HighSaber starts for the first time
-    const again = setTimeout(open, 2000);
-    return { title, content: message('Getting the replay viewer', state.error ?? `This happens once. ${Math.floor(state.progress * 100)}% done.`), leave: () => clearTimeout(again) };
-  }
-  const found = await fetch(map, { method: 'HEAD' });
-  if (!found.ok) return { title, content: message('This replay can\'t be shown', 'Its map isn\'t on BeatSaver, or BeatSaver can\'t be reached.', h('a.button', { href: '#/score/' + id }, 'Back to the score')) };
-  const replay = await openReplay(id);
-  const settings = new URLSearchParams({ score: id, replayURL: replay, url: own(map), noProxy: 'true', autoPlay: 'true' });
-  if (+query.get('t') > 0) settings.set('t', +query.get('t'));
-  return { title, wide: true, leave: () => URL.revokeObjectURL(replay), content: h('div.watch', {}, h('iframe.viewer', { src: 'viewer/index.html?' + settings, title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write' }), h('p.dim', {}, 'Turn your phone sideways for a bigger picture.')) };
+  const { score } = await api('/scores/' + id), title = `Replay: ${score.song}`;
+  return { title, wide: true, content: viewer({ score: id, ...(+query.get('t') > 0 && { t: +query.get('t') }) }, `${title}, played by ${score.playerName}`) };
+}
+
+async function look(hash, mode, difficulty) {
+  const { map: m } = await api(`/leaderboard/${encodeURIComponent(hash)}/${encodeURIComponent(mode)}/${difficulty}`), title = `Preview: ${m.song.name || m.hash}`;
+  return { title, wide: true, content: viewer({ map: m.hash, mode: m.mode, difficulty: m.difficulty }, title) };
 }
 
 async function link() {

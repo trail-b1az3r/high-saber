@@ -1,0 +1,147 @@
+// The game's own things, made here: notes, bombs, walls, sabers and lights. The colour's alpha says how much something glows.
+
+const SOLID = { blend: null, mask: 15, test: 4, write: true, cull: 2, offset: [0, 0], stencil: null };
+const SHINE = { ...SOLID, blend: [5, 1, 1, 1, 0, 0], write: false, cull: 0 };
+const GLASS = { ...SOLID, blend: [5, 10, 1, 10, 0, 0], write: false, cull: 0 };
+
+const program = (varyings, vertex, fragment) => `#ifdef VERTEX
+uniform vec4 hlslcc_mtx4x4unity_ObjectToWorld[4];
+uniform vec4 hlslcc_mtx4x4unity_MatrixVP[4];
+in vec4 in_POSITION0;
+in vec3 in_NORMAL0;
+in vec4 in_COLOR0;
+in vec2 in_TEXCOORD0;
+${varyings.map(v => `out ${v};`).join('\n')}
+vec4 world(vec3 p) { return hlslcc_mtx4x4unity_ObjectToWorld[0] * p.x + hlslcc_mtx4x4unity_ObjectToWorld[1] * p.y + hlslcc_mtx4x4unity_ObjectToWorld[2] * p.z + hlslcc_mtx4x4unity_ObjectToWorld[3]; }
+vec4 seen(vec4 p) { return hlslcc_mtx4x4unity_MatrixVP[0] * p.x + hlslcc_mtx4x4unity_MatrixVP[1] * p.y + hlslcc_mtx4x4unity_MatrixVP[2] * p.z + hlslcc_mtx4x4unity_MatrixVP[3] * p.w; }
+void main() { ${vertex} }
+#endif
+#ifdef FRAGMENT
+${varyings.map(v => `in ${v};`).join('\n')}
+layout(location = 0) out vec4 SV_Target0;
+${fragment}
+#endif
+`;
+
+const BODY = program(['vec3 vs_NORMAL0', 'vec3 vs_TEXCOORD1', 'vec3 vs_TEXCOORD2'], `vec4 w = world(in_POSITION0.xyz);
+  vec3 n = hlslcc_mtx4x4unity_ObjectToWorld[0].xyz * in_NORMAL0.x + hlslcc_mtx4x4unity_ObjectToWorld[1].xyz * in_NORMAL0.y + hlslcc_mtx4x4unity_ObjectToWorld[2].xyz * in_NORMAL0.z;
+  vs_NORMAL0 = n; vs_TEXCOORD1 = w.xyz; vs_TEXCOORD2 = in_POSITION0.xyz; gl_Position = seen(w);`, `uniform vec4 _Color;
+uniform vec4 _CutPlane;
+uniform vec4 _Shine;
+uniform vec3 _WorldSpaceCameraPos;
+uniform float _Cutout;
+float grain(vec3 p) { return fract(sin(dot(floor(p * 28.0), vec3(12.99, 78.23, 37.72))) * 43758.5453); }
+void main() {
+  float side = dot(vs_TEXCOORD2, _CutPlane.xyz) + _CutPlane.w;
+  if (side < 0.0 || _Cutout > 0.0 && grain(vs_TEXCOORD2) < _Cutout) discard;
+  vec3 n = normalize(vs_NORMAL0), v = normalize(_WorldSpaceCameraPos - vs_TEXCOORD1), r = reflect(-v, n);
+  float light = 0.5 + 0.35 * max(n.y, 0.0) + 0.25 * max(-n.z, 0.0), edge = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+  float gleam = pow(max(dot(r, normalize(vec3(0.3, 0.8, -0.5))), 0.0), 24.0) * 0.7;
+  vec3 c = _Color.rgb * light + (_Color.rgb * 0.6 + vec3(0.08)) * edge * _Shine.x + vec3(gleam) * _Shine.y;
+  if (dot(_CutPlane.xyz, _CutPlane.xyz) > 0.0 && side < 0.025) c = _Color.rgb * 2.5 + vec3(0.4);
+  SV_Target0 = vec4(c, _Color.a);
+}`);
+const PLAIN = program(['vec4 vs_COLOR0', 'vec3 vs_TEXCOORD2'], 'vs_COLOR0 = in_COLOR0; vs_TEXCOORD2 = in_POSITION0.xyz; gl_Position = seen(world(in_POSITION0.xyz));', `uniform vec4 _Color;
+uniform float _Cutout;
+float grain(vec3 p) { return fract(sin(dot(floor(p * 28.0), vec3(12.99, 78.23, 37.72))) * 43758.5453); }
+void main() { if (_Cutout > 0.0 && grain(vs_TEXCOORD2) < _Cutout) discard; SV_Target0 = _Color * vs_COLOR0; }`);
+// A wall is mostly its edges
+const WALL = program(['vec2 vs_TEXCOORD0', 'vec2 vs_TEXCOORD1'], `vec3 a = abs(in_NORMAL0), size = vec3(length(hlslcc_mtx4x4unity_ObjectToWorld[0].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[1].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[2].xyz));
+  vec2 s = a.x > 0.5 ? size.zy : a.y > 0.5 ? size.xz : size.xy; vs_TEXCOORD0 = in_TEXCOORD0 * s; vs_TEXCOORD1 = s; gl_Position = seen(world(in_POSITION0.xyz));`, `uniform vec4 _Color;
+uniform float _Cutout;
+void main() {
+  if (_Cutout >= 1.0) discard;
+  vec2 e = min(vs_TEXCOORD0, vs_TEXCOORD1 - vs_TEXCOORD0);
+  float d = min(e.x, e.y), line = 1.0 - smoothstep(0.012, 0.03, d), soft = exp(-d * 9.0) * 0.25;
+  SV_Target0 = vec4(mix(_Color.rgb, vec3(1.0), line * 0.6) * (0.5 + line), clamp(0.13 + line + soft, 0.0, 1.0) * (1.0 - _Cutout));
+}`);
+
+class Shape {
+  points = []; normals = []; colors = []; spots = []; indices = [];
+  /** Corners clockwise as seen from the front. */
+  face(corners, { normal, color = [1, 1, 1, 1], colors, spots = [[0, 0], [0, 1], [1, 1], [1, 0]] } = {}) {
+    const at = this.points.length / 3, [a, b, c] = corners, u = b.map((v, i) => v - a[i]), w = c.map((v, i) => v - a[i]);
+    const n = normal ?? [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1;
+    corners.forEach((p, i) => { this.points.push(...p); this.normals.push(...n.map(v => v / l)); this.colors.push(...colors?.[i] ?? color); this.spots.push(...spots[i] ?? [0, 0]); });
+    for (let i = 2; i < corners.length; i++) this.indices.push(at, at + i - 1, at + i);
+    return this;
+  }
+  mesh(gpu) {
+    const f = a => new Float32Array(a);
+    return gpu.mesh({ attributes: new Map([['in_POSITION0', { size: 3, data: f(this.points) }], ['in_NORMAL0', { size: 3, data: f(this.normals) }], ['in_COLOR0', { size: 4, data: f(this.colors) }], ['in_TEXCOORD0', { size: 2, data: f(this.spots) }]]), indices: new Uint32Array(this.indices) });
+  }
+}
+
+/** A box with its edges cut off. Half sizes. */
+export function box(x, y, z, bevel = 0) {
+  const s = new Shape(), h = [x, y, z];
+  // Turns corners around where they would be seen from behind
+  const out = corners => { const mid = [0, 1, 2].map(i => corners.reduce((sum, c) => sum + c[i], 0)), [a, b, c] = corners, u = b.map((v, i) => v - a[i]), w = c.map((v, i) => v - a[i]); return (u[1] * w[2] - u[2] * w[1]) * mid[0] + (u[2] * w[0] - u[0] * w[2]) * mid[1] + (u[0] * w[1] - u[1] * w[0]) * mid[2] >= 0 ? corners : corners.reverse(); };
+  const at = (signs, full) => signs.map((v, i) => v * (h[i] - (i === full || full < 0 ? 0 : bevel)));
+  for (let a = 0; a < 3; a++) for (const one of [-1, 1]) {
+    const b = (a + 1) % 3, c = (a + 2) % 3, make = (p, q, full = a) => { const v = [0, 0, 0]; v[a] = one; v[b] = p; v[c] = q; return at(v, bevel ? full : -1); };
+    s.face(out([make(-1, -1), make(-1, 1), make(1, 1), make(1, -1)]));
+    if (!bevel) continue;
+    for (const p of [-1, 1]) s.face(out([make(p, -1, a), make(p, 1, a), make(p, 1, b), make(p, -1, b)]));
+  }
+  if (bevel) for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) s.face(out([at([a, b, c], 0), at([a, b, c], 1), at([a, b, c], 2)]));
+  return s;
+}
+
+const SIZE = .225;
+
+export class Shapes {
+  constructor(gpu) {
+    this.gpu = gpu;
+    const [body, plain, wall] = [BODY, PLAIN, WALL].map(p => gpu.program(p)), paint = (program, state, queue) => ({ queue, on: new Set(), get: () => undefined, state: () => state, shader: { passes: [{}], program: () => program } });
+    this.body = paint(body, SOLID, 2000);
+    this.flat = paint(plain, { ...SOLID, cull: 0 }, 2010);
+    this.shine = paint(plain, SHINE, 3100);
+    this.glass = paint(wall, GLASS, 3000);
+    this.veil = paint(plain, GLASS, 3050);
+
+    this.cube = box(SIZE, SIZE, SIZE, .035).mesh(gpu);
+    this.head = box(SIZE, SIZE, SIZE, .035);
+    for (let i = 1; i < this.head.points.length; i += 3) if (this.head.points[i] < 0) this.head.points[i] = this.head.points[i] * .25;
+    this.head = this.head.mesh(gpu);
+    this.link = box(SIZE * .95, SIZE * .2, SIZE * .95, .02).mesh(gpu);
+    this.unit = box(.5, .5, .5).mesh(gpu);
+    const front = -SIZE - .004;
+    // Cut downwards: the arrow is at the top and points down
+    this.arrow = new Shape().face([[-.15, .155, front], [.15, .155, front], [0, .02, front]], { normal: [0, 0, -1] }).mesh(gpu);
+    const round = (radius, sides, z) => new Shape().face(Array.from({ length: sides }, (_, i) => [Math.cos(-i * 2 * Math.PI / sides) * radius, Math.sin(-i * 2 * Math.PI / sides) * radius, z]), { normal: [0, 0, -1] });
+    this.dot = round(.075, 20, front).mesh(gpu);
+    this.spot = round(.035, 12, front).mesh(gpu);
+    this.bomb = this.#bomb();
+    this.blade = this.#tube([[.006, 1], [.016, .98], [.016, 0]], 10);
+    this.handle = this.#tube([[.02, .02], [.02, -.2]], 10);
+  }
+
+  #tube(rings, sides) {
+    const s = new Shape(), at = ([r, z], i) => [Math.cos(i * 2 * Math.PI / sides) * r, Math.sin(i * 2 * Math.PI / sides) * r, z];
+    for (let k = 1; k < rings.length; k++) for (let i = 0; i < sides; i++) s.face([at(rings[k - 1], i), at(rings[k], i), at(rings[k], i + 1), at(rings[k - 1], i + 1)]);
+    s.face(Array.from({ length: sides }, (_, i) => at(rings[0], i)));
+    s.face(Array.from({ length: sides }, (_, i) => at(rings.at(-1), -i)));
+    return s.mesh(this.gpu);
+  }
+
+  #bomb() {
+    const s = new Shape(), ways = [];
+    for (let i = 0; i < 26; i++) { const y = 1 - 2 * (i + .5) / 26, r = Math.sqrt(1 - y * y), a = i * 2.39996; ways.push([Math.cos(a) * r, y, Math.sin(a) * r]); }
+    const rows = 8, sides = 12, at = (j, i) => { const t = j * Math.PI / rows, p = i * 2 * Math.PI / sides; return [Math.sin(t) * Math.cos(p) * .16, Math.cos(t) * .16, Math.sin(t) * Math.sin(p) * .16]; };
+    for (let j = 0; j < rows; j++) for (let i = 0; i < sides; i++) { const q = [at(j, i), at(j, i + 1), at(j + 1, i + 1), at(j + 1, i)]; s.face(q, { normal: q[0].map((v, k) => v + q[2][k]) }); }
+    for (const w of ways) {
+      const a = Math.abs(w[1]) < .9 ? [w[2], 0, -w[0]] : [1, 0, 0], l = Math.hypot(...a), u = a.map(v => v / l), v = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]], base = i => w.map((n, k) => n * .15 + (u[k] * Math.cos(i * 2.0944) + v[k] * Math.sin(i * 2.0944)) * .05);
+      for (let i = 0; i < 3; i++) s.face([w.map(n => n * .25), base(i + 1), base(i)]);
+    }
+    return s.mesh(this.gpu);
+  }
+
+  /** A band of quads whose points change all the time. */
+  band(pieces) {
+    const count = (pieces + 1) * 2, indices = [];
+    for (let i = 0; i < pieces; i++) { const a = i * 2; indices.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+    const attributes = new Map([['in_POSITION0', { size: 3, data: new Float32Array(count * 3) }], ['in_COLOR0', { size: 4, data: new Float32Array(count * 4) }]]), mesh = this.gpu.mesh({ attributes, indices: new Uint32Array(indices) });
+    return Object.assign(mesh, { points: attributes.get('in_POSITION0').data, tints: attributes.get('in_COLOR0').data, save: () => this.gpu.move(mesh, attributes) });
+  }
+}

@@ -1,0 +1,51 @@
+/* HyperViewer, in HighSaber's colours */
+@font-face { font-family: Saira; src: url(../vendor/saira.woff2) format("woff2"); font-weight: 100 900; font-stretch: 50% 125%; }
+:root { color-scheme: dark; --ground: #100a18; --panel: #1b1226; --raised: #2a1c3a; --line: #3f2b55; --text: #f6effc; --dim: #b9a6cc; --magenta: #ff1fff; --cyan: #8cffff; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--text); font: 400 16px/1.5 Saira, system-ui, sans-serif; font-stretch: 88%; font-variant-numeric: tabular-nums; }
+p { margin: 0; }
+[hidden] { display: none !important; }
+#picture, #picture canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; border-radius: 6px; }
+
+#loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 20px; text-align: center; background: var(--ground); }
+progress { width: min(280px, 70vw); height: 8px; appearance: none; border: 0; border-radius: 8px; overflow: hidden; background: var(--raised); }
+progress::-webkit-progress-bar { background: var(--raised); }
+progress::-webkit-progress-value { background: var(--magenta); }
+progress::-moz-progress-bar { background: var(--magenta); }
+#ask { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; max-width: 420px; }
+#ask p { flex-basis: 100%; }
+
+button, select { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 9px; background: var(--raised); color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+button:hover, select:hover { background: var(--line); }
+.main { background: var(--magenta); color: #1d0320; }
+.main:hover { background: #ff7bff; }
+
+#board { position: fixed; top: 14px; left: 18px; text-shadow: 0 1px 4px #000; pointer-events: none; }
+#who { color: var(--dim); max-width: 46vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#percent { font-size: 28px; font-weight: 700; line-height: 1.2; }
+#note { position: fixed; top: 14px; right: 18px; max-width: 46vw; padding: 8px 12px; border-radius: 9px; background: var(--panel); }
+
+#controls { position: fixed; inset: auto 0 0; padding: 26px 18px 14px; background: linear-gradient(#0000, #000c 45%); transition: opacity .2s; }
+.quiet #controls:not(:focus-within) { opacity: 0; pointer-events: none; }
+.quiet { cursor: none; }
+#track { position: relative; height: 32px; }
+#track canvas, #track input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; }
+#track canvas { pointer-events: none; }
+#buttons { display: flex; align-items: center; gap: 14px; }
+#play { display: grid; place-content: center; width: 48px; padding: 0; }
+#play svg { width: 24px; height: 24px; fill: currentColor; }
+#clock { min-width: 104px; }
+label, button { white-space: nowrap; }
+label { display: flex; align-items: center; gap: 8px; color: var(--dim); }
+label select { color: var(--text); }
+#volume { width: 110px; }
+.check { min-height: 44px; color: var(--text); }
+.check input { width: 20px; height: 20px; }
+input { accent-color: var(--magenta); }
+#full { margin-left: auto; }
+@media (max-width: 1000px) { #controls { padding-inline: 12px; } #buttons { gap: 8px; } label:not(.check) > span { display: none; } button, select { padding-inline: 10px; } #clock { min-width: 84px; font-size: 14px; } }
+@media (max-width: 700px) { .slide { display: none; } }
+@media (max-width: 560px) { #buttons { flex-wrap: wrap; } }
+@media (max-height: 300px) { #loading img { display: none; } }
+@media (prefers-reduced-motion: reduce) { #controls { transition: none; } }

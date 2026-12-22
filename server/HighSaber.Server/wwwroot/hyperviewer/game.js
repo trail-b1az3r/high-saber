@@ -1,0 +1,252 @@
+// Notes, bombs, walls, chains and arcs on their way to the player, and the sabers that cut them. Everything follows from the time.
+import { IDENTITY, facing, lightOf, place, rotate, spin, times } from './math.js';
+import { Thing } from './scene.js';
+import { slerp, turn } from './values.js';
+import { LANE } from './events.js';
+import { Autoplay, Recorded, match, mirror } from './play.js';
+
+const SIDES = [[.784, .078, .078], [.157, .557, .824]];
+// Degrees around z from a cut straight down. In the game's order: up, down, left, right, and the ones between
+const WAYS = [180, 0, -90, 90, -135, 135, -45, 45];
+// A note is cut this far in front of the head
+export const REACH = 1.05;
+// Seconds that the halves of a note are seen
+const DEBRIS = .55;
+const ARRIVE = .6, ARRIVE_FAR = 60, STILL = [0, 0, 0, 1], ONE = [1, 1, 1], NOWHERE = [0, 0, 0, 0];
+const rowOf = y => .25 + LANE * y, topOf = y => .875 * rowOf(y) + .639583;
+const laneOf = x => (x - 1.5) * LANE;
+const wayOf = o => o.way === 8 || WAYS[o.way] === undefined ? null : (WAYS[o.way] + o.angle) * Math.PI / 180;
+
+/** Splits the chains of a map into their pieces. */
+function links(objects) {
+  const made = [];
+  for (const c of objects) {
+    if (c.kind !== 'chain') continue;
+    const a = [laneOf(c.x), topOf(c.y)], b = [laneOf(c.tx), topOf(c.ty)], w = wayOf(c), far = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2, m = w === null ? a : [a[0] + Math.sin(w) * far, a[1] - Math.cos(w) * far];
+    for (let i = 1; i < c.links; i++) {
+      const t = i / (c.links - 1) * c.squeeze, u = 1 - t, at = k => u * u * a[k] + 2 * u * t * m[k] + t * t * b[k], along = k => 2 * u * (m[k] - a[k]) + 2 * t * (b[k] - m[k]);
+      const flat = Math.hypot(along(0), along(1)) < 1e-4;
+      made.push({ ...c, kind: 'link', time: c.time + (c.end - c.time) * t, spot: [at(0), at(1)], lean: flat ? w ?? 0 : Math.atan2(along(0), -along(1)), cut: { x: Math.round(c.x + (c.tx - c.x) * t), y: Math.round(c.y + (c.ty - c.y) * t), d: 8 } });
+    }
+  }
+  return made;
+}
+
+export class Game {
+  #dynamic = new Map();
+  constructor({ map, replay, shapes, events, assets }) {
+    Object.assign(this, { map, replay, shapes, events, assets });
+    const mods = new Set((replay?.info.modifiers ?? '').split(',')), { objects } = map;
+    this.small = mods.has('SC') ? .5 : 1;
+    if (replay?.info.leftHanded) mirror(objects);
+    this.objects = [...objects.filter(o => o.kind !== 'chain' && !(o.kind === 'wall' && mods.has('NO')) && !(o.kind === 'bomb' && mods.has('NB'))), ...links(objects)].sort((a, b) => a.time - b.time);
+    this.lost = replay ? match(this.objects, replay) : 0;
+    for (const o of this.objects) {
+      // Notes the replay doesn't know about are cut on time, so that nothing piles up
+      o.gone = o.fake || o.kind === 'wall' || o.kind === 'arc' ? Infinity : replay ? o.hit ? o.hit.event === 'miss' ? Infinity : o.hit.time : o.kind === 'bomb' ? Infinity : o.time : o.kind === 'bomb' ? Infinity : o.time;
+      if (mods.has('NA') && o.kind === 'note') o.way = 8;
+      o.last = Math.min(o.gone + DEBRIS, (o.kind === 'wall' ? o.time + o.lasts : o.end ?? o.time) + o.half + .1);
+      if (o.gone === Infinity) o.last = (o.kind === 'wall' ? o.time + o.lasts : o.end ?? o.time) + o.half;
+      o.first = o.time - o.half - ARRIVE;
+    }
+    this.starts = [...this.objects].sort((a, b) => a.first - b.first);
+    this.longest = this.objects.reduce((most, o) => Math.max(most, o.last - o.first), 1);
+    const own = map.lights.colors ?? {};
+    this.colors = [own.left ?? SIDES[0], own.right ?? SIDES[1]];
+    this.wall = own.wall ?? [1, .1, .1];
+    this.player = replay?.times.length ? new Recorded(replay) : new Autoplay(this.objects, o => [laneOf(o.x), topOf(o.y), REACH], o => { const w = wayOf(o); return w === null ? null : [Math.sin(w), -Math.cos(w)]; });
+    this.trails = [0, 1].map(() => shapes.band(18));
+  }
+
+  /** When notes are cut, for the sound of it. */
+  get cuts() { return this.objects.filter(o => o.gone < Infinity && o.kind !== 'bomb').map(o => ({ time: o.gone, good: !o.hit || o.hit.event === 'good' })).sort((a, b) => a.time - b.time); }
+
+  #height(time) {
+    if (!this.replay) return 0;
+    const tall = this.replay.heights.findLast(h => h.time <= time)?.height ?? this.replay.info.height;
+    return tall > 0 ? Math.max(-.2, Math.min(.6, (tall - 1.8) * .5)) : 0;
+  }
+
+  /** A track's or an object's own animation, all together. */
+  #moves(o, beat, life) {
+    const { tracks } = this.events, v = name => {
+      const found = [];
+      if (o.moves[name]) found.push(o.moves[name].at(life));
+      else for (const t of o.tracks) { const p = tracks.path(t, name, beat, life); if (p) found.push(p); }
+      for (const t of o.tracks) { const p = name === 'definitePosition' ? null : tracks.value(t, name, beat); if (p) found.push(p); }
+      return found;
+    };
+    const sum = list => list.length ? list.reduce((a, b) => a.map((n, i) => n + b[i])) : null, all = (list, use, none) => list.length ? list.reduce(use) : none, product = (a, b) => a.map((n, i) => n * b[i]);
+    let parent = null;
+    for (const t of o.tracks) parent ??= this.events.parent(t, beat);
+    return { offset: sum(v('offsetPosition')), definite: sum(v('definitePosition')), world: all(v('offsetWorldRotation'), spin, null), local: all(v('localRotation'), spin, null), scale: all(v('scale'), product, null), shown: all(v('dissolve'), product, [1])[0], arrow: all(v('dissolveArrow'), product, [1])[0], color: v('color').at(-1) ?? null, parent };
+  }
+
+  /** Where an object is: its matrix, and how much of it shows. */
+  where(o, time, beat, head) {
+    let life = (time - o.time + o.half) / (2 * o.half + (o.kind === 'wall' ? o.lasts : 0));
+    const own = o.tracks.length || Object.keys(o.moves).length;
+    if (own) for (const t of o.tracks) { const set = this.events.tracks.value(t, 'time', beat); if (set) life = set[0]; }
+    const inside = Math.max(0, Math.min(1, life)), m = own ? this.#moves(o, beat, inside) : null;
+    const flight = own ? (life * (2 * o.half + (o.kind === 'wall' ? o.lasts : 0)) - o.half) : time - o.time, plane = REACH + head[2] * Math.max(0, Math.min(1, (flight + o.half) / o.half));
+    let z = plane - flight * o.njs;
+    if (flight < -o.half) z = plane + o.half * o.njs + (-o.half - flight) / ARRIVE * ARRIVE_FAR;
+    const rise = o.jumpY ??= this.#height(o.time), size = m?.scale ? m.scale.map(v => v * (o.kind === 'wall' ? 1 : this.small)) : [this.small, this.small, this.small];
+    let position, rotation = STILL, middle = null;
+    if (o.kind === 'wall') {
+      const wide = o.wide * LANE, low = o.free ? rowOf(o.y) - .15 : Math.max(0, .1 + o.y * LANE), high = o.free ? o.high * LANE : Math.min(o.high * LANE, 3.1 - low), long = o.long !== undefined && o.long !== null ? o.long * LANE : Math.max(.05, o.lasts * o.njs);
+      position = [(o.x - 2) * LANE + wide / 2, low + rise, z];
+      middle = [Math.max(.01, Math.abs(wide)), Math.max(.01, Math.abs(high)), Math.max(.01, Math.abs(long))];
+    } else {
+      const x = o.spot ? o.spot[0] : laneOf(o.x), top = (o.spot ? o.spot[1] : topOf(o.y)) + rise, bottom = rowOf(o.kind === 'link' ? 0 : o.from ?? o.y) + rise, back = Math.max(-1.6, Math.min(1.6, flight / o.half));
+      const y = o.gravity ? flight < -o.half ? bottom : top - (top - bottom) * back * back : rowOf(o.y) + rise;
+      position = [x, y, z];
+      const w = o.kind === 'link' ? o.lean : o.kind === 'bomb' ? null : wayOf(o), end = w === null ? (o.angle ? turn([0, 0, o.angle]) : STILL) : [0, 0, Math.sin(w / 2), Math.cos(w / 2)], t = Math.max(0, Math.min(1, (flight + o.half) / (2 * o.half)));
+      rotation = t < .125 ? slerp(STILL, end, Math.sin(t * 4 * Math.PI)) : end;
+      if (!o.still && o.kind !== 'bomb' && t > 0) {
+        const up = rotate(rotation, [0, 1, 0]), eye = [head[0], head[1] + (y - head[1]) * .8, head[2]], look = position.map((v, i) => v - eye[i]);
+        // Once it is close it keeps the way it looks
+        if (t < .5) rotation = slerp(rotation, facing(look, up), t * 2); else if (o.looks) rotation = o.looks;
+        if (t < .5 && t > .4) o.looks = rotation;
+      }
+    }
+    if (m) {
+      const shift = m.offset?.map(v => v * LANE) ?? [0, 0, 0];
+      if (m.definite) { const lane = o.kind === 'wall' ? [position[0], position[1]] : [position[0], rowOf(o.y)]; position = [lane[0] + m.definite[0] * LANE, lane[1] + m.definite[1] * LANE, m.definite[2] * LANE]; }
+      position = position.map((v, i) => v + shift[i]);
+    }
+    if (o.turned) rotation = spin(turn(o.turned), rotation);
+    if (m?.local) rotation = spin(m.local, rotation);
+    let world = o.world ? turn(o.world) : null;
+    if (m?.world) world = world ? spin(world, m.world) : m.world;
+    if (world) { position = rotate(world, position); rotation = spin(world, rotation); }
+    return { position, rotation, scale: size, middle, parent: m?.parent ?? IDENTITY, shown: m?.shown ?? 1, arrow: m?.arrow ?? 1, color: m?.color ?? o.color, life };
+  }
+
+  #put(painter, material, mesh, matrix, own, order = 0) {
+    painter.put({ material, mesh, part: { start: 0, count: mesh.count }, matrix, order, far: matrix[14], own });
+  }
+
+  #prefabs(painter, o, kind, at, color, extra, debris) {
+    if (!o.tracks.length || !this.assets) return false;
+    const paths = this.events.prefabsFor(kind, o.tracks, this.beat, o.way === 8, debris);
+    if (!paths) return false;
+    for (const path of paths) {
+      const nodes = this.assets.prefab(path);
+      if (!nodes) continue;
+      const key = `${path}\n${debris ?? ''}`, things = o.things ??= new Map();
+      if (!things.has(key)) things.set(key, new Thing(nodes));
+      const thing = things.get(key);
+      thing.set(at);
+      thing.own = new Map([['_Color', [...lightOf(color).slice(0, 3), 1]], ['_Cutout', 1 - at.shown], ...extra ?? []]);
+      thing.update(this.time - o.first);
+      painter.add(thing);
+    }
+    return true;
+  }
+
+  add(painter, time, beat, calm) {
+    this.time = time;
+    this.beat = beat;
+    const { shapes, starts } = this, pose = this.player.at(time), head = pose.head.position;
+    let low = 0, high = starts.length;
+    while (low < high) { const m = low + high >> 1; if (starts[m].first < time - this.longest) low = m + 1; else high = m; }
+    for (let i = low; i < starts.length && starts[i].first <= time; i++) {
+      const o = starts[i];
+      if (o.last < time) { o.things = null; continue; }
+      if (time > o.gone) { this.#debris(painter, o, time); continue; }
+      const at = this.where(o, time, beat, head);
+      if (at.shown <= 0 || o.fake && at.life > 1) continue;
+      this.#one(painter, o, at, calm);
+    }
+    this.#sabers(painter, pose, time, beat);
+  }
+
+  #one(painter, o, at) {
+    const { shapes } = this, base = at.color ?? this.colors[o.side] ?? [.05, .05, .06], light = lightOf(base), cutout = 1 - at.shown;
+    if (o.kind === 'arc') return this.#arc(painter, o, at, light);
+    const matrix = times(at.parent, place(at.position, at.rotation, at.scale));
+    if (o.kind === 'wall') {
+      // Walls stand on their front edge
+      const [w, h, l] = at.middle, whole = times(matrix, place([0, h / 2, l / 2], STILL, [w, h, l])), color = lightOf(at.color ?? this.wall);
+      return this.#put(painter, shapes.glass, shapes.unit, whole, new Map([['_Color', [color[0], color[1], color[2], 0]], ['_Cutout', cutout]]));
+    }
+    if (o.kind === 'bomb') {
+      if (this.#prefabs(painter, o, 'bombNotes', at, base)) return;
+      return this.#put(painter, shapes.body, shapes.bomb, matrix, new Map([['_Color', at.color ? [...light.slice(0, 3), 0] : [.018, .018, .022, 0]], ['_CutPlane', NOWHERE], ['_Shine', [2.5, 1, 0, 0]], ['_Cutout', cutout]]));
+    }
+    if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', at, base)) return;
+    this.#put(painter, shapes.body, o.kind === 'link' ? shapes.link : o.chained ? shapes.head : shapes.cube, matrix, new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', NOWHERE], ['_Shine', [1, 1, 0, 0]], ['_Cutout', cutout]]));
+    this.#put(painter, shapes.flat, o.kind === 'link' ? shapes.spot : o.way === 8 ? shapes.dot : shapes.arrow, matrix, new Map([['_Color', [1.2, 1.2, 1.2, .3]], ['_Cutout', 1 - at.arrow * at.shown]]));
+  }
+
+  /** The two halves of a note after its cut. */
+  #debris(painter, o, time) {
+    if (o.kind === 'bomb' || !(o.gone < Infinity)) return;
+    if (!o.cutAt) {
+      const pose = this.player.at(o.gone), at = this.where(o, o.gone, this.map.clock.beat(o.gone), pose.head.position), hand = o.side ? 'right' : 'left', before = this.player.at(o.gone - .02), after = this.player.at(o.gone + .02);
+      const tip = p => { const f = rotate(p[hand].rotation, [0, 0, .8]); return p[hand].position.map((v, i) => v + f[i]); };
+      const blade = rotate(pose[hand].rotation, [0, 0, 1]), swing = tip(after).map((v, i) => v - tip(before)[i]);
+      let normal = o.hit?.cut?.normal ?? [blade[1] * swing[2] - blade[2] * swing[1], blade[2] * swing[0] - blade[0] * swing[2], blade[0] * swing[1] - blade[1] * swing[0]];
+      const l = Math.hypot(...normal);
+      normal = l > 1e-5 ? normal.map(v => v / l) : [1, 0, 0];
+      const back = ([x, y, z, w]) => [-x, -y, -z, w], here = rotate(back(at.rotation), normal), through = o.hit?.cut ? rotate(back(at.rotation), o.hit.cut.point.map((v, i) => v - at.position[i])) : [0, 0, 0];
+      const reach = Math.max(-.15, Math.min(.15, here[0] * through[0] + here[1] * through[1] + here[2] * through[2])), fast = Math.hypot(...swing) || 1;
+      o.cutAt = { at, normal, here, reach, push: swing.map(v => v / fast * 2.2) };
+    }
+    const { at, normal, here, reach, push } = o.cutAt, t = time - o.gone, base = at.color ?? this.colors[o.side], light = lightOf(base);
+    for (const half of [1, -1]) {
+      const spot = at.position.map((v, i) => v + (normal[i] * half * 1.8 + push[i] + (i === 2 ? 3.5 : 0)) * t - (i === 1 ? 4.5 * t * t : 0)), rotation = spin(turn([t * 160 * half, t * 60, t * 220 * half]), at.rotation);
+      const plane = [here[0] * half, here[1] * half, here[2] * half, -reach * half], where = { ...at, position: spot, rotation, shown: Math.max(0, 1 - t / DEBRIS) }, more = [['_CutPlane', plane]];
+      if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', where, base, more, 'half' + half)) continue;
+      this.#put(painter, this.shapes.body, o.kind === 'link' ? this.shapes.link : o.chained ? this.shapes.head : this.shapes.cube, times(at.parent, place(spot, rotation, at.scale)), new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', plane], ['_Shine', [1, 1, 0, 0]], ['_Cutout', t / DEBRIS]]));
+    }
+  }
+
+  #arc(painter, o, at, light) {
+    const pieces = 24, a = wayOf({ ...o, angle: 0 }), b = wayOf({ way: o.tway, angle: 0 });
+    if (!o.band) {
+      const long = (o.end - o.time) * o.njs, from = [0, 0, 0], to = [laneOf(o.tx) - laneOf(o.x), topOf(o.ty) - topOf(o.y), long], pull = 1.5;
+      // It leaves in the way the first note is cut, and comes in the way the last one is
+      const one = [a === null ? 0 : Math.sin(a) * pull * o.m, a === null ? 0 : -Math.cos(a) * pull * o.m, long * .2], two = [to[0] - (b === null ? 0 : Math.sin(b) * pull * o.tm), to[1] + (b === null ? 0 : Math.cos(b) * pull * o.tm), long * .8];
+      const band = o.band = this.shapes.band(pieces), way = t => [0, 1, 2].map(i => { const u = 1 - t; return u ** 3 * from[i] + 3 * u * u * t * one[i] + 3 * u * t * t * two[i] + t ** 3 * to[i]; });
+      for (let i = 0; i <= pieces; i++) {
+        const t = i / pieces, p = way(t), q = way(Math.min(1, t + .01)), r = way(Math.max(0, t - .01)), d = [q[0] - r[0], q[1] - r[1]], l = Math.hypot(...d) || 1, side = l > 1e-3 ? [-d[1] / l * .035, d[0] / l * .035] : [.035, 0], fade = Math.min(1, t * 6 + .2, (1 - t) * 6 + .2);
+        for (const s of [0, 1]) { band.points.set([p[0] + side[0] * (s ? 1 : -1), p[1] + side[1] * (s ? 1 : -1), p[2]], (i * 2 + s) * 3); band.tints.set([1, 1, 1, fade], (i * 2 + s) * 4); }
+      }
+      band.save();
+    }
+    const spot = [laneOf(o.x), topOf(o.y) + (o.jumpY ?? 0), at.position[2]];
+    this.#put(painter, this.shapes.shine, o.band, times(at.parent, place(o.tracks.length ? [at.position[0], at.position[1], at.position[2]] : spot, STILL, ONE)), new Map([['_Color', [light[0] * 1.5, light[1] * 1.5, light[2] * 1.5, .55 * at.shown]]]));
+  }
+
+  #sabers(painter, pose, time, beat) {
+    const { shapes } = this;
+    ['left', 'right'].forEach((name, side) => {
+      const { position, rotation } = pose[name], light = lightOf(this.colors[side]), given = this.assets && this.events.saberFor(side ? 'Right' : 'Left', beat), matrix = place(position, rotation, ONE);
+      const nodes = given?.asset ? this.assets.prefab(given.asset) : null;
+      if (nodes) {
+        const made = this.#dynamic.get(name)?.nodes === nodes ? this.#dynamic.get(name) : { nodes, thing: new Thing(nodes) };
+        this.#dynamic.set(name, made);
+        made.thing.set({ parent: matrix });
+        made.thing.own = new Map([['_Color', light]]);
+        made.thing.update(time);
+        painter.add(made.thing);
+      } else {
+        this.#put(painter, shapes.body, shapes.handle, matrix, new Map([['_Color', [.02, .02, .025, 0]], ['_CutPlane', NOWHERE], ['_Shine', [1, 1, 0, 0]]]));
+        this.#put(painter, shapes.flat, shapes.blade, matrix, new Map([['_Color', [light[0] * 1.6 + .35, light[1] * 1.6 + .35, light[2] * 1.6 + .35, .8]]]));
+      }
+      const band = this.trails[side], steps = band.points.length / 6 - 1, long = given?.trailDuration ?? .1, own = given?.trailAsset ? this.assets.materialAt(given.trailAsset) : null, top = given?.trailTopPos ?? [0, 0, .99], bottom = given?.trailBottomPos ?? [0, 0, .5];
+      if (given && 'trailAsset' in given && !own) return;
+      for (let i = 0; i <= steps; i++) {
+        const p = i ? this.player.at(time - i / steps * long)[name] : pose[name], put = (at, k) => { const r = rotate(p.rotation, at); band.points.set([p.position[0] + r[0], p.position[1] + r[1], p.position[2] + r[2]], (i * 2 + k) * 3); }, fade = (1 - i / steps) ** 1.5;
+        put(top, 0);
+        put(bottom, 1);
+        band.tints.set([light[0], light[1], light[2], .4 * fade], i * 8);
+        band.tints.set([light[0], light[1], light[2], .04 * fade], i * 8 + 4);
+      }
+      band.save();
+      this.#put(painter, own ?? shapes.shine, band, IDENTITY, new Map([['_Color', own ? light : [1, 1, 1, 1]]]));
+    });
+  }
+}

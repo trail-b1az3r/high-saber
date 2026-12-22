@@ -135,22 +135,17 @@ public class ApiTests
     }
 
     [Fact]
-    public async Task ArcViewer_gets_the_map_with_the_played_colours()
+    public async Task Only_the_viewer_may_be_shown_inside_a_page()
     {
         using var app = new App();
         var ann = await app.Headset("Ann");
-        var score = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(), look: new { colors = new { left = new[] { 1, .5, 0 } } })));
-        using var zip = new ZipArchive(new MemoryStream(await ann.GetByteArrayAsync($"/api/scores/{score["id"]}/map.zip")));
-        using var info = JsonDocument.Parse(zip.GetEntry("Info.dat")!.Open());
-        Assert.Contains("\"_colorLeft\":{\"r\":1,\"g\":0.5,\"b\":0}", info.RootElement.GetRawText());
-        Assert.Equal(HttpStatusCode.OK, (await ann.SendAsync(new(HttpMethod.Head, $"/api/scores/{score["id"]}/map.zip"))).StatusCode);
+        async Task<string> Policy(string path) => (await ann.GetAsync(path)).Headers.GetValues("Content-Security-Policy").Single();
+        Assert.Contains("frame-ancestors 'self'", await Policy("/hyperviewer/index.html"));
+        Assert.Contains("frame-ancestors 'none'", await Policy("/index.html"));
+        Assert.Equal("application/wasm", (await ann.GetAsync("/hyperviewer/naga/naga_bg.wasm")).Content.Headers.ContentType!.MediaType);
 
         var unknown = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(Fixtures.Unpublished))));
-        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync($"/api/scores/{unknown["id"]}/map.zip")).StatusCode);
-        Assert.False((bool)(await App.Json(await ann.GetAsync("/api/viewer")))["ready"]!);
-        // Only the viewer may be shown inside a page, and only one of ours
-        Assert.Contains("frame-ancestors 'self'", (await ann.GetAsync("/viewer/index.html")).Headers.GetValues("Content-Security-Policy").Single());
-        Assert.Contains("frame-ancestors 'none'", (await ann.GetAsync("/index.html")).Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync($"/api/scores/{unknown["id"]}/scene")).StatusCode);
     }
 
     [Fact]
