@@ -1,9 +1,9 @@
 name: Build qmod
 on:
   push:
-    paths: [quest/**, server/HighSaber.Server/**, '!server/HighSaber.Server/wwwroot/**', .github/workflows/qmod.yml]
+    paths: [quest/**, scripts/**, server/HighSaber.Server/**, '!server/HighSaber.Server/wwwroot/**', '!server/HighSaber.Server/Downloads/**', .github/workflows/qmod.yml]
   pull_request:
-    paths: [quest/**, server/HighSaber.Server/**, '!server/HighSaber.Server/wwwroot/**', .github/workflows/qmod.yml]
+    paths: [quest/**, scripts/**, server/HighSaber.Server/**, '!server/HighSaber.Server/wwwroot/**', '!server/HighSaber.Server/Downloads/**', .github/workflows/qmod.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,9 +28,11 @@ jobs:
       - run: dotnet build server/HighSaber.Server
       - run: bash quest/test/run.sh
       - run: bash quest/build.sh
+      - run: bash scripts/for-1.40.6.sh quest
       - name: Check the package
         run: |
           unzip -p quest/HighSaber.qmod mod.json | jq -e '.packageVersion == "1.40.8_7379" and (.lateModFiles | index("libhighsaber.so")) and (.dependencies | length > 0)'
+          unzip -p quest/HighSaber-1.40.6.qmod mod.json | jq -e '.packageVersion == "1.40.6_6407" and (.lateModFiles | index("libhighsaber.so")) and (.dependencies | length > 0)'
           unzip -l quest/HighSaber.qmod | grep -q libhighsaber.so
           test -s quest/build/debug/libhighsaber.so
       # Storage is shared by all builds, so files are kept for a short time, and full storage doesn't fail a good build.
@@ -39,11 +41,15 @@ jobs:
         id: mod
         continue-on-error: true
         with: { path: quest/HighSaber.qmod, archive: false, if-no-files-found: error, retention-days: 3 }
+      - uses: actions/upload-artifact@v7
+        id: old
+        continue-on-error: true
+        with: { path: quest/HighSaber-1.40.6.qmod, archive: false, if-no-files-found: error, retention-days: 3 }
       # Turns the addresses in a crash report into lines of code
       - uses: actions/upload-artifact@v7
         id: symbols
         continue-on-error: true
         with: { name: debug-symbols, path: quest/build/debug/libhighsaber.so, if-no-files-found: error, retention-days: 1 }
       - name: Say so if it could not be stored
-        if: steps.mod.outcome == 'failure' || steps.symbols.outcome == 'failure'
+        if: steps.mod.outcome == 'failure' || steps.old.outcome == 'failure' || steps.symbols.outcome == 'failure'
         run: echo "::warning title=No download for this build::The build passed, but GitHub didn't store the file. The upload step says why, and it is mostly full storage."
