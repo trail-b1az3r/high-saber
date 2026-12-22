@@ -37,7 +37,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `BeatLeader:MostPlays` | 1000 | How many of a player's best plays are brought over |
 | `BeatLeader:FirstPlayers` | 1500 | How many of the first players get a badge and their BeatLeader picture. Everyone gets the text about them |
 | `BeatLeader:Owner` | 1 | Your player number. You get your own badge and don't count towards the first players |
-| `Batches:Range` | none | BeatLeader's weekly ranked batches to rate ahead of time, such as `1-48` ([how](#rating-maps-ahead-of-time)) |
+| `Batches:Range` | none | BeatLeader's weekly ranked batches to rate ahead of time, such as `1-48`, or `all` ([how](#rating-maps-ahead-of-time)) |
 | `Batches:PauseSeconds` | 60 | The pause after each batch |
 | `Log:Days` | 14 | How long log files are kept. 0: no log files. |
 | `Log:MostMegabytes` | 50 | The most one day's log may take |
@@ -79,7 +79,7 @@ Start it with `systemctl --user enable --now highsaber`. `loginctl enable-linger
 
 ## Rating maps ahead of time
 
-A map is rated when someone first plays it. `Batches:Range=1-48` also rates what BeatLeader ranked in its weekly batches 1 to 48, oldest first, with HighSaber's own stars. The numbers are those on beatleader.com: batch 1 began on 19 August 2022, and the maps BeatLeader started with belong to none. Batches 1 to 48 are about 820 difficulties of 370 maps.
+A map is rated when someone first plays it. `Batches:Range=1-48` also rates what BeatLeader ranked in its weekly batches 1 to 48, oldest first, with HighSaber's own stars. The numbers are those on beatleader.com: batch 1 began on 19 August 2022, and the maps BeatLeader started with belong to none. Batches 1 to 48 are about 820 difficulties of 370 maps. `all` takes every ranked map: those of no batch first, then each batch. That is about 4,000 difficulties and takes a few hours.
 
 The website shows how far it is. After a restart it goes on where it was, and map files are deleted once they are rated.
 

@@ -6,7 +6,7 @@ namespace HighSaber.Server.Maps;
 
 public sealed class BatchOptions
 {
-    /// <summary>BeatLeader's weekly ranked batches to rate ahead of time, such as "1-48" or "12". Empty: none.</summary>
+    /// <summary>BeatLeader's weekly ranked batches to rate ahead of time, such as "1-48" or "12". "all": every ranked map, also those of no batch. Empty: none.</summary>
     public string Range { get; set; } = "";
     public double PauseSeconds { get; set; } = 60;
 }
@@ -24,6 +24,8 @@ public interface IBatchSource
 
 public sealed class BeatLeaderBatches(IHttpClientFactory clients) : IBatchSource
 {
+    /// <summary>Stands for everything ranked before batch 1 began.</summary>
+    public const int Before = 0;
     const long Week = 7 * 24 * 60 * 60, Known = 1762509600;
     const int KnownBatch = 169, Size = 100, MostPages = 200;
 
@@ -38,7 +40,7 @@ public sealed class BeatLeaderBatches(IHttpClientFactory clients) : IBatchSource
         {
             var maps = JsonNode.Parse(await http.GetStringAsync($"https://api.beatleader.com/leaderboards?type=ranked&sortBy=timestamp&order=asc&page={page}&count={Size}", cancel))?["data"].Items().ToList() ?? [];
             found.AddRange(Read(maps).Where(m => m.Batch >= first && m.Batch <= last));
-            if (maps.Count < Size || BatchOf((long)(maps[^1]["difficulty"]?["rankedTime"]).Num()) > last) break;
+            if (maps.Count < Size || BatchOf((long)(maps[^1]["difficulty"]?["rankedTime"]).Num()) is { } at && at > last) break;
         }
         return found;
     }
@@ -48,7 +50,7 @@ public sealed class BeatLeaderBatches(IHttpClientFactory clients) : IBatchSource
         foreach (var map in maps)
         {
             var set = map["difficulty"];
-            if (BatchOf((long)(set?["rankedTime"]).Num()) is not { } batch) continue;
+            int batch = Math.Max(Before, BatchOf((long)(set?["rankedTime"]).Num()) ?? Before);
             var song = Accounts.BeatLeaderApi.Song(map["song"]);
             string mode = (set?["modeName"]).Text() ?? "", name = (set?["difficultyName"]).Text() ?? "";
             if (BeatSaverSource.IsHash(song.Hash) && ScoreService.IsName(mode, 60) && MapRater.IsDifficulty(name)) yield return new(batch, song, mode, name);
@@ -60,10 +62,13 @@ public sealed class BeatLeaderBatches(IHttpClientFactory clients) : IBatchSource
 public sealed class BatchService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchOptions options, ILogger<BatchService> log) : BackgroundService
 {
     static readonly TimeSpan Again = TimeSpan.FromMinutes(5);
+    /// <summary>So many maps in a row without an answer: BeatSaver is down or wants a break.</summary>
+    const int GiveUpAfter = 10;
     public BatchState? State { get; private set; }
 
     public static (int First, int Last)? Parse(string range)
     {
+        if (range.Trim().Equals("all", StringComparison.OrdinalIgnoreCase)) return (BeatLeaderBatches.Before, int.MaxValue);
         var parts = range.Split('-', StringSplitOptions.TrimEntries);
         return parts.Length is 1 or 2 && int.TryParse(parts[0], out int first) && int.TryParse(parts[^1], out int last) && first >= 1 && last >= first ? (first, last) : null;
     }
@@ -73,7 +78,7 @@ public sealed class BatchService(Store store, IBatchSource source, IMapSource ma
         if (options.Range.Trim().Length == 0) return;
         if (Parse(options.Range) is not var (first, last))
         {
-            log.LogError("Batches:Range must look like 1-48, not {Range}", options.Range);
+            log.LogError("Batches:Range must look like 1-48 or all, not {Range}", options.Range);
             return;
         }
         State = new("running", first, first, last, 0, 0);
@@ -93,7 +98,8 @@ public sealed class BatchService(Store store, IBatchSource source, IMapSource ma
     async Task<bool> RunAsync(int first, int last, CancellationToken cancel)
     {
         var all = await source.GetAsync(first, last, cancel);
-        int done = 0, pending = 0;
+        int done = 0, pending = 0, silent = 0;
+        if (last == int.MaxValue) last = all.Select(m => m.Batch).DefaultIfEmpty(first).Max();
         State = new("running", first, first, last, 0, all.Count);
         foreach (var batch in all.GroupBy(m => m.Batch).OrderBy(g => g.Key))
         {
@@ -113,10 +119,12 @@ public sealed class BatchService(Store store, IBatchSource source, IMapSource ma
                         rated += difficulty.State == "ranked" ? 1 : 0;
                         unranked += difficulty.State == "unranked" ? 1 : 0;
                         pending += difficulty.State == "pending" ? 1 : 0;
+                        silent = difficulty.State == "pending" ? silent + 1 : 0;
                     }
                     State = State with { Done = difficulty.State == "pending" ? done : ++done };
                 }
                 if (!had) maps.Forget(map.Key);
+                if (silent >= GiveUpAfter) return false;
             }
             if (rated + unranked == 0) continue;
             log.LogInformation("Batch {Batch} of {Last}: {Rated} rated, {Unranked} can't be rated, {Done} of {Total} done", batch.Key, last, rated, unranked, done, all.Count);

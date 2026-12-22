@@ -25,6 +25,7 @@ public sealed class BatchTests
     [Theory]
     [InlineData("1-48", 1, 48)]
     [InlineData("12", 12, 12)]
+    [InlineData("All", 0, int.MaxValue)]
     public void Reads_a_range(string text, int first, int last) => Assert.Equal((first, last), BatchService.Parse(text));
 
     [Theory]
@@ -35,12 +36,23 @@ public sealed class BatchTests
     public void Refuses_a_wrong_range(string text) => Assert.Null(BatchService.Parse(text));
 
     [Fact]
-    public void Leaves_out_maps_of_no_batch_or_without_a_known_difficulty()
+    public void Counts_maps_of_no_batch_as_before_them_and_leaves_out_unknown_difficulties()
     {
         string Entry(long time, string name) => new JsonObject { ["song"] = new JsonObject { ["hash"] = Fixtures.Hash.ToUpperInvariant() }, ["difficulty"] = new JsonObject { ["rankedTime"] = time, ["modeName"] = "Standard", ["difficultyName"] = name } }.ToJsonString();
         var read = BeatLeaderBatches.Read(new[] { Entry(0, "Expert"), Entry(1762509600, "Expert"), Entry(1762509600, "Lawless") }.Select(t => JsonNode.Parse(t)!)).ToList();
-        var map = Assert.Single(read);
-        Assert.Equal((169, Fixtures.Hash), (map.Batch, map.Song.Hash));
+        Assert.Equal([(0, Fixtures.Hash), (169, Fixtures.Hash)], read.Select(m => (m.Batch, m.Song.Hash)));
+    }
+
+    [Fact]
+    public async Task Rates_everything_with_all()
+    {
+        using var app = new App { Extra = s => s.Replace(ServiceDescriptor.Singleton<IBatchSource>(new FakeBatches(Map(0, Fixtures.Hash), Map(226, Fixtures.Unpublished)))) };
+        app.Settings["Batches:Range"] = "all";
+        app.Settings["Batches:PauseSeconds"] = "0";
+        using var browser = app.CreateClient();
+        JsonNode? state = null;
+        for (int i = 0; i < 200 && (string?)state?["state"] != "done"; i++, await Task.Delay(50)) state = (await App.Json(await browser.GetAsync("/api/home")))["batches"];
+        Assert.Equal(("done", 0, 226, 2), ((string?)state!["state"], (int)state["first"]!, (int)state["last"]!, (int)state["done"]!));
     }
 
     [Fact]
