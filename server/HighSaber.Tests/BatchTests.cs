@@ -10,6 +10,7 @@ public sealed class BatchTests
     sealed class FakeBatches(params BatchMap[] maps) : IBatchSource
     {
         public Task<List<BatchMap>> GetAsync(int first, int last, CancellationToken cancel) => Task.FromResult(maps.Where(m => m.Batch >= first && m.Batch <= last).ToList());
+        public Task<List<BatchMap>> GetLinkedAsync(string link, CancellationToken cancel) => Task.FromResult(link == "gone" ? [] : new List<BatchMap> { Map(BeatLeaderBatches.Linked, Fixtures.Hash) });
     }
 
     static BatchMap Map(int batch, string hash) => new(batch, new(hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), "Standard", "Expert");
@@ -41,6 +42,37 @@ public sealed class BatchTests
         string Entry(long time, string name) => new JsonObject { ["song"] = new JsonObject { ["hash"] = Fixtures.Hash.ToUpperInvariant() }, ["difficulty"] = new JsonObject { ["rankedTime"] = time, ["modeName"] = "Standard", ["difficultyName"] = name } }.ToJsonString();
         var read = BeatLeaderBatches.Read(new[] { Entry(0, "Expert"), Entry(1762509600, "Expert"), Entry(1762509600, "Lawless") }.Select(t => JsonNode.Parse(t)!)).ToList();
         Assert.Equal([(0, Fixtures.Hash), (169, Fixtures.Hash)], read.Select(m => (m.Batch, m.Song.Hash)));
+    }
+
+    [Theory]
+    [InlineData("https://beatleader.com/leaderboard/global/4da50x71/42", "https://api.beatleader.com/leaderboard/4da50x71?count=0")]
+    [InlineData("https://beatsaver.com/maps/5575d", "https://api.beatsaver.com/maps/id/5575d")]
+    [InlineData("https://beatsaver.com.evil.example/maps/5575d", null)]
+    [InlineData("http://127.0.0.1/maps/1", null)]
+    public void Knows_two_kinds_of_links(string link, string? address) => Assert.Equal(address, BeatLeaderBatches.AddressOf(link));
+
+    [Fact]
+    public void Reads_all_difficulties_of_a_BeatSaver_map()
+    {
+        var read = BeatLeaderBatches.ReadLinked(JsonNode.Parse("""
+            {"id":"5575d","metadata":{"songName":"Animal","songAuthorName":"Three","levelAuthorName":"M","bpm":120,"duration":60},"versions":[{"state":"Published","hash":"9203CA23075927E8C9D9E07369DD39CD6B9EFEE1","coverURL":"c",
+              "diffs":[{"characteristic":"Standard","difficulty":"ExpertPlus"},{"characteristic":"Legacy","difficulty":"ExpertPlus"}]}]}
+            """));
+        Assert.Equal(["Standard", "Legacy"], read.Select(m => m.Mode));
+        Assert.Equal(("9203ca23075927e8c9d9e07369dd39cd6b9efee1", "5575d", "Animal"), (read[0].Song.Hash, read[0].Song.Key, read[0].Song.Name));
+    }
+
+    [Fact]
+    public async Task Rates_links_after_the_range()
+    {
+        using var app = new App { Extra = s => s.Replace(ServiceDescriptor.Singleton<IBatchSource>(new FakeBatches(Map(1, Fixtures.Unpublished)))) };
+        app.Settings["Batches:Range"] = "all";
+        app.Settings["Batches:Links"] = "gone, https://example.com/a";
+        app.Settings["Batches:PauseSeconds"] = "0";
+        using var browser = app.CreateClient();
+        JsonNode? home = null;
+        for (int i = 0; i < 200 && (string?)home?["batches"]?["state"] != "done"; i++, await Task.Delay(50)) home = await App.Json(await browser.GetAsync("/api/home"));
+        Assert.Equal(("done", 1, 2, 1), ((string?)home!["batches"]!["state"], (int)home["batches"]!["last"]!, (int)home["batches"]!["done"]!, (int)home["counts"]!["maps"]!));
     }
 
     [Fact]
@@ -81,5 +113,6 @@ public sealed class BatchTests
         var board = await App.Json(await browser.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert"));
         Assert.Single(board["others"]!.AsArray());
         Assert.Empty(board["scores"]!.AsArray());
+        Assert.Matches($"^{Fixtures.Hash} Expert [0-9]+\\.[0-9]{{2}} Standard\n$", await browser.GetStringAsync("/api/ranked"));
     }
 }

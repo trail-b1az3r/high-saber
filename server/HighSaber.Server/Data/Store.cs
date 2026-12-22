@@ -290,6 +290,9 @@ public sealed class Store
 
     // ---- maps ----
 
+    public List<string> RankedDifficulties() =>
+        List("SELECT hash, name, stars, mode FROM difficulties WHERE state = 'ranked' ORDER BY hash, mode, id", r => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{r.GetString(0)} {r.GetString(1)} {r.GetDouble(2):0.00} {r.GetString(3)}\n"));
+
     const string DifficultyColumns = "d.id, d.hash, d.mode, d.name, d.state, d.maxScore, d.notes, d.njs, d.stars, d.ratings, d.checked, d.song";
 
     static Difficulty ReadDifficulty(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),

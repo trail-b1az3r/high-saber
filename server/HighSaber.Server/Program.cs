@@ -289,6 +289,8 @@ api.MapGet("/maps", (string? search, string? sort, string? difficulty, double? f
     var (rows, total) = store.Maps(new(search ?? "", sort ?? "", difficulty ?? "", from, to, played == true), Page(page), MapsPerPage);
     return new { maps = rows.Select(r => new { map = View(r.Map), players = r.Players }), total, page = Page(page), pageSize = MapsPerPage };
 });
+// Everything ranked, for mods that search songs. One difficulty a line: hash, difficulty, stars, mode
+api.MapGet("/ranked", (Store store) => Results.Text(string.Concat(store.RankedDifficulties())));
 api.MapGet("/home", (Store store, BatchService batches, RankingService ranking) => new { counts = store.Counts(), plays = store.LatestPlays(8), batches = batches.State, rerank = ranking.Rerank });
 // Only for whoever runs this server
 api.MapPost("/rerank", (RerankWish wish, HttpContext context, Store store, RankingService ranking, BeatLeaderOptions accounts) =>

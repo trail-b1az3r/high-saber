@@ -1,4 +1,6 @@
+using System.Net;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using HighSaber.Server.Data;
 using HighSaber.Server.Scores;
 
@@ -9,6 +11,8 @@ public sealed class BatchOptions
     /// <summary>BeatLeader's weekly ranked batches to rate ahead of time, such as "1-48" or "12". "all": every ranked map, also those of no batch. Empty: none.</summary>
     public string Range { get; set; } = "";
     public double PauseSeconds { get; set; } = 60;
+    /// <summary>Links to BeatLeader leaderboards and BeatSaver maps, separated by commas. They are rated after the range.</summary>
+    public string Links { get; set; } = "";
 }
 
 public sealed record BatchMap(int Batch, SongInfo Song, string Mode, string Difficulty);
@@ -20,12 +24,16 @@ public interface IBatchSource
 {
     /// <summary>Everything BeatLeader ranked in these batches, oldest first.</summary>
     Task<List<BatchMap>> GetAsync(int first, int last, CancellationToken cancel);
+    /// <summary>The leaderboard, or all difficulties of the map, behind a link. Empty when it leads nowhere.</summary>
+    Task<List<BatchMap>> GetLinkedAsync(string link, CancellationToken cancel);
 }
 
-public sealed class BeatLeaderBatches(IHttpClientFactory clients) : IBatchSource
+public sealed partial class BeatLeaderBatches(IHttpClientFactory clients) : IBatchSource
 {
     /// <summary>Stands for everything ranked before batch 1 began.</summary>
     public const int Before = 0;
+    /// <summary>Stands for the maps that were asked for by link, which come last.</summary>
+    public const int Linked = int.MaxValue;
     const long Week = 7 * 24 * 60 * 60, Known = 1762509600;
     const int KnownBatch = 169, Size = 100, MostPages = 200;
 
@@ -43,6 +51,36 @@ public sealed class BeatLeaderBatches(IHttpClientFactory clients) : IBatchSource
             if (maps.Count < Size || BatchOf((long)(maps[^1]["difficulty"]?["rankedTime"]).Num()) is { } at && at > last) break;
         }
         return found;
+    }
+
+    [GeneratedRegex(@"^https://(?:www\.)?beatleader\.(?:com|xyz)/leaderboard/\w+/(\w+)")] private static partial Regex LeaderboardLink();
+    [GeneratedRegex(@"^https://(?:www\.)?beatsaver\.com/maps/([0-9a-fA-F]+)")] private static partial Regex MapLink();
+
+    /// <summary>Where to ask about a link. Null when it is neither kind.</summary>
+    internal static string? AddressOf(string link) =>
+        LeaderboardLink().Match(link) is { Success: true } board ? $"https://api.beatleader.com/leaderboard/{board.Groups[1].Value}?count=0"
+        : MapLink().Match(link) is { Success: true } map ? "https://api.beatsaver.com/maps/id/" + map.Groups[1].Value.ToLowerInvariant() : null;
+
+    public async Task<List<BatchMap>> GetLinkedAsync(string link, CancellationToken cancel)
+    {
+        if (AddressOf(link) is not { } address) return [];
+        using var http = clients.CreateClient("accounts");
+        using var response = await http.GetAsync(address, cancel);
+        if (response.StatusCode == HttpStatusCode.NotFound) return [];
+        response.EnsureSuccessStatusCode();
+        return ReadLinked(JsonNode.Parse(await response.Content.ReadAsStringAsync(cancel)));
+    }
+
+    internal static List<BatchMap> ReadLinked(JsonNode? found)
+    {
+        // BeatLeader answers with one difficulty, BeatSaver with a map in versions
+        if (found?["song"] != null) return [.. Read([found]).Select(m => m with { Batch = Linked })];
+        var about = found?["metadata"];
+        var version = found?["versions"].Items().FirstOrDefault(v => v["state"].Text() == "Published");
+        var song = new SongInfo((version?["hash"].Text() ?? "").ToLowerInvariant(), found?["id"].Text() ?? "", about?["songName"].Text() ?? "", about?["songAuthorName"].Text() ?? "",
+            about?["levelAuthorName"].Text() ?? "", version?["coverURL"].Text() ?? "", (about?["bpm"]).Num(), (about?["duration"]).Num());
+        return [.. (version?["diffs"].Items() ?? []).Select(d => new BatchMap(Linked, song, d["characteristic"].Text() ?? "", d["difficulty"].Text() ?? ""))
+            .Where(m => BeatSaverSource.IsHash(song.Hash) && ScoreService.IsName(m.Mode, 60) && MapRater.IsDifficulty(m.Difficulty))];
     }
 
     internal static IEnumerable<BatchMap> Read(IEnumerable<JsonNode> maps)
@@ -100,6 +138,12 @@ public sealed class BatchService(Store store, IBatchSource source, IMapSource ma
         var all = await source.GetAsync(first, last, cancel);
         int done = 0, pending = 0, silent = 0;
         if (last == int.MaxValue) last = all.Select(m => m.Batch).DefaultIfEmpty(first).Max();
+        foreach (string link in options.Links.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var linked = await source.GetLinkedAsync(link, cancel);
+            if (linked.Count == 0) log.LogWarning("There is no map behind {Link}", link);
+            all.AddRange(linked);
+        }
         State = new("running", first, first, last, 0, all.Count);
         foreach (var batch in all.GroupBy(m => m.Batch).OrderBy(g => g.Key))
         {
@@ -127,7 +171,7 @@ public sealed class BatchService(Store store, IBatchSource source, IMapSource ma
                 if (silent >= GiveUpAfter) return false;
             }
             if (rated + unranked == 0) continue;
-            log.LogInformation("Batch {Batch} of {Last}: {Rated} rated, {Unranked} can't be rated, {Done} of {Total} done", batch.Key, last, rated, unranked, done, all.Count);
+            log.LogInformation("{Batch} of {Last}: {Rated} rated, {Unranked} can't be rated, {Done} of {Total} done", batch.Key == BeatLeaderBatches.Linked ? "Links" : "Batch " + batch.Key, last, rated, unranked, done, all.Count);
             if (batch.Key < last) await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, options.PauseSeconds)), cancel);
         }
         if (pending > 0) return false;

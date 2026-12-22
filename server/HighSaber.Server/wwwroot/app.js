@@ -68,7 +68,7 @@ async function home() {
 }
 
 const batchLine = b => b && b.state !== 'done' && h('section.panel.batches', { role: 'status' },
-  h('p', {}, h('strong', {}, b.first === 0 ? 'Rating all of BeatLeader\'s ranked maps' : `Rating BeatLeader's ranked batches ${b.first} to ${b.last}`), h('span.dim', {}, b.total === 0 ? 'Getting the list…' : `${b.state === 'waiting' ? 'Paused, goes on in a few minutes' : b.batch === 0 ? 'Maps from before the batches' : `Batch ${b.batch}`}, ${whole(b.done)} of ${whole(b.total)} difficulties done`)),
+  h('p', {}, h('strong', {}, b.first === 0 ? 'Rating all of BeatLeader\'s ranked maps' : `Rating BeatLeader's ranked batches ${b.first} to ${b.last}`), h('span.dim', {}, b.total === 0 ? 'Getting the list…' : `${b.state === 'waiting' ? 'Paused, goes on in a few minutes' : b.batch === 0 ? 'Maps from before the batches' : b.batch > b.last ? 'Maps added by link' : `Batch ${b.batch}`}, ${whole(b.done)} of ${whole(b.total)} difficulties done`)),
   h('progress', { max: b.total || 1, value: b.done, 'aria-label': 'Difficulties done' }));
 
 const rerankText = r => `${r.step === 'maps' ? 'Measuring every map again' : 'Working out the new PP'}, ${whole(r.done)} of ${whole(r.total)} difficulties done`;

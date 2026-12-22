@@ -38,6 +38,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `BeatLeader:FirstPlayers` | 1500 | How many of the first players get a badge and their BeatLeader picture. Everyone gets the text about them |
 | `BeatLeader:Owner` | 1 | Your player number. You get your own badge and don't count towards the first players |
 | `Batches:Range` | none | BeatLeader's weekly ranked batches to rate ahead of time, such as `1-48`, or `all` ([how](#rating-maps-ahead-of-time)) |
+| `Batches:Links` | none | Links to BeatLeader leaderboards or BeatSaver maps, separated by commas, to rate after `Batches:Range` |
 | `Batches:PauseSeconds` | 60 | The pause after each batch |
 | `Log:Days` | 14 | How long log files are kept. 0: no log files. |
 | `Log:MostMegabytes` | 50 | The most one day's log may take |
