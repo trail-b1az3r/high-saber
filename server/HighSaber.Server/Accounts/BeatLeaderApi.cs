@@ -20,6 +20,8 @@ public interface IPlayerSource
     Task<BeatLeaderPlayer?> GetPlayerAsync(string id, CancellationToken cancel);
     Task<List<BeatLeaderPlay>> GetPlaysAsync(string id, int page, int count, CancellationToken cancel);
     Task<string?> GetSteamNameAsync(string id, CancellationToken cancel);
+    /// <summary>Whether this score beat an older one of the same player and map.</summary>
+    Task<bool> IsImprovementAsync(string score, CancellationToken cancel);
     /// <summary>The web page a player made about themselves. Null when it is gone or huge.</summary>
     Task<string?> GetBioAsync(string id, long at, CancellationToken cancel);
     /// <summary>Null when it is gone, too large or somewhere else than at BeatLeader or Steam.</summary>
@@ -74,6 +76,12 @@ public sealed class BeatLeaderApi(IHttpClientFactory clients) : IPlayerSource
 
     public async Task<string?> GetSteamNameAsync(string id, CancellationToken cancel) =>
         await GetAsync($"https://steamcommunity.com/profiles/{Uri.EscapeDataString(id)}?xml=1", cancel) is { } text ? XDocument.Parse(text).Root?.Element("steamID")?.Value : null;
+
+    public async Task<bool> IsImprovementAsync(string score, CancellationToken cancel) =>
+        await GetAsync($"https://api.beatleader.com/score/{Uri.EscapeDataString(score)}", cancel) is { } text && IsImprovement(JsonNode.Parse(text));
+
+    /// <summary>It names the time of the run that was beaten.</summary>
+    internal static bool IsImprovement(JsonNode? score) => long.TryParse(Text(score?["scoreImprovement"], "timeset"), out long beaten) && beaten > 0;
 
     public static bool IsReplay(string address) => Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri is { Scheme: "https", Host: "cdn.replays.beatleader.com", IsDefaultPort: true };
 

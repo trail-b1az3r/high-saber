@@ -81,6 +81,8 @@ public sealed class Store
             """);
         AddColumn("scores", "staminaPp REAL NOT NULL DEFAULT 0");
         AddColumn("scores", "lengthPp REAL NOT NULL DEFAULT 0");
+        // Whether a play from BeatLeader beat an older one of the same map. -1: not asked yet
+        AddColumn("imported", "improved INTEGER NOT NULL DEFAULT -1");
         // The pp formula the stored stars and pp come from
         AddColumn("difficulties", "formula INTEGER NOT NULL DEFAULT 0");
     }
@@ -254,6 +256,13 @@ public sealed class Store
         return gone;
     }
 
+    /// <summary>Imported plays, newest first, of which it isn't known yet whether they beat an older one. Each by its fingerprint.</summary>
+    public List<string> UnknownImprovements(int count) =>
+        List("SELECT s.fingerprint FROM imported i JOIN scores s ON s.id = i.score WHERE i.improved < 0 ORDER BY s.setAt DESC LIMIT $count", r => r.GetString(0), ("$count", count));
+
+    public void SetImproved(string fingerprint, bool improved) =>
+        Run("UPDATE imported SET improved = $improved WHERE score = (SELECT id FROM scores WHERE fingerprint = $f)", ("$improved", improved), ("$f", fingerprint));
+
     public string? ReplayAddress(long score) => List("SELECT replay FROM imported WHERE score = $id", r => r.GetString(0), ("$id", score)).FirstOrDefault();
     public void ForgetReplay(long score) => Run("UPDATE imported SET replay = '' WHERE score = $id", ("$id", score));
 
@@ -390,8 +399,8 @@ public sealed class Store
 
     /// <summary>The player's pp and new best scores, day by day. All of it with the pp formula of today.</summary>
     public List<HistoryDay> History(long player) =>
-        PlayerHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.accuracy, d.state = 'ranked' FROM scores s JOIN difficulties d ON d.id = s.difficulty WHERE s.player = $id AND s.failed = 0 AND s.rejected = 0 ORDER BY s.setAt, s.id",
-            r => new HistoryPlay(r.GetInt64(0), r.GetInt64(1), r.GetDouble(2), r.GetDouble(3), r.GetBoolean(4)), ("$id", player)));
+        PlayerHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.accuracy, d.state = 'ranked', COALESCE(i.improved, 0) = 1 FROM scores s JOIN difficulties d ON d.id = s.difficulty LEFT JOIN imported i ON i.score = s.id WHERE s.player = $id AND s.failed = 0 AND s.rejected = 0 ORDER BY s.setAt, s.id",
+            r => new HistoryPlay(r.GetInt64(0), r.GetInt64(1), r.GetDouble(2), r.GetDouble(3), r.GetBoolean(4), r.GetBoolean(5)), ("$id", player)));
 
     // ---- scores ----
 

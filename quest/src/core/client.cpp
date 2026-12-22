@@ -30,6 +30,8 @@ namespace HighSaber {
             s.misses = Int(v, "misses"); s.badCuts = Int(v, "badCuts"); s.bombs = Int(v, "bombs"); s.walls = Int(v, "walls");
             s.pauses = Int(v, "pauses"); s.maxCombo = Int(v, "maxCombo");
             s.accuracy = Number(v, "accuracy"); s.pp = Number(v, "pp"); s.passPp = Number(v, "passPp"); s.accPp = Number(v, "accPp"); s.techPp = Number(v, "techPp");
+            // An older server doesn't send these
+            s.staminaPp = Number(v, "staminaPp"); s.lengthPp = Number(v, "lengthPp");
             s.failed = Flag(v, "failed"); s.fullCombo = Flag(v, "fullCombo");
             return s;
         }

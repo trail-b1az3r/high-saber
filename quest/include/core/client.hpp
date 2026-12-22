@@ -25,7 +25,7 @@ namespace HighSaber {
         int64_t id = 0, playerId = 0, setAt = 0;
         std::string player, modifiers, headset, state;
         int rank = 0, baseScore = 0, misses = 0, badCuts = 0, bombs = 0, walls = 0, pauses = 0, maxCombo = 0;
-        double accuracy = 0, pp = 0, passPp = 0, accPp = 0, techPp = 0;
+        double accuracy = 0, pp = 0, passPp = 0, accPp = 0, techPp = 0, staminaPp = 0, lengthPp = 0;
         bool failed = false, fullCombo = false;
     };
 

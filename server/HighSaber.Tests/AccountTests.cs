@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using HighSaber.Server.Accounts;
+using HighSaber.Server.Data;
 using HighSaber.Server.Maps;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,7 @@ sealed class FakePlayers : IPlayerSource
 
     public Task<BeatLeaderPlayer?> GetPlayerAsync(string id, CancellationToken cancel) => Offline ? throw new HttpRequestException("offline") : Task.FromResult<BeatLeaderPlayer?>(id is SteamId or Id ? new(Id, "Ann", Banned, Avatar, Bio == "" ? 0 : 5) : id.StartsWith("7656119800000001") ? new(id, "Bob" + id[^1], false, Avatar) : null);
     public Task<List<BeatLeaderPlay>> GetPlaysAsync(string id, int page, int count, CancellationToken cancel) => Task.FromResult(Plays.Skip((page - 1) * count).Take(count).ToList());
+    public Task<bool> IsImprovementAsync(string score, CancellationToken cancel) => Task.FromResult(score == "1");
     public Task<string?> GetSteamNameAsync(string id, CancellationToken cancel) => Task.FromResult<string?>("Ann");
     public Task<byte[]?> GetReplayAsync(string address, CancellationToken cancel) { Replays++; return Task.FromResult<byte[]?>(address.EndsWith("/gone.bsor") ? null : Fixtures.Bsor(Fixtures.Replay())); }
 }
@@ -282,6 +284,28 @@ public sealed class AccountTests : IDisposable
         Assert.Null((await App.Json(await two.GetAsync("/api/account")))["player"]);
         Assert.NotNull((await App.Json(await one.GetAsync("/api/account")))["player"]);
     }
+
+    [Fact]
+    public async Task The_graph_tells_improved_plays_from_new_ones()
+    {
+        players.Plays.Add(FakePlayers.Play("1", 165_000));
+        var browser = Browser();
+        await Finish(browser, await SteamAnswer(browser, FakePlayers.SteamId));
+        long id = (long)(await Imported(browser))["player"]!["id"]!;
+        var store = app.Services.GetRequiredService<Store>();
+        using var finder = new ImprovementFinder(store, players, Microsoft.Extensions.Logging.Abstractions.NullLogger<ImprovementFinder>.Instance);
+        await finder.StartAsync(default);
+        for (int i = 0; i < 100 && store.UnknownImprovements(1).Count > 0; i++) await Task.Delay(20);
+        await finder.StopAsync(default);
+        var day = Assert.Single((await App.Json(await browser.GetAsync($"/api/players/{id}/history"))).AsArray())!;
+        Assert.Equal((0, 1), ((int)day["ranked"]!, (int)day["rankedImproved"]!));
+    }
+
+    [Theory]
+    [InlineData("""{"scoreImprovement":{"timeset":"1743310863","score":12581}}""", true)]
+    [InlineData("""{"scoreImprovement":{"timeset":"","score":0}}""", false)]
+    [InlineData("""{"scoreImprovement":null}""", false)]
+    public void Reads_whether_a_score_is_an_improvement(string score, bool improved) => Assert.Equal(improved, BeatLeaderApi.IsImprovement(JsonNode.Parse(score)));
 
     [Fact]
     public async Task Steam_without_BeatLeader_signs_in_without_plays()

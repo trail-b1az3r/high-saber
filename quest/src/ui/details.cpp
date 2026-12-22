@@ -123,12 +123,12 @@ namespace HighSaber::Details {
     }
 
     static void Build(Transform* parent) {
-        details = BSML::Lite::CreateModal(parent, {76, 58}, nullptr);
+        details = BSML::Lite::CreateModal(parent, {76, 62}, nullptr);
         auto column = Column(details, 0.5f);
         title = Text(column, 5, 70, 7);
         when = Text(column, 3, 70, 4);
         result = Text(column, 4.6f, 70, 8);
-        points = Text(column, 3.2f, 70, 5);
+        points = Text(column, 3.2f, 70, 9);
         counts = Text(column, 3.2f, 70, 11);
         auto buttons = Row(column);
         replayButton = BSML::Lite::CreateUIButton(buttons, "Watch replay", [] { WatchReplay(hint); });
@@ -156,7 +156,9 @@ namespace HighSaber::Details {
         title->text = fmt::format("<color=#B0A8D6>#{}</color>  {}", score.rank, Format::Plain(score.player, 30));
         when->text = fmt::format("{}{}", Format::Ago(score.setAt), score.headset.empty() ? "" : "   <color=#B0A8D6>on</color>   " + Format::Plain(score.headset, 30));
         result->text = fmt::format("{}      {}      {}", Format::Number(score.baseScore), Format::Accuracy(score.accuracy), Format::Pp(score.pp));
-        points->text = score.pp > 0 ? fmt::format("<color=#5FD38A>Pass {:.1f}pp</color>    <color=#C08BFF>Acc {:.1f}pp</color>    <color=#FFB454>Tech {:.1f}pp</color>", score.passPp, score.accPp, score.techPp) : "";
+        // The website's colours. The second line only when the server knows these two
+        points->text = score.pp <= 0 ? "" : fmt::format("<color=#8CFFFF>Pass {:.1f}pp</color>    <color=#FF4DFF>Acc {:.1f}pp</color>    <color=#FF5C8A>Tech {:.1f}pp</color>", score.passPp, score.accPp, score.techPp)
+            + (score.staminaPp > 0 || score.lengthPp > 0 ? fmt::format("\n<color=#FFB454>Stamina {:.1f}pp</color>    <color=#6FE39A>Song length {:.1f}pp</color>", score.staminaPp, score.lengthPp) : "");
         auto count = [](int value, char const* name) { return value ? fmt::format("<color=#B0A8D6>{}</color> <color=#FF8B7A>{}</color>    ", name, value) : std::string(); };
         auto mistakes = score.fullCombo ? "<color=#5FD38A>Full combo</color>" : count(score.misses, "Misses") + count(score.badCuts, "Bad cuts") + count(score.bombs, "Bombs") + count(score.walls, "Walls");
         counts->text = fmt::format("{}\n<color=#B0A8D6>Best combo</color> {}    <color=#B0A8D6>Pauses</color> {}{}", mistakes, score.maxCombo, score.pauses,

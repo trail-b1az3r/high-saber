@@ -43,7 +43,7 @@ export function skillStar(skills, level) {
 
 export const levelText = level => h('p.dim', {}, `${level.prestige > 0 ? `Prestige ${level.prestige}. ` : ''}${whole(level.needed - level.into)} XP to level ${level.level === 50 && level.prestige < 10 ? `1 of prestige ${level.prestige + 1}` : level.level + 1}. An arm that reaches half way is typical.`);
 
-const bars = [['ranked', 'New ranked scores', '#ff2fe6'], ['rankedImproved', 'Improved ranked', '#a03c95'], ['unranked', 'New unranked scores', '#6a5680'], ['unrankedImproved', 'Improved unranked', '#9a86b0']];
+const kindsOfScores = [['ranked', 'New ranked scores', '#ff2fe6'], ['rankedImproved', 'Improved ranked', '#ffb02e'], ['unranked', 'New unranked scores', '#6f7fb0'], ['unrankedImproved', 'Improved unranked', '#b9c4e8']];
 const dayText = (day, options = { day: 'numeric', month: 'short' }) => new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' }).format(day * 86400000);
 /** A round step that splits a range in about so many parts. */
 const stepOf = (range, parts) => { const rough = range / parts, size = 10 ** Math.floor(Math.log10(rough)); return [1, 2, 5, 10].find(s => s * size >= rough) * size; };
@@ -52,6 +52,8 @@ const stepOf = (range, parts) => { const rough = range / parts, size = 10 ** Mat
 export function ppGraph(history) {
   const today = Math.floor(Date.now() / 86400000), byDay = new Map(history.map(d => [d.day, d])), first = Math.min(history[0].day, today);
   const ranges = [[60, '60 days'], [365, '1 year'], [0, 'All']].filter(([n]) => n === 0 ? today - first >= 60 : n === 60 || today - first >= 60);
+  // Only what this player has
+  const bars = kindsOfScores.filter(([key]) => history.some(d => d[key] > 0));
   const hidden = new Set();
   let range = 60;
   const box = h('div.plot'), note = h('p.reading', { role: 'status' });

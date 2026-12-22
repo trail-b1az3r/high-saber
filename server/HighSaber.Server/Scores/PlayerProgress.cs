@@ -57,7 +57,8 @@ public static class Levels
     }
 }
 
-public sealed record HistoryPlay(long SetAt, long Difficulty, double Pp, double Accuracy, bool Ranked);
+/// <summary>Improved: it beat an older run that isn't here, because BeatLeader only has the best one.</summary>
+public sealed record HistoryPlay(long SetAt, long Difficulty, double Pp, double Accuracy, bool Ranked, bool Improved = false);
 
 /// <summary>Day: days since 1970 in UTC. Pp: the player's total when it ended. The others count new best scores: the first on a map, or a better one.</summary>
 public sealed record HistoryDay(long Day, double Pp, int Ranked, int RankedImproved, int Unranked, int UnrankedImproved);
@@ -77,7 +78,7 @@ public static class PlayerHistory
                 bool again = best.TryGetValue(play.Difficulty, out var old);
                 if (again && (play.Pp, play.Accuracy).CompareTo((old!.Pp, old.Accuracy)) <= 0) continue;
                 best[play.Difficulty] = play;
-                counts[(play.Ranked ? 0 : 2) + (again ? 1 : 0)]++;
+                counts[(play.Ranked ? 0 : 2) + (again || play.Improved ? 1 : 0)]++;
             }
             days.Add(new(day.Key, PpV1.PlayerTotal(best.Values.Select(b => b.Pp)), counts[0], counts[1], counts[2], counts[3]));
         }

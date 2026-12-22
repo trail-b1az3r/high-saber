@@ -85,6 +85,7 @@ services.AddHostedService(s => s.GetRequiredService<ImportService>());
 services.AddSingleton<LookCarrier>();
 services.AddHostedService(s => s.GetRequiredService<LookCarrier>());
 services.AddHostedService<ReplayPacker>();
+services.AddHostedService<ImprovementFinder>();
 if (builder.Configuration.GetValue("Discovery", true)) services.AddHostedService(s => new Discovery(port, port, s.GetRequiredService<ILogger<Discovery>>()));
 services.AddResponseCompression(o => { o.EnableForHttps = true; o.MimeTypes = [.. ResponseCompressionDefaults.MimeTypes, ReplayType]; });
 services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
