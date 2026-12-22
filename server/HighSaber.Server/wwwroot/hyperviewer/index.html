@@ -9,10 +9,22 @@
 </head>
 <body>
 <div id="picture"></div>
-<div id="board" hidden>
-  <p id="who"></p>
-  <p id="percent"></p>
-  <p id="combo"></p>
+<canvas id="numbers" aria-hidden="true"></canvas>
+<p id="who" hidden></p>
+<div id="qounters" hidden>
+  <div class="side">
+    <p class="big" id="q-combo">0</p>
+    <p class="dim">Combo</p>
+    <p id="q-misses" class="good"></p>
+    <dl><div class="left"><dt>Left</dt><dd id="q-left"></dd></div><div class="right"><dt>Right</dt><dd id="q-right"></dd></div></dl>
+  </div>
+  <div class="side">
+    <div class="ring"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/><circle id="q-step" class="full" cx="24" cy="24" r="20"/></svg><b id="q-level"></b></div>
+    <p id="q-score"></p>
+    <p class="big"><span id="q-percent"></span> <span id="q-rank"></span></p>
+    <p id="q-pp"></p>
+    <div class="ring small"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/><circle id="q-song" class="full" cx="24" cy="24" r="20"/></svg><span><span id="q-time"></span><span class="dim" id="q-length"></span></span></div>
+  </div>
 </div>
 <div id="controls" hidden>
   <div id="track">
@@ -25,8 +37,15 @@
     <label><span>Camera</span><select id="camera"><option value="player">Player's view</option><option value="behind">From behind</option><option value="side">From the side</option></select></label>
     <label><span>Speed</span><select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
     <label class="slide"><span>Volume</span><input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></label>
-    <label class="check"><input id="calm" type="checkbox"><span>Calm lights</span></label>
-    <button id="full" type="button">Full screen</button>
+    <details id="show">
+      <summary>Show</summary>
+      <div>
+        <label class="check"><input id="hits" type="checkbox"><span>Hit scores</span></label>
+        <label class="check"><input id="counters" type="checkbox"><span>Qounters</span></label>
+        <label class="check"><input id="calm" type="checkbox"><span>Calm lights</span></label>
+      </div>
+    </details>
+    <button id="full" type="button" aria-label="Full screen" title="Full screen (F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
   </div>
 </div>
 <div id="loading">

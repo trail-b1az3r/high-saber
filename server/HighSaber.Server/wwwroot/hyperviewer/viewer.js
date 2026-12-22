@@ -6,9 +6,11 @@ import { openGpu } from './gpu.js';
 import { Lights } from './lights.js';
 import { mapFiles } from './load.js';
 import { readMap } from './map.js';
-import { facing, rotate } from './math.js';
+import { facing, lens, rotate, times, viewFrom } from './math.js';
+import { Numbers, numbersOf } from './numbers.js';
 import { posesAt, readReplay } from './replay.js';
 import { scoreboard } from './play.js';
+import { Qounters, clock } from './qounters.js';
 import { Assets } from './scene.js';
 import { Shapes } from './shapes.js';
 import { Sound } from './sound.js';
@@ -25,7 +27,6 @@ const $ = id => document.getElementById(id), query = new URLSearchParams(locatio
 const say = text => { $('message').textContent = text; };
 const fail = error => { console.error(error); $('ask').hidden = $('progress').hidden = true; $('message').hidden = $('loading').hidden = false; say(error?.message ?? String(error)); };
 const note = text => { $('note').textContent = text; $('note').hidden = !text; };
-const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const breathe = () => new Promise(done => setTimeout(done));
 
 async function ask(path) {
@@ -98,7 +99,7 @@ function eyeAt(kind, player, replay, time) {
   return { position, rotation: facing(rotate(rotation, [0, 0, 1])), angle: 80 };
 }
 
-const icons = { play: 'M7 4l13 8-13 8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z' };
+const icons = { play: 'M7 4l13 8-13 8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', back: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' };
 
 async function start() {
   const Context = window.AudioContext ?? window.webkitAudioContext, context = new Context(), known = store.get('lights');
@@ -128,10 +129,12 @@ async function start() {
   setTimeout(note, 8000, '');
 
   // ---- the page ----
-  const board = replay ? scoreboard(replay) : null;
-  $('who').textContent = score ? `${score.playerName}, ${score.song}` : map.info._songName ?? map.info.song?.title ?? '';
-  $('board').hidden = $('controls').hidden = false;
-  $('percent').hidden = $('combo').hidden = !board;
+  // Nobody played a preview: there it is what the made-up player would have got
+  const played = replay ?? { notes: game.cutsMade, walls: [] }, qounters = new Qounters($, scoreboard(played), got.scene.pp, sound.length), numbers = new Numbers($('numbers'), numbersOf(played.notes));
+  $('who').textContent = score ? `${score.playerName}, ${score.song}` : `${map.info._songName ?? map.info.song?.title ?? 'Map'}, preview`;
+  $('who').hidden = $('controls').hidden = false;
+  for (const id of ['hits', 'counters']) { $(id).checked = store.get(id) !== 'off'; $(id).onchange = () => { store.set(id, $(id).checked ? 'on' : 'off'); $('qounters').hidden = !$('counters').checked; }; }
+  $('qounters').hidden = !$('counters').checked;
   $('seek').max = sound.length;
   $('calm').checked = calm;
   $('volume').value = store.get('volume') ?? .7;
@@ -158,12 +161,32 @@ async function start() {
   $('camera').onchange = () => store.set('camera', $('camera').value);
   $('volume').oninput = () => { sound.volume = +$('volume').value; store.set('volume', $('volume').value); };
   $('calm').onchange = () => { calm = $('calm').checked; if (calm && shown.own) note('This map brings its own scenery, which can still flash with calm lights.'); else note(''); store.set('lights', calm ? 'calm' : 'all'); };
-  $('full').hidden = !document.fullscreenEnabled;
-  $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
-  document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });
+  // iPhones only give videos the whole screen. There HighSaber's page around this one makes it as big as the window
+  const around = parent !== window, real = document.fullscreenEnabled ?? document.webkitFullscreenEnabled ?? false;
+  let filled = false;
+  const element = () => document.fullscreenElement ?? document.webkitFullscreenElement ?? null;
+  const named = () => { const on = filled || Boolean(element()); $('full').title = (on ? 'Leave full screen' : 'Full screen') + ' (F)'; $('full').setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); $('full').querySelector('path').setAttribute('d', on ? icons.back : icons.full); };
+  const fill = on => { if (!around) return; filled = on; parent.postMessage({ hyperviewer: 'fill', on }, location.origin); named(); };
+  const full = async () => {
+    if (filled) return fill(false);
+    if (element()) return (document.exitFullscreen ?? document.webkitExitFullscreen).call(document);
+    const root = document.documentElement;
+    try { if (!real) throw new Error('No full screen here'); await (root.requestFullscreen ?? root.webkitRequestFullscreen).call(root); } catch { return fill(true); }
+    // Phones are turned by themselves where that is possible
+    if (matchMedia('(pointer: coarse)').matches) screen.orientation?.lock?.('landscape').catch(() => {});
+  };
+  $('full').hidden = !real && !around;
+  $('full').onclick = full;
+  named();
+  for (const kind of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(kind, named);
+  addEventListener('pointerdown', e => { if (!$('show').contains(e.target)) $('show').open = false; });
   addEventListener('resize', marks);
   addEventListener('keydown', e => {
-    if (e.target.matches('select, button, input[type=checkbox]') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Escape') { if ($('show').open) $('show').open = false; else if (filled) fill(false); return; }
+    if (e.target.matches('select')) return;
+    if (e.code === 'KeyF') return void full();
+    if (e.target.matches('button, summary, input[type=checkbox]')) return;
     if (e.code === 'Space') { e.preventDefault(); toggle(); } else if (e.target.matches('input')) return;
     else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') sound.seek(sound.time + (e.code === 'ArrowLeft' ? -5 : 5));
   });
@@ -171,7 +194,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => { if (document.hidden && sound.playing) { sound.pause(); button(); } });
 
   // ---- every picture ----
-  let before = 0, last = -1, slow = 0, seen = 0, entry = -1, busy = false;
+  let before = 0, last = -1, slow = 0, seen = 0, busy = false;
   const draw = now => {
     if (busy) return;
     const { stage, events, lights, own, canvas, assets, gpu } = shown, time = sound.time, delta = Math.min(.1, Math.max(0, time - (last < 0 ? time : last)));
@@ -189,11 +212,10 @@ async function start() {
     sound.tick();
     if (document.activeElement !== $('seek') || sound.playing) $('seek').value = time;
     $('clock').textContent = `${clock(time)} / ${clock(sound.length)}`;
-    if (board) {
-      let low = 0, high = board.length;
-      while (low < high) { const m = low + high >> 1; if (board[m].time <= time) low = m + 1; else high = m; }
-      if (low !== entry) { entry = low; const e = board[low - 1]; $('percent').textContent = e?.most ? (e.score / e.most * 100).toFixed(2) + '%' : '100.00%'; $('combo').textContent = `${e?.combo ?? 0} combo${e?.misses ? `, ${e.misses} missed` : ''}`; }
-    }
+    if ($('counters').checked) qounters.show(time);
+    const see = $('hits').checked ? times(lens(eye.angle, canvas.width / canvas.height, .05, 1500), viewFrom(eye.position, eye.rotation)) : null;
+    if (see) see.tall = .5 / Math.tan(eye.angle * Math.PI / 360);
+    numbers.draw(time, see);
     if (sound.playing && time >= sound.length - .01) { sound.pause(); button(); wake(); }
     // Too much for this device: fewer pixels
     if (before && now - before < 250) { slow += now - before; if (++seen === 90) { if (slow / seen > 26 && detail > .45) detail *= .8; seen = slow = 0; } }

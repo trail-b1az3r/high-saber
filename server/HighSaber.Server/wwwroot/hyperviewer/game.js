@@ -3,7 +3,7 @@ import { IDENTITY, facing, lightOf, place, point, rotate, spin, times } from './
 import { Thing } from './scene.js';
 import { slerp, turn } from './values.js';
 import { LANE } from './events.js';
-import { Recorded, match, mirror } from './play.js';
+import { Recorded, cutsOf, match, mirror } from './play.js';
 import { Autoplay } from './human.js';
 import { Saber } from './sabers.js';
 
@@ -75,14 +75,16 @@ export class Game {
         // Too far for an arm: then as if it had come the usual way
         if (!spot.every(Number.isFinite) || Math.abs(spot[0]) > 1.6 || spot[1] < .2 || spot[1] > 2.6 || Math.abs(spot[2] - REACH) > .4) spot = lane;
       }
-      return { time: o.time, side: o.side, spot, way: w === null ? null : [Math.sin(w), -Math.cos(w)] };
+      return { time: o.time, side: o.side, spot, kind: o.chained ? 4 : 1, way: w === null ? null : [Math.sin(w), -Math.cos(w)] };
     });
     // Only walls that come straight at the player. The ones that move by themselves are nearly always scenery
     const walls = this.objects.filter(o => o.kind === 'wall' && !o.fake && !o.tracks.length && !Object.keys(o.moves).length && !o.world && o.wide > 0 && o.lasts >= 0).map(o => {
       const left = (o.x - 2) * LANE, low = o.free ? rowOf(o.y) - .15 : Math.max(0, .1 + o.y * LANE), high = low + (o.free ? o.high * LANE : Math.min(o.high * LANE, 3.1 - low));
       return { from: o.time, to: o.time + o.lasts, left, right: left + o.wide * LANE, low, high };
     }).filter(w => w.high > 1.4 && w.low < 1.95 && w.right > -1.3 && w.left < 1.3);
-    return new Autoplay(notes, walls);
+    const player = new Autoplay(notes, walls);
+    this.cutsMade = cutsOf(player, notes);
+    return player;
   }
 
   #height(time) {

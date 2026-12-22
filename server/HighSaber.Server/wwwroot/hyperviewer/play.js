@@ -1,4 +1,5 @@
 // What the player did: from a replay. human.js plays when somebody only wants to see the map.
+import { rotate } from './math.js';
 import { posesAt } from './replay.js';
 
 const MIRRORED = [0, 1, 3, 2, 5, 4, 7, 6, 8];
@@ -55,23 +56,38 @@ export function pointsOf(note) {
   return { points: (wholeBefore ? 70 : Math.round(70 * clamp(before))) + (most === 85 ? 0 : wholeAfter ? 30 : Math.round(30 * clamp(after))) + Math.round(15 * (1 - clamp(distance / .3))), most };
 }
 
-/** Score, combo and accuracy after every event of a replay: [{ time, score, most, combo, misses }]. */
+/** Everything that counts along, after every event of a replay. `sum` and `cuts` are about whole notes, for the average of the left and the right hand. */
 export function scoreboard(replay) {
   const events = [...replay.notes.map(n => ({ time: n.time, n })), ...replay.walls.map(w => ({ time: w.time, wall: true }))].sort((a, b) => a.time - b.time);
-  let score = 0, most = 0, combo = 0, misses = 0, level = 1, step = 0, topLevel = 1, topStep = 0;
+  let score = 0, most = 0, combo = 0, misses = 0, level = 1, step = 0, topLevel = 1, topStep = 0, broken = false;
+  const sum = [0, 0], cuts = [0, 0];
   return events.map(({ time, n, wall }) => {
     const good = n?.event === 'good';
     if (good) {
       combo++;
       if (level < 8 && ++step >= level * 2) { level *= 2; step = 0; }
-    } else { combo = 0; if (level > 1) level /= 2; step = 0; if (!wall) misses++; }
+    } else { combo = 0; broken = true; if (level > 1) level /= 2; step = 0; if (!wall) misses++; }
     if (n && n.event !== 'bomb') {
       if (topLevel < 8 && ++topStep >= topLevel * 2) { topLevel *= 2; topStep = 0; }
       const p = pointsOf(n);
       score += p.points * level;
       most += p.most * topLevel;
+      if (good && p.most === 115) { const side = Math.floor(n.id / 10) % 10 === 1 ? 1 : 0; sum[side] += p.points; cuts[side]++; }
     }
-    return { time, score, most, combo, misses };
+    return { time, score, most, combo, misses, level, step, broken, sum: [...sum], cuts: [...cuts] };
+  });
+}
+
+/** What the made-up player of a preview would have got, as the notes of a replay. `notes`: { time, side, spot, kind } */
+export function cutsOf(player, notes) {
+  return notes.map(({ time, side, spot, kind }) => {
+    const hand = side ? 'right' : 'left', blade = t => rotate(player.at(t)[hand].rotation, [0, 0, 1]), at = player.at(time), here = blade(time), next = blade(time + .004), id = (kind + 2) * 10000 + side * 10;
+    // How far the blade turned, up to where it turns back
+    const swing = way => { let far = 0; for (let i = 1; i <= 12; i++) { const b = blade(time + way * i * .015), angle = Math.acos(Math.max(-1, Math.min(1, b[0] * here[0] + b[1] * here[1] + b[2] * here[2]))) * 180 / Math.PI; if (angle < far) break; far = angle; } return far; };
+    // The middle of the note, away from the plane of the cut
+    const n = [here[1] * next[2] - here[2] * next[1], here[2] * next[0] - here[0] * next[2], here[0] * next[1] - here[1] * next[0]], long = Math.hypot(...n) || 1;
+    const distance = Math.abs(spot.reduce((all, v, i) => all + (v + (i === 2 ? at.head.position[2] : 0) - at[hand].position[i]) * n[i] / long, 0));
+    return { id, time, spawn: time, event: 'good', cut: { before: swing(-1) / 100, after: swing(1) / 60, distance, point: spot, saber: side } };
   });
 }
 

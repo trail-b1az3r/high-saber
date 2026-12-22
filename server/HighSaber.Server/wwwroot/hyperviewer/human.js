@@ -9,14 +9,17 @@ const chance = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.545
 
 // Seconds and radians of a swing with all the time it wants
 const QUICK = .115, BEFORE = 2.05, AFTER = 1.7, FASTEST = 34, WIDEST = 2.75;
-// From one swing straight into the next below this, and back to a rest above that
-const FLOW = .36, REST = 1.3, LEAD = .012;
+// From one swing straight into the next below this. Above the other, there is time to let go a little, but never to go back to the middle
+const FLOW = .36, REST = .75, LEAD = .012;
 const EYES = 1.7, STEP = .05, ROOM = .24, FAR = .95;
 
 // What an arm does with each way to cut, measured in real replays. For a right hand, every 45 degrees from a cut to the right, over up:
 // how far the cut leans to the left of where the arrow points, and how the wrist is rolled
 const LEANS = [.24, .06, -.24, -.2, .3, .06, -.1, -.24], ROLLS = [-.3, -.8, -1.25, -1.15, -.25, -.65, -1.3, -1.7];
 const ofWay = (list, [x, y], out) => { const at = (Math.atan2(y, x * out) / (Math.PI / 4) + 8) % 8, i = Math.floor(at); return out * (list[i % 8] + (list[(i + 1) % 8] - list[i % 8]) * (at - i)); };
+
+/** How much an arm lets go in a break of this many seconds, as real players do: a tenth in one second, a third in five. */
+const letGo = gap => clamp(.11 * Math.log2(gap / .5), 0, .38);
 
 /** A line through keys { time, at, speed, pull } without a kink: place, speed and acceleration all go on smoothly. */
 class Line {
@@ -145,24 +148,33 @@ class Hand {
         put(s.time + T, turn, add(start, end, -1).map(v => v / gap * 1.5), mix(wave(turn, hit, T), wave(turn, ahead, T), .5));
         return;
       }
-      const open = gap - s.out - next.in, middle = s.time + s.out + open / 2;
-      put(s.time + s.out, end, driftAt(s, -1), wave(end, hit, s.out));
-      if (gap > REST) { hold(list, s.time + .55, i + 1, shift); hold(list, next.time - .55, i + 1.5, shift); }
-      // Around the side, not back through the note that was just there
-      else put(middle, swerve(mix(end, start, .5), s, next, i, clamp(gap / .5)), add(start, end, -1).map(v => v / open * 1.2), still);
+      const open = gap - s.out - next.in, begin = s.time + s.out;
+      put(begin, end, driftAt(s, -1), wave(end, hit, s.out));
+      const over = part => swerve(end, start, part, gap, i);
+      if (gap > REST) {
+        // Coming to a stop takes no longer in a long break
+        const edge = Math.min(.25, .2 / open), places = [end, over(edge), over(.5), over(1 - edge), start], parts = [0, edge, .5, 1 - edge, 1];
+        for (let k = 1; k < 4; k++) put(begin + open * parts[k], places[k], add(places[k + 1], places[k - 1], -1).map(v => v / open / (parts[k + 1] - parts[k - 1])), still);
+      } else put(begin + open / 2, over(.5), add(start, end, -1).map(v => v / open * 1.2), still);
       put(next.time - next.in, start, driftAt(next, 1), wave(start, ahead, next.in));
     });
 
-    each(arm, s => s.grip, armBack, armOn, s => [...s.way.map(v => v * s.arm * 15), 0], still3, (at, s, next, i) => [at[0] + out * .06, at[1], at[2] - .04 + .03 * chance(i, side)], () => still3, () => still3);
+    each(arm, s => s.grip, armBack, armOn, s => [...s.way.map(v => v * s.arm * 15), 0], still3, (from, to, part, gap, i) => { const at = mix(from, to, part), much = Math.sin(part * Math.PI); return [at[0] + out * .06 * much, at[1] - .05 * much * letGo(gap), at[2] + (.03 * chance(i, side) - .04) * much]; }, () => still3, () => still3);
     this.arm = new Line(arm.length ? arm : [{ time: 0, at: rest(0).arm }]);
     for (const s of swings) {
       const grip = this.#grip(s.time), z = body.at(s.time).position[2], off = s.spots.length > 1 ? 0 : .05 * chance(s.time, side);
       s.turn = turnTo([s.spot[0] - s.way[1] * off - grip[0], s.spot[1] + s.way[0] * off - grip[1], s.spot[2] + z - grip[2]]);
     }
     const within = at => { const far = Math.hypot(...at); return far > WIDEST ? at.map(v => v * WIDEST / far) : at; };
-    each(turns, s => s.turn, s => within(add(add(s.turn, s.way, -s.back), s.across, s.bow)), s => within(add(add(s.turn, s.way, s.on), s.across, s.bow)), s => s.way.map(v => v * s.fast), still2, (at, s, next, i, calm) => {
-      if (next.again) { const across = [-s.way[1], s.way[0]], to = across[0] * out < 0 ? -1 : 1; return add(at, across, to * (.55 + .15 * chance(i, side))); }
-      return mix(at, rest(i).turn, .55 * calm);
+    each(turns, s => s.turn, s => within(add(add(s.turn, s.way, -s.back), s.across, s.bow)), s => within(add(add(s.turn, s.way, s.on), s.across, s.bow)), s => s.way.map(v => v * s.fast), still2, (from, to, part, gap, i) => {
+      // Around the outside from where the last swing ended to where the next one begins, not through the middle
+      const a = Math.atan2(from[1], from[0]), far = mix([Math.hypot(...from)], [Math.hypot(...to)], part)[0], loose = 1 - letGo(gap) * (.9 + .3 * chance(i, side + 12)) * Math.sin(part * Math.PI) ** .5;
+      let by = Math.atan2(to[1], to[0]) - a;
+      by -= Math.round(by / (2 * Math.PI)) * 2 * Math.PI;
+      if (Math.abs(by) > 2.2 && Math.cos(a + by / 2) * out + .3 * Math.sin(a + by / 2) < 0) by -= Math.sign(by) * 2 * Math.PI;
+      const angle = a + by * part + .16 * chance(i, side + 13) * Math.sin(part * Math.PI), round = [Math.cos(angle) * far * loose, Math.sin(angle) * far * loose];
+      // Close to straight ahead there is no outside
+      return mix(mix(from, to, part), round, clamp((Math.min(Math.hypot(...from), Math.hypot(...to)) - .3) / .5));
     }, s => s.across.map(v => v * s.bow * 1.4 / (s.in * s.out)), (s, way) => add(s.across.map(v => v * -way * s.bow * 5), s.way, way * -1.2));
     const rolls = [];
     for (const s of swings) key(rolls, s.time, [s.roll], [0], [0]);

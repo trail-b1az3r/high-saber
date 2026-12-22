@@ -39,6 +39,18 @@ test('points and combo are the game\'s', () => {
   assert.deepEqual(pointsOf(good(70001, 1)), { points: 20, most: 20 });
   const board = scoreboard({ walls: [], notes: [good(30001, 1), good(30001, 2), good(30001, 3), { id: 30001, time: 4, spawn: 4, event: 'miss' }] });
   assert.deepEqual(board.map(b => [b.score, b.most, b.combo]), [[115, 115, 1], [345, 345, 2], [575, 575, 3], [575, 805, 0]]);
+  assert.deepEqual([board[2].cuts, board[2].sum, board[2].level, board[2].broken], [[3, 0], [345, 0], 2, false]);
+  assert.deepEqual([board[3].level, board[3].broken], [1, true]);
+});
+
+test('hit scores and counters say what was cut', async () => {
+  const { numbersOf } = await from('numbers'), { ppAt, rankOf } = await from('qounters'), { cutsOf } = await from('play'), { Autoplay } = await from('human');
+  const cut = good(30001, 2, { before: 1, after: 1, distance: 0, point: [1, 1, 1] });
+  assert.deepEqual(numbersOf([{ id: 31000, time: 3, event: 'miss' }, cut]).map(n => [n.time, n.text]), [[2, '115'], [3, 'Miss']]);
+  assert.deepEqual([1, .9, .8999, .1].map(rankOf), ['SSS', 'SS', 'S', 'E']);
+  assert.deepEqual([-1, 0, .25, 1, 2].map(v => ppAt([0, 10, 30], v)), [0, 0, 5, 30, 30]);
+  const notes = Array.from({ length: 40 }, (_, i) => ({ time: 1 + i * .4, side: 1, spot: [.3, 1.2, 1.05], way: [0, i % 2 ? 1 : -1], kind: 1 })), made = cutsOf(new Autoplay(notes), notes).map(n => pointsOf(n).points);
+  assert.ok(Math.min(...made) > 70 && Math.max(...made) > 105, made.join());
 });
 
 test('animations follow their points, tracks and tempo changes', () => {
@@ -79,6 +91,14 @@ test('the player of a preview cuts every note and moves like a person', async ()
   assert.ok(Math.abs(player.at(40.5).head.position[0]) > .75);
   assert.ok(player.at(45.5).head.position[1] < 1.2);
   assert.ok(Math.abs(player.at(43).head.position[1] - 1.7) < .1);
+  // Between two cuts a saber stays out where it is needed next, however long the break. It doesn't go back to the middle
+  for (const gap of [.45, .7, 1, 2, 5]) {
+    const slow = new Autoplay([[0, -1], [0, 1], [0, -1], [1, 0], [0, 1], [0, 1]].map((way, i) => ({ time: 1 + i * gap, side: 1, spot: [.3, 1.2, 1.05], way })));
+    for (let i = 0; i < 5; i++) for (let t = .13; t <= gap - .13; t += .02) {
+      const [, , ahead] = rotate(slow.at(1 + i * gap + t).right.rotation, [0, 0, 1]);
+      assert.ok(Math.acos(ahead) > .75, `${gap} s apart, ${t.toFixed(2)} s after cut ${i}: ${Math.acos(ahead).toFixed(2)}`);
+    }
+  }
   assert.deepEqual(new Autoplay(notes, walls).at(12.34), player.at(12.34));
   assert.ok(new Autoplay([]).at(3).left.position.every(Number.isFinite));
 });

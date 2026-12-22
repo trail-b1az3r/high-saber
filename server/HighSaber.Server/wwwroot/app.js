@@ -295,6 +295,12 @@ function coaching(r) {
 /** HyperViewer, over the whole page. */
 const viewer = (settings, title) => h('div.watch', {}, h('iframe.viewer', { src: 'hyperviewer/index.html?' + new URLSearchParams(settings), title, allow: 'fullscreen; autoplay' }), h('p.dim', {}, 'Turn your phone sideways for a bigger picture.'));
 
+// HyperViewer asks for the whole window where a browser has no full screen for it
+addEventListener('message', e => {
+  const frame = document.querySelector('iframe.viewer');
+  if (e.origin === location.origin && frame && e.source === frame.contentWindow && e.data?.hyperviewer === 'fill') frame.classList.toggle('filled', e.data.on === true);
+});
+
 async function watch(id, query) {
   const { score } = await api('/scores/' + id), title = `Replay: ${score.song}`;
   return { title, wide: true, content: viewer({ score: id, ...(+query.get('t') > 0 && { t: +query.get('t') }) }, `${title}, played by ${score.playerName}`) };

@@ -273,6 +273,8 @@ html:has(.viewer) { scrollbar-gutter: auto; overflow: hidden; }
   .viewer { height: auto; min-height: 0; aspect-ratio: 16 / 10; }
   .watch p { display: block; margin: 16px; text-align: center; }
 }
+.viewer.filled { position: fixed; inset: 0; z-index: 10; height: 100vh; height: 100dvh; aspect-ratio: auto; }
+html:has(.viewer.filled) { overflow: hidden; }
 
 @media (max-width: 1040px) {
   .top .inside { gap: 14px; }
