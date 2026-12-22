@@ -57,6 +57,26 @@ public sealed class ReplayFiles(string folder)
         lock (writing) { File.Delete(PathOf(score)); File.Delete(PlainPathOf(score)); }
     }
 
+    /// <summary>Bytes on the disk of each score with a recording.</summary>
+    public Dictionary<long, long> Sizes()
+    {
+        var sizes = new Dictionary<long, long>();
+        if (!Directory.Exists(folder)) return sizes;
+        foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*.bs*r*"))
+            if (file.Extension is ".bsrp" or ".bsor" && long.TryParse(Path.GetFileNameWithoutExtension(file.Name), out long score))
+                try { sizes[score] = sizes.GetValueOrDefault(score) + file.Length; }
+                catch (FileNotFoundException) { } // Packed or deleted meanwhile
+        return sizes;
+    }
+
+    public long SizeOf(IEnumerable<long> scores) => scores.Sum(s => new[] { PathOf(s), PlainPathOf(s) }.Select(p => new FileInfo(p)).Sum(f => f.Exists ? f.Length : 0));
+
+    public long FreeOnDisk()
+    {
+        Directory.CreateDirectory(folder);
+        return new DriveInfo(Path.GetFullPath(folder)).AvailableFreeSpace;
+    }
+
     static byte[]? Read(string path)
     {
         try { return File.ReadAllBytes(path); }

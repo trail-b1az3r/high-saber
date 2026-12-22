@@ -45,18 +45,44 @@ public sealed partial class Profiles(Store store, string folder, ILogger<Profile
     {
         if (SizeOf(jpeg) is not { } size) return "This picture isn't a JPEG.";
         if (size.Width > Largest[kind].Width || size.Height > Largest[kind].Height) return "This picture is too large.";
+        if (kind == Banner && !store.MayHaveBanner(player)) return $"Banners are for players with {Store.BannerFrom:0}pp or more, and for admins.";
         Save(player, kind, jpeg);
         if (kind == Picture) store.Settle(player, Picture, Chosen);
         log.LogInformation("Player {Player} has a new {Kind}", player, kind);
         return null;
     }
 
-    void Save(long player, string kind, byte[] image)
+    string ClanPathOf(long clan) => Path.Combine(folder, $"clan-{clan}.jpg");
+    public string? ClanFileOf(long clan) => File.Exists(ClanPathOf(clan)) ? ClanPathOf(clan) : null;
+
+    /// <summary>What is wrong with it, or null when it was saved.</summary>
+    public string? SetClanPicture(long clan, byte[] jpeg)
+    {
+        if (SizeOf(jpeg) is not { } size) return "This picture isn't a JPEG.";
+        if (size.Width > Largest[Picture].Width || size.Height > Largest[Picture].Height) return "This picture is too large.";
+        Write(ClanPathOf(clan), jpeg);
+        store.SetClanPicture(clan, true);
+        return null;
+    }
+
+    public void RemoveClanPicture(long clan)
+    {
+        store.SetClanPicture(clan, false);
+        // Deleting from a folder that isn't there yet would throw
+        if (File.Exists(ClanPathOf(clan))) File.Delete(ClanPathOf(clan));
+    }
+
+    void Write(string file, byte[] image)
     {
         Directory.CreateDirectory(folder);
-        string file = PathOf(player, kind), temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllBytes(temporary, image);
         File.Move(temporary, file, true);
+    }
+
+    void Save(long player, string kind, byte[] image)
+    {
+        Write(PathOf(player, kind), image);
         store.SetImage(player, kind, true);
     }
 

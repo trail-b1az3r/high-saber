@@ -10,8 +10,14 @@ public sealed record MapRequest(SongInfo Song, string State, int Count, long At,
 public sealed record RequestState(string State, int Count, bool Mine);
 public sealed record RequestedDifficulty(string Mode, string Name, string? State, double Stars, RuleReport? Check = null);
 
+public sealed class MonthlyOptions
+{
+    /// <summary>A monthly batch with fewer approved maps than this is filled up with the most requested ones. 0: never.</summary>
+    public int LeastMaps { get; set; } = 14;
+}
+
 /// <summary>Takes requests to rank a map, and rates the approved ones together, once a month.</summary>
-public sealed class RequestService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchService batches, RuleService rules, TimeProvider time, ILogger<RequestService> log) : BackgroundService
+public sealed class RequestService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchService batches, RuleService rules, MonthlyOptions monthly, ReplayFiles files, TimeProvider time, ILogger<RequestService> log) : BackgroundService
 {
     public const int MostOpen = 20;
     static readonly TimeSpan Look = TimeSpan.FromSeconds(10), Again = TimeSpan.FromMinutes(5);
@@ -82,12 +88,15 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
             try
             {
                 store.CloseRanked();
+                RemoveReplays();
                 if (rules.InForce && store.DeclineBroken(RankingRules.Version) is > 0 and var count) log.LogInformation("{Count} requested difficulties break the ranking rules", count);
                 if (store.NextUnchecked(RankingRules.Version) is { Count: > 0 } fresh)
                 {
                     if (await CheckAsync(fresh, stopping)) continue;
                     wait = Again;
                 }
+                // Only once the rules have seen every request, so that none is let in that breaks them
+                else Fill();
                 if (Ready && store.NextApproved(Began.ToUnixTimeSeconds()) is { Count: > 0 } map)
                 {
                     if (await RateAsync(map, stopping)) continue;
@@ -100,6 +109,27 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
                 wait = Again;
             }
             await Task.Delay(wait, stopping);
+        }
+    }
+
+    void Fill()
+    {
+        if (monthly.LeastMaps <= 0) return;
+        var began = Began;
+        var more = store.FillBatch(began.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture), began.ToUnixTimeSeconds(), monthly.LeastMaps);
+        if (more.Count > 0) log.LogInformation("The batch had fewer than {Least} maps. Added the {Count} most requested", monthly.LeastMaps, more.Count);
+    }
+
+    /// <summary>The replays that rank admins marked before this batch began. Their scores stay.</summary>
+    void RemoveReplays()
+    {
+        foreach (long score in store.DueRemovals(Began.ToUnixTimeSeconds()))
+        {
+            files.Delete(score);
+            // Or it would come back from BeatLeader
+            store.ForgetReplay(score);
+            store.SetRemoval(score, 0, false);
+            log.LogInformation("The replay of score {Score} was removed with the batch", score);
         }
     }
 

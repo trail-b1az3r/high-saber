@@ -10,7 +10,7 @@ using Microsoft.Data.Sqlite;
 namespace HighSaber.Server.Data;
 
 /// <summary>Ranked: maps that earned pp. Accuracy: average over those.</summary>
-public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays, int Ranked = 0, double Accuracy = 0, double TopPp = 0, Look? Look = null, Badge? Badge = null, Roles? Roles = null);
+public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays, int Ranked = 0, double Accuracy = 0, double TopPp = 0, Look? Look = null, Badge? Badge = null, Roles? Roles = null, List<ClanTag>? Clans = null);
 
 /// <summary>Admin: may use the tools of this server. Ranker: decides which requested maps get ranked.</summary>
 public sealed record Roles(bool Admin, bool Ranker);
@@ -47,7 +47,7 @@ public sealed record ScoreRow(long Id, long PlayerId, string PlayerName, long Di
     int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double LengthPp = 0, bool Replay = false, string Ending = "", double Reached = 0, int PausePenalty = 0);
 
 /// <summary>SQLite storage. Every call opens a pooled connection, so it can be used from any thread.</summary>
-public sealed class Store
+public sealed partial class Store
 {
     readonly string connectionString;
 
@@ -121,6 +121,8 @@ public sealed class Store
         AddColumn("imported", "improved INTEGER NOT NULL DEFAULT -1");
         // The pp formula the stored stars and pp come from
         AddColumn("difficulties", "formula INTEGER NOT NULL DEFAULT 0");
+        MakeClanTables();
+        MakeRunTables();
     }
 
     // ---- plumbing ----
@@ -403,15 +405,23 @@ public sealed class Store
     public List<EventPlace> PlacesOf(string plan) => List($"SELECT e.player, p.name, e.pp, e.cleared, e.accuracy FROM eventPlaces e JOIN players p ON p.id = e.player WHERE e.event = $event AND e.player NOT IN {Hidden}",
         r => new EventPlace(0, r.GetInt64(0), r.GetString(1), r.GetDouble(2), r.GetInt32(3), r.GetDouble(4)), ("$event", plan));
 
+    /// <summary>The pp from which a player can have a banner of their own. Admins always can.</summary>
+    public const double BannerFrom = 8005;
+    bool MayHaveBanner(double pp, long player, Dictionary<long, Roles> roles) => pp >= BannerFrom || BadgeOf(player)?.Kind == "owner" || roles.GetValueOrDefault(player)?.Admin == true;
+    public bool MayHaveBanner(long player) => MayHaveBanner(PpOf(player), player, AllRoles());
+
     public List<Player> Players()
     {
         var pps = List($"WITH {Best} SELECT player, pp, accuracy FROM best WHERE place = 1", r => (Id: r.GetInt64(0), Pp: r.GetDouble(1), Accuracy: r.GetDouble(2))).ToLookup(r => r.Id);
         var plays = List("SELECT player, COUNT(*) FROM scores WHERE rejected = 0 AND failed = 0 GROUP BY player", r => (r.GetInt64(0), r.GetInt32(1))).ToDictionary(r => r.Item1, r => r.Item2);
         var looks = Looks();
         var roles = AllRoles();
+        var clans = ClanTags();
+        // Earned with pp, or by helping
+        Look? Shown(long id, double pp) => looks.GetValueOrDefault(id) is { } look ? look with { Banner = MayHaveBanner(pp, id, roles) ? look.Banner : 0 } : null;
         return List($"SELECT id, name FROM players WHERE id NOT IN {Hidden}", r => (Id: r.GetInt64(0), Name: r.GetString(1)))
             .Select(p => (p.Id, p.Name, Pp: PpV1.PlayerTotal(pps[p.Id].Select(s => s.Pp)), Ranked: pps[p.Id].Where(s => s.Pp > 0).ToList())).OrderByDescending(p => p.Pp).ThenBy(p => p.Id)
-            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max(), looks.GetValueOrDefault(p.Id), BadgeOf(p.Id), roles.GetValueOrDefault(p.Id))).ToList();
+            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max(), Shown(p.Id, p.Pp), BadgeOf(p.Id), roles.GetValueOrDefault(p.Id), clans.GetValueOrDefault(p.Id))).ToList();
     }
 
     // ---- bans and blocks ----
@@ -627,20 +637,24 @@ public sealed class Store
     {
         var best = List($"WITH {Best} SELECT accuracy, pp, fullCombo, passPp, accPp, techPp, staminaPp, lengthPp FROM best WHERE place = 1 AND player = $id AND pp > 0 ORDER BY pp DESC",
             r => (Accuracy: r.GetDouble(0), Pp: r.GetDouble(1), Clean: r.GetBoolean(2), Parts: new ScorePp(r.GetDouble(1), r.GetDouble(3), r.GetDouble(4), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7))), ("$id", p.Id));
+        var history = History(p.Id);
         int Between(double from, double below) => best.Count(b => b.Accuracy >= from && b.Accuracy < below);
         return new
         {
-            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, awards, fullCombos = best.Count(b => b.Clean),
+            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, p.Clans, awards, numbers = Numbers(p, history), pinned = Pinned(p.Id), fullCombos = best.Count(b => b.Clean),
             skills = Skills.Of(best.Select(b => b.Parts)),
             level = Levels.Of(List("SELECT baseScore, failed FROM scores WHERE player = $id AND rejected = 0 AND ending IN ('', 'failed')", r => Levels.Xp(r.GetInt32(0), r.GetBoolean(1)), ("$id", p.Id)).Sum()),
-            grades = new[] { new { name = "SS+", count = Between(.95, 2) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },
+            grades = new[] { new { name = "SSS", count = Between(.98, 2) }, new { name = "SS+", count = Between(.95, .98) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },
         };
     }
 
     /// <summary>The player's pp and new best scores, day by day. All of it with the pp formula of today.</summary>
-    public List<HistoryDay> History(long player) =>
-        PlayerHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.accuracy, d.state = 'ranked', COALESCE(i.improved, 0) = 1 FROM scores s JOIN difficulties d ON d.id = s.difficulty LEFT JOIN imported i ON i.score = s.id WHERE s.player = $id AND s.failed = 0 AND s.rejected = 0 ORDER BY s.setAt, s.id",
-            r => new HistoryPlay(r.GetInt64(0), r.GetInt64(1), r.GetDouble(2), r.GetDouble(3), r.GetBoolean(4), r.GetBoolean(5)), ("$id", player)));
+    public List<HistoryDay> History(long player)
+    {
+        var days = PlayerHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.accuracy, d.state = 'ranked', COALESCE(i.improved, 0) = 1, d.beatLeader FROM scores s JOIN difficulties d ON d.id = s.difficulty LEFT JOIN imported i ON i.score = s.id WHERE s.player = $id AND s.failed = 0 AND s.rejected = 0 ORDER BY s.setAt, s.id",
+            r => new HistoryPlay(r.GetInt64(0), r.GetInt64(1), r.GetDouble(2), r.GetDouble(3), r.GetBoolean(4), r.GetBoolean(5), r.GetBoolean(6)), ("$id", player)));
+        return PlayerHistory.WithRanks(days, RankDays(player));
+    }
 
     // ---- scores ----
 
@@ -693,11 +707,16 @@ public sealed class Store
     public List<ScoreRow> ScoresOf(long difficulty) =>
         List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.difficulty = $id", r => ReadScore(r, 0), ("$id", difficulty));
 
-    public List<ScoreRow> Leaderboard(long difficulty) =>
-        List($"""
-            WITH {Best} SELECT {ScoreColumns}, RANK() OVER (ORDER BY s.pp DESC, s.accuracy DESC) FROM best s {ScoreJoins}
-            WHERE s.place = 1 AND s.difficulty = $id AND s.player NOT IN {Hidden} ORDER BY s.pp DESC, s.accuracy DESC, s.setAt
-            """, r => ReadScore(r, r.GetInt32(35)), ("$id", difficulty));
+    public List<ScoreRow> Leaderboard(long difficulty, BoardFilter? filter = null)
+    {
+        // Each player's best among the runs of this kind, which can be another than their best of all
+        string kind = filter?.Kind switch { "nomods" => " AND s.modifiers = ''", "nopause" => " AND s.pauses = 0", "scpm" => " AND s.modifiers LIKE '%SC%' AND s.modifiers LIKE '%PM%'", _ => "" };
+        string only = filter?.Only == null ? "" : " AND s.player IN (SELECT value FROM json_each($only))";
+        return List($"""
+            WITH {Best.Replace("s.rejected = 0)", "s.rejected = 0 AND s.difficulty = $id" + kind + ")")} SELECT {ScoreColumns}, RANK() OVER (ORDER BY s.pp DESC, s.accuracy DESC) FROM best s {ScoreJoins}
+            WHERE s.place = 1 AND s.player NOT IN {Hidden}{only} ORDER BY s.pp DESC, s.accuracy DESC, s.setAt
+            """, r => ReadScore(r, r.GetInt32(35)), ("$id", difficulty), ("$only", JsonSerializer.Serialize(filter?.Only)));
+    }
 
     public ScoreRow? GetScore(long id)
     {
@@ -712,6 +731,14 @@ public sealed class Store
             WITH {Best} SELECT {ScoreColumns} FROM best s {ScoreJoins} WHERE s.place = 1 AND s.player = $id AND s.pp > 0
             ORDER BY s.pp DESC, s.id LIMIT $count OFFSET $skip
             """, r => ReadScore(r, 0), ("$id", player), ("$count", count), ("$skip", skip));
+
+    static readonly Dictionary<string, string> PlayOrders = new() { ["accuracy"] = "s.accuracy DESC", ["stars"] = "d.stars DESC", ["mistakes"] = "s.misses + s.badCuts + s.bombs + s.walls, s.pp DESC" };
+    public static bool IsPlayOrder(string? sort) => sort != null && PlayOrders.ContainsKey(sort);
+
+    /// <summary>The player's best score on each ranked map, in one of the other orders.</summary>
+    public List<ScoreRow> PlaysBy(string sort, long player, int count, int skip = 0) =>
+        List($"WITH {Best} SELECT {ScoreColumns} FROM best s {ScoreJoins} WHERE s.place = 1 AND s.player = $id AND s.pp > 0 ORDER BY {PlayOrders[sort]}, s.id LIMIT $count OFFSET $skip",
+            r => ReadScore(r, 0), ("$id", player), ("$count", count), ("$skip", skip));
 
     /// <summary>The player's lowest accuracy runs, failed ones included. A quick restart says nothing.</summary>
     public List<ScoreRow> WorstPlays(long player, int count) =>

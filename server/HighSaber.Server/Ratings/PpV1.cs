@@ -36,7 +36,10 @@ public sealed record SpeedRating
 }
 
 /// <summary>Total is the sum of the five.</summary>
-public sealed record ScorePp(double Total, double Pass, double Acc, double Tech, double Stamina = 0, double Length = 0);
+public sealed record ScorePp(double Total, double Pass, double Acc, double Tech, double Stamina = 0, double Length = 0)
+{
+    public ScorePp Times(double factor) => new(Total * factor, Pass * factor, Acc * factor, Tech * factor, Stamina * factor, Length * factor);
+}
 
 /// <summary>
 /// HighSaber PPv0.1: BeatLeader's v4.1 ratings moved a little by the map's patterns, then v4.1's own star and pp formula.
@@ -47,7 +50,7 @@ public static class PpV1
     /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
     public const int MeasureVersion = 4;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
-    public const int FormulaVersion = 3;
+    public const int FormulaVersion = 4;
     public const double Highest = 15;
     /// <summary>What a map with the highest stamina or length rating adds to the pp of a score.</summary>
     public const double StaminaBonus = 0.12, LengthBonus = 0.08;
@@ -151,17 +154,21 @@ public static class PpV1
         var list = modifiers.Split(',', StringSplitOptions.TrimEntries);
         if (list.Contains("NF"))
         {
-            var full = Score(accuracy, string.Join(',', list.Where(m => m != "NF")), ratings);
-            return new(full.Total * NoFailShare, full.Pass * NoFailShare, full.Acc * NoFailShare, full.Tech * NoFailShare, full.Stamina * NoFailShare, full.Length * NoFailShare);
+            return Score(accuracy, string.Join(',', list.Where(m => m != "NF")), ratings).Times(NoFailShare);
         }
         string speed = SpeedOf(modifiers);
+        // v4.1 gives nothing for the harder modifiers, and takes half for small notes
         MapRatings? speedRatings = speed != "none" && ratings.TryGetValue(speed, out var rated) ? rated.ToRatings() : null;
-        var (pp, _, pass, acc, tech) = PpCalculator.ScorePp((float)accuracy, modifiers, nomod.ToRatings(), speedRatings, speedRatings != null);
+        var (pp, _, pass, acc, tech) = PpCalculator.ScorePp((float)accuracy, string.Join(',', list.Except(ModifierBonus.Names)), nomod.ToRatings(), speedRatings, speedRatings != null);
         if (pp <= 0) return new(0, 0, 0, 0);
         var played = speedRatings != null ? ratings[speed] : nomod;
         double stamina = pp * StaminaBonus * played.Stamina / Highest, length = pp * LengthBonus * played.Length / Highest;
-        return new(pp + stamina + length, pass, acc, tech, stamina, length);
+        return new ScorePp(pp + stamina + length, pass, acc, tech, stamina, length).Times(1 + ModifierBonus.Together(list, played));
     }
+
+    /// <summary>What the harder modifiers of a run added to its pp, 0.4 being 40%.</summary>
+    public static double BonusOf(string modifiers, IReadOnlyDictionary<string, SpeedRating> ratings) =>
+        ratings.TryGetValue(SpeedOf(modifiers), out var played) || ratings.TryGetValue("none", out played) ? ModifierBonus.Together(modifiers.Split(',', StringSplitOptions.TrimEntries), played) : 0;
 
     public const int CurveSteps = 1000;
 

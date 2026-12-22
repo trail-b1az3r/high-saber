@@ -58,10 +58,10 @@ public static class Levels
 }
 
 /// <summary>Improved: it beat an older run that isn't here, because BeatLeader only has the best one.</summary>
-public sealed record HistoryPlay(long SetAt, long Difficulty, double Pp, double Accuracy, bool Ranked, bool Improved = false);
+public sealed record HistoryPlay(long SetAt, long Difficulty, double Pp, double Accuracy, bool Ranked, bool Improved = false, bool BeatLeader = false);
 
-/// <summary>Day: days since 1970 in UTC. Pp: the player's total when it ended. The others count new best scores: the first on a map, or a better one.</summary>
-public sealed record HistoryDay(long Day, double Pp, int Ranked, int RankedImproved, int Unranked, int UnrankedImproved);
+/// <summary>Day: days since 1970 in UTC. Pp: the player's total when it ended. The others count new best scores: the first on a map, or a better one. Those that BeatLeader ranks count as such, whether HighSaber ranks them or not. Rank: 0 when it wasn't written down.</summary>
+public sealed record HistoryDay(long Day, double Pp, int Ranked, int RankedImproved, int Unranked, int UnrankedImproved, int BlRanked = 0, int BlRankedImproved = 0, int Rank = 0);
 
 public static class PlayerHistory
 {
@@ -72,16 +72,31 @@ public static class PlayerHistory
         var days = new List<HistoryDay>();
         foreach (var day in plays.GroupBy(p => p.SetAt / 86400))
         {
-            int[] counts = new int[4];
+            int[] counts = new int[6];
             foreach (var play in day)
             {
                 bool again = best.TryGetValue(play.Difficulty, out var old);
                 if (again && (play.Pp, play.Accuracy).CompareTo((old!.Pp, old.Accuracy)) <= 0) continue;
                 best[play.Difficulty] = play;
-                counts[(play.Ranked ? 0 : 2) + (again || play.Improved ? 1 : 0)]++;
+                counts[(play.BeatLeader ? 4 : play.Ranked ? 0 : 2) + (again || play.Improved ? 1 : 0)]++;
             }
-            days.Add(new(day.Key, PpV1.PlayerTotal(best.Values.Select(b => b.Pp)), counts[0], counts[1], counts[2], counts[3]));
+            days.Add(new(day.Key, PpV1.PlayerTotal(best.Values.Select(b => b.Pp)), counts[0], counts[1], counts[2], counts[3], counts[4], counts[5]));
         }
         return days;
+    }
+
+    /// <summary>Puts the rank on each day. Days without plays have one too.</summary>
+    public static List<HistoryDay> WithRanks(List<HistoryDay> days, IReadOnlyDictionary<long, int> ranks)
+    {
+        var played = days.ToDictionary(d => d.Day);
+        var all = new List<HistoryDay>();
+        double pp = 0;
+        foreach (long day in played.Keys.Union(ranks.Keys).Order())
+        {
+            var made = played.GetValueOrDefault(day) ?? new(day, pp, 0, 0, 0, 0);
+            pp = made.Pp;
+            all.Add(made with { Rank = ranks.GetValueOrDefault(day) });
+        }
+        return all;
     }
 }

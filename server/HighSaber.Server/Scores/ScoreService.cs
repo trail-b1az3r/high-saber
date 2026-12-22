@@ -16,7 +16,7 @@ public sealed class AttemptOptions
 }
 
 /// <summary>Checks an uploaded recording, scores it and stores it.</summary>
-public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, Accounts.PasswordService passwords, AttemptOptions attempts, ILogger<ScoreService> log)
+public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, Accounts.PasswordService passwords, AttemptOptions attempts, StorageService storage, ILogger<ScoreService> log)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
@@ -80,10 +80,12 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         if (file[BsrpFile.Sabers] is { } sabers && SaberLook.Read(sabers) == null) file[BsrpFile.Sabers] = null;
         var before = store.BestOf(player, map.Id);
         if (store.AddScore(made) is not { } id) return Known(store.FindFingerprint(fingerprint)!.Value, player);
+        store.SaveMetrics(id, MetricsOf(statistic));
         try
         {
             // The recording proved the score. Of a new account, nothing more is kept
             if (limited) { if (store.BestOf(player, map.Id) == id && before is { } earlier) files.MakePlain(earlier); }
+            else if (!storage.MakeRoom(player, bsor.Length, id)) log.LogInformation("The replay of score {Id} isn't kept: player {Player} has no room left", id, player);
             else if (store.BestOf(player, map.Id) != id) files.SavePlain(id, bsor);
             else
             {
@@ -102,6 +104,13 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         else if (attempts.PerMap > 0) foreach (long old in store.OldAttempts(player, map.Id, attempts.PerMap)) { store.DeleteScore(old); files.Delete(old); }
         log.LogInformation("Score {Id}: player {Player}, {Song} {Difficulty}, {Accuracy:P2}, {Pp:F1}pp{Ending}", id, player, map.Song.Name, map.Name, accuracy, pp.Total, failed ? ", " + ending : "");
         return store.GetScore(id)!;
+    }
+
+    /// <summary>Numbers a replay can't really have are left out, as they would spoil the player's averages.</summary>
+    public static RunMetrics MetricsOf(ReplayDecoder.ScoreStatistic s)
+    {
+        static double Fine(double value, double most) => double.IsFinite(value) ? Math.Clamp(value, 0, most) : 0;
+        return new(Fine(s.accuracyTracker.accLeft, 115), Fine(s.accuracyTracker.accRight, 115), Fine(s.hitTracker.leftTiming, 1), Fine(s.hitTracker.rightTiming, 1), Math.Max(0, s.hitTracker.maxStreak ?? 0), Fine(s.accuracyTracker.fcAcc, 1));
     }
 
     /// <summary>The map a headset is looking at. Before the launch, one that isn't ranked yet is rated in the background for a rank admin.</summary>

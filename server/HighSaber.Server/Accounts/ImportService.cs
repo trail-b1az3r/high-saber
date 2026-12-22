@@ -85,7 +85,12 @@ public sealed class ImportService(Store store, IPlayerSource source, IMapSource 
     {
         string fingerprint = "BL:" + play.Id;
         if (!BeatSaverSource.IsHash(play.Song.Hash) || !ScoreService.IsName(play.Mode, 60) || !MapRater.IsDifficulty(play.Difficulty) || play.MaxScore <= 0 || play.BaseScore < 0) return;
-        if (store.FindFingerprint(fingerprint) != null) return;
+        if (store.FindFingerprint(fingerprint) is { } here)
+        {
+            // Brought over before HighSaber kept these
+            if (play.Metrics is { } late && store.MetricsOf(here) == null) store.SaveMetrics(here, late);
+            return;
+        }
         bool had = maps.HasFolder(play.Song.Hash);
         var map = store.AddDifficulty(play.Song.Hash, play.Mode, play.Difficulty, play.Song, options.RanksAtOnce(player, store));
         // Leaves the map waiting when BeatSaver is out of reach; its scores get their pp later
@@ -94,6 +99,7 @@ public sealed class ImportService(Store store, IPlayerSource source, IMapSource 
         var (accuracy, pp, rejected) = RankingService.Judge(map, play.BaseScore, play.MaxScore, modifiers, failed: false);
         if (!rejected) store.AddImported(new(player, map.Id, fingerprint, play.SetAt, play.BaseScore, play.MaxScore, accuracy, pp.Total, pp, modifiers, false,
             play.Misses, play.BadCuts, play.Bombs, play.Walls, play.Pauses, play.MaxCombo, play.FullCombo, "", ""), BeatLeaderApi.IsReplay(play.Replay) ? play.Replay : "").ForEach(files.Delete);
+        if (play.Metrics is { } metrics && store.FindFingerprint(fingerprint) is { } made) store.SaveMetrics(made, metrics);
         // Thousands of songs would fill the disk. It comes back when someone watches a replay
         if (!had) maps.Forget(play.Song.Hash);
     }

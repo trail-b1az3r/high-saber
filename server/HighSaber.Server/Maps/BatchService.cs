@@ -165,6 +165,7 @@ public sealed class BatchService(Store store, IBatchSource source, IMapSource ma
     async Task<bool> RunAsync(int first, int last, CancellationToken cancel)
     {
         var all = await source.GetAsync(first, last, cancel);
+        if (first == BeatLeaderBatches.Before && last == int.MaxValue) store.SetBeatLeaderRanked(all);
         int done = 0, pending = 0, silent = 0;
         if (last == int.MaxValue) last = all.Select(m => m.Batch).DefaultIfEmpty(first).Max();
         foreach (string link in options.Links.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

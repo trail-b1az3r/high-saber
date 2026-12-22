@@ -11,7 +11,7 @@ public sealed record BeatLeaderPlayer(string Id, string Name, bool Banned, strin
 
 /// <summary>One play as BeatLeader lists it. Its pp isn't here: HighSaber works out its own.</summary>
 public sealed record BeatLeaderPlay(string Id, SongInfo Song, string Mode, string Difficulty, long SetAt, int BaseScore, int MaxScore, string Modifiers,
-    int Misses, int BadCuts, int Bombs, int Walls, int Pauses, int MaxCombo, bool FullCombo, string Replay);
+    int Misses, int BadCuts, int Bombs, int Walls, int Pauses, int MaxCombo, bool FullCombo, string Replay, Data.RunMetrics? Metrics = null);
 
 /// <summary>What is public at BeatLeader and Steam.</summary>
 public interface IPlayerSource
@@ -71,7 +71,8 @@ public sealed class BeatLeaderApi(IHttpClientFactory clients) : IPlayerSource
         return new BeatLeaderPlay(((long)s["id"].Num()).ToString(CultureInfo.InvariantCulture),
             Song(song),
             Text(map, "modeName"), Text(map, "difficultyName"), (long)s["timepost"].Num(), Int("baseScore"), (int)(map?["maxScore"]).Num(), Text(s, "modifiers"),
-            Int("missedNotes"), Int("badCuts"), Int("bombCuts"), Int("wallsHit"), Int("pauses"), Int("maxCombo"), s["fullCombo"]?.GetValue<bool>() == true, Text(s, "replay"));
+            Int("missedNotes"), Int("badCuts"), Int("bombCuts"), Int("wallsHit"), Int("pauses"), Int("maxCombo"), s["fullCombo"]?.GetValue<bool>() == true, Text(s, "replay"),
+            s["accLeft"].Num() + s["accRight"].Num() > 0 ? new(s["accLeft"].Num(), s["accRight"].Num(), s["leftTiming"].Num(), s["rightTiming"].Num(), Math.Max(0, Int("maxStreak")), s["fcAccuracy"].Num()) : null);
     })];
 
     public async Task<string?> GetSteamNameAsync(string id, CancellationToken cancel) =>

@@ -72,6 +72,11 @@ services.AddSingleton(builder.Configuration.GetSection("Batches").Get<BatchOptio
 services.AddSingleton<IBatchSource, BeatLeaderBatches>();
 services.AddSingleton<BatchService>();
 services.AddHostedService(s => s.GetRequiredService<BatchService>());
+services.AddSingleton(builder.Configuration.GetSection("Monthly").Get<MonthlyOptions>() ?? new());
+services.AddSingleton(builder.Configuration.GetSection("Storage").Get<StorageOptions>() ?? new());
+services.AddSingleton<StorageService>();
+services.AddSingleton<Clans>();
+services.AddHostedService<DailyService>();
 services.AddSingleton<RequestService>();
 services.AddSingleton(builder.Configuration.GetSection("Attempts").Get<AttemptOptions>() ?? new());
 services.AddHostedService(s => s.GetRequiredService<RequestService>());
@@ -202,7 +207,8 @@ api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService import
     if (SignedIn(context, store) is not { } id || store.Players().FirstOrDefault(p => p.Id == id) is not { } player) return Results.Ok(new { player = (Player?)null, providers });
     var newAccounts = context.RequestServices.GetRequiredService<NewAccountOptions>();
     var roles = accounts.RolesOf(id, store);
-    return Results.Ok(new { player, roles, launched = accounts.Launched, password = store.HasPassword(id), limitedUntil = context.RequestServices.GetRequiredService<PasswordService>().IsLimited(id) ? newAccounts.FreeAbovePp : (double?)null, blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id) });
+    return Results.Ok(new { player, roles, launched = accounts.Launched, password = store.HasPassword(id), limitedUntil = context.RequestServices.GetRequiredService<PasswordService>().IsLimited(id) ? newAccounts.FreeAbovePp : (double?)null, blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id),
+        storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id) });
 });
 // An account of HighSaber's own, without Steam or BeatLeader
 api.MapPost("/account/signup", async (Credentials wish, HttpContext context, PasswordService passwords, Store store) =>
@@ -306,16 +312,19 @@ api.MapGet("/me", (HttpContext context, Store store) =>
 
 // ---- reading ----
 
-api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, HttpContext context, Store store, ScoreService scores, RuleService rules) =>
+api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, string? kind, string? scope, HttpContext context, Store store, ScoreService scores, RuleService rules, Clans clans) =>
 {
     long? player = HeadsetOf(context, store) ?? SignedIn(context, store);
     var map = player is { } looking ? scores.Look(looking, hash, mode, difficulty) : store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty);
     if (map == null) return Problem(404, "Nobody has played this yet.");
-    var all = store.Leaderboard(map.Id);
+    if (!BoardFilter.Kinds.Contains(kind ?? "") || scope is not (null or "" or "friends" or "clan")) return Problem(400, "This kind of leaderboard doesn't exist.");
+    HashSet<long>? only = scope is null or "" ? null : player is not { } me ? [] : [me, .. scope == "friends" ? store.FriendsOf(me) : store.ClansOf(me).SelectMany(store.Members)];
+    var all = store.Leaderboard(map.Id, new(kind ?? "", only));
+    var tags = store.ClanTags();
     int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
     var looks = store.Looks();
     var mine = all.FirstOrDefault(s => s.PlayerId == player);
-    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, broken = rules.Broken(map), request = map.State == "ranked" ? null : store.RequestOf(map, player) });
+    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), clans = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(tags.ContainsKey).ToDictionary(p => p, p => tags[p]), standing = Standing(clans, clans.OnMap(map.Id), 5), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, broken = rules.Broken(map), request = map.State == "ranked" ? null : store.RequestOf(map, player) });
 });
 // For the pp shown during a run
 api.MapGet("/pp/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, string? modifiers, HttpContext context, Store store, ScoreService scores) =>
@@ -325,6 +334,12 @@ api.MapGet("/pp/{hash}/{mode}/{difficulty}", (string hash, string mode, string d
     if (scores.Look(player, hash, mode, difficulty) is not { } map) return Problem(404, "This map isn't ranked.");
     return Results.Ok(new { map.State, pp = map.State == "ranked" ? PpV1.PpCurve(modifiers ?? "", map.Ratings) : [] });
 });
+// Who holds a map, with names
+static object? Standing(Clans clans, MapStanding? map, int most) => map == null ? null : new
+{
+    holder = map.Holder,
+    clans = map.Clans.Take(most).Select(c => clans.Find(c.Clan) is { } clan ? new { clan.Id, clan.Tag, clan.Name, clan.Color, c.Pp, c.Players } : null).Where(c => c != null),
+};
 api.MapGet("/players", (Store store) => store.Players());
 var players = api.MapGroup("/players/{id:long}");
 players.AddEndpointFilter(async (call, next) =>
@@ -341,7 +356,7 @@ players.MapGet("/scores", (long id, string? sort, int? page, Store store) =>
 {
     int skip = (Page(page) - 1) * PageSize;
     // One more shows whether there is a next page
-    var rows = sort == "recent" ? store.RecentPlays(id, PageSize + 1, skip) : store.TopPlays(id, PageSize + 1, skip);
+    var rows = sort == "recent" ? store.RecentPlays(id, PageSize + 1, skip) : Store.IsPlayOrder(sort) ? store.PlaysBy(sort!, id, PageSize + 1, skip) : store.TopPlays(id, PageSize + 1, skip);
     return new { scores = rows.Take(PageSize), more = rows.Count > PageSize, page = Page(page), pageSize = PageSize };
 });
 api.MapGet("/maps", (string? search, string? sort, string? difficulty, double? from, double? to, bool? played, int? page, Store store) =>
@@ -351,7 +366,9 @@ api.MapGet("/maps", (string? search, string? sort, string? difficulty, double? f
 });
 // Everything ranked, for mods that search songs. One difficulty a line: hash, difficulty, stars, mode
 api.MapGet("/ranked", (Store store) => Results.Text(string.Concat(store.RankedDifficulties())));
-api.MapGet("/home", (Store store, BatchService batches, RankingService ranking) => new { counts = store.Counts(), plays = store.LatestPlays(8), batches = batches.State, rerank = ranking.Rerank });
+api.MapGet("/home", (HttpContext context, Store store, BatchService batches, RankingService ranking, StorageService storage, BeatLeaderOptions accounts) => new { counts = store.Counts(), plays = store.LatestPlays(8), batches = batches.State, rerank = ranking.Rerank,
+    // Only for the owner and admins
+    storage = SignedIn(context, store) is { } id && accounts.RolesOf(id, store).Admin ? storage.Overview(7) : null });
 // Only for admins
 api.MapPost("/rerank", (RerankWish wish, HttpContext context, Store store, RankingService ranking, BeatLeaderOptions accounts) =>
     SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : !accounts.RolesOf(id, store).Ranker ? Problem(403, "Only a rank admin of this server can do this.")
@@ -407,8 +424,87 @@ IResult Block(long id, HttpContext context, Store store, bool block)
     store.SetBlock(me, id, block);
     return Results.Ok(new { });
 }
+IResult Friend(long id, HttpContext context, Store store, bool on)
+{
+    if ((HeadsetOf(context, store) ?? SignedIn(context, store)) is not { } me) return Problem(401, "Sign in first.");
+    if (me == id || store.NameOf(id) == null) return Problem(404, "There is no such player.");
+    store.SetFriend(me, id, on);
+    return Results.Ok(new { friend = on });
+}
+api.MapPut("/players/{id:long}/friend", (long id, HttpContext context, Store store) => Friend(id, context, store, true));
+api.MapDelete("/players/{id:long}/friend", (long id, HttpContext context, Store store) => Friend(id, context, store, false));
 api.MapPut("/players/{id:long}/block", (long id, HttpContext context, Store store) => Block(id, context, store, true));
 api.MapDelete("/players/{id:long}/block", (long id, HttpContext context, Store store) => Block(id, context, store, false));
+
+// ---- clans ----
+
+api.MapGet("/clans", (Clans clans) => clans.All());
+// Every ranked map that members of a clan have played, and whose it is
+api.MapGet("/clans/map", (Clans clans, Store store) =>
+{
+    var maps = clans.Maps();
+    var about = store.Difficulties(maps.Keys);
+    return new { clans = clans.All().Select(c => new { c.Id, c.Tag, c.Name, c.Color, c.Captured }), maps = about.Select(d => new { d.Hash, d.Mode, difficulty = d.Name, song = d.Song.Name, d.Song.Cover, d.Stars, maps[d.Id].Holder, clans = maps[d.Id].Clans.Take(3) }), ranked = store.RankedCount() };
+});
+api.MapGet("/clans/{id:long}", (long id, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts) =>
+{
+    if (clans.Find(id) is not { } clan) return Problem(404, "There is no such clan.");
+    var members = store.Members(id);
+    long? me = SignedIn(context, store);
+    bool leads = me == clan.Leader;
+    var held = clans.Maps().Values.Where(m => m.Holder == id).ToDictionary(m => m.Difficulty);
+    // Maps others hold, those with the least pp missing first
+    var near = clans.Maps().Values.Where(m => m.Holder != id && m.Clans.Any(c => c.Clan == id)).ToDictionary(m => m.Difficulty, m => m.Clans[0].Pp - m.Clans.First(c => c.Clan == id).Pp).OrderBy(m => m.Value).Take(20).ToDictionary();
+    return Results.Ok(new
+    {
+        clan, players = store.Players().Where(p => members.Contains(p.Id)),
+        captured = store.Difficulties(held.Keys).OrderByDescending(d => d.Stars).Take(60).Select(d => new { map = View(d), pp = held[d.Id].Clans[0].Pp }),
+        near = store.Difficulties(near.Keys).OrderBy(d => near[d.Id]).Select(d => new { map = View(d), missing = near[d.Id] }),
+        ranked = store.RankedCount(), leads, member = me is { } m && members.Contains(m), waiting = me is { } w ? store.WaitOf(id, w) switch { true => "invited", false => "asked", _ => null } : null,
+        mayDelete = leads || me is { } a && accounts.RolesOf(a, store).Admin, waits = leads ? store.Waits(id).Select(x => new { id = x.Player, name = x.Name, invited = x.Invited }) : null,
+    });
+});
+api.MapGet("/clans/{id:long}/picture", (long id, HttpContext context, Profiles profiles) =>
+{
+    if (profiles.ClanFileOf(id) is not { } file) return Problem(404, "There is no picture.");
+    context.Response.Headers.CacheControl = "public, max-age=31536000";
+    return Results.File(file, Profiles.TypeOf(file));
+});
+api.MapPost("/clans", (ClanChange wish, HttpContext context, Clans clans, Store store) =>
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    var (id, status, problem) = clans.Make(me, wish);
+    return problem != null ? Problem(status, problem) : Results.Ok(new { id });
+});
+// What only the leader may do. Admins may delete a clan
+IResult Lead(long id, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts, bool admins, Func<(int Status, string? Problem)> action)
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (clans.Find(id) is not { } clan) return Problem(404, "There is no such clan.");
+    if (clan.Leader != me && !(admins && accounts.RolesOf(me, store).Admin)) return Problem(403, "Only the clan's leader can do this.");
+    var (status, problem) = action();
+    return problem != null ? Problem(status, problem) : Results.Ok(new { });
+}
+api.MapPut("/clans/{id:long}", (long id, ClanChange change, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts) => Lead(id, context, clans, store, accounts, false, () => clans.Change(id, change)));
+api.MapDelete("/clans/{id:long}", (long id, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts) => Lead(id, context, clans, store, accounts, true, () => { clans.Delete(id); return (200, null); }));
+api.MapPut("/clans/{id:long}/picture", async (long id, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts, CancellationToken cancel) =>
+    clans.Find(id) is not { } clan || SignedIn(context, store) != clan.Leader ? Problem(403, "Only the clan's leader can do this.") : await ReadAsync(context, Profiles.MostBytes, cancel) is not { } picture ? Problem(413, "This picture is too large.")
+        : clans.SetPicture(id, picture) is { } wrong ? Problem(400, wrong) : Results.Ok(new { }));
+api.MapPut("/clans/{id:long}/players/{player:long}", (long id, long player, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts) => Lead(id, context, clans, store, accounts, false, () => clans.Invite(id, player)));
+api.MapPut("/clans/{id:long}/leader/{player:long}", (long id, long player, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts) => Lead(id, context, clans, store, accounts, false, () => clans.HandOver(id, player)));
+api.MapDelete("/clans/{id:long}/players/{player:long}", (long id, long player, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts) =>
+{
+    // Everybody can leave, and turn an invitation down
+    if (SignedIn(context, store) == player && clans.Find(id) != null) { var (status, problem) = clans.Remove(id, player); return problem != null ? Problem(status, problem) : Results.Ok(new { }); }
+    return Lead(id, context, clans, store, accounts, false, () => clans.Remove(id, player));
+});
+api.MapPost("/clans/{id:long}/join", (long id, HttpContext context, Clans clans, Store store) =>
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (clans.Find(id) == null) return Problem(404, "There is no such clan.");
+    var (status, problem) = clans.Join(id, me);
+    return problem != null ? Problem(status, problem) : Results.Ok(new { });
+});
 
 // ---- maps that players want ranked ----
 
@@ -546,14 +642,28 @@ run.AddEndpointFilter(async (call, next) =>
     if (long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id)) await call.HttpContext.RequestServices.GetRequiredService<ImportService>().NeedReplayAsync(id, call.HttpContext.RequestAborted);
     return await next(call);
 });
-run.MapGet("", (long id, Store store, ReplayFiles files) =>
+run.MapGet("", (long id, HttpContext context, Store store, ReplayFiles files, BeatLeaderOptions accounts) =>
 {
     if (store.GetScore(id) is not { } score) return Problem(404, "There is no such score.");
-    if (files.Load(id)?[BsrpFile.Bsor] is not { } bsor) return Results.Ok(new { score, replay = false, map = View(store.GetDifficulty(score.DifficultyId)!) });
+    var map = store.GetDifficulty(score.DifficultyId)!;
+    long? me = HeadsetOf(context, store) ?? SignedIn(context, store);
+    bool ranker = me is { } judge && accounts.RolesOf(judge, store).Ranker;
+    object More(RunMetrics? metrics) => new
+    {
+        watched = store.TimesWatched(id), pinned = store.IsPinned(id), metrics,
+        // What the run was worth without its mistakes
+        fcPp = metrics is { FcAccuracy: > 0 } && score.Pp > 0 && map.State == "ranked" ? PpV1.Score(metrics.FcAccuracy, score.Modifiers, map.Ratings).Total : (double?)null,
+        bonus = map.State == "ranked" ? PpV1.BonusOf(score.Modifiers, map.Ratings) : 0,
+        removal = ranker ? store.WillBeRemoved(id) : (bool?)null, clans = store.ClanTags().GetValueOrDefault(score.PlayerId),
+        friend = me is { } viewer && viewer != score.PlayerId ? store.FriendsOf(viewer).Contains(score.PlayerId) : (bool?)null,
+    };
+    if (files.Load(id)?[BsrpFile.Bsor] is not { } bsor) return Results.Ok(new { score, replay = false, map = View(map), more = More(store.MetricsOf(id)) });
     var (replay, statistic) = ReplayReader.Read(bsor);
+    var metrics = store.MetricsOf(id);
+    if (metrics == null) store.SaveMetrics(id, metrics = ScoreService.MetricsOf(statistic));
     return Results.Ok(new
     {
-        score, replay = true, bsrp = !files.IsPlain(id), map = View(store.GetDifficulty(score.DifficultyId)!), graph = statistic.scoreGraphTracker.graph, hits = statistic.hitTracker, accuracy = statistic.accuracyTracker,
+        score, replay = true, bsrp = !files.IsPlain(id), more = More(metrics), win = statistic.winTracker, map = View(map), graph = statistic.scoreGraphTracker.graph, hits = statistic.hitTracker, accuracy = statistic.accuracyTracker,
         mistakes = replay.notes.Where(n => n.eventType != ReplayDecoder.NoteEventType.good).Select(n => new { time = n.eventTime, kind = n.eventType.ToString() }),
     });
 });
@@ -565,15 +675,35 @@ run.MapGet("/scene", async (long id, Store store, ScoreService scores, Cancellat
     // The first two are JSON already
     return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"pp":{{JsonSerializer.Serialize(curve)}}}""", "application/json");
 });
-run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, Store store, ReplayFiles files) =>
+// A replay that breaks no rule but shouldn't stay. It goes when the next batch begins, so that it can be thought over
+IResult Removal(long id, HttpContext context, Store store, BeatLeaderOptions accounts, bool on)
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (!accounts.RolesOf(me, store).Ranker) return Problem(403, "Only a rank admin of this server can do this.");
+    if (store.GetScore(id) is not { } score || on && !score.Replay) return Problem(404, "There is no such replay.");
+    store.SetRemoval(id, me, on);
+    app.Logger.LogInformation("Player {Player}: the replay of score {Score} {What}", me, id, on ? "goes with the next batch" : "stays");
+    return Results.Ok(new { removal = on });
+}
+run.MapPut("/removal", (long id, HttpContext context, Store store, BeatLeaderOptions accounts) => Removal(id, context, store, accounts, true));
+run.MapDelete("/removal", (long id, HttpContext context, Store store, BeatLeaderOptions accounts) => Removal(id, context, store, accounts, false));
+IResult Pin(long id, HttpContext context, Store store, bool on) => SignedIn(context, store) is not { } me ? Problem(401, "Sign in first.")
+    : store.GetScore(id) is not { Failed: false } score || score.PlayerId != me ? Problem(404, "This isn't one of your scores.")
+    : store.Pin(me, id, on) ? Results.Ok(new { pinned = on }) : Problem(409, $"You can pin {Store.MostPins} scores. Unpin one first.");
+run.MapPut("/pin", (long id, HttpContext context, Store store) => Pin(id, context, store, true));
+run.MapDelete("/pin", (long id, HttpContext context, Store store) => Pin(id, context, store, false));
+void Watched(long id, long owner, HttpContext context, Store store) { if ((HeadsetOf(context, store) ?? SignedIn(context, store)) != owner) store.CountWatch(id); }
+run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, HttpContext context, Store store, ReplayFiles files) =>
 {
     if (store.GetScore(id) is not { } score || files.Load(id) is not { } file || kind == "bsrp" && files.IsPlain(id)) return Problem(404, "There is no such replay.");
+    if (kind == "bsor") Watched(id, score.PlayerId, context, store);
     return Results.File(kind == "bsor" ? file[BsrpFile.Bsor]! : file.Write(), kind == "bsor" ? ReplayType : "application/octet-stream", $"highsaber-{score.Id}.{kind}");
 });
 // For the website, which unpacks it: this PC only sends what is on its disk
 run.MapGet("/replay.packed", (long id, HttpContext context, Store store, ReplayFiles files) =>
 {
-    if (store.GetScore(id) == null || !files.Has(id)) return Problem(404, "There is no such replay.");
+    if (store.PlayerOfScore(id) is not { } owner || !files.Has(id)) return Problem(404, "There is no such replay.");
+    Watched(id, owner, context, store);
     if (files.Packed(id) is not { } packed) return files.Load(id)?[BsrpFile.Bsor] is { } plain ? Results.Bytes(plain, ReplayType) : Problem(404, "There is no such replay.");
     var headers = context.Response.Headers;
     headers["X-Replay-Layout"] = "split";
@@ -678,6 +808,8 @@ static object View(Difficulty d) => new
 {
     d.Hash, d.Mode, difficulty = d.Name, d.State, d.MaxScore, d.Notes, d.Njs, d.Stars, d.Type, d.Song,
     ratings = d.Ratings.ToDictionary(r => r.Key, r => r.Value with { Curve = [] }),
+    // What each harder modifier adds to the pp here
+    modifiers = d.State == "ranked" && d.Ratings.TryGetValue("none", out var plain) ? ModifierBonus.Names.ToDictionary(m => m, m => ModifierBonus.Of(m, plain)) : null,
 };
 
 public sealed record Approval(string? Code, string? Name, string? Key = null);

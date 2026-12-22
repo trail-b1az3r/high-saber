@@ -1,0 +1,154 @@
+using System.Text.RegularExpressions;
+using HighSaber.Server.Accounts;
+using HighSaber.Server.Data;
+
+namespace HighSaber.Server.Community;
+
+/// <summary>What stands next to a player's name.</summary>
+public sealed record ClanTag(long Id, string Tag, string Color);
+
+/// <summary>Captured: ranked difficulties on which this clan's scores are worth most. Picture counts up like a player's.</summary>
+public sealed record Clan(long Id, string Tag, string Name, string Color, string About, long Leader, string LeaderName, long Created, long Picture, int Players, double Pp, int Rank, int Captured, double AverageAccuracy);
+
+public sealed record ClanScore(long Clan, long Difficulty, long Player, double Pp);
+
+/// <summary>Holder: the clan in front, or null when two are even.</summary>
+public sealed record ClanStanding(long Clan, double Pp, int Players);
+public sealed record MapStanding(long Difficulty, long? Holder, List<ClanStanding> Clans);
+
+public sealed record ClanChange(string? Tag = null, string? Name = null, string? Color = null, string? About = null);
+
+/// <summary>Players who compete together. As on BeatLeader, each ranked map belongs to the clan whose members' scores on it are worth most.</summary>
+public sealed partial class Clans(Store store, Profiles profiles, TimeProvider time, ILogger<Clans> log)
+{
+    /// <summary>As at BeatLeader: a player can be in three. Their scores count for each.</summary>
+    public const int MostPerPlayer = 3, LongestName = 25, LongestAbout = 300;
+    /// <summary>Each score of a clan on a map counts this much of the one above it.</summary>
+    public const double MapWeight = 0.8;
+    static readonly TimeSpan Fresh = TimeSpan.FromSeconds(20);
+
+    [GeneratedRegex("^[A-Z0-9]{2,4}$")] private static partial Regex Tag();
+    [GeneratedRegex("^#[0-9a-f]{6}$")] private static partial Regex Color();
+
+    readonly Lock reading = new();
+    (DateTimeOffset At, List<Clan> Clans, Dictionary<long, MapStanding> Maps)? known;
+
+    /// <summary>Who holds what. The best score of each member counts, on ranked maps only.</summary>
+    public static Dictionary<long, MapStanding> Standings(IEnumerable<ClanScore> scores) => scores.GroupBy(s => s.Difficulty).ToDictionary(m => m.Key, m =>
+    {
+        var clans = m.GroupBy(s => s.Clan).Select(c => new ClanStanding(c.Key, Math.Round(c.Select(s => s.Pp).OrderDescending().Select((p, i) => p * Math.Pow(MapWeight, i)).Sum(), 4), c.Count()))
+            .OrderByDescending(c => c.Pp).ThenBy(c => c.Clan).ToList();
+        return new MapStanding(m.Key, clans.Count > 1 && clans[0].Pp <= clans[1].Pp ? null : clans[0].Clan, clans);
+    });
+
+    (List<Clan> Clans, Dictionary<long, MapStanding> Maps) Read()
+    {
+        lock (reading)
+        {
+            var now = time.GetUtcNow();
+            if (known is { } old && now - old.At < Fresh) return (old.Clans, old.Maps);
+            var maps = Standings(store.ClanScores());
+            var held = maps.Values.Where(m => m.Holder != null).CountBy(m => m.Holder!.Value).ToDictionary();
+            var clans = store.Clans().Select(c => c with { Captured = held.GetValueOrDefault(c.Id) }).OrderByDescending(c => c.Pp).ThenBy(c => c.Id).Select((c, i) => c with { Rank = i + 1 }).ToList();
+            known = (now, clans, maps);
+            return (clans, maps);
+        }
+    }
+
+    public void Forget() { lock (reading) known = null; }
+
+    public List<Clan> All() => Read().Clans;
+    public Clan? Find(long id) => All().FirstOrDefault(c => c.Id == id);
+    public Dictionary<long, MapStanding> Maps() => Read().Maps;
+    public MapStanding? OnMap(long difficulty) => Read().Maps.GetValueOrDefault(difficulty);
+
+    static (int, string) No(int status, string problem) => (status, problem);
+
+    string? Wrong(ClanChange c)
+    {
+        if (c.Tag != null && !Tag().IsMatch(c.Tag)) return "A tag has 2 to 4 capital letters or digits.";
+        if (c.Name != null && (c.Name.Length is < 2 or > LongestName || !Profiles.IsPlain(c.Name))) return $"Choose a name of 2 to {LongestName} characters.";
+        if (c.Color != null && !Color().IsMatch(c.Color)) return "Choose a colour such as #ff1fff.";
+        return c.About != null && (c.About.Length > LongestAbout || !Profiles.IsPlain(c.About.Replace("\u200d", ""))) ? $"Keep the text to {LongestAbout} characters." : null;
+    }
+
+    static ClanChange Clean(ClanChange c) => new(c.Tag?.Trim().ToUpperInvariant(), c.Name?.Trim(), c.Color?.ToLowerInvariant(), c.About == null ? null : string.Join(' ', c.About.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+
+    public (long Id, int Status, string? Problem) Make(long player, ClanChange wish)
+    {
+        wish = Clean(wish);
+        wish = wish with { Tag = wish.Tag ?? "", Name = wish.Name ?? "", Color = wish.Color ?? "", About = wish.About ?? "" };
+        if (Wrong(wish) is { } wrong) return (0, 400, wrong);
+        if (store.LedBy(player) != null) return (0, 409, "You already lead a clan.");
+        if (store.ClansOf(player).Count >= MostPerPlayer) return (0, 409, $"You are in {MostPerPlayer} clans already. Leave one first.");
+        if (store.AddClan(player, wish.Tag!, wish.Name!, wish.Color!, wish.About!) is not { } id) return (0, 409, "Another clan already has this tag or name.");
+        Forget();
+        log.LogInformation("Player {Player} made clan {Clan}", player, id);
+        return (id, 200, null);
+    }
+
+    public (int Status, string? Problem) Change(long clan, ClanChange change)
+    {
+        change = Clean(change);
+        if (Wrong(change) is { } wrong) return (400, wrong);
+        if (!store.ChangeClan(clan, change)) return (409, "Another clan already has this tag or name.");
+        Forget();
+        return (200, null);
+    }
+
+    public void Delete(long clan)
+    {
+        profiles.RemoveClanPicture(clan);
+        store.DeleteClan(clan);
+        Forget();
+        log.LogInformation("Clan {Clan} is gone", clan);
+    }
+
+    public string? SetPicture(long clan, byte[] jpeg)
+    {
+        var wrong = profiles.SetClanPicture(clan, jpeg);
+        Forget();
+        return wrong;
+    }
+
+    /// <summary>A player asks to join, or takes an invitation.</summary>
+    public (int Status, string? Problem) Join(long clan, long player)
+    {
+        if (store.Members(clan).Contains(player)) return No(409, "You are already in this clan.");
+        if (store.ClansOf(player).Count >= MostPerPlayer) return No(409, $"You are in {MostPerPlayer} clans already. Leave one first.");
+        if (store.WaitOf(clan, player) != true) { store.SetWait(clan, player, invited: false); return (200, null); }
+        store.AddMember(clan, player);
+        Forget();
+        return (200, null);
+    }
+
+    /// <summary>The leader invites a player, or lets one in who asked.</summary>
+    public (int Status, string? Problem) Invite(long clan, long player)
+    {
+        if (store.NameOf(player) == null) return No(404, "There is no such player.");
+        if (store.Members(clan).Contains(player)) return No(409, "This player is already in the clan.");
+        if (store.WaitOf(clan, player) != false) { store.SetWait(clan, player, invited: true); return (200, null); }
+        if (store.ClansOf(player).Count >= MostPerPlayer) return No(409, $"This player is in {MostPerPlayer} clans already.");
+        store.AddMember(clan, player);
+        Forget();
+        return (200, null);
+    }
+
+    /// <summary>Out of the clan, or the invitation or question is off.</summary>
+    public (int Status, string? Problem) Remove(long clan, long player)
+    {
+        if (Find(clan)?.Leader == player) return No(409, "The leader can't leave. Hand the clan over or delete it.");
+        store.RemoveMember(clan, player);
+        Forget();
+        return (200, null);
+    }
+
+    public (int Status, string? Problem) HandOver(long clan, long player)
+    {
+        if (!store.Members(clan).Contains(player)) return No(404, "This player isn't in the clan.");
+        if (store.LedBy(player) != null) return No(409, "This player already leads a clan.");
+        store.SetLeader(clan, player);
+        Forget();
+        return (200, null);
+    }
+}
