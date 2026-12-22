@@ -364,3 +364,38 @@ html:has(.viewer.filled) { overflow: hidden; }
 @media (prefers-reduced-motion: no-preference) { button, .button, .row, .card { transition: background .12s; } }
 .secret { font-size: 24px; font-weight: 700; letter-spacing: .06em; color: var(--cyan); user-select: all; }
 [hidden] { display: none !important; }
+
+/* ---- ranking rules and awards ---- */
+.lead { max-width: 70ch; font-size: 18px; color: var(--dim); }
+.rules { display: grid; gap: 8px; margin: 0; padding-left: 20px; max-width: 75ch; }
+.rules li::marker { color: var(--magenta); }
+.panel > p { max-width: 75ch; }
+.pictures { display: flex; flex-wrap: wrap; gap: 16px; }
+.pictures figure { display: flex; align-items: center; gap: 14px; margin: 0; }
+.pictures svg { width: 110px; height: 110px; border-radius: 10px; background: var(--ground); border: 2px solid var(--bad); }
+.pictures .fine svg { border-color: var(--length); }
+.pictures rect { fill: #a8841f; }
+.pictures polygon { fill: #fff; }
+.pictures figcaption { display: grid; }
+.pictures strong { color: var(--bad); }
+.pictures .fine strong { color: var(--length); }
+.found { margin: 6px 0 0; font-size: 14px; }
+ul.found { padding-left: 18px; text-align: left; }
+.found.breaks { color: var(--bad); }
+.found.good { color: var(--length); }
+.awards { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.awards li { display: flex; align-items: center; gap: 12px; padding: 10px 18px 10px 12px; border-radius: 10px; background: var(--panel); }
+.awards li div { display: grid; line-height: 1.3; }
+.awards a { font-weight: 650; }
+.awards a:hover { text-decoration: underline; }
+.medal { --metal: var(--violet); --ink: #fff; width: 32px; height: 40px; flex: none; }
+.won .medal { display: block; width: 26px; height: 32px; }
+.medal path { fill: var(--line); }
+.medal circle { fill: var(--metal); }
+.medal polygon, .medal text { fill: var(--ink); }
+.medal text { font: 800 14px Saira, system-ui, sans-serif; }
+.medal.of1 { --metal: #ffd76a; --ink: #33230a; }
+.medal.of2 { --metal: #dfe3ee; --ink: #23262f; }
+.medal.of3 { --metal: #e8a878; --ink: #33190a; }
+.medal.of4 { --metal: var(--cyan); --ink: #0b2c30; }
+.medal.of5 { --metal: #ff8ad8; --ink: #3a0828; }

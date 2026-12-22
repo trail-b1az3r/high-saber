@@ -39,6 +39,8 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `NewAccounts:ScoresPerHour`, `NewAccounts:AttemptsPerHour`, `NewAccounts:RequestsPerDay` | 20, 20, 3 | The most such an account can send. The headset sends the rest later |
 | `NewAccounts:PerAddress`, `NewAccounts:PerHour` | 3, 60 | How many accounts can be made from one internet address in a day, and from everywhere in an hour |
 | `Playlists:FromPp` | 2635 | The pp a player needs to make playlists |
+| `Ranking:RulesFrom` | 2026-12-25 | The day from which new maps have to follow the [ranking rules](#ranking-rules), on the PC's clock |
+| `Ranking:MadeFrom` | 2021-04-01 | Maps first published on BeatSaver before this day can't be ranked any more |
 | `Events` | `events.json` beside the server | The file with the [events](#events) |
 | `BeatLeader:ClientId`, `BeatLeader:ClientSecret` | none | Turns on [BeatLeader sign-in](#steam-and-beatleader-sign-in). |
 | `BeatLeader:MostPlays` | 1000 | How many of a player's best plays are brought over |
@@ -59,9 +61,11 @@ Without a reachable model the coach still answers with what it measured in the r
 
 ## Events
 
-`server/HighSaber.Server/events.json` lists them: a short `id` for the address, `name`, `about`, `starts` and `ends` on the PC's clock, and the `maps`, each with `hash`, `mode` and `difficulty` as in the address of its page. The maps have to be ranked before the event. Restart the server after a change.
+`server/HighSaber.Server/events.json` lists them: a short `id` for the address, `name`, `about`, `starts` on the PC's clock, and the `maps`, each with `hash`, `mode` and `difficulty` as in the address of its page. The maps have to be ranked before the event. Restart the server after a change. An event takes scores for 31 days, unless it has an `ends`.
 
 Only runs set while the event is on count. Each player's best run on each map adds up like their total pp. What counts is when a run reaches the server, so keep it on when an event ends.
+
+Whoever clears a map gets the event's badge on their page. Once the event is over, places 1 to 5 get an award, and the ranking stays as it was at the end, also when pp change later. Players banned for good drop out of it.
 
 ## Always running on Linux
 
@@ -103,6 +107,10 @@ Signed-in players can request a map with **Maps > Requested maps**, or from the 
 As the owner, open a player's page to make them an **Admin** (can kick and ban players) or a **Rank admin** (answers requests, can re-rank everything, and until `Launched` is `true`, maps they open are ranked right away). Only the owner can change roles.
 
 Admins find **Moderation** on a player's page: a kick signs the player out everywhere, a ban for a time or for good also keeps them out. Bans are lifted under **Edit profile** on your own page. Only the owner can kick or ban an admin. Every player can **Block** another, who then can't open their page, plays and replays while signed in. Admins still can.
+
+## Ranking rules
+
+The website's **Ranking rules** page lists them. From `Ranking:RulesFrom` on, a map that isn't ranked yet has to pass the checker (`Ratings/RankingRules.cs`) whichever way it comes in. Maps ranked before stay ranked. The checker looks at every requested map within a few minutes, declines the difficulties that break a rule, and shows rank admins what else to look at. Rank admins can't approve what breaks a rule. After a change to a rule, raise `RankingRules.Version`, and waiting maps are checked again.
 
 ## Logs
 

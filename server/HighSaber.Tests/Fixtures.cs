@@ -140,7 +140,7 @@ public sealed class App : WebApplicationFactory<Program>
     readonly string root = Directory.CreateTempSubdirectory("highsaber").FullName;
     public string Replays => Path.Combine(root, "data", "replays");
     internal FakeSource Source { get; }
-    public Dictionary<string, string> Settings { get; } = new() { ["Coach:Ollama"] = "", ["Launched"] = "false" };
+    public Dictionary<string, string> Settings { get; } = new() { ["Coach:Ollama"] = "", ["Launched"] = "false", ["Ranking:RulesFrom"] = "2999-01-01" };
 
     public string Data => Path.Combine(root, "data");
     /// <summary>Replaces more services.</summary>

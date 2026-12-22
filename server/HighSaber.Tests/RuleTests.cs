@@ -1,0 +1,239 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using HighSaber.Server.Community;
+using HighSaber.Server.Data;
+using HighSaber.Server.Maps;
+using HighSaber.Server.Ratings;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace HighSaber.Tests;
+
+/// <summary>The rules for ranked maps, and what events give.</summary>
+public sealed class RuleTests : IDisposable
+{
+    static readonly DateTimeOffset MadeFrom = new(2021, 4, 1, 0, 0, 0, TimeSpan.Zero), New = MadeFrom.AddDays(1);
+    readonly string root = Directory.CreateTempSubdirectory("rules").FullName;
+    public void Dispose() => Directory.Delete(root, true);
+
+    /// <summary>A minute of notes for both hands at 120 bpm, a song of 65 seconds and a cover, then changed.</summary>
+    string Map(Action<JsonObject>? change = null, Action<JsonObject>? info = null, double song = 65)
+    {
+        string folder = Fixtures.WriteMap(Path.Combine(root, Guid.NewGuid().ToString("N"))), file = Path.Combine(folder, "Expert.dat"), about = Path.Combine(folder, "Info.dat");
+        var map = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        map["colorNotes"] = new JsonArray([.. Enumerable.Range(0, 120).Select(i => Note(4 + i, 1 + i % 2, 0, i % 2, i / 2 % 2))]);
+        map["basicBeatmapEvents"] = new JsonArray([.. Enumerable.Range(0, 140).Select(i => (JsonNode)new JsonObject { ["b"] = i, ["et"] = 1, ["i"] = 3, ["f"] = 1 })]);
+        change?.Invoke(map);
+        File.WriteAllText(file, map.ToJsonString());
+        var what = JsonNode.Parse(File.ReadAllText(about))!.AsObject();
+        info?.Invoke(what);
+        File.WriteAllText(about, what.ToJsonString());
+        File.WriteAllBytes(Path.Combine(folder, "song.egg"), Song(song));
+        File.WriteAllBytes(Path.Combine(folder, "cover.png"), Cover(256));
+        return folder;
+    }
+
+    static JsonNode Note(double beat, int x, int y, int color, int way) => new JsonObject { ["b"] = beat, ["x"] = x, ["y"] = y, ["c"] = color, ["d"] = way, ["a"] = 0 };
+
+    /// <summary>The first and the last page of an Ogg Vorbis file, as far as its length needs them.</summary>
+    static byte[] Song(double seconds)
+    {
+        var file = new byte[200];
+        "OggS"u8.CopyTo(file);
+        "\u0001vorbis"u8.CopyTo(file.AsSpan(28));
+        BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(40), 48000);
+        "OggS"u8.CopyTo(file.AsSpan(100));
+        BinaryPrimitives.WriteInt64LittleEndian(file.AsSpan(106), (long)(seconds * 48000));
+        return file;
+    }
+
+    static byte[] Cover(int size)
+    {
+        var file = new byte[24];
+        ((ReadOnlySpan<byte>)[0x89, (byte)'P', (byte)'N', (byte)'G']).CopyTo(file);
+        BinaryPrimitives.WriteInt32BigEndian(file.AsSpan(16), size);
+        BinaryPrimitives.WriteInt32BigEndian(file.AsSpan(20), size);
+        return file;
+    }
+
+    static RuleReport Check(string folder, DateTimeOffset? made = null) => RankingRules.Check(folder, "Standard", "Expert", made ?? New, MadeFrom)!;
+    static void Add(JsonObject map, string list, params JsonNode[] things) { foreach (var thing in things) map[list]!.AsArray().Add(thing); }
+    static JsonNode Wall(double beat, double length, int x, int y, int w, int h) => new JsonObject { ["b"] = beat, ["d"] = length, ["x"] = x, ["y"] = y, ["w"] = w, ["h"] = h };
+    static JsonNode Chain(double beat, int links, double end) => new JsonObject { ["b"] = beat, ["tb"] = end, ["x"] = 1, ["y"] = 2, ["tx"] = 1, ["ty"] = 0, ["c"] = 0, ["d"] = 1, ["sc"] = links, ["s"] = 1 };
+
+    [Fact]
+    public void A_plain_map_follows_the_rules()
+    {
+        Assert.Empty(Check(Map()).Findings);
+        Assert.Null(RankingRules.Check(Map(), "Standard", "Easy", New, MadeFrom));
+    }
+
+    [Fact]
+    public void Maps_from_before_april_2021_are_too_old()
+    {
+        Assert.Equal("age", Assert.Single(Check(Map(), MadeFrom.AddSeconds(-1)).Findings).Rule);
+        Assert.False(Check(Map(), MadeFrom).Breaks);
+        var unknown = RankingRules.Check(Map(), "Standard", "Expert", null, MadeFrom)!;
+        Assert.Equal(("age", "look"), (unknown.Findings[0].Rule, unknown.Findings[0].Level));
+    }
+
+    [Theory]
+    // Lanes and rows of two notes of one color, their way (1 down, 2 left, 5 up right, 8 any), and whether that is a double
+    [InlineData(0, 0, 1, 0, 1, 1, true)]
+    [InlineData(0, 0, 3, 0, 1, 1, true)]
+    [InlineData(0, 0, 2, 1, 1, 1, true)]
+    [InlineData(0, 0, 0, 1, 2, 2, true)]
+    [InlineData(0, 1, 1, 0, 5, 5, true)]
+    [InlineData(0, 0, 0, 1, 1, 1, false)]
+    [InlineData(0, 0, 1, 0, 2, 2, false)]
+    [InlineData(0, 0, 1, 1, 5, 5, false)]
+    [InlineData(0, 0, 1, 2, 1, 1, false)]
+    [InlineData(0, 0, 1, 0, 8, 8, false)]
+    [InlineData(0, 0, 1, 0, 1, 8, false)]
+    public void Two_notes_of_one_color_must_lie_along_the_swing(int x, int y, int x2, int y2, int way, int way2, bool isDouble)
+    {
+        var report = Check(Map(m => Add(m, "colorNotes", Note(30.5, x, y, 0, way), Note(30.5, x2, y2, 0, way2))));
+        Assert.Equal(isDouble, report.Breaks);
+        if (isDouble) Assert.Equal(("doubles", 15.25), (report.Findings[0].Rule, report.Findings[0].At[0]));
+        // One for each hand is no double
+        Assert.False(Check(Map(m => Add(m, "colorNotes", Note(30.5, x, y, 0, way), Note(30.5, x2, y2, 1, way2)))).Breaks);
+    }
+
+    [Fact]
+    public void Each_broken_rule_is_named()
+    {
+        void Breaks(string rule, Action<JsonObject>? change = null, Action<JsonObject>? info = null, double song = 65) =>
+            Assert.Contains(Check(Map(change, info, song)).Findings, f => f.Rule == rule && f.Level == "breaks");
+        Breaks("length", m => { while (m["colorNotes"]!.AsArray().Count > 80) m["colorNotes"]!.AsArray().RemoveAt(80); });
+        Breaks("padding", m => Add(m, "colorNotes", Note(2, 0, 0, 0, 1)));
+        Breaks("padding", song: 63);
+        Breaks("outside", m => Add(m, "bombNotes", new JsonObject { ["b"] = 140, ["x"] = 0, ["y"] = 0 }));
+        Breaks("overlap", m => Add(m, "colorNotes", Note(30.02, 1, 0, 1, 1)));
+        Breaks("overlap", m => Add(m, "obstacles", Wall(29.5, 2, 1, 0, 1, 5)));
+        Breaks("walls", m => Add(m, "obstacles", Wall(30.2, 0.5, 1, 0, 2, 5)));
+        Breaks("walls", m => Add(m, "obstacles", Wall(30, 0, 0, 0, 1, 5)));
+        Breaks("walls", m => Add(m, "obstacles", Wall(30, 0.01, 0, 0, 1, 5)));
+        Breaks("chains", m => Add(m, "burstSliders", Chain(5, 4, 5.1)));
+        Breaks("chains", m => Add(m, "burstSliders", Chain(50, 1, 50.1)));
+        Breaks("settings", info: i => i["_songTimeOffset"] = 0.1);
+        // A wall to duck under, one at the side with bombs in it, a chain, and a thin wall after another one
+        Assert.False(Check(Map(m =>
+        {
+            Add(m, "obstacles", Wall(30.2, 0.5, 0, 2, 4, 3), Wall(40, 2, 0, 0, 1, 5), Wall(42.1, 0.01, 0, 0, 1, 5));
+            Add(m, "bombNotes", new JsonObject { ["b"] = 41, ["x"] = 0, ["y"] = 0 });
+            Add(m, "burstSliders", Chain(50, 4, 50.1));
+        })).Breaks);
+    }
+
+    [Fact]
+    public void Fake_and_vanishing_noodle_notes_are_allowed()
+    {
+        static void Noodle(JsonObject info) => info["_difficultyBeatmapSets"]![0]!["_difficultyBeatmaps"]![0]!["_customData"] = new JsonObject { ["_requirements"] = new JsonArray("Noodle Extensions") };
+        static JsonNode Extra(int x, JsonObject custom) { var note = Note(30.5, x, 0, 0, 1); note["customData"] = custom; return note; }
+        // Fake notes have a list of their own, and what can't be hit is no double
+        Assert.False(Check(Map(m => { Add(m, "colorNotes", Note(30.5, 0, 0, 0, 1), Extra(1, new() { ["uninteractable"] = true })); m["customData"] = new JsonObject { ["fakeColorNotes"] = new JsonArray(Note(30.5, 2, 0, 0, 1)) }; }, Noodle)).Breaks);
+        Assert.True(Check(Map(m => Add(m, "colorNotes", Note(30.5, 0, 0, 0, 1), Note(30.5, 1, 0, 0, 1)), Noodle)).Breaks);
+    }
+
+    sealed class Links : IBatchSource
+    {
+        public Task<List<BatchMap>> GetAsync(int first, int last, CancellationToken cancel) => Task.FromResult(new List<BatchMap>());
+        public Task<List<BatchMap>> GetLinkedAsync(string link, CancellationToken cancel) => Task.FromResult<List<BatchMap>>([new(BeatLeaderBatches.Linked, new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), "Standard", "Expert")]);
+        public Task<List<BatchMap>> GetMapAsync(string hash, CancellationToken cancel) => GetLinkedAsync("", cancel);
+    }
+
+    [Theory]
+    [InlineData("2000-01-01", true)]
+    [InlineData("2999-01-01", false)]
+    public async Task From_their_day_on_a_map_that_breaks_the_rules_is_not_ranked(string from, bool inForce)
+    {
+        using var app = new App { Extra = s => s.Replace(ServiceDescriptor.Singleton<IBatchSource>(new Links())) };
+        app.Settings["Ranking:RulesFrom"] = from;
+        string file = Path.Combine((await app.Source.GetFolderAsync(Fixtures.Hash, default))!, "Expert.dat");
+        var map = JsonNode.Parse(await File.ReadAllTextAsync(file))!.AsObject();
+        Add(map, "colorNotes", Note(3, 0, 0, 0, 1), Note(3, 1, 0, 0, 1));
+        await File.WriteAllTextAsync(file, map.ToJsonString());
+        using var headset = await app.Headset("One");
+        var store = app.Services.GetRequiredService<Store>();
+        var owner = app.CreateClient();
+        owner.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + store.AddSession(1));
+        (await owner.PostAsJsonAsync("/api/requests", new { link = "https://beatsaver.com/maps/1a" })).EnsureSuccessStatusCode();
+        string state = inForce ? "declined" : "open";
+        async Task<JsonArray> Rows() => (await App.Json(await owner.GetAsync("/api/requests/all")))[state]!.AsArray();
+        for (int i = 0; i < 400 && (await Rows() is not { Count: 1 } rows || rows[0]!["difficulties"]![0]!["check"] == null); i++) await Task.Delay(50);
+        Assert.Contains((await Rows())[0]!["difficulties"]![0]!["check"]!["findings"]!.AsArray(), f => (string?)f!["rule"] == "doubles" && (string?)f["level"] == "breaks");
+        var answer = await owner.PostAsJsonAsync("/api/requests/" + Fixtures.Hash, new { approve = true, from = state });
+        Assert.Equal(inForce ? HttpStatusCode.Conflict : HttpStatusCode.OK, answer.StatusCode);
+
+        // The owner ranks maps by opening them, but not past the rules
+        var board = await App.Json(await headset.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert"));
+        for (int i = 0; i < 400 && (string?)board["map"]!["state"] == "pending"; i++) { await Task.Delay(50); board = await App.Json(await headset.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert")); }
+        Assert.Equal((inForce ? "unranked" : "ranked", inForce), ((string?)board["map"]!["state"], board["broken"] != null));
+        Assert.Equal(inForce, (bool)(await App.Json(await owner.GetAsync("/api/rules")))["inForce"]!);
+    }
+
+    [Fact]
+    public void What_is_ranked_stays_ranked()
+    {
+        using var app = new App();
+        app.Settings["Ranking:RulesFrom"] = "2000-01-01";
+        var rules = app.Services.GetRequiredService<RuleService>();
+        app.Services.GetRequiredService<Store>().SaveCheck(Fixtures.Hash, "Standard", "Expert", new(RankingRules.Version, [new("length", "breaks", "", 0, [])]));
+        var map = new Difficulty(1, Fixtures.Hash, "Standard", "Expert", "ranked", 0, 0, 0, 0, new(), 0, new(Fixtures.Hash, "", "", "", "", "", 0, 0));
+        Assert.Null(rules.Broken(map));
+        Assert.NotNull(rules.Broken(map with { State = "unranked" }));
+    }
+
+    sealed class Clock : TimeProvider
+    {
+        public TimeSpan Ahead { get; set; }
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Ahead;
+    }
+
+    [Fact]
+    public async Task Events_take_scores_for_31_days_then_give_awards_that_stay()
+    {
+        string file = Path.Combine(root, "events.json");
+        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new[] { new { id = "test", name = "Test", about = "", starts = DateTime.Now.AddHours(-1), maps = new[] { new { hash = Fixtures.Hash, mode = "Standard", difficulty = "Expert" } } } }));
+        var clock = new Clock();
+        using var app = new App { Extra = s => s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)) };
+        app.Settings["Events"] = file;
+        var store = app.Services.GetRequiredService<Store>();
+        store.AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), true);
+        // Six players, each with one more miss than the one before
+        for (int i = 0; i < 6; i++)
+        {
+            using var headset = await app.Headset("Player " + i);
+            int misses = i, stamp = i + 1;
+            (await headset.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(result: n => n < misses ? ReplayDecoder.NoteEventType.miss : ReplayDecoder.NoteEventType.good, change: r => r.info.timestamp = stamp.ToString()))))).EnsureSuccessStatusCode();
+        }
+        using var anyone = app.CreateClient();
+        async Task<JsonArray> Awards(long player) => (await App.Json(await anyone.GetAsync("/api/players/" + player)))["awards"]!.AsArray();
+        async Task<JsonNode> Event() => await App.Json(await anyone.GetAsync("/api/events/test"));
+        Assert.Equal(("test", null), ((string?)Assert.Single(await Awards(1))!["event"], (int?)(await Awards(1))[0]!["rank"]));
+        clock.Ahead = TimeSpan.FromDays(30.9);
+        Assert.Equal("on", (string?)(await Event())["event"]!["state"]);
+        clock.Ahead = TimeSpan.FromDays(31);
+        var before = await Event();
+        Assert.Equal("over", (string?)before["event"]!["state"]);
+        Assert.Equal((1, 5, null), ((int?)(await Awards(1))[0]!["rank"], (int?)(await Awards(5))[0]!["rank"], (int?)(await Awards(6))[0]!["rank"]));
+
+        // A later change of pp leaves the places alone, a ban for good doesn't
+        foreach (var score in store.ScoresOf(1)) store.Rescore(score.Id, score.BaseScore, new(0, 0, 0, 0), false);
+        Assert.Equal(before["ranking"]!.ToJsonString(), (await Event())["ranking"]!.ToJsonString());
+        store.SetBan(1, 0, "", 2);
+        Assert.Equal((5, 1), ((await Event())["ranking"]!.AsArray().Count, (int?)(await Awards(2))[0]!["rank"]));
+    }
+
+    [Fact]
+    public void Better_tech_is_open_for_31_days()
+    {
+        using var app = new App();
+        var events = app.Services.GetRequiredService<Events>();
+        var (starts, ends) = events.TimeOf(events.Find("better-tech")!);
+        Assert.Equal(31 * 24 * 60 * 60, ends - starts);
+    }
+}

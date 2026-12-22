@@ -20,8 +20,8 @@ public static class NoodleNotes
     /// <summary>Lanes from the middle, and rows, that a player can still get to.</summary>
     const double ReachAside = 4, ReachDown = -2, ReachUp = 5;
 
-    /// <summary>Scored: everything that counts for the score. Cut: what can be hit, which decides the difficulty.</summary>
-    public sealed record Loaded(BeatmapV3 Map, DifficultySet Scored, DifficultySet Cut);
+    /// <summary>Scored: everything that counts for the score. Cut: what can be hit, which decides the difficulty. Placed: the same before sweeps became one note each.</summary>
+    public sealed record Loaded(BeatmapV3 Map, DifficultySet Scored, DifficultySet Cut, List<Note> Placed);
 
     /// <summary>Null when this difficulty doesn't need Noodle Extensions, or can't be read.</summary>
     public static Loaded? Load(string folder, string mode, string difficulty)
@@ -60,8 +60,9 @@ public static class NoodleNotes
             cut.Item2.BeatMap._noteJumpMovementSpeed = (float)njs;
             foreach (var note in cut.Item2.Data.Notes) note.njs = (float)njs;
         }
-        cut.Item2.Data.Notes = Swings(cut.Item2.Data.Notes);
-        return new(whole.Item1, whole.Item2, cut.Item2);
+        var placed = cut.Item2.Data.Notes;
+        cut.Item2.Data.Notes = Swings(placed);
+        return new(whole.Item1, whole.Item2, cut.Item2, placed);
     }
 
     static JsonNode? Entry(JsonNode? info, string mode, string difficulty) => info?["_difficultyBeatmapSets"] != null

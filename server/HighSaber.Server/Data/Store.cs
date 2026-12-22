@@ -98,6 +98,13 @@ public sealed class Store
                 id INTEGER PRIMARY KEY AUTOINCREMENT, player INTEGER NOT NULL REFERENCES players(id), name TEXT NOT NULL, about TEXT NOT NULL, created INTEGER NOT NULL, changed INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS playlistMaps (
                 playlist INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, place INTEGER NOT NULL, difficulty INTEGER NOT NULL REFERENCES difficulties(id), PRIMARY KEY (playlist, difficulty));
+            -- What the ranking rules say about a map, whether or not somebody played it
+            CREATE TABLE IF NOT EXISTS checks (
+                hash TEXT NOT NULL, mode TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, breaks INTEGER NOT NULL, report TEXT NOT NULL, PRIMARY KEY (hash, mode, name));
+            -- How events ended
+            CREATE TABLE IF NOT EXISTS endedEvents (event TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS eventPlaces (
+                event TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id), pp REAL NOT NULL, cleared INTEGER NOT NULL, accuracy REAL NOT NULL, PRIMARY KEY (event, player));
             CREATE TABLE IF NOT EXISTS votes (hash TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id), PRIMARY KEY (hash, player));
             """);
         AddColumn("scores", "staminaPp REAL NOT NULL DEFAULT 0");
@@ -379,6 +386,18 @@ public sealed class Store
                 AND s.difficulty IN (SELECT value FROM json_each($maps)) AND s.player NOT IN {Hidden}) WHERE place = 1
         """, r => (r.GetInt64(0), r.GetString(1), r.GetDouble(2), r.GetDouble(3)), ("$from", from), ("$until", until), ("$maps", JsonSerializer.Serialize(maps)));
 
+    public bool HasEnded(string plan) => Number("SELECT 1 FROM endedEvents WHERE event = $event", ("$event", plan)) != null;
+
+    /// <summary>Keeps the places as they were when an event ended. The first time counts.</summary>
+    public void EndEvent(string plan, List<EventPlace> places) => Run("""
+        INSERT OR IGNORE INTO eventPlaces (event, player, pp, cleared, accuracy)
+            SELECT $event, value ->> 'Player', value ->> 'Pp', value ->> 'Cleared', value ->> 'Accuracy' FROM json_each($places) WHERE NOT EXISTS (SELECT 1 FROM endedEvents WHERE event = $event);
+        INSERT OR IGNORE INTO endedEvents (event) VALUES ($event)
+        """, ("$event", plan), ("$places", JsonSerializer.Serialize(places)));
+
+    public List<EventPlace> PlacesOf(string plan) => List($"SELECT e.player, p.name, e.pp, e.cleared, e.accuracy FROM eventPlaces e JOIN players p ON p.id = e.player WHERE e.event = $event AND e.player NOT IN {Hidden}",
+        r => new EventPlace(0, r.GetInt64(0), r.GetString(1), r.GetDouble(2), r.GetInt32(3), r.GetDouble(4)), ("$event", plan));
+
     public List<Player> Players()
     {
         var pps = List($"WITH {Best} SELECT player, pp, accuracy FROM best WHERE place = 1", r => (Id: r.GetInt64(0), Pp: r.GetDouble(1), Accuracy: r.GetDouble(2))).ToLookup(r => r.Id);
@@ -435,6 +454,29 @@ public sealed class Store
         return Run("INSERT OR IGNORE INTO votes (hash, player) VALUES ($hash, $player)", ("$hash", hash), ("$player", player)) + fresh > 0;
     }
 
+    public void SaveCheck(string hash, string mode, string name, RuleReport report) =>
+        Run("INSERT OR REPLACE INTO checks (hash, mode, name, version, breaks, report) VALUES ($hash, $mode, $name, $version, $breaks, $report)",
+            ("$hash", hash), ("$mode", mode), ("$name", name), ("$version", report.Version), ("$breaks", report.Breaks), ("$report", JsonSerializer.Serialize(report)));
+
+    public RuleReport? CheckOf(string hash, string mode, string name) => List("SELECT report FROM checks WHERE hash = $hash AND mode = $mode AND name = $name",
+        r => JsonSerializer.Deserialize<RuleReport>(r.GetString(0))!, ("$hash", hash), ("$mode", mode), ("$name", name)).FirstOrDefault();
+
+    /// <summary>The difficulties of one requested map that the rules of this version haven't seen.</summary>
+    public List<BatchMap> NextUnchecked(int version)
+    {
+        var waiting = List("""
+            SELECT r.song, r.mode, r.name FROM requests r WHERE r.state IN ('open', 'approved')
+                AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.hash = r.hash AND c.mode = r.mode AND c.name = r.name AND c.version = $version) ORDER BY r.at, r.hash
+            """, r => new BatchMap(BeatLeaderBatches.Linked, JsonSerializer.Deserialize<SongInfo>(r.GetString(0))!, r.GetString(1), r.GetString(2)), ("$version", version));
+        return [.. waiting.TakeWhile(m => m.Song.Hash == waiting[0].Song.Hash)];
+    }
+
+    /// <summary>Declines what the rules of this version don't allow. Nobody is named as the judge.</summary>
+    public int DeclineBroken(int version) => Run("""
+        UPDATE requests SET state = 'declined', judge = NULL, judged = $now WHERE state IN ('open', 'approved')
+            AND EXISTS (SELECT 1 FROM checks c WHERE c.hash = requests.hash AND c.mode = requests.mode AND c.name = requests.name AND c.version = $version AND c.breaks = 1)
+        """, ("$now", Now), ("$version", version));
+
     /// <summary>How many players asked for the map.</summary>
     public int RequestCount(string hash) => (int)(Number("SELECT COUNT(*) FROM votes WHERE hash = $hash", ("$hash", hash)) ?? 0);
 
@@ -463,11 +505,12 @@ public sealed class Store
 
     /// <summary>Requests, those most players asked for first: of one player, or everyone's in one state. A map is in several when its difficulties are.</summary>
     public List<MapRequest> Requests(long? player, string? state = null, int most = 100) => List("""
-            SELECT r.hash, r.song, r.state, r.at, r.player, p.name, j.name, r.mode, r.name, d.state, COALESCE(d.stars, 0), (SELECT COUNT(*) FROM votes v WHERE v.hash = r.hash) AS votes FROM requests r
+            SELECT r.hash, r.song, r.state, r.at, r.player, p.name, j.name, r.mode, r.name, d.state, COALESCE(d.stars, 0), (SELECT COUNT(*) FROM votes v WHERE v.hash = r.hash) AS votes, c.report FROM requests r
+            LEFT JOIN checks c ON c.hash = r.hash AND c.mode = r.mode AND c.name = r.name
             JOIN players p ON p.id = r.player LEFT JOIN players j ON j.id = r.judge LEFT JOIN difficulties d ON d.hash = r.hash AND d.mode = r.mode AND d.name = r.name
             WHERE ($player IS NULL OR EXISTS (SELECT 1 FROM votes v WHERE v.hash = r.hash AND v.player = $player)) AND ($state IS NULL OR r.state = $state) ORDER BY votes DESC, r.at DESC, r.rowid
             """, r => (Hash: r.GetString(0), State: r.GetString(2), Request: new MapRequest(JsonSerializer.Deserialize<SongInfo>(r.GetString(1))!, r.GetString(2), r.GetInt32(11), r.GetInt64(3), r.GetInt64(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6),
-                [new(r.GetString(7), r.GetString(8), r.IsDBNull(9) ? null : r.GetString(9), r.GetDouble(10))])), ("$player", player), ("$state", state))
+                [new(r.GetString(7), r.GetString(8), r.IsDBNull(9) ? null : r.GetString(9), r.GetDouble(10), r.IsDBNull(12) ? null : JsonSerializer.Deserialize<RuleReport>(r.GetString(12)))])), ("$player", player), ("$state", state))
         .GroupBy(r => (r.Hash, r.State)).Take(most).Select(g => g.First().Request with { Difficulties = [.. g.SelectMany(r => r.Request.Difficulties)] }).ToList();
 
     // ---- maps ----
@@ -572,14 +615,14 @@ public sealed class Store
     };
 
     /// <summary>The player with what their page shows about all their ranked plays.</summary>
-    public object Profile(Player p)
+    public object Profile(Player p, List<Award> awards)
     {
         var best = List($"WITH {Best} SELECT accuracy, pp, fullCombo, passPp, accPp, techPp, staminaPp, lengthPp FROM best WHERE place = 1 AND player = $id AND pp > 0 ORDER BY pp DESC",
             r => (Accuracy: r.GetDouble(0), Pp: r.GetDouble(1), Clean: r.GetBoolean(2), Parts: new ScorePp(r.GetDouble(1), r.GetDouble(3), r.GetDouble(4), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7))), ("$id", p.Id));
         int Between(double from, double below) => best.Count(b => b.Accuracy >= from && b.Accuracy < below);
         return new
         {
-            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, fullCombos = best.Count(b => b.Clean),
+            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, awards, fullCombos = best.Count(b => b.Clean),
             skills = Skills.Of(best.Select(b => b.Parts)),
             level = Levels.Of(List("SELECT baseScore, failed FROM scores WHERE player = $id AND rejected = 0 AND ending IN ('', 'failed')", r => Levels.Xp(r.GetInt32(0), r.GetBoolean(1)), ("$id", p.Id)).Sum()),
             grades = new[] { new { name = "SS+", count = Between(.95, 2) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },

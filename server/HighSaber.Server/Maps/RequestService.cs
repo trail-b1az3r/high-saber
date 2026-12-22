@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using HighSaber.Server.Data;
+using HighSaber.Server.Ratings;
 using HighSaber.Server.Scores;
 
 namespace HighSaber.Server.Maps;
@@ -7,10 +8,10 @@ namespace HighSaber.Server.Maps;
 /// <summary>State: "open", "approved" (waits for this PC), "declined" or "done".</summary>
 public sealed record MapRequest(SongInfo Song, string State, int Count, long At, long Player, string PlayerName, string? JudgeName, List<RequestedDifficulty> Difficulties);
 public sealed record RequestState(string State, int Count, bool Mine);
-public sealed record RequestedDifficulty(string Mode, string Name, string? State, double Stars);
+public sealed record RequestedDifficulty(string Mode, string Name, string? State, double Stars, RuleReport? Check = null);
 
 /// <summary>Takes requests to rank a map, and rates the approved ones together, once a month.</summary>
-public sealed class RequestService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchService batches, TimeProvider time, ILogger<RequestService> log) : BackgroundService
+public sealed class RequestService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchService batches, RuleService rules, TimeProvider time, ILogger<RequestService> log) : BackgroundService
 {
     public const int MostOpen = 20;
     static readonly TimeSpan Look = TimeSpan.FromSeconds(10), Again = TimeSpan.FromMinutes(5);
@@ -60,6 +61,9 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
         finally { asking.TryRemove(player, out _); }
     }
 
+    /// <summary>Whether the rules allow none of what is asked for in this state.</summary>
+    public bool IsBroken(string hash, string from) => rules.InForce && store.Requests(null, from, int.MaxValue).FirstOrDefault(r => r.Song.Hash == hash)?.Difficulties.All(d => d.Check is { Breaks: true, Version: RankingRules.Version }) == true;
+
     /// <summary>False when there is no such request, or it is already answered that way.</summary>
     public bool Judge(string hash, string from, bool approve, long judge)
     {
@@ -78,6 +82,12 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
             try
             {
                 store.CloseRanked();
+                if (rules.InForce && store.DeclineBroken(RankingRules.Version) is > 0 and var count) log.LogInformation("{Count} requested difficulties break the ranking rules", count);
+                if (store.NextUnchecked(RankingRules.Version) is { Count: > 0 } fresh)
+                {
+                    if (await CheckAsync(fresh, stopping)) continue;
+                    wait = Again;
+                }
                 if (Ready && store.NextApproved(Began.ToUnixTimeSeconds()) is { Count: > 0 } map)
                 {
                     if (await RateAsync(map, stopping)) continue;
@@ -91,6 +101,21 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
             }
             await Task.Delay(wait, stopping);
         }
+    }
+
+    /// <summary>Tells rank admins and players early what the rules say. False when BeatSaver doesn't answer.</summary>
+    async Task<bool> CheckAsync(List<BatchMap> map, CancellationToken cancel)
+    {
+        string hash = map[0].Song.Hash;
+        bool had = maps.HasFolder(hash);
+        try { foreach (var one in map) await rules.CheckAsync(hash, one.Mode, one.Difficulty, cancel); }
+        catch (MapUnavailableException e)
+        {
+            log.LogInformation("{Hash} will be checked later: {Reason}", hash, e.Message);
+            return false;
+        }
+        finally { if (!had) maps.Forget(hash); }
+        return true;
     }
 
     /// <summary>False when BeatSaver doesn't answer.</summary>

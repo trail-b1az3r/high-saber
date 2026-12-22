@@ -64,6 +64,8 @@ services.AddHttpClient("ollama", c => c.Timeout = Timeout.InfiniteTimeSpan).Conf
 services.AddSingleton<IMapSource>(s => new BeatSaverSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), maps));
 services.AddSingleton(s => new BundleSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), s.GetRequiredService<ILogger<BundleSource>>()));
 services.AddSingleton<MapRater>();
+services.AddSingleton(builder.Configuration.GetSection("Ranking").Get<RankingOptions>() ?? new());
+services.AddSingleton<RuleService>();
 services.AddSingleton<RankingService>();
 services.AddHostedService(s => s.GetRequiredService<RankingService>());
 services.AddSingleton(builder.Configuration.GetSection("Batches").Get<BatchOptions>() ?? new());
@@ -301,7 +303,7 @@ api.MapGet("/me", (HttpContext context, Store store) =>
 
 // ---- reading ----
 
-api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, HttpContext context, Store store, ScoreService scores) =>
+api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, HttpContext context, Store store, ScoreService scores, RuleService rules) =>
 {
     long? player = HeadsetOf(context, store) ?? SignedIn(context, store);
     var map = player is { } looking ? scores.Look(looking, hash, mode, difficulty) : store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty);
@@ -310,7 +312,7 @@ api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode,
     int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
     var looks = store.Looks();
     var mine = all.FirstOrDefault(s => s.PlayerId == player);
-    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, request = map.State == "ranked" ? null : store.RequestOf(map, player) });
+    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, broken = rules.Broken(map), request = map.State == "ranked" ? null : store.RequestOf(map, player) });
 });
 // For the pp shown during a run
 api.MapGet("/pp/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, string? modifiers, HttpContext context, Store store, ScoreService scores) =>
@@ -324,7 +326,7 @@ api.MapGet("/players", (Store store) => store.Players());
 var players = api.MapGroup("/players/{id:long}");
 players.AddEndpointFilter(async (call, next) =>
     long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id) && IsBlocked(call.HttpContext, id) ? Problem(403, "This player has blocked you.") : await next(call));
-players.MapGet("", (long id, Store store) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player)) : Problem(404, "There is no such player."));
+players.MapGet("", (long id, Store store, Events events) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player, events.AwardsOf(id))) : Problem(404, "There is no such player."));
 players.MapGet("/history", (long id, Store store) => store.History(id));
 players.MapGet("/attempts", (long id, int? page, HttpContext context, Store store) =>
 {
@@ -407,6 +409,8 @@ api.MapDelete("/players/{id:long}/block", (long id, HttpContext context, Store s
 
 // ---- maps that players want ranked ----
 
+api.MapGet("/rules", (RuleService rules) => new { from = rules.From.ToUnixTimeSeconds(), inForce = rules.InForce, madeFrom = rules.MadeFrom.ToUnixTimeSeconds() });
+
 // For everyone, without who asked and who answered
 api.MapGet("/requests", (HttpContext context, Store store, RequestService requests) =>
 {
@@ -428,6 +432,7 @@ api.MapGet("/requests/all", (HttpContext context, Store store, RequestService re
         : Results.Ok(new { next = requests.Next.ToUnixTimeSeconds(), running = requests.Running, open = store.Requests(null, "open"), approved = store.Requests(null, "approved"), declined = store.Requests(null, "declined", 30), done = store.Requests(null, "done", 30) }));
 api.MapPost("/requests/{hash}", (string hash, RequestAnswer answer, HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
     SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
+        : answer.Approve && requests.IsBroken(hash.ToLowerInvariant(), answer.From) ? Problem(409, "This map breaks the ranking rules, so it can't be approved.")
         : requests.Judge(hash.ToLowerInvariant(), answer.From, answer.Approve, id) ? Results.Ok(new { }) : Problem(409, "Somebody else has already answered this request."));
 // ---- playlists ----
 

@@ -31,6 +31,14 @@ export const eventBand = event => event && event.state !== 'over' && h('section.
   h('div', {}, h('h2', {}, h('a', { href: '#/event/' + event.id }, event.name)), countdown(event)),
   h('a.button.primary', { href: '#/event/' + event.id }, event.state === 'soon' ? 'See the maps' : 'See the ranking'));
 
+const ordinal = n => n + (['th', 'st', 'nd', 'rd'][n] ?? 'th');
+/** A medal with the place on it, or a star for taking part. */
+export const medal = place => h('svg.medal' + (place ? '.of' + place : ''), { viewBox: '0 0 24 30', 'aria-hidden': 'true' }, h('path', { d: 'M5 0h5l2 5 2-5h5l-4 11H9z' }), h('circle', { cx: 12, cy: 19, r: 10 }),
+  place ? h('text', { x: 12, y: 24, 'text-anchor': 'middle' }, place) : h('polygon', { points: '12,12 13.9,16.4 18.7,16.8 15,19.9 16.1,24.6 12,22.1 7.900,24.600 9,19.900 5.300,16.800 10.100,16.400' }));
+
+/** What a player got at events, on their page. */
+export const awards = all => all?.length > 0 && h('section.main', {}, h('h2', {}, 'Events'), h('ul.awards', {}, all.map(a => h('li', {}, medal(a.rank), h('div', {}, h('a', { href: '#/event/' + a.event }, a.name), h('span.dim', {}, a.rank ? ordinal(a.rank) + ' place' : 'Took part'))))));
+
 export async function events() {
   const all = await api('/events'), states = { on: 'On now', soon: 'Coming up', over: 'Over' };
   return { title: 'Events', content: [h('h1', {}, 'Events'), all.length === 0 && message('No events yet', 'The next one shows up here.'),
@@ -43,7 +51,7 @@ export async function event(id) {
   return { title: e.name, content: [
     h('section.event.open', {}, covers(e.maps), h('div', {}, h('h1', {}, e.name), h('p', {}, e.about), e.state === 'over' ? h('p.when', {}, 'This event is over.') : countdown(e, () => dispatchEvent(new HashChangeEvent('hashchange'))),
       h('p.dim', {}, `${momentOf(e.starts)} to ${momentOf(e.ends)}, your time`)), h('a.button', { href: `/api/events/${encodeURIComponent(e.id)}/file`, download: true }, 'Download playlist')),
-    h('section.main', {}, h('h2', {}, 'Ranking'), ranking.length ? h('ul.rows', {}, ranking.map(r => h('li.row.place', {}, rank(r.rank), avatar(r.player, r.name, looks[r.player]), h('div', {}, h('div.title', {}, h('a', { href: '#/player/' + r.player }, r.name), badge(badges[r.player])), h('div.sub', {}, `${r.cleared} of ${e.maps.length} maps`)),
+    h('section.main', {}, h('div.bar', {}, h('h2', {}, 'Ranking'), h('span.dim', {}, e.state === 'over' ? 'The final places' : 'Places 1 to 5 win an award. Everyone who clears a map gets the event\'s badge.')), ranking.length ? h('ul.rows', {}, ranking.map(r => h('li.row.place', {}, e.state === 'over' && r.rank <= 5 ? h('span.won', { role: 'img', 'aria-label': ordinal(r.rank) + ' place' }, medal(r.rank)) : rank(r.rank), avatar(r.player, r.name, looks[r.player]), h('div', {}, h('div.title', {}, h('a', { href: '#/player/' + r.player }, r.name), badge(badges[r.player])), h('div.sub', {}, `${r.cleared} of ${e.maps.length} maps`)),
       h('span.right.extra', {}, percent(r.accuracy)), h('span.tag.pp', {}, pp(r.pp)))))
       : message(e.state === 'soon' ? 'The ranking opens with the event' : e.state === 'on' ? 'Nobody has cleared a map yet' : 'Nobody took part', e.state === 'soon' ? 'Runs you set before it starts don\'t count.' : e.state === 'on' ? 'The first clear takes rank 1.' : null)),
     h('section.main', {}, h('h2', {}, 'Maps'), h('ul.cards', {}, e.maps.map(m => mapCard({ map: m })))),

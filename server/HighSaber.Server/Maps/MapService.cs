@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Text.Json.Nodes;
@@ -26,6 +27,8 @@ public interface IMapSource
     Task<SongInfo?> GetSongAsync(string hash, CancellationToken cancel);
     /// <summary>Folder with the map's files, or null when BeatSaver doesn't have it.</summary>
     Task<string?> GetFolderAsync(string hash, CancellationToken cancel);
+    /// <summary>When the map was first published. Null when nobody knows, such as for a map that left BeatSaver.</summary>
+    Task<DateTimeOffset?> GetMadeAsync(string hash, CancellationToken cancel) => Task.FromResult<DateTimeOffset?>(null);
     /// <summary>Whether the map's files are here already.</summary>
     bool HasFolder(string hash) => true;
     /// <summary>Deletes the map's files. They are downloaded again when needed.</summary>
@@ -67,6 +70,9 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
         return new(hash.ToLowerInvariant(), map["id"].Text() ?? "", name, meta?["songAuthorName"].Text() ?? "", meta?["levelAuthorName"].Text() ?? "",
             VersionOf(map, hash)?["coverURL"].Text() ?? "", (meta?["bpm"]).Num(), (meta?["duration"]).Num());
     }
+
+    public async Task<DateTimeOffset?> GetMadeAsync(string hash, CancellationToken cancel) =>
+        DateTimeOffset.TryParse((await FetchAsync(hash, cancel))?["uploaded"].Text(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at : null;
 
     public async Task<string?> GetFolderAsync(string hash, CancellationToken cancel)
     {

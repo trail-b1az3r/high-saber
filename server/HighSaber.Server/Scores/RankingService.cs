@@ -9,7 +9,7 @@ namespace HighSaber.Server.Scores;
 public sealed record RerankState(string Step, int Done, int Total);
 
 /// <summary>Keeps difficulties rated and the pp of their scores up to date.</summary>
-public sealed class RankingService(Store store, IMapSource source, MapRater rater, ReplayFiles files, ILogger<RankingService> log) : BackgroundService
+public sealed class RankingService(Store store, IMapSource source, MapRater rater, ReplayFiles files, RuleService rules, ILogger<RankingService> log) : BackgroundService
 {
     static readonly TimeSpan RetryEvery = TimeSpan.FromMinutes(5);
     /// <summary>So many maps in a row without an answer: BeatSaver is down or wants a break.</summary>
@@ -46,7 +46,8 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             difficulty = store.GetDifficulty(difficulty.Id)!;
             bool due = difficulty.State == "pending" || force
                 || difficulty.State == "unranked" && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - difficulty.CheckedAt > RecheckUnranked;
-            if (!due) return difficulty;
+            // The rules' answer never changes, so there is no need to download it again
+            if (!due || difficulty.State == "unranked" && rules.Broken(difficulty) != null) return difficulty;
             RatedMap? map = null;
             var song = difficulty.Song;
             try
@@ -57,7 +58,9 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
                     song = found.Key == "" && song.Key != "" ? song : found;
                     if (await source.GetFolderAsync(difficulty.Hash, cancel) is { } folder)
                     {
-                        map = await Task.Run(() => rater.Rate(folder, difficulty.Mode, difficulty.Name), cancel);
+                        // What was ranked before the rules stays ranked
+                        if (difficulty.State == "ranked" || !rules.InForce || !(await rules.CheckAsync(difficulty.Hash, difficulty.Mode, difficulty.Name, cancel)).Breaks)
+                            map = await Task.Run(() => rater.Rate(folder, difficulty.Mode, difficulty.Name), cancel);
                     }
                 }
             }
