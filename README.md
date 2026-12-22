@@ -51,12 +51,14 @@ The pattern weights are set by hand, not learned from scores ([how it works](doc
 dotnet test server/HighSaber.slnx     # server
 bash quest/test/run.sh                # the mod's network and file code, against a real server
 bash quest/build.sh                   # HighSaber.qmod
+bash song-search/build.sh             # BetterSongSearch.qmod
 ```
 
 The mod needs [qpm](https://github.com/QuestPackageManager/QPM.CLI), CMake, Ninja and the Android NDK 27 (`qpm ndk resolve -d`).
 
 | Folder | |
 |---|---|
+| `song-search` | [Better Song Search](song-search/README.md) with filters for HighSaber ranked maps and song artists |
 | `server/HighSaber.Server` | API, website, rating, coach |
 | `server/Calibrate` | Compares stars with BeatLeader's |
 | `quest` | The mod |

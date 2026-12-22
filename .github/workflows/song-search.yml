@@ -1,0 +1,36 @@
+name: Build song search
+on:
+  push:
+    paths: [song-search/**, .github/workflows/song-search.yml]
+  pull_request:
+    paths: [song-search/**, .github/workflows/song-search.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: song-search-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qmod:
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: song-search }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install qpm
+        working-directory: .
+        run: |
+          curl -fsSL -o qpm.zip https://github.com/QuestPackageManager/QPM.CLI/releases/download/v1.5.12/qpm-linux-x64.zip
+          echo "82850f5b325f5249cec15f5816511adcbc11610f19200ccbe88760596897ebd2  qpm.zip" | sha256sum -c
+          mkdir -p "$HOME/qpm" && unzip -q qpm.zip -d "$HOME/qpm" && chmod +x "$HOME/qpm/qpm" && echo "$HOME/qpm" >> "$GITHUB_PATH"
+          sudo apt-get update -q && sudo apt-get install -qy ninja-build
+      - run: qpm restore
+      - run: bash test/run.sh
+      - run: bash build.sh
+      - name: Check the package
+        run: |
+          unzip -p BetterSongSearch.qmod mod.json | jq -e '.packageVersion == "1.40.8_7379" and (.lateModFiles | index("libBetterSongSearch.so")) and (.dependencies | length > 0)'
+          unzip -l BetterSongSearch.qmod | grep -q libBetterSongSearch.so
+      # Not zipped again, so the download can go straight into a mod manager
+      - uses: actions/upload-artifact@v7
+        with: { path: song-search/BetterSongSearch.qmod, archive: false, if-no-files-found: error }
