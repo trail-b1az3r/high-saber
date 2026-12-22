@@ -88,7 +88,7 @@ The website shows how far it is. After a restart it goes on where it was, and ma
 
 Signed-in players can request a map with **Maps > Requested maps**, or from the headset with **Request ranking** in HighSaber and in the Better Song Search fork. Everyone can see that list. Rank admins also have a **Requests** page to approve or decline. The maps most players asked for come first. Approved maps are rated together on the 1st of each month, at midnight on the server's clock, or as soon as the server is on and has finished its other ranking. Scores set before then get their pp at that moment.
 
-As the owner, open a player's page to make them an **Admin** (can kick and ban players and re-rank everything) or a **Rank admin** (answers requests, and maps they open are ranked right away). Only the owner can change roles.
+As the owner, open a player's page to make them an **Admin** (can kick and ban players) or a **Rank admin** (answers requests, can re-rank everything, and maps they open are ranked right away). Only the owner can change roles.
 
 Admins find **Moderation** on a player's page: a kick signs the player out everywhere, a ban for a time or for good also keeps them out. Bans are lifted on the account page. Only the owner can kick or ban an admin. Every player can **Block** another, who then can't open their page, plays and replays while signed in. Admins still can.
 

@@ -419,7 +419,7 @@ async function account() {
       h('div.line', {}, secret, reveal, copy, renew), told),
     state.blocked.length > 0 && listPanel('Players you blocked', 'They can\'t open your page, plays and replays while signed in.', state.blocked, p => [h('strong', {}, p.name)], 'Unblock', p => `/players/${p.id}/block`),
     bans.length > 0 && listPanel('Banned players', null, bans, b => [h('strong', {}, b.name), h('span', {}, b.until ? 'until ' + dateOf(b.until) : 'for good'), h('span.dim', {}, [b.reason, b.by && 'by ' + b.by].filter(Boolean).join(', '))], 'Lift ban', b => `/players/${b.player}/ban`),
-    state.roles.admin && reranker(() => gone)] };
+    state.roles.ranker && reranker(() => gone)] };
 }
 
 /** Only the owner of the server sees this, on the pages of others. */
@@ -432,7 +432,7 @@ function rolesForm(who) {
     catch (error) { box.checked = has[key]; status.className = 'wrong'; status.textContent = error.message; }
     box.disabled = false;
   } }), h('span', {}, h('strong', {}, name), ' ', h('span.dim', {}, about)));
-  return h('section.panel.stack', {}, h('h2', {}, 'Roles'), role('admin', 'Admin', 'can kick and ban players and re-rank everything'), role('ranker', 'Rank admin', 'decides which requested maps get ranked, and maps they open are ranked right away'), status);
+  return h('section.panel.stack', {}, h('h2', {}, 'Roles'), role('admin', 'Admin', 'can kick and ban players'), role('ranker', 'Rank admin', 'decides which requested maps get ranked, can re-rank everything, and maps they open are ranked right away'), status);
 }
 
 const dateOf = seconds => new Date(seconds * 1000).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });

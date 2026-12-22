@@ -70,13 +70,14 @@ public sealed class RequestTests
 
         Assert.Equal(HttpStatusCode.OK, await SetRoles(owner, 2, true, false));
         Assert.Equal(HttpStatusCode.NotFound, (await second.GetAsync("/api/requests/all")).StatusCode);
-        Assert.NotEqual(HttpStatusCode.Forbidden, await Rerank(second));
+        // Re-ranking is for rank admins
+        Assert.Equal(HttpStatusCode.Forbidden, await Rerank(second));
         // An admin can't make others admin
         Assert.Equal(HttpStatusCode.Forbidden, await SetRoles(second, 3, true, true));
 
         Assert.Equal(HttpStatusCode.OK, await SetRoles(owner, 3, false, true));
         Assert.Equal(HttpStatusCode.OK, (await third.GetAsync("/api/requests/all")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, await Rerank(third));
+        Assert.Equal(HttpStatusCode.OK, await Rerank(third));
         Assert.True((bool)(await App.Json(await third.GetAsync("/api/players/2")))["roles"]!["admin"]!);
 
         Assert.Equal(HttpStatusCode.OK, await SetRoles(owner, 3, false, false));

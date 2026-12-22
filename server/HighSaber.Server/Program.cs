@@ -312,7 +312,7 @@ api.MapGet("/ranked", (Store store) => Results.Text(string.Concat(store.RankedDi
 api.MapGet("/home", (Store store, BatchService batches, RankingService ranking) => new { counts = store.Counts(), plays = store.LatestPlays(8), batches = batches.State, rerank = ranking.Rerank });
 // Only for admins
 api.MapPost("/rerank", (RerankWish wish, HttpContext context, Store store, RankingService ranking, BeatLeaderOptions accounts) =>
-    SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : !accounts.RolesOf(id, store).Admin ? Problem(403, "Only an admin of this server can do this.")
+    SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : !accounts.RolesOf(id, store).Ranker ? Problem(403, "Only a rank admin of this server can do this.")
         : ranking.StartRerank(wish.Measure) ? Results.Ok(new { }) : Problem(409, "The maps are already being ranked again."));
 // Only the owner decides who helps
 api.MapPut("/players/{id:long}/roles", (long id, Roles roles, HttpContext context, Store store, BeatLeaderOptions accounts) =>
