@@ -90,6 +90,33 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task A_known_map_can_be_looked_at_without_a_replay()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        string files = $"/api/maps/{Fixtures.Hash}/files.zip", scene = $"/api/maps/{Fixtures.Hash}/Standard/Expert/scene";
+        // Or anyone could fill this PC with maps
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync(files)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync(scene)).StatusCode);
+        await Send(ann, Fixtures.Bsrp(Fixtures.Replay()));
+        string folder = (await app.Source.GetFolderAsync(Fixtures.Hash, default))!;
+        foreach (string name in new[] { "bundleAndroid2021.vivify", "bundleWindows2021.vivify", "notes.txt" }) await File.WriteAllTextAsync(Path.Combine(folder, name), "x");
+
+        var stranger = app.CreateClient();
+        var response = await stranger.GetAsync(files);
+        Assert.Contains("immutable", response.Headers.CacheControl!.ToString());
+        using var zip = new ZipArchive(await response.Content.ReadAsStreamAsync());
+        var names = zip.Entries.Select(e => e.FullName).ToList();
+        Assert.Contains("bundleAndroid2021.vivify", names);
+        Assert.Contains(names, n => n.Equals("info.dat", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(names, n => n is "bundleWindows2021.vivify" or "notes.txt");
+        var seen = await App.Json(await stranger.GetAsync(scene));
+        Assert.True((bool)seen["lights"]!["chroma"]!);
+        Assert.NotEmpty(seen["objects"]!["notes"]!.AsArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync(scene.Replace("Expert", "Easy"))).StatusCode);
+    }
+
+    [Fact]
     public async Task The_viewer_gets_the_colours_the_run_was_played_with()
     {
         using var app = new App();

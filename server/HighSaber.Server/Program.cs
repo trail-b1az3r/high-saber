@@ -385,6 +385,25 @@ api.MapGet("/requests/all", (HttpContext context, Store store, RequestService re
 api.MapPost("/requests/{hash}", (string hash, RequestAnswer answer, HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
     SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
         : requests.Judge(hash.ToLowerInvariant(), answer.From, answer.Approve, id) ? Results.Ok(new { }) : Problem(409, "Somebody else has already answered this request."));
+// A map's files never change under the same hash, so the browser can keep them
+api.MapGet("/maps/{hash}/files.zip", async (string hash, HttpContext context, IMapSource source, Store store, CancellationToken cancel) =>
+{
+    if (!store.HasMap(hash)) return Problem(404, "The map isn't available.");
+    string? folder;
+    try { folder = await source.GetFolderAsync(hash, cancel); }
+    catch (MapUnavailableException) { return Problem(503, "BeatSaver could not be reached."); }
+    if (folder == null) return Problem(404, "The map isn't available.");
+    context.Response.Headers.CacheControl = "private, max-age=31536000, immutable";
+    return Results.File(MapPackage.Pack(folder), "application/zip");
+});
+api.MapGet("/maps/{hash}/{mode}/{difficulty}/scene", async (string hash, string mode, string difficulty, IMapSource source, Store store, CancellationToken cancel) =>
+{
+    if (store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty) == null) return Problem(404, "The map isn't available.");
+    string? folder;
+    try { folder = await source.GetFolderAsync(hash, cancel); }
+    catch (MapUnavailableException) { return Problem(503, "BeatSaver could not be reached."); }
+    return folder != null && MapSceneReader.Read(folder, mode, difficulty) is { } scene ? Results.Ok(new { lights = scene.Lights, objects = scene.Objects, played = new { } }) : Problem(404, "The map isn't available.");
+});
 api.MapGet("/maps/{hash}/audio", async (string hash, IMapSource source, Store store, CancellationToken cancel) =>
 {
     // Or anyone could fill this PC with maps
