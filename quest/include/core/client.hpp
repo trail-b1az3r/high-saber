@@ -1,5 +1,6 @@
 #pragma once
 // What the mod asks the server. Every call blocks: not for the main thread.
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -27,6 +28,8 @@ namespace HighSaber {
         int rank = 0, baseScore = 0, misses = 0, badCuts = 0, bombs = 0, walls = 0, pauses = 0, maxCombo = 0;
         double accuracy = 0, pp = 0, passPp = 0, accPp = 0, techPp = 0, staminaPp = 0, lengthPp = 0;
         bool failed = false, fullCombo = false;
+        /// When their profile picture was set. 0: they have none
+        int64_t picture = 0;
     };
 
     struct Stars { double stars = 0, pass = 0, acc = 0, tech = 0; };
@@ -51,7 +54,28 @@ namespace HighSaber {
         double At(double accuracy) const;
     };
 
-    struct Player { int64_t id = 0; std::string name; double pp = 0; int rank = 0; };
+    struct Player { int64_t id = 0; std::string name; double pp = 0; int rank = 0; int64_t picture = 0; };
+
+    /// The arms of the pentagram, clockwise from the top, with the website's colours
+    constexpr std::array<char const*, 5> SkillNames{"Accuracy", "Pass", "Stamina", "Song length", "Tech"};
+    constexpr std::array<std::array<float, 3>, 5> SkillColors{{{1, 0.302f, 1}, {0.549f, 1, 1}, {1, 0.706f, 0.329f}, {0.435f, 0.89f, 0.604f}, {1, 0.361f, 0.541f}}};
+
+    struct Skill { double pp = 0, share = 0; };
+    struct Profile : Player {
+        std::array<Skill, 5> skills;
+        int prestige = 0, level = 1, into = 0, needed = 0;
+    };
+
+    struct Mistake { double time = 0; /** miss, bad or bomb */ std::string kind; };
+    /// What the server read from the replay of a score
+    struct PlayedRun {
+        bool replay = false;
+        /// The accuracy so far, for every second
+        std::vector<double> graph;
+        std::vector<Mistake> mistakes;
+        /// The average score of a hand's cuts, out of 115. 0 without any
+        double left = 0, right = 0;
+    };
 
     struct Finding { std::string title, detail, advice; std::optional<double> time; };
     struct Coaching { std::string advice; std::vector<Finding> findings; };
@@ -73,6 +97,10 @@ namespace HighSaber {
     /// With the secret from the player's page on the website, however it was typed
     Answer<LinkState> LinkWithSecret(std::string const& address, std::string const& secret);
     Answer<Player> GetMe(Server const& server);
+    Answer<Profile> GetProfile(Server const& server, int64_t player);
+    /// A PNG or JPEG
+    Answer<std::string> GetPicture(Server const& server, int64_t player, int64_t version);
+    Answer<PlayedRun> GetRun(Server const& server, int64_t score);
     Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count);
     Answer<PpCurve> GetPpCurve(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, std::string const& modifiers);
     /// Asks for the map to be ranked. Gives how many players want that.

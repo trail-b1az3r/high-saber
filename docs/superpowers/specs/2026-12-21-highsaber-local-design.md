@@ -4,10 +4,10 @@
 A Beat Saber leaderboard where every map counts for PP, and where a player can find out *why* they missed.
 
 ## Goals
-- Quest mod for Beat Saber 1.40.8: leaderboard panel, replay recording, score upload, "Watch" and "Coach" buttons.
+- Quest mod for Beat Saber 1.40.8: leaderboard panel with profile pictures, a window per score (the player's pentagram, accuracy over the song, average cut per hand), replay recording, score upload, "Watch" and "Coach" buttons.
 - One local .NET program that serves the API, the website, map rating and the coach. Works without an account or cloud service.
 - Every map published on BeatSaver is rated and ranked the first time someone plays it.
-- **PPv1**: BeatLeader v4.1 pp and star code, with extra pattern awareness.
+- **PPv0.1**: BeatLeader v4.1 pp and star code, with extra pattern awareness.
 - **BSRP** (Beat Saber Replay Plus): replay file that also carries what is needed to show lighting.
 - Website replays in ArcViewer (the author's build, downloaded by the server): notes, walls, sabers, v2/v3/v4 lights, Chroma colours.
 
@@ -29,7 +29,7 @@ ArcViewer has no light groups, so the server plays each group on lights of the B
 2. TypeScript API + .NET rating service. Easier to move to Workers later, but two runtimes to install now.
 3. Port the engine to TypeScript. Risks stars drifting from BeatLeader's.
 
-## PPv1
+## PPv0.1
 `rating = BeatLeader v4.1 rating x (1 + pattern adjustment)`, then BeatLeader's own `PpCalculator` for stars and pp.
 Pattern shares are measured on the engine's own swings, for things v4.1 does not score directly:
 
@@ -109,4 +109,4 @@ Page layout, SQL schema, coach wording. Default model `qwen3:4b` through Ollama;
 - **Website**: top bar with search, table-like ranking, map cards with filters beside them, player banner with statistics. Colours come from the user's logo; its white background became transparent, the drawing is unchanged.
 - **Batches**: BeatLeader's site works its batch number out from the date a map was ranked; `BeatLeaderBatches.BatchOf` does the same.
 - **Logs**: one file a day in the data folder.
-- Measured PPv1: stars differ from BeatLeader's by 0.09 (median) and 0.50 (worst); pp is 1.5% to 8% higher on six real replays.
+- Measured PPv0.1: stars differ from BeatLeader's by 0.09 (median) and 0.50 (worst); pp is 1.5% to 8% higher on six real replays.

@@ -29,6 +29,7 @@
 #include "metacore/shared/events.hpp"
 #include "ui/details.hpp"
 #include "ui/format.hpp"
+#include "ui/pictures.hpp"
 
 using namespace GlobalNamespace;
 using namespace UnityEngine;
@@ -44,11 +45,12 @@ namespace HighSaber::Leaderboard {
     static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status;
     static UnityW<UI::Button> toggle, request;
     static UnityW<BSML::ClickableImage> up, me, down;
+    static Pictures::Place portrait;
     /// What other leaderboard mods put here, hidden while HighSaber shows
     static std::vector<UnityW<GameObject>> hidden;
     static std::vector<UnityW<Behaviour>> hiddenTexts;
 
-    struct Cell { UnityW<HMUI::ImageView> background; Score score; bool mine; };
+    struct Cell { UnityW<HMUI::ImageView> background; Pictures::Place picture; Score score; bool mine; };
     static std::unordered_map<LeaderboardTableCell*, Cell> cells;
     static std::vector<Score> rows;
     static std::optional<Score> mine;
@@ -88,9 +90,12 @@ namespace HighSaber::Leaderboard {
     }
 
     static void ShowRequest(Board const& data) {
-        request->gameObject->active = data.state == "unrequested" && data.request != "declined";
-        request->interactable = !data.requested;
-        BSML::Lite::SetButtonText(request, data.requested ? "Requested" : "Request ranking");
+        // Always there, so nobody has to look for it. Maps a rank admin or the owner looks at are rated without a request
+        bool open = data.state == "unrequested" && data.request != "declined" && data.request != "approved" && !data.requested;
+        request->gameObject->active = true;
+        request->interactable = open;
+        BSML::Lite::SetButtonText(request, open ? "Request ranking" : data.state == "ranked" ? "Ranked" : data.state == "pending" ? "Being rated" : data.state == "unranked" ? "Can't be ranked"
+            : data.request == "declined" ? "Declined" : data.request == "approved" ? "Approved" : "Requested");
     }
 
     static void SendRequest() {
@@ -129,7 +134,7 @@ namespace HighSaber::Leaderboard {
             else rows.push_back(*mine);
         }
         for (auto const& s : rows) {
-            auto text = fmt::format("{}<pos=40%>{}   {} <size=80%>{}</size>", Format::Plain(s.player, 20), s.pp > 0 ? Format::Pp(s.pp) : "<color=#B0A8D6>no pp</color>", Format::Accuracy(s.accuracy), Format::Marks(s));
+            auto text = fmt::format("{}<pos=40%>{}   {} <size=80%>{}</size>", Format::Plain(s.player, 18), s.pp > 0 ? Format::Pp(s.pp) : "<color=#B0A8D6>no pp</color>", Format::Accuracy(s.accuracy), Format::Marks(s));
             board->_scores->Add(LeaderboardTableView::ScoreData::New_ctor(s.baseScore, text, s.rank, false));
         }
         up->gameObject->active = page > 1;
@@ -190,6 +195,8 @@ namespace HighSaber::Leaderboard {
         if (!name) return;
         name->text = player ? Format::Plain(player->name, 24) : "";
         rank->text = player ? fmt::format("<color=#B0A8D6>#</color>{}     {}", player->rank, Format::Pp(player->pp)) : "";
+        portrait.image->gameObject->active = player.has_value();
+        if (player) Pictures::Show(portrait, player->id, player->picture, player->name);
         auto const& post = App::PostState();
         using Kind = Uploads::State::Kind;
         switch (post.kind) {
@@ -243,8 +250,14 @@ namespace HighSaber::Leaderboard {
 
         auto logo = BSML::Lite::CreateImage(screen->transform, PNG_SPRITE(logo), {Right, 52}, {13, 13});
         logo->preserveAspect = true;
-        name = Label(screen->transform, 5, {Right, 41}, {46, 6});
-        rank = Label(screen->transform, 3.6f, {Right, 35.5f}, {46, 5});
+        portrait = Pictures::Make(screen->transform, {Right - 18.5f, 38.5f}, 9);
+        name = Label(screen->transform, 5, {Right + 5.5f, 41}, {37, 6});
+        // Long names get smaller instead of running over the picture
+        name->enableWordWrapping = false;
+        name->enableAutoSizing = true;
+        name->fontSizeMin = 2.4f;
+        name->fontSizeMax = 5;
+        rank = Label(screen->transform, 3.6f, {Right + 5.5f, 35.5f}, {37, 5});
         status = Label(screen->transform, 3, {Right, 15}, {46, 11});
         status->enableWordWrapping = true;
         if (Others_Installed()) {
@@ -287,6 +300,7 @@ namespace HighSaber::Leaderboard {
         // The button to bring HighSaber back stays
         if (screen) screen->active = ours || (toggle && IsCustom());
         for (auto text : {name, rank, status}) if (text) text->gameObject->active = ours;
+        if (portrait.image) portrait.image->gameObject->active = ours && player;
         if (!ours) for (auto icon : {up, me, down}) if (icon) icon->gameObject->active = false;
         if (!ours && request) request->gameObject->active = false;
         if (header) header->gameObject->active = ours;
@@ -376,6 +390,14 @@ namespace HighSaber::Leaderboard {
         shift(cell->_scoreText, 4, 0, 2);
         cell->_playerNameText->richText = true;
         cell->_playerNameText->enableWordWrapping = false;
+        // The picture stands at the start of the name's own place, and the text begins after it
+        auto picture = Pictures::Make(cell->_playerNameText->transform, {0, 0}, 4.6f);
+        auto place = picture.image->rectTransform;
+        place->anchorMin = {0, 0.5f};
+        place->anchorMax = {0, 0.5f};
+        place->pivot = {0, 0.5f};
+        place->anchoredPosition = {0, 0};
+        cell->_playerNameText->margin = {5.6f, 0, 0, 0};
 
         auto pixel = BSML::Utilities::ImageResources::GetWhitePixel();
         auto background = BSML::Lite::CreateImage(cell->transform, pixel, {0, 0}, {80, 5.4f});
@@ -386,7 +408,7 @@ namespace HighSaber::Leaderboard {
         }, {0, 0}, {80, 5.4f});
         press->set_defaultColor(Clear);
         press->set_highlightColor(Hovered);
-        cells[cell] = {background, {}, false};
+        cells[cell] = {background, picture, {}, false};
         return cell;
     }
 
@@ -405,6 +427,7 @@ namespace HighSaber::Leaderboard {
         auto& own = cells[cell];
         own.score = rows[row];
         own.mine = mine && mine->id == own.score.id;
+        Pictures::Show(own.picture, own.score.playerId, own.score.picture, own.score.player);
         own.background->color = own.mine ? Own : Others;
         return UnityW<HMUI::TableCell>(cell);
     }
@@ -434,10 +457,12 @@ namespace HighSaber::Leaderboard {
             header = name = rank = status = nullptr;
             toggle = request = nullptr;
             up = me = down = nullptr;
+            portrait = {};
             hidden.clear();
             hiddenTexts.clear();
             cells.clear();
             Details::Reset();
+            Pictures::Reset();
         });
         App::OnChange([] {
             if (!screen || !screen->activeInHierarchy || !Shown()) return;

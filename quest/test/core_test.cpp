@@ -8,6 +8,7 @@
 
 #include "core/bsrp.hpp"
 #include "core/client.hpp"
+#include "core/draw.hpp"
 #include "core/http.hpp"
 #include "core/replay.hpp"
 #include "core/uploads.hpp"
@@ -68,6 +69,51 @@ static void Addresses() {
     for (auto bad : {"", "   ", "ftp://x.y", "a b!c", "user@host", "host:", "host:99999", "host:x", "http://", ":7490", "[::1]"}) Same(bad, NormalizeAddress(bad), "");
 }
 
+static std::string Bytes(std::vector<int> const& list) { return {list.begin(), list.end()}; }
+
+static void Pictures(fs::path const& folder) {
+    // 3 × 2 in red, green and see-through: codes of 3 bits, clear 4, end 5
+    auto gif = "GIF89a" + Bytes({3, 0, 2, 0, 0x81, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 9, 9, 9, 0x21, 0xF9, 4, 1, 0, 0, 2, 0, 0x2C, 0, 0, 0, 0, 3, 0, 2, 0, 0, 2, 3, 0x44, 0x02, 0x05, 0, 0x3B});
+    auto still = Draw::StillOfGif(gif);
+    Same("a GIF becomes a PNG", still.starts_with("\x89PNG"), true);
+    Same("no GIF", Draw::StillOfGif("GIF89a") + Draw::StillOfGif("hello"), "");
+    // Broken ones must not crash
+    for (size_t i = 0; i < gif.size(); i++) {
+        Draw::StillOfGif(gif.substr(0, i));
+        for (int with : {0, 1, 7, 12, 127, 128, 255}) {
+            auto other = gif;
+            other[i] = static_cast<char>(with);
+            Draw::StillOfGif(other);
+        }
+    }
+    unsigned seed = 1;
+    for (int run = 0; run < 3000; run++) {
+        auto other = gif.substr(0, gif.size() - 6) + static_cast<char>(1 + run % 11);
+        for (int block = 0; block < 6; block++) {
+            other.push_back(static_cast<char>(200));
+            for (int i = 0; i < 200; i++) other.push_back(static_cast<char>((seed = seed * 1103515245 + 12345) >> 16));
+        }
+        Draw::StillOfGif(other);
+    }
+    Same("no chart without notes", Draw::AccuracyChart({true, {0, 0, 0}, {}}).has_value(), false);
+    Same("no chart without a run", Draw::AccuracyChart({}).has_value(), false);
+    PlayedRun run{true, {0, 0, 1}, {{20, "miss"}, {90, "bad"}, {91, "bomb"}, {500, "miss"}}, 108, 109};
+    for (int i = 0; i < 180; i++) run.graph.push_back(0.93 + 0.03 * std::sin(i / 15.0) - 0.4 / (i + 4));
+    auto chart = Draw::AccuracyChart(run);
+    Same("chart from", chart ? chart->low : -1, 0.88);
+    Same("chart until", chart ? chart->end : -1, 182.0);
+    Profile p;
+    p.skills = {{{5453, 0.135}, {712, 0.2}, {464, 0.168}, {310, 0.161}, {1095, 0.334}}};
+    p.into = 110; p.needed = 480;
+    fs::create_directories(folder);
+    if (chart) std::ofstream(folder / "chart.png", std::ios::binary) << chart->png;
+    for (int prestige : {0, 1, 2, 7}) {
+        p.prestige = prestige;
+        std::ofstream(folder / ("star" + std::to_string(prestige) + ".png"), std::ios::binary) << Draw::SkillStar(p);
+    }
+    std::ofstream(folder / "gif.png", std::ios::binary) << still;
+}
+
 int main(int count, char** args) {
     if (count < 7) return std::cerr << "core_test <server address> <server port> <folder> <https address> <its certificate> <another certificate>\n", 2;
     std::string address = args[1];
@@ -79,6 +125,7 @@ int main(int count, char** args) {
     Http::Init(args[5]);
     Same("https, known certificate", Http::Get(args[4], "", 5).status, 200);
     Addresses();
+    Pictures(std::getenv("PICTURES") ? fs::path(std::getenv("PICTURES")) : folder / "pictures");
 
     // Finding and linking
     auto found = Discover(3000, port);
@@ -137,6 +184,18 @@ int main(int count, char** args) {
     Same("queue moves on", uploads.SendAll(), 0);
     Same("same recording, same score", states.back().score ? states.back().score->id : 0, score.id);
     Same("refused one is kept", fs::exists(folder / "refused") && !fs::is_empty(folder / "refused"), true);
+
+    auto run = GetRun(server, score.id);
+    Same("the run has its replay", run.value && run.value->replay && run.value->graph.size() > 20, true);
+    Same("mistakes in the run", run.value ? run.value->mistakes.size() : 0, 3u);
+    Same("average cut of each hand", run.value && run.value->left > 90 && run.value->left <= 115 && run.value->right > 90 && run.value->right <= 115, true);
+    Same("a chart of it", run.value && Draw::AccuracyChart(*run.value).has_value(), true);
+    Same("no such run", GetRun(server, 999999).status, 404);
+    auto profile = GetProfile(server, score.playerId);
+    Same("whose profile", profile.value ? profile.value->name : "", "Mod test");
+    Same("their level", profile.value && profile.value->level >= 1 && profile.value->needed > 0, true);
+    Same("no such player", GetProfile(server, 999999).error, "There is no such player.");
+    Same("no picture yet", GetPicture(server, score.playerId, 1).status, 404);
 
     auto board = GetBoard(server, hash, "Standard", "Expert", 1, 10);
     Same("on the board", board.value ? board.value->total : 0, 1);

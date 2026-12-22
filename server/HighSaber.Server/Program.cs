@@ -279,7 +279,8 @@ api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode,
     var all = store.Leaderboard(map.Id);
     int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
     var looks = store.Looks();
-    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine = all.FirstOrDefault(s => s.PlayerId == player), request = map.State == "ranked" ? null : store.RequestOf(map, player) });
+    var mine = all.FirstOrDefault(s => s.PlayerId == player);
+    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, request = map.State == "ranked" ? null : store.RequestOf(map, player) });
 });
 // For the pp shown during a run
 api.MapGet("/pp/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, string? modifiers, HttpContext context, Store store, ScoreService scores) =>

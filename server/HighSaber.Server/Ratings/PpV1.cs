@@ -39,7 +39,7 @@ public sealed record SpeedRating
 public sealed record ScorePp(double Total, double Pass, double Acc, double Tech, double Stamina = 0, double Length = 0);
 
 /// <summary>
-/// HighSaber PPv1: BeatLeader's v4.1 ratings moved a little by the map's patterns, then v4.1's own star and pp formula.
+/// HighSaber PPv0.1: BeatLeader's v4.1 ratings moved a little by the map's patterns, then v4.1's own star and pp formula.
 /// Stamina and song length then add pp of their own. They never take any away, and they don't change the stars.
 /// </summary>
 public static class PpV1

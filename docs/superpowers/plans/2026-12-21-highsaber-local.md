@@ -19,7 +19,7 @@
 ## Tasks
 - [x] 1. BSRP reader/writer: `BsrpFile.Read(byte[])`, `.Write()`, `Sections`. Tests: round trip, unknown section kept, bad CRC, size bomb, truncation.
 - [x] 2. Lighting: `LightshowReader.Read(mapDir, mode, difficulty) -> Lightshow` for v2, v3, v4 and Chroma. Test one fixture per format.
-- [x] 3. PPv1: `PatternAnalyzer.Measure(swings, timescale)`, `PpV1.Adjust(...)`. Tests: typical map unchanged, limits hold, each pattern moves the right rating.
+- [x] 3. PPv0.1: `PatternAnalyzer.Measure(swings, timescale)`, `PpV1.Adjust(...)`. Tests: typical map unchanged, limits hold, each pattern moves the right rating.
 - [x] 4. Maps: `MapService.GetAsync(hash)` downloads and rates. Check against live BeatLeader stars.
 - [x] 5. Store and API: link, upload, leaderboard, player, score, scene, coach. End-to-end tests over HTTP.
 - [x] 6. Coach: `CoachReport.Build(...)`, `CoachService`. Tests: 29% edge, window sizes, 15 best and up to 25 worst, Ollama off.

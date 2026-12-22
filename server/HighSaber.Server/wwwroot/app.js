@@ -168,7 +168,7 @@ async function map(hash, mode, difficulty, query) {
         h('div.line', {}, starsTag(m.stars, m.state), difficultyTag(m.difficulty, m.mode)), none && triangle(none),
         h('dl.figures', {}, m.notes > 0 && figure('Notes', whole(m.notes)), m.njs > 0 && figure('Jump speed', m.njs), m.song.bpm > 0 && figure('BPM', Math.round(m.song.bpm)), m.song.duration > 0 && figure('Length', clock(m.song.duration))),
         /^[0-9a-f]{1,8}$/i.test(m.song.key) && h('a.button', { href: 'https://beatsaver.com/maps/' + m.song.key, target: '_blank', rel: 'noreferrer' }, 'Open on BeatSaver')),
-      none && h('section.panel', {}, h('h2', {}, 'How PPv1 rates it'),
+      none && h('section.panel', {}, h('h2', {}, 'How PPv0.1 rates it'),
         h('dl.figures', {}, figure('BeatLeader v4.1', none.baseStars.toFixed(2) + '★'), figure('With patterns and objects', none.stars.toFixed(2) + '★'),
           none.stamina > 0 && figure('Stamina', none.stamina.toFixed(2)), none.length > 0 && figure('Song length', none.length.toFixed(2)),
           speeds.map(([key, name]) => figure(name, m.ratings[key].stars.toFixed(2) + '★'))),

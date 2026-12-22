@@ -4,6 +4,7 @@
 #include <cctype>
 
 #include "beatsaber-hook/shared/rapidjson/include/rapidjson/document.h"
+#include "core/draw.hpp"
 #include "core/http.hpp"
 
 namespace HighSaber {
@@ -35,6 +36,9 @@ namespace HighSaber {
             s.failed = Flag(v, "failed"); s.fullCombo = Flag(v, "fullCombo");
             return s;
         }
+
+        /// From a player as the server sends one
+        Player ReadPlayer(Json const& v) { return {Long(v, "id"), Text(v, "name"), Number(v, "pp"), Int(v, "rank"), Long(Child(v, "look"), "picture")}; }
 
         /// Turns an answer into a value, or into what went wrong
         template <class T, class F>
@@ -121,8 +125,40 @@ namespace HighSaber {
         return Read<LinkState>(Http::Post(address + "/api/link/secret", "", "{\"secret\":\"" + plain + "\"}", 15, "application/json"), ReadLink);
     }
 
-    Answer<Player> GetMe(Server const& server) {
-        return Read<Player>(Http::Get(server.address + "/api/me", server.token), [](Json const& v) { return Player{Long(v, "id"), Text(v, "name"), Number(v, "pp"), Int(v, "rank")}; });
+    Answer<Player> GetMe(Server const& server) { return Read<Player>(Http::Get(server.address + "/api/me", server.token), ReadPlayer); }
+
+    Answer<Profile> GetProfile(Server const& server, int64_t player) {
+        return Read<Profile>(Http::Get(server.address + "/api/players/" + std::to_string(player), server.token), [](Json const& v) {
+            Profile p{ReadPlayer(v)};
+            static constexpr std::array names{"acc", "pass", "stamina", "length", "tech"};
+            for (size_t i = 0; i < names.size(); i++) {
+                auto& skill = Child(Child(v, "skills"), names[i]);
+                p.skills[i] = {Number(skill, "pp"), Number(skill, "share")};
+            }
+            auto& level = Child(v, "level");
+            p.prestige = Int(level, "prestige"); p.level = Int(level, "level"); p.into = Int(level, "into"); p.needed = Int(level, "needed");
+            return p;
+        });
+    }
+
+    Answer<std::string> GetPicture(Server const& server, int64_t player, int64_t version) {
+        auto response = Http::Get(server.address + "/api/players/" + std::to_string(player) + "/picture?v=" + std::to_string(version), server.token, 30);
+        if (!response.Ok()) return {{}, "There is no picture.", response.status};
+        if (response.body.starts_with("GIF8")) response.body = Draw::StillOfGif(response.body);
+        if (!response.body.starts_with("\x89PNG") && !response.body.starts_with("\xFF\xD8")) return {{}, "This picture can't be shown.", response.status};
+        return {std::move(response.body), "", response.status};
+    }
+
+    Answer<PlayedRun> GetRun(Server const& server, int64_t score) {
+        // The replay of an imported score is fetched from BeatLeader first
+        return Read<PlayedRun>(Http::Get(server.address + "/api/scores/" + std::to_string(score), server.token, 60), [](Json const& v) {
+            PlayedRun run;
+            run.replay = Flag(v, "replay");
+            if (auto& graph = Child(v, "graph"); graph.IsArray()) for (auto& a : graph.GetArray()) run.graph.push_back(a.IsNumber() ? a.GetDouble() : 0);
+            if (auto& list = Child(v, "mistakes"); list.IsArray()) for (auto& m : list.GetArray()) run.mistakes.push_back({Number(m, "time"), Text(m, "kind")});
+            run.left = Number(Child(v, "accuracy"), "accLeft"); run.right = Number(Child(v, "accuracy"), "accRight");
+            return run;
+        });
     }
 
     Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count) {
@@ -138,6 +174,10 @@ namespace HighSaber {
             b.total = Int(v, "total"); b.page = Int(v, "page"); b.pageSize = std::max(1, Int(v, "pageSize"));
             if (auto& scores = Child(v, "scores"); scores.IsArray()) for (auto& s : scores.GetArray()) b.scores.push_back(ReadScore(s));
             if (auto& mine = Child(v, "mine"); mine.IsObject()) b.mine = ReadScore(mine);
+            auto& looks = Child(v, "looks");
+            auto dress = [&](Score& s) { s.picture = Long(Child(looks, std::to_string(s.playerId).c_str()), "picture"); };
+            for (auto& s : b.scores) dress(s);
+            if (b.mine) dress(*b.mine);
             return b;
         });
     }

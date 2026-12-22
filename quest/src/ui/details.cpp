@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include "TMPro/TextAlignmentOptions.hpp"
+#include "HMUI/ImageView.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/TextAnchor.hpp"
@@ -13,21 +14,29 @@
 #include "UnityEngine/UI/VerticalLayoutGroup.hpp"
 #include "app.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
+#include "core/draw.hpp"
 #include "main.hpp"
 #include "metacore/shared/ui.hpp"
 #include "ui/format.hpp"
+#include "ui/pictures.hpp"
 
 using namespace UnityEngine;
 
 namespace HighSaber::Details {
     static UnityW<BSML::ModalView> details, coach;
-    static UnityW<TMPro::TextMeshProUGUI> title, when, result, points, counts, hint, coachTitle, coachText;
+    static UnityW<TMPro::TextMeshProUGUI> title, standing, when, level, result, points, chartNote, hands, counts, hint, coachTitle, coachText;
+    static std::array<UnityW<TMPro::TextMeshProUGUI>, 5> skills;
+    static std::array<UnityW<TMPro::TextMeshProUGUI>, 3> heights, times;
+    static UnityW<HMUI::ImageView> star, chart;
+    static Pictures::Place portrait;
     static UnityW<UI::Button> replayButton, coachButton, backButton, nextButton, coachReplayButton;
     static Score current;
     static Coaching coaching;
     static size_t page;
     /// Tells answers for a window closed meanwhile apart
-    static int asked;
+    static int asked, opened;
+    /// The replay mod is there, and so is the replay
+    static bool watchable;
 
     static TMPro::TextMeshProUGUI* Text(UI::VerticalLayoutGroup* parent, float size, float width, float height) {
         auto text = BSML::Lite::CreateText(parent, "", TMPro::FontStyles::Normal, size);
@@ -69,7 +78,7 @@ namespace HighSaber::Details {
         coachTitle->text = pages > 1 ? fmt::format("Coach   <size=75%><color=#B0A8D6>{} of {}</color></size>", page + 1, pages) : "Coach";
         backButton->interactable = page > 0;
         nextButton->interactable = page + 1 < pages;
-        coachReplayButton->interactable = true;
+        coachReplayButton->interactable = watchable;
     }
 
     static void WatchReplay(TMPro::TextMeshProUGUI* status) {
@@ -92,8 +101,8 @@ namespace HighSaber::Details {
             return answer;
         }, [ask, status = UnityW(status)](Answer<std::string>& answer) mutable {
             if (ask != asked || !status) return;
-            replayButton->interactable = true;
-            coachReplayButton->interactable = true;
+            replayButton->interactable = watchable;
+            coachReplayButton->interactable = watchable;
             if (!answer.value) status->text = Format::Plain(answer.error, 200);
             else {
                 Hide();
@@ -122,18 +131,136 @@ namespace HighSaber::Details {
         });
     }
 
+    static constexpr char const* Dim = "<color=#B9A6CC>";
+
+    static TMPro::TextMeshProUGUI* Label(float size, Vector2 at, Vector2 room, TMPro::TextAlignmentOptions side = TMPro::TextAlignmentOptions::Center) {
+        auto text = BSML::Lite::CreateText(details->transform, "", TMPro::FontStyles::Normal, size, at, room);
+        text->alignment = side;
+        text->richText = true;
+        text->raycastTarget = false;
+        text->enableWordWrapping = false;
+        return text;
+    }
+
+    /// Left: who it is and their pentagram. Right: this run.
+    static constexpr float Who = -40, This = 27, Wide = 76, ChartY = 5.5f, ChartHigh = 19;
+
+    static void BuildPlayer() {
+        using Side = TMPro::TextAlignmentOptions;
+        portrait = Pictures::Make(details->transform, {Who - 20, 32}, 11);
+        title = Label(4.6f, {Who + 7, 35}, {40, 6}, Side::Left);
+        title->enableAutoSizing = true;
+        title->fontSizeMin = 2.4f;
+        title->fontSizeMax = 4.6f;
+        standing = Label(3.2f, {Who + 7, 29.5f}, {40, 5}, Side::Left);
+        // The same places as on the website, where the drawing is 420 × 376
+        constexpr float scale = 54.0f / Draw::StarWidth, middleY = -5;
+        star = BSML::Lite::CreateImage(details->transform, nullptr, {Who, middleY}, {54, Draw::StarHeight * scale});
+        star->raycastTarget = false;
+        float const side = 27 - 9, top = middleY + (188 - 92) * scale, bottom = middleY + (188 - 325) * scale;
+        std::array<Vector2, 5> const at{{{Who, middleY + 188 * scale + 0.5f}, {Who + side, top}, {Who + side, bottom}, {Who - side, bottom}, {Who - side, top}}};
+        for (size_t i = 0; i < skills.size(); i++) {
+            skills[i] = Label(2.5f, at[i], i == 0 ? Vector2{54, 4} : Vector2{18, 10}, i == 0 ? Side::Center : i < 3 ? Side::Right : Side::Left);
+            skills[i]->lineSpacing = -20;
+        }
+        level = Label(3.2f, {Who, -33}, {54, 5});
+    }
+
+    static void BuildRun() {
+        using Side = TMPro::TextAlignmentOptions;
+        result = Label(4.6f, {This, 35}, {Wide, 6});
+        when = Label(2.8f, {This, 30}, {Wide, 4});
+        points = Label(3, {This, 24}, {Wide, 8});
+        chartNote = Label(2.6f, {This + 4, 17.5f}, {Wide - 8, 4}, Side::Left);
+        chart = BSML::Lite::CreateImage(details->transform, nullptr, {This + 4, ChartY}, {Wide - 8, ChartHigh});
+        chart->raycastTarget = false;
+        for (int i = 0; i < 3; i++) {
+            heights[i] = Label(2.3f, {This - Wide / 2 + 1, ChartY + (i - 1) * ChartHigh / 2}, {8, 3}, Side::Right);
+            times[i] = Label(2.3f, {This + 4 + (i - 1) * (Wide - 18) / 2, ChartY - ChartHigh / 2 - 2.2f}, {10, 3}, i == 0 ? Side::Left : i == 1 ? Side::Center : Side::Right);
+        }
+        hands = Label(3.6f, {This, -12.5f}, {Wide, 6});
+        counts = Label(3, {This, -20}, {Wide, 9});
+        auto button = [](char const* says, float x, float width, std::function<void()> press) {
+            auto made = BSML::Lite::CreateUIButton(details->transform, says, press);
+            auto rect = made->GetComponent<RectTransform*>();
+            rect->anchorMin = {0.5f, 0.5f};
+            rect->anchorMax = {0.5f, 0.5f};
+            rect->pivot = {0.5f, 0.5f};
+            rect->sizeDelta = {width, 8};
+            rect->anchoredPosition = {x, -29.5f};
+            return made;
+        };
+        replayButton = button("Watch replay", This - 13, 34, [] { WatchReplay(hint); });
+        coachButton = button("Coach", This + 20, 24, AskCoach);
+        hint = Label(2.6f, {This, -36.5f}, {Wide, 4});
+    }
+
+    static void ShowPlayer(Profile const& profile, std::string const& picture) {
+        standing->text = fmt::format("{}#</color>{}   {}", Dim, profile.rank, Format::Pp(profile.pp));
+        level->text = profile.prestige > 0 ? fmt::format("Level {}   {}Prestige</color> {}", profile.level, Dim, profile.prestige) : fmt::format("Level {}", profile.level);
+        Pictures::Show(portrait, profile.id, profile.picture, profile.name);
+        Pictures::Set(star, picture);
+        for (size_t i = 0; i < skills.size(); i++) {
+            auto [r, g, b] = SkillColors[i];
+            auto named = fmt::format("<color=#{:02X}{:02X}{:02X}>{}</color>", static_cast<int>(r * 255), static_cast<int>(g * 255), static_cast<int>(b * 255), SkillNames[i]);
+            skills[i]->text = i == 0 ? fmt::format("{}  {:.0f}pp  {}{:.0f}%</color>", named, profile.skills[i].pp, Dim, profile.skills[i].share * 100)
+                : fmt::format("{}\n{:.0f}pp\n{}{:.0f}%</color>", named, profile.skills[i].pp, Dim, profile.skills[i].share * 100);
+        }
+    }
+
+    static void ShowRun(PlayedRun const& run, std::optional<Draw::Chart> const& drawn) {
+        if (!run.replay) {
+            watchable = false;
+            replayButton->interactable = false;
+            chartNote->text = std::string(Dim) + "This score has no replay, so there is no accuracy over the song.</color>";
+            return;
+        }
+        chartNote->text = std::string(Dim) + "Accuracy over the song</color>";
+        auto average = [](double cut) { return cut > 0 ? fmt::format("{:.2f}", cut) : std::string("no cuts"); };
+        hands->text = fmt::format("<color=#FF5C8A>Left hand</color> {}    <color=#7FD4FF>Right hand</color> {}   <size=75%>{}out of 115</color></size>", average(run.left), average(run.right), Dim);
+        if (!drawn) return;
+        Pictures::Set(chart, drawn->png);
+        for (int i = 0; i < 3; i++) {
+            heights[i]->text = fmt::format("{}{:.0f}%</color>", Dim, (drawn->low + (1 - drawn->low) * i / 2) * 100);
+            times[i]->text = fmt::format("{}{}</color>", Dim, Format::Clock(drawn->end * i / 2));
+        }
+    }
+
+    /// Both come from the server, each as soon as it is there
+    static void LoadBoth() {
+        int open = ++opened;
+        Pictures::Set(star, "");
+        Pictures::Set(chart, "");
+        for (auto const& list : {std::span<UnityW<TMPro::TextMeshProUGUI>>(skills), std::span<UnityW<TMPro::TextMeshProUGUI>>(heights), std::span<UnityW<TMPro::TextMeshProUGUI>>(times)}) for (auto& text : list) text->text = "";
+        for (auto text : {standing, hands}) text->text = "";
+        level->text = std::string(Dim) + "Loading…</color>";
+        chartNote->text = std::string(Dim) + "Loading…</color>";
+        struct Who { Answer<Profile> profile; std::string star; };
+        App::Async<Who>([server = App::CurrentServer(), id = current.playerId] {
+            Who who{GetProfile(server, id), ""};
+            if (who.profile.value) who.star = Draw::SkillStar(*who.profile.value);
+            return who;
+        }, [open](Who& who) {
+            if (open != opened || !details) return;
+            if (who.profile.value) ShowPlayer(*who.profile.value, who.star);
+            else level->text = Format::Plain(who.profile.error, 60);
+        });
+        struct What { Answer<PlayedRun> run; std::optional<Draw::Chart> chart; };
+        App::Async<What>([server = App::CurrentServer(), id = current.id] {
+            What what{GetRun(server, id), {}};
+            if (what.run.value) what.chart = Draw::AccuracyChart(*what.run.value);
+            return what;
+        }, [open](What& what) {
+            if (open != opened || !details) return;
+            if (what.run.value) ShowRun(*what.run.value, what.chart);
+            else chartNote->text = Format::Plain(what.run.error, 80);
+        });
+    }
+
     static void Build(Transform* parent) {
-        details = BSML::Lite::CreateModal(parent, {76, 62}, nullptr);
-        auto column = Column(details, 0.5f);
-        title = Text(column, 5, 70, 7);
-        when = Text(column, 3, 70, 4);
-        result = Text(column, 4.6f, 70, 8);
-        points = Text(column, 3.2f, 70, 9);
-        counts = Text(column, 3.2f, 70, 11);
-        auto buttons = Row(column);
-        replayButton = BSML::Lite::CreateUIButton(buttons, "Watch replay", [] { WatchReplay(hint); });
-        coachButton = BSML::Lite::CreateUIButton(buttons, "Coach", "PlayButton", AskCoach);
-        hint = Text(column, 2.8f, 70, 7);
+        details = BSML::Lite::CreateModal(parent, {140, 80}, nullptr);
+        BuildPlayer();
+        BuildRun();
 
         coach = BSML::Lite::CreateModal(parent, {96, 68}, [] { asked++; });
         auto page = Column(coach, 1);
@@ -153,7 +280,8 @@ namespace HighSaber::Details {
         if (!details || !coach) Build(parent);
         asked++;
         current = score;
-        title->text = fmt::format("<color=#B0A8D6>#{}</color>  {}", score.rank, Format::Plain(score.player, 30));
+        title->text = fmt::format("<color=#B0A8D6>#{}</color>  {}", score.rank, Format::Plain(score.player, 24));
+        Pictures::Show(portrait, score.playerId, score.picture, score.player);
         when->text = fmt::format("{}{}", Format::Ago(score.setAt), score.headset.empty() ? "" : "   <color=#B0A8D6>on</color>   " + Format::Plain(score.headset, 30));
         result->text = fmt::format("{}      {}      {}", Format::Number(score.baseScore), Format::Accuracy(score.accuracy), Format::Pp(score.pp));
         // The website's colours. The second line only when the server knows these two
@@ -163,7 +291,7 @@ namespace HighSaber::Details {
         auto mistakes = score.fullCombo ? "<color=#5FD38A>Full combo</color>" : count(score.misses, "Misses") + count(score.badCuts, "Bad cuts") + count(score.bombs, "Bombs") + count(score.walls, "Walls");
         counts->text = fmt::format("{}\n<color=#B0A8D6>Best combo</color> {}    <color=#B0A8D6>Pauses</color> {}{}", mistakes, score.maxCombo, score.pauses,
             score.modifiers.empty() ? "" : "    <color=#B0A8D6>Modifiers</color> " + Format::Plain(score.modifiers));
-        bool replays = App::HasReplay(), coachable = mine && App::CanCoach();
+        bool const replays = watchable = App::HasReplay(), coachable = mine && App::CanCoach();
         replayButton->interactable = replays;
         coachReplayButton->interactable = replays;
         coachButton->gameObject->active = mine;
@@ -171,6 +299,7 @@ namespace HighSaber::Details {
         hint->text = !replays ? "<color=#B0A8D6>Install the Replay mod to watch replays.</color>"
             : mine && !coachable ? "<color=#B0A8D6>Install Camera Utils to use the coach.</color>" : "";
         details->Show();
+        LoadBoth();
     }
 
     void Hide() {
@@ -181,6 +310,7 @@ namespace HighSaber::Details {
 
     void Reset() {
         asked++;
+        opened++;
         details = nullptr;
         coach = nullptr;
     }

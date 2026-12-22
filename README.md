@@ -5,7 +5,7 @@ A Beat Saber leaderboard where players choose what gets ranked, with replays tha
 For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 
 - **Any map can be ranked**: players request it on the headset or the website, a rank admin approves it, and the approved maps are ranked together once a month. A map the owner or a rank admin opens is ranked right away. Stars come from BeatLeader's own rating code.
-- **PPv1**: BeatLeader's v4.1 pp, with more attention to patterns, plus pp for stamina and song length. The same map always gets the same stars, and notes that are only decoration in Noodle Extensions maps don't count. Bombs in the way, jump walls and arcs count too (a note on an arc is worth about 0.875 of a normal one).
+- **PPv0.1**: BeatLeader's v4.1 pp, with more attention to patterns, plus pp for stamina and song length. The same map always gets the same stars, and notes that are only decoration in Noodle Extensions maps don't count. Bombs in the way, jump walls and arcs count too (a note on an arc is worth about 0.875 of a normal one).
 - **Re-ranking**: when the pp formula changes, all maps and scores are worked out again by themselves. The owner and rank admins can also start it on the account page.
 - **Progress**: each player's page has a skill star with their level and prestige, and a graph of pp and new scores.
 - **BSRP replays**: BeatLeader's recording plus Chroma, v2, v3 and v4 lights, walls and your colours. Watch them on the website in [ArcViewer](https://github.com/AllPoland/ArcViewer) or, with the Replay mod or Replay4Vivify, in the game.
@@ -43,7 +43,7 @@ Maps that aren't on BeatSaver and Vivify scenes can't be shown there.
 | Score, accuracy and misses against BeatLeader's | equal for all 6 real replays checked |
 | pp against BeatLeader's | 1.5% to 8% higher on those replays |
 
-The pattern weights are set by hand, not learned from scores ([how it works](docs/superpowers/specs/2026-12-21-highsaber-local-design.md#ppv1)).
+The pattern weights are set by hand, not learned from scores ([how it works](docs/superpowers/specs/2026-12-21-highsaber-local-design.md#ppv01)).
 
 ## Build and test
 
