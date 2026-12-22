@@ -26,6 +26,8 @@ public interface IBatchSource
     Task<List<BatchMap>> GetAsync(int first, int last, CancellationToken cancel);
     /// <summary>The leaderboard, or all difficulties of the map, behind a link. Empty when it leads nowhere.</summary>
     Task<List<BatchMap>> GetLinkedAsync(string link, CancellationToken cancel);
+    /// <summary>All difficulties of the map with this hash. Empty when BeatSaver doesn't have it.</summary>
+    Task<List<BatchMap>> GetMapAsync(string hash, CancellationToken cancel);
 }
 
 public sealed partial class BeatLeaderBatches(IHttpClientFactory clients) : IBatchSource
@@ -63,20 +65,27 @@ public sealed partial class BeatLeaderBatches(IHttpClientFactory clients) : IBat
 
     public async Task<List<BatchMap>> GetLinkedAsync(string link, CancellationToken cancel)
     {
-        if (AddressOf(link) is not { } address) return [];
-        using var http = clients.CreateClient("accounts");
-        using var response = await http.GetAsync(address, cancel);
-        if (response.StatusCode == HttpStatusCode.NotFound) return [];
-        response.EnsureSuccessStatusCode();
-        return ReadLinked(JsonNode.Parse(await response.Content.ReadAsStringAsync(cancel)));
+        return AddressOf(link) is { } address ? ReadLinked(await AskAsync(address, cancel)) : [];
     }
 
-    internal static List<BatchMap> ReadLinked(JsonNode? found)
+    public async Task<List<BatchMap>> GetMapAsync(string hash, CancellationToken cancel) =>
+        BeatSaverSource.IsHash(hash) ? ReadLinked(await AskAsync("https://api.beatsaver.com/maps/hash/" + hash, cancel), hash) : [];
+
+    async Task<JsonNode?> AskAsync(string address, CancellationToken cancel)
+    {
+        using var http = clients.CreateClient("accounts");
+        using var response = await http.GetAsync(address, cancel);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync(cancel));
+    }
+
+    internal static List<BatchMap> ReadLinked(JsonNode? found, string? hash = null)
     {
         // BeatLeader answers with one difficulty, BeatSaver with a map in versions
         if (found?["song"] != null) return [.. Read([found]).Select(m => m with { Batch = Linked })];
         var about = found?["metadata"];
-        var version = found?["versions"].Items().FirstOrDefault(v => v["state"].Text() == "Published");
+        var version = found?["versions"].Items().FirstOrDefault(v => hash == null ? v["state"].Text() == "Published" : hash.Equals(v["hash"].Text(), StringComparison.OrdinalIgnoreCase));
         var song = new SongInfo((version?["hash"].Text() ?? "").ToLowerInvariant(), found?["id"].Text() ?? "", about?["songName"].Text() ?? "", about?["songAuthorName"].Text() ?? "",
             about?["levelAuthorName"].Text() ?? "", version?["coverURL"].Text() ?? "", (about?["bpm"]).Num(), (about?["duration"]).Num());
         return [.. (version?["diffs"].Items() ?? []).Select(d => new BatchMap(Linked, song, d["characteristic"].Text() ?? "", d["difficulty"].Text() ?? ""))

@@ -83,6 +83,15 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
         finally { gate.Release(); }
     }
 
+    /// <summary>What BeatSaver knows about the song of a map that isn't to be rated yet.</summary>
+    public async Task<Difficulty> EnsureNamedAsync(Difficulty difficulty, CancellationToken cancel)
+    {
+        if (difficulty.Song.Key != "") return difficulty;
+        try { if (await source.GetSongAsync(difficulty.Hash, cancel) is { } song) store.SetSong(difficulty.Id, song); }
+        catch (MapUnavailableException e) { log.LogInformation("{Hash} keeps the name from the replay: {Reason}", difficulty.Hash, e.Message); }
+        return store.GetDifficulty(difficulty.Id)!;
+    }
+
     void Rescore(Difficulty map)
     {
         foreach (var score in store.ScoresOf(map.Id))

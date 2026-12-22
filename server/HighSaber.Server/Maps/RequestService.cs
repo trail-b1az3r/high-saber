@@ -5,42 +5,57 @@ using HighSaber.Server.Scores;
 namespace HighSaber.Server.Maps;
 
 /// <summary>State: "open", "approved" (waits for this PC), "declined" or "done".</summary>
-public sealed record MapRequest(SongInfo Song, string State, long At, long Player, string PlayerName, string? JudgeName, List<RequestedDifficulty> Difficulties);
+public sealed record MapRequest(SongInfo Song, string State, int Count, long At, long Player, string PlayerName, string? JudgeName, List<RequestedDifficulty> Difficulties);
+public sealed record RequestState(string State, int Count, bool Mine);
 public sealed record RequestedDifficulty(string Mode, string Name, string? State, double Stars);
 
-/// <summary>Takes requests to rank a map, and rates the approved ones while no other ranking is going on.</summary>
-public sealed class RequestService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchService batches, ILogger<RequestService> log) : BackgroundService
+/// <summary>Takes requests to rank a map, and rates the approved ones together, once a month.</summary>
+public sealed class RequestService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchService batches, TimeProvider time, ILogger<RequestService> log) : BackgroundService
 {
     public const int MostOpen = 20;
     static readonly TimeSpan Look = TimeSpan.FromSeconds(10), Again = TimeSpan.FromMinutes(5);
     readonly ConcurrentDictionary<long, bool> asking = new();
-    readonly SemaphoreSlim wanted = new(0, 1);
 
-    /// <summary>Whether approved maps are rated right now, rather than after the ranking that is going on.</summary>
-    public bool Ready => batches.State is null or { State: "done" } && ranking.Rerank == null;
+    /// <summary>The start of this month on this PC's clock. What was approved before then is in the batch that began there, also when this PC was off that day.</summary>
+    DateTimeOffset Began => StartOf(time.GetLocalNow(), 0);
+    public DateTimeOffset Next => StartOf(time.GetLocalNow(), 1);
+    public bool Running => store.NextApproved(Began.ToUnixTimeSeconds()).Count > 0;
 
-    /// <summary>The song that was asked for, or what is wrong.</summary>
-    public async Task<(SongInfo? Song, int Status, string? Problem)> AskAsync(long player, string link, CancellationToken cancel)
+    DateTimeOffset StartOf(DateTimeOffset now, int months)
+    {
+        var day = new DateTime(now.Year, now.Month, 1).AddMonths(months);
+        return new(day, time.LocalTimeZone.GetUtcOffset(day));
+    }
+
+    /// <summary>One ranking at a time.</summary>
+    bool Ready => batches.State is null or { State: "done" } && ranking.Rerank == null;
+
+    /// <summary>
+    /// Asks for the map behind a link, or with this hash. Gives the song and how many players want it, or what is wrong.
+    /// </summary>
+    public async Task<(SongInfo? Song, int Count, int Status, string? Problem)> AskAsync(long player, string link, string? hash, CancellationToken cancel)
     {
         link = link.Trim();
-        if (BeatLeaderBatches.AddressOf(link) == null) return (null, 400, "Paste a link to a map on beatsaver.com or to a leaderboard on beatleader.com.");
+        hash = hash?.ToLowerInvariant();
+        if (hash != null ? !BeatSaverSource.IsHash(hash) : BeatLeaderBatches.AddressOf(link) == null) return (null, 0, 400, "Paste a link to a map on beatsaver.com or to a leaderboard on beatleader.com.");
         // One at a time, so nobody makes this PC ask BeatSaver without end
-        if (!asking.TryAdd(player, true)) return (null, 429, "Your last request is still being looked up.");
+        if (!asking.TryAdd(player, true)) return (null, 0, 429, "Your last request is still being looked up.");
         try
         {
-            if (store.OpenRequestsOf(player) >= MostOpen) return (null, 429, $"{MostOpen} of your requests are waiting for an answer. Ask for more once some are answered.");
+            if (store.OpenRequestsOf(player) >= MostOpen) return (null, 0, 429, $"{MostOpen} of your requests are waiting for an answer. Ask for more once some are answered.");
             List<BatchMap> found;
-            try { found = await source.GetLinkedAsync(link, cancel); }
+            try { found = hash != null ? await source.GetMapAsync(hash, cancel) : await source.GetLinkedAsync(link, cancel); }
             catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException || e is TaskCanceledException && !cancel.IsCancellationRequested)
             {
                 log.LogInformation("A requested map could not be looked up: {Reason}", e.Message);
-                return (null, 503, "The map couldn't be looked up. Try again in a few minutes.");
+                return (null, 0, 503, "The map couldn't be looked up. Try again in a few minutes.");
             }
-            if (found.Count == 0) return (null, 404, "There is no map behind this link.");
+            if (found.Count == 0) return (null, 0, 404, hash != null ? "BeatSaver doesn't have this map." : "There is no map behind this link.");
             var left = found.Where(m => store.FindDifficulty(m.Song.Hash, m.Mode, m.Difficulty)?.State != "ranked").ToList();
-            if (left.Count == 0) return (null, 409, "This map is already ranked.");
-            if (store.AddRequest(player, left)) return (found[0].Song, 200, null);
-            return (null, 409, store.WasDeclined(found[0].Song.Hash) ? "This map was declined." : "This map has already been requested.");
+            if (left.Count == 0) return (null, 0, 409, "This map is already ranked.");
+            hash = found[0].Song.Hash;
+            if (store.AddRequest(player, left)) return (found[0].Song, store.RequestCount(hash), 200, null);
+            return (null, 0, 409, store.WasDeclined(hash) ? "This map was declined." : "You have already requested this map.");
         }
         finally { asking.TryRemove(player, out _); }
     }
@@ -50,7 +65,6 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
     {
         if (!store.JudgeRequest(hash, from, approve, judge)) return false;
         log.LogInformation("Player {Player} {Did} {Hash}", judge, approve ? "approved" : "declined", hash);
-        lock (wanted) if (wanted.CurrentCount == 0) wanted.Release();
         return true;
     }
 
@@ -63,7 +77,8 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
             var wait = Look;
             try
             {
-                if (Ready && store.NextApproved() is { Count: > 0 } map)
+                store.CloseRanked();
+                if (Ready && store.NextApproved(Began.ToUnixTimeSeconds()) is { Count: > 0 } map)
                 {
                     if (await RateAsync(map, stopping)) continue;
                     wait = Again;
@@ -74,7 +89,7 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
                 log.LogError(e, "An approved map could not be rated");
                 wait = Again;
             }
-            await wanted.WaitAsync(wait, stopping);
+            await Task.Delay(wait, stopping);
         }
     }
 

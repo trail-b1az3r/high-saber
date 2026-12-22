@@ -32,9 +32,13 @@ namespace HighSaber {
     struct Stars { double stars = 0, pass = 0, acc = 0, tech = 0; };
 
     struct Board {
-        /// ranked, unranked or pending
+        /// ranked, unranked, pending or unrequested
         std::string state;
         Stars stars;
+        /// open, approved or declined. Empty when nobody asked for this map to be ranked
+        std::string request;
+        int requests = 0;
+        bool requested = false;
         int total = 0, page = 1, pageSize = 10;
         std::vector<Score> scores;
         std::optional<Score> mine;
@@ -71,6 +75,8 @@ namespace HighSaber {
     Answer<Player> GetMe(Server const& server);
     Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count);
     Answer<PpCurve> GetPpCurve(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, std::string const& modifiers);
+    /// Asks for the map to be ranked. Gives how many players want that.
+    Answer<int> RequestRanking(Server const& server, std::string const& hash);
     Answer<Score> SendScore(Server const& server, std::string const& bsrp);
     Answer<std::string> GetReplay(Server const& server, int64_t score);
     Answer<Coaching> GetCoaching(Server const& server, int64_t score);

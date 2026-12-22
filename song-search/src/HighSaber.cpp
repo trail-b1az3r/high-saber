@@ -100,21 +100,27 @@ namespace BetterSongSearch::HighSaber {
         return {std::istreambuf_iterator<char>(file), {}};
     }
 
-    /// The server the HighSaber mod is linked to
-    static std::string Address() {
+    struct Server { std::string address, token; };
+
+    /// The server the HighSaber mod is linked to, and its key
+    static Server Linked() {
         rapidjson::Document config;
         config.Parse(ReadFile(fmt::format(CONFIG_PATH_FORMAT, modloader::get_application_id()) + "HighSaber.json").c_str());
-        std::string address;
+        std::string address, token;
         if (!config.HasParseError() && config.IsObject()) {
             auto found = config.FindMember("Server address");
             if (found != config.MemberEnd() && found->value.IsString()) {
                 address = found->value.GetString();
             }
+            found = config.FindMember("Headset key");
+            if (found != config.MemberEnd() && found->value.IsString()) {
+                token = found->value.GetString();
+            }
         }
         while (address.ends_with('/')) {
             address.pop_back();
         }
-        return address.empty() ? DefaultAddress : address;
+        return {address.empty() ? DefaultAddress : address, token};
     }
 
     /// Searches again when the player is looking at the maps of the list that just changed
@@ -148,7 +154,7 @@ namespace BetterSongSearch::HighSaber {
                 if (changed) {
                     SearchAgain();
                 }
-                auto response = WebUtils::Get<WebUtils::StringResponse>(WebUtils::URLOptions(Address() + "/api/ranked", std::nullopt, 30));
+                auto response = WebUtils::Get<WebUtils::StringResponse>(WebUtils::URLOptions(Linked().address + "/api/ranked", std::nullopt, 30));
                 if (response.httpCode != 200 || !response.responseData) {
                     WARNING("The HighSaber server gave no list: HTTP {}, curl {}", response.httpCode, response.curlStatus);
                 } else if (Take(*response.responseData)) {
@@ -159,6 +165,45 @@ namespace BetterSongSearch::HighSaber {
                 ERROR("The HighSaber list could not be updated: {}", e.what());
             }
             busy = false;
+        }).detach();
+    }
+
+    static std::string SendRequest(std::string const& hash) {
+        auto [address, token] = Linked();
+        if (token.empty()) {
+            return "Link HighSaber first";
+        }
+        std::string body = "{\"hash\":\"" + hash + "\"}";
+        WebUtils::URLOptions options(address + "/api/requests", std::nullopt, 20);
+        options.headers = {{"Authorization", "Bearer " + token}, {"Content-Type", "application/json"}};
+        auto response = WebUtils::Post<WebUtils::StringResponse>(options, std::span(reinterpret_cast<uint8_t const*>(body.data()), body.size()));
+        auto says = response.responseData.value_or("");
+        switch (response.httpCode) {
+            case 200:
+                return "Requested";
+            case 401:
+                return "Link HighSaber first";
+            case 404:
+                return "Not on BeatSaver";
+            case 409:
+                return says.find("already ranked") != std::string::npos ? "Already ranked" : says.find("declined") != std::string::npos ? "Declined" : "Already requested";
+            case 429:
+                return "Too many requests";
+            default:
+                WARNING("The request was not taken: HTTP {}, curl {}", response.httpCode, response.curlStatus);
+                return "No answer, try again";
+        }
+    }
+
+    void Request(std::string hash, std::function<void(std::string)> done) {
+        std::thread([hash = std::move(hash), done = std::move(done)] {
+            std::string says = "No answer, try again";
+            try {
+                says = SendRequest(hash);
+            } catch (std::exception const& e) {
+                ERROR("The request could not be sent: {}", e.what());
+            }
+            BSML::MainThreadScheduler::Schedule([says, done] { done(says); });
         }).detach();
     }
 

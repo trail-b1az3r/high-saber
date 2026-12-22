@@ -7,7 +7,7 @@
     "info": {
       "name": "BetterSongSearch",
       "id": "BetterSongSearch",
-      "version": "2.2.14-highsaber.1",
+      "version": "2.2.14-highsaber.2",
       "url": "https://github.com/bsq-ports/BetterSongSearchQuest",
       "additionalData": {
         "overrideSoName": "libBetterSongSearch.so",

@@ -9,7 +9,7 @@ using HighSaber.Server.Viewer;
 namespace HighSaber.Server.Scores;
 
 /// <summary>Checks an uploaded BSRP, scores it and stores it.</summary>
-public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, ILogger<ScoreService> log)
+public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, ILogger<ScoreService> log)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
@@ -37,14 +37,15 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         string modifiers = CleanModifiers(info.modifiers);
         bool failed = info.failTime > 0.01;
 
+        bool rank = accounts.RolesOf(player, store).Ranker;
         var map = store.FindDifficulty(hash, mode, difficulty);
-        if (map == null || map.Song.Name == "")
+        if (map == null || map.Song.Name == "" || rank && map.State == "unrequested")
         {
             // What the replay calls the song, until BeatSaver says it
-            store.AddDifficulty(hash, mode, difficulty, new(hash, "", "", "", "", "", 0, 0));
+            store.AddDifficulty(hash, mode, difficulty, new(hash, "", "", "", "", "", 0, 0), rank);
             map = store.NameSong(hash, mode, difficulty, new(hash, "", Shorten(info.songName), "", Shorten(info.mapper), "", 0, 0));
         }
-        map = await ranking.EnsureRatedAsync(map, cancel);
+        map = map.State == "unrequested" ? await ranking.EnsureNamedAsync(map, cancel) : await ranking.EnsureRatedAsync(map, cancel);
         var (accuracy, pp, rejected) = RankingService.Judge(map, score, max, modifiers, failed);
         if (rejected) throw new RejectedException("The replay doesn't cover the whole map.");
 
@@ -69,13 +70,15 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         return store.GetScore(id)!;
     }
 
-    /// <summary>The map a headset is looking at. One seen for the first time is rated in the background.</summary>
-    public Difficulty? Look(string hash, string mode, string difficulty)
+    /// <summary>The map a headset is looking at. For a rank admin, one that isn't ranked yet is rated in the background.</summary>
+    public Difficulty? Look(long player, string hash, string mode, string difficulty)
     {
         hash = hash.ToLowerInvariant();
-        if (store.FindDifficulty(hash, mode, difficulty) is { } known) return known;
+        if (store.FindDifficulty(hash, mode, difficulty) is { } known && known.State != "unrequested") return known;
         if (hash.Length != 40 || !hash.All(char.IsAsciiHexDigit) || !IsName(mode, 60) || !MapRater.IsDifficulty(difficulty)) return null;
-        var map = store.AddDifficulty(hash, mode, difficulty, new(hash, "", "", "", "", "", 0, 0));
+        bool rank = accounts.RolesOf(player, store).Ranker;
+        var map = store.AddDifficulty(hash, mode, difficulty, new(hash, "", "", "", "", "", 0, 0), rank);
+        if (!rank) return map;
         _ = Task.Run(async () =>
         {
             try { await ranking.EnsureRatedAsync(map, CancellationToken.None); }

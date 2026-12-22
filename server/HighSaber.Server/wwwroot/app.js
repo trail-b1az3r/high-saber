@@ -8,7 +8,7 @@ let leave = null, visit = 0;
 const routes = [
   [/^\/?$/, 'home', home], [/^\/maps(?:\?.*)?$/, 'maps', maps], [/^\/players(?:\?.*)?$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
   [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/link$/, 'link', link],
-  [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/request$/, 'maps', request], [/^\/requests$/, 'requests', requests],
+  [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/request$/, 'maps', request], [/^\/requests(?:\?.*)?$/, 'requests', requests],
 ];
 
 async function open() {
@@ -57,13 +57,13 @@ async function home() {
   const [{ counts, plays, batches, rerank }, { maps: fresh }, all] = await Promise.all([api('/home'), api('/maps?sort=new'), api('/players')]);
   return { content: [
     h('section.welcome', {}, h('div', {}, h('h1', {}, 'Every map counts'),
-      h('p', {}, 'Play any map from BeatSaver. HighSaber gives it stars, PP and a leaderboard, keeps your replay, and shows you what cost you points.'),
+      h('p', {}, 'Play any map from BeatSaver. HighSaber keeps your replay and shows you what cost you points. Ranked maps give PP, and you can request the ones you want ranked.'),
       h('div.line', {}, h('a.button.primary', { href: '#/link' }, 'Link headset'), h('a.button', { href: '#/maps' }, 'Browse maps')),
       h('dl.counts', {}, [['Ranked maps', counts.maps], ['Difficulties', counts.difficulties], ['Players', counts.players], ['Plays', counts.plays]].map(([name, n]) => h('div', {}, h('dt', {}, name), h('dd', {}, whole(n)))))),
       h('img', { src: 'logo.webp', alt: '', width: 560, height: 560 })),
     batchLine(batches), rerankLine(rerank),
     h('div.split', {},
-      h('div.main', {}, h('div.bar', {}, h('h2', {}, 'Just rated'), h('a.more', { href: '#/maps?sort=new' }, 'All maps')), fresh.length ? h('ul.cards', {}, fresh.filter((one, i) => fresh.findIndex(f => f.map.hash === one.map.hash) === i).slice(0, 8).map(mapCard)) : message('No maps yet', 'A map gets its stars the first time somebody plays it.')),
+      h('div.main', {}, h('div.bar', {}, h('h2', {}, 'Just rated'), h('a.more', { href: '#/maps?sort=new' }, 'All maps')), fresh.length ? h('ul.cards', {}, fresh.filter((one, i) => fresh.findIndex(f => f.map.hash === one.map.hash) === i).slice(0, 8).map(mapCard)) : message('No maps yet', 'Ranked maps show up here with their stars.')),
       h('aside', {}, h('section.panel', {}, h('div.bar', {}, h('h2', {}, 'Top players'), h('a.more', { href: '#/players' }, 'Ranking')),
         all.length ? h('ol.top5', {}, all.slice(0, 5).map(p => h('li', {}, rank(p.rank), avatar(p.id, p.name, p.look), h('a', { href: '#/player/' + p.id }, p.name), h('strong', {}, pp(p.pp))))) : h('p.dim', {}, 'Link a headset to be the first.')))),
     plays.length > 0 && h('section.main', {}, h('h2', {}, 'Latest plays'), h('ul.rows', {}, plays.map(s => playRow(s, s.playerName)))),
@@ -91,10 +91,10 @@ async function maps(query) {
   const stars = (key, name) => h('label', {}, name, h('input', { type: 'number', min: 0, max: 30, step: .5, value: chosen[key] ?? '', inputmode: 'decimal', onchange: e => filter({ [key]: e.target.value }) }));
   const wide = matchMedia('(min-width: 900px)').matches, filtered = Object.keys(chosen).some(k => k !== 'sort');
   return { title: 'Maps', content: h('div.split', {},
-    h('div.main', {}, h('div.bar', {}, h('h1', {}, chosen.search ? `Maps matching “${chosen.search}”` : 'Maps'), h('span.dim', {}, found.total === 1 ? '1 difficulty' : whole(found.total) + ' difficulties'), h('a.button', { href: '#/request' }, 'Request a map')),
+    h('div.main', {}, h('div.bar', {}, h('h1', {}, chosen.search ? `Maps matching “${chosen.search}”` : 'Maps'), h('span.dim', {}, found.total === 1 ? '1 difficulty' : whole(found.total) + ' difficulties'), h('a.button', { href: '#/request' }, 'Requested maps')),
       batchLine(batches),
       found.maps.length ? h('ul.cards', {}, found.maps.map(mapCard)) : filtered ? message('No map matches', 'Try fewer letters or a wider range of stars.', h('a.button', { href: '#/maps' }, 'Clear filters'))
-        : message('No maps yet', 'Link your headset, then play any map. It shows up here with its stars.', h('a.button.primary', { href: '#/link' }, 'Link headset')),
+        : message('No maps yet', 'Link your headset, then play any map. It shows up here.', h('a.button.primary', { href: '#/link' }, 'Link headset')),
       pages(at, found.pageSize, found.total, p => go('/maps', { ...chosen, page: p }))),
     h('aside', {}, h('details.panel.filters', { open: wide }, h('summary', {}, 'Sort and filter'),
       h('label', {}, 'Sort by', h('select', { onchange: e => filter({ sort: e.target.value }) }, sorts.map(([key, name]) => h('option', { value: key, selected: key === (chosen.sort ?? 'recent') }, name)))),
@@ -119,7 +119,7 @@ async function player(id, query) {
   const sort = query.get('sort') ?? 'pp', at = +(query.get('page') ?? 1);
   const [who, { scores, more }, history, me] = await Promise.all([api('/players/' + id), api(`/players/${id}/scores?` + new URLSearchParams({ sort, page: at })), api(`/players/${id}/history`), api('/account')]);
   return { title: who.name, content: [
-    h('section.profile', { vars: { '--shade': shadeOf(who.id, who.look) } }, h('div.hero', {}, who.look?.banner ? h('img.banner', { src: imageOf(who.id, who.look, 'banner'), alt: '' }) : glow(scores[0]?.cover), avatar(who.id, who.name, who.look), h('div.what', {}, h('h1', {}, who.name), who.look?.bio && h('p.bio', {}, who.look.bio), h('div.line', {}, who.badge && h('span.tag.badged', {}, badge(who.badge, true), who.badge.text), who.roles?.admin && h('span.tag', {}, 'Admin'), who.roles?.ranker && h('span.tag', {}, 'Rank admin'), h('span.tag', {}, 'Rank #' + who.rank), h('span.dim', {}, who.plays === 1 ? '1 play' : whole(who.plays) + ' plays')))),
+    h('section.profile', { vars: { '--shade': shadeOf(who.id, who.look) } }, h('div.hero', {}, who.look?.banner ? h('img.banner', { src: imageOf(who.id, who.look, 'banner'), alt: '' }) : glow(scores[0]?.cover), avatar(who.id, who.name, who.look), h('div.what', {}, h('h1', {}, who.name), who.look?.bio && h('p.bio', {}, who.look.bio), h('div.line', {}, who.badge && h('span.tag.badged', {}, badge(who.badge, true), who.badge.text), who.roles?.admin && h('span.tag', {}, 'Admin'), who.roles?.ranker && h('span.tag', {}, 'Rank admin'), h('span.tag', {}, 'Rank #' + who.rank), me.player && me.player.id !== who.id && blockButton(who, me.blocked), h('span.dim', {}, who.plays === 1 ? '1 play' : whole(who.plays) + ' plays')))),
       h('div.stats', {}, h('p.big', {}, pp(who.pp)),
         who.ranked > 0 && h('div.numbers', {},
           h('div.line', {}, [['Best play', pp(who.topPp)], ['Average accuracy', percent(who.accuracy)], ['Ranked maps', whole(who.ranked)], ['Full combos', whole(who.fullCombos)]].map(([name, v]) => h('span.chip', {}, name, h('strong', {}, v)))),
@@ -127,6 +127,7 @@ async function player(id, query) {
     who.plays > 0 && h('div.two.progress', {}, h('section.panel', {}, h('h2', {}, 'Skills'), skillStar(who.skills, who.level), levelText(who.level)),
       history.length > 0 && h('section.panel', {}, h('h2', {}, 'PP and scores'), ppGraph(history))),
     me.player?.badge?.kind === 'owner' && me.player.id !== who.id && rolesForm(who),
+    me.roles?.admin && me.player.id !== who.id && who.badge?.kind !== 'owner' && (!who.roles?.admin || me.player.badge?.kind === 'owner') && banForm(who),
     h('div.bar', {}, tabs([['pp', 'Top plays'], ['recent', 'Recent plays']], sort, key => `#/player/${id}?sort=${key}`)),
     scores.length ? h('ul.rows', {}, scores.map(s => playRow(s))) : message(sort === 'pp' ? 'No ranked plays yet' : 'No plays yet', 'Finish a map from BeatSaver to earn PP.'),
     (more || at > 1) && h('div.pages', {}, h('button', { disabled: at <= 1, onclick: () => go('/player/' + id, { sort, page: at - 1 }) }, 'Previous'), h('button', { disabled: !more, onclick: () => go('/player/' + id, { sort, page: at + 1 }) }, 'Next')),
@@ -138,6 +139,18 @@ const playRow = (s, by) => h('li.row.play', {}, cover(s.cover),
   h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.song || s.hash)), h('div.sub', {}, [by, difficultyName(s.difficulty), s.state === 'ranked' && s.stars.toFixed(2) + '★', s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
   h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), h('span.right.dim.extra', {}, whole(s.baseScore)), playButton(s));
 
+/** On the page of a map that isn't ranked yet. */
+function notRequested(m, request) {
+  const says = { open: `${request?.count === 1 ? '1 player has' : whole(request?.count ?? 0) + ' players have'} asked for it. A rank admin decides.`, approved: 'It is approved and gets ranked with the next monthly batch.', declined: 'The request for it was declined.' }[request?.state];
+  const text = h('span', {}, says ?? 'Request it, and a rank admin decides. Scores set before then get their PP once it is ranked.');
+  const button = !request?.mine && request?.state !== 'declined' && h('button.primary', { onclick: async () => {
+    button.disabled = true;
+    try { const { count } = await askFor({ hash: m.hash }); text.textContent = count === 1 ? 'Requested. You are the first to ask for it.' : `Requested. ${whole(count)} players have asked for it.`; button.remove(); }
+    catch (error) { if (error.status === 401) { location.hash = '/signin'; return; } text.textContent = error.message; button.disabled = false; }
+  } }, 'Request ranking');
+  return message('This map isn\'t ranked yet', null, text, button || '');
+}
+
 async function map(hash, mode, difficulty, query) {
   const at = +(query.get('page') ?? 1);
   const board = await api(`/leaderboard/${encodeURIComponent(hash)}/${encodeURIComponent(mode)}/${difficulty}?page=${at}`), m = board.map, none = m.ratings.none;
@@ -146,7 +159,7 @@ async function map(hash, mode, difficulty, query) {
   return { title: m.song.name, content: h('div.split.board', {},
     h('div.main', {},
       h('div.levels', { role: 'group', 'aria-label': 'Difficulties' }, board.others.map(o => h('a', { href: mapLink({ ...m, ...o }), 'aria-current': o.mode === m.mode && o.difficulty === m.difficulty && 'true' }, difficultyName(o.difficulty) + (o.mode === 'Standard' ? '' : ' ' + o.mode), h('span', {}, o.state === 'ranked' ? o.stars.toFixed(2) + '★' : 'Unranked')))),
-      m.state !== 'ranked' && message(m.state === 'pending' ? 'Waiting for BeatSaver' : 'This map is unranked', m.state === 'pending' ? 'The map is rated as soon as BeatSaver can be reached. The scores are safe.' : 'It isn\'t on BeatSaver, or it is too short to rate.'),
+      m.state === 'unrequested' ? notRequested(m, board.request) : m.state !== 'ranked' && message(m.state === 'pending' ? 'Waiting for BeatSaver' : 'This map is unranked', m.state === 'pending' ? 'The map is rated as soon as BeatSaver can be reached. The scores are safe.' : 'It isn\'t on BeatSaver, or it is too short to rate.'),
       h('ul.rows', {}, board.scores.map(s => h('li.row.score', {}, rank(s.rank), avatar(s.playerId, s.playerName, board.looks[s.playerId]), h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.playerName), badge(board.badges[s.playerId])), h('div.sub', {}, [s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
         h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), h('span.right.dim.extra', {}, whole(s.baseScore)), playButton(s)))),
       board.total === 0 && message('Nobody has cleared this yet', m.state === 'ranked' ? 'Its stars are ready. The first clear takes rank 1.' : 'Failed runs are on each player\'s page.'),
@@ -295,7 +308,7 @@ const problems = {
 };
 
 async function signin(query) {
-  const { player: me, providers } = await whoAmI(), problem = problems[query.get('problem')];
+  const { player: me, providers } = await whoAmI(), until = +query.get('until'), problem = query.get('problem') === 'banned' ? `This account is banned${until ? ' until ' + new Date(until * 1000).toLocaleString('en', { dateStyle: 'long', timeStyle: 'short' }) : ''}.` : problems[query.get('problem')];
   if (me && !problem) { location.replace('#/account'); return { content: null }; }
   return { title: 'Sign in', content: [h('h1', {}, 'Sign in'), problem && message('That didn\'t work', problem),
     h('section.panel.stack', {}, h('p', {}, 'Your BeatLeader plays come with you. HighSaber gives them its own stars, PP and ranks.'),
@@ -361,6 +374,7 @@ function profileForm(me) {
 async function account() {
   const state = await whoAmI();
   if (!state.player) { location.replace('#/signin'); return { content: null }; }
+  const bans = state.roles.admin ? await api('/bans') : [];
   const { player: me, providers, connected } = state, status = h('p', { role: 'status' }), bar = h('progress', { 'aria-label': 'Plays brought over' }), update = h('button', {}, 'Update plays');
   let timer, gone = false;
   const show = run => {
@@ -368,7 +382,7 @@ async function account() {
     bar.hidden = run?.state !== 'running'; bar.max = run?.total || 1; bar.value = run?.done ?? 0; update.disabled = busy;
     status.textContent = !run ? 'New BeatLeader plays come over when you sign in or update.' : {
       waiting: 'Your plays come next. You can close this page.',
-      running: `${whole(run.done)} of ${whole(run.total)} plays. Maps nobody has played here yet are rated first. You can close this page.`,
+      running: `${whole(run.done)} of ${whole(run.total)} plays. You can close this page.`,
       done: run.total === 1 ? '1 play is here, with HighSaber\'s PP.' : `${whole(run.total)} plays are here, with HighSaber\'s PP.`,
       none: 'BeatLeader doesn\'t know this Steam account. Sign in to beatleader.com with Steam, or link it there, then update.',
       banned: 'BeatLeader has banned this player, so its plays don\'t come over.',
@@ -403,6 +417,8 @@ async function account() {
         h('a.button', { href: '#/link' }, 'Link a headset'))),
     h('section.panel.stack', {}, h('h2', {}, 'Your HighSaber secret'), h('p', {}, 'Type this in the mod to link your Quest: open HighSaber in the left menu and choose Use my secret. Anyone who has it can post scores as you, so keep it to yourself.'),
       h('div.line', {}, secret, reveal, copy, renew), told),
+    state.blocked.length > 0 && listPanel('Players you blocked', 'They can\'t open your page, plays and replays while signed in.', state.blocked, p => [h('strong', {}, p.name)], 'Unblock', p => `/players/${p.id}/block`),
+    bans.length > 0 && listPanel('Banned players', null, bans, b => [h('strong', {}, b.name), h('span', {}, b.until ? 'until ' + dateOf(b.until) : 'for good'), h('span.dim', {}, [b.reason, b.by && 'by ' + b.by].filter(Boolean).join(', '))], 'Lift ban', b => `/players/${b.player}/ban`),
     state.roles.admin && reranker(() => gone)] };
 }
 
@@ -416,48 +432,109 @@ function rolesForm(who) {
     catch (error) { box.checked = has[key]; status.className = 'wrong'; status.textContent = error.message; }
     box.disabled = false;
   } }), h('span', {}, h('strong', {}, name), ' ', h('span.dim', {}, about)));
-  return h('section.panel.stack', {}, h('h2', {}, 'Roles'), role('admin', 'Admin', 'can re-rank everything'), role('ranker', 'Rank admin', 'decides which requested maps get ranked'), status);
+  return h('section.panel.stack', {}, h('h2', {}, 'Roles'), role('admin', 'Admin', 'can kick and ban players and re-rank everything'), role('ranker', 'Rank admin', 'decides which requested maps get ranked, and maps they open are ranked right away'), status);
 }
 
-const requestStates = { open: 'Waiting for an answer', approved: 'Approved, gets ranked soon', declined: 'Declined', done: 'Finished' };
-const requestRow = (r, about, ...buttons) => h('li.row.request', {}, cover(r.song.cover), h('div', {}, h('div.title', {}, r.song.key ? h('a', { href: 'https://beatsaver.com/maps/' + encodeURIComponent(r.song.key), target: '_blank', rel: 'noopener' }, r.song.name || r.song.hash) : r.song.name || r.song.hash),
-  h('div.sub', {}, [r.song.author, r.song.mapper && 'Mapper: ' + r.song.mapper, r.song.duration > 0 && clock(r.song.duration)].filter(Boolean).join(', ')), h('div.sub', {}, about),
-  h('div.line', {}, r.difficulties.map(d => [difficultyTag(d.name, d.mode), r.state === 'done' && d.state && starsTag(d.stars, d.state)]).flat().filter(Boolean))), h('div.line', {}, buttons));
+const dateOf = seconds => new Date(seconds * 1000).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
 
-/** Where players ask for a map to be ranked. */
-async function request() {
-  const state = await whoAmI();
-  if (!state.player) return { title: 'Request a map', content: message('Sign in to request a map', 'Then you can also see what became of your requests.', h('a.button.primary', { href: '#/signin' }, 'Sign in')) };
-  const list = h('div.main'), status = h('p', { role: 'status' }), link = h('input', { type: 'url', name: 'link', required: true, placeholder: 'https://beatsaver.com/maps/…' }), send = h('button.primary', {}, 'Request map');
-  const show = async () => {
-    const mine = await api('/requests/mine');
-    list.replaceChildren(...mine.length ? [h('h2', {}, 'Your requests'), h('ul.rows', {}, mine.map(r => requestRow(r, `${requestStates[r.state]}. Requested ${ago(r.at)}`)))] : []);
+function blockButton(who, blocked) {
+  let on = blocked.some(b => b.id === who.id);
+  const says = () => on ? 'Unblock' : 'Block';
+  const button = h('button', { title: 'Blocked players can\'t open your page, plays and replays', onclick: async () => {
+    button.disabled = true;
+    try { await api(`/players/${who.id}/block`, { method: on ? 'DELETE' : 'PUT' }); on = !on; button.textContent = says(); }
+    catch (error) { button.textContent = error.message; }
+    button.disabled = false;
+  } }, says());
+  return button;
+}
+
+/** Rows that can each be taken back. */
+function listPanel(title, about, rows, show, undo, path) {
+  const status = h('p.wrong', { role: 'status', hidden: true });
+  return h('section.panel.stack', {}, h('h2', {}, title), about && h('p', {}, about), rows.map(r => {
+    const row = h('div.line', {}, show(r), h('button', { 'aria-label': `${undo}: ${r.name}`, onclick: async () => {
+      try { await api(path(r), { method: 'DELETE' }); row.remove(); }
+      catch (error) { status.hidden = false; status.textContent = error.message; }
+    } }, undo));
+    return row;
+  }), status);
+}
+
+/** Only admins see this, on the pages of others. */
+function banForm(who) {
+  const status = h('p', { role: 'status' }), reason = h('input', { name: 'reason', maxlength: 200, autocomplete: 'off' });
+  const time = h('select', { name: 'time', onchange: () => { sure = false; ban.textContent = 'Ban'; } }, [[1, '1 hour'], [24, '1 day'], [72, '3 days'], [168, '7 days'], [720, '30 days'], ['', 'For good']].map(([hours, name]) => h('option', { value: hours, selected: hours === 24 }, name)));
+  let sure = false;
+  const act = async (path, options, done) => {
+    kick.disabled = ban.disabled = true; status.className = '';
+    try { await api(`/players/${who.id}/${path}`, options); status.textContent = done; }
+    catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+    kick.disabled = ban.disabled = false;
   };
+  const kick = h('button', { type: 'button', onclick: () => act('kick', { method: 'POST' }, `${who.name} is signed out everywhere and can sign in again.`) }, 'Kick');
+  const ban = h('button.primary', {}, 'Ban');
+  return h('form.panel.stack', { onsubmit: e => {
+    e.preventDefault();
+    if (!time.value && !sure) { sure = true; ban.textContent = 'Yes, ban for good'; status.className = ''; status.textContent = `This also takes ${who.name} out of every ranking.`; return; }
+    sure = false; ban.textContent = 'Ban';
+    act('ban', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hours: time.value ? +time.value : null, reason: reason.value }) }, `${who.name} is banned ${time.value ? 'for ' + time.selectedOptions[0].textContent : 'for good'}. You can lift the ban on your account page.`);
+  } }, h('h2', {}, 'Moderation'), h('p', {}, 'A kick signs the player out on every browser and headset. A ban also keeps them from signing in, posting scores and requesting maps.'),
+    h('div.line', {}, h('label', {}, 'Ban time', time), h('label', {}, 'Reason, shown to the player', reason)), h('div.line', {}, ban, kick), status);
+}
+
+const requestStates = { open: 'Waiting for an answer', approved: 'Approved, gets ranked with the next monthly batch', declined: 'Declined', done: 'Finished' };
+const monthDay = seconds => new Date(seconds * 1000).toLocaleDateString('en', { day: 'numeric', month: 'long' });
+const requestCount = r => h('span.tag.count', { title: 'Requests' }, r.count === 1 ? '1 request' : whole(r.count) + ' requests');
+const requestRow = (r, about, href, ...buttons) => h('li.row.request', { 'data-hash': r.song.hash }, cover(r.song.cover), h('div', {}, h('div.title', {}, href ? h('a', href.startsWith('#') ? { href } : { href, target: '_blank', rel: 'noopener' }, r.song.name || r.song.hash) : r.song.name || r.song.hash),
+  h('div.sub', {}, [r.song.author, r.song.mapper && 'Mapper: ' + r.song.mapper, r.song.duration > 0 && clock(r.song.duration)].filter(Boolean).join(', ')), h('div.sub', {}, about),
+  h('div.line', {}, r.difficulties.map(d => [difficultyTag(d.name, d.mode), r.state === 'done' && d.state && starsTag(d.stars, d.state)]).flat().filter(Boolean))), h('div.line.end', {}, requestCount(r), buttons));
+const onBeatSaver = r => r.song.key ? 'https://beatsaver.com/maps/' + encodeURIComponent(r.song.key) : null;
+const askFor = wish => api('/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wish) });
+
+/** What players want ranked, for everyone to see and to add to. */
+async function request() {
+  const state = await whoAmI(), judge = state.roles?.ranker;
+  const list = h('div.main'), status = h('p', { role: 'status' }), link = h('input', { type: 'url', name: 'link', required: true, placeholder: 'https://beatsaver.com/maps/…' }), send = h('button.primary', {}, 'Request map');
+  const ask = async (wish, button) => {
+    button.disabled = true; status.className = ''; status.textContent = 'Looking up the map…';
+    try { const { song, count } = await askFor(wish); if (wish.link) link.value = ''; status.textContent = `${song.name || 'The map'} is requested${count > 1 ? `, by ${whole(count)} players so far` : ''}.`; await show(); whoAmI().catch(() => {}); }
+    catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+    button.disabled = false;
+  };
+  const row = r => requestRow(r, requestStates[r.state], judge ? '#/requests?map=' + r.song.hash : onBeatSaver(r),
+    r.state === 'open' && state.player && (r.mine ? h('span.dim', {}, 'You asked for this') : h('button', { 'aria-label': 'Request ' + r.song.name, onclick: e => ask({ hash: r.song.hash }, e.target) }, 'Request too')));
+  const section = (title, rows, about) => rows.length > 0 && h('section.main', {}, h('div.bar', {}, h('h2', {}, title), about && h('span.dim', {}, about)), h('ul.rows', {}, rows.map(row)));
+  async function show() {
+    const all = await api('/requests');
+    list.replaceChildren(...[all.open.length ? section('Requested by players', all.open) : message('No open requests', 'Be the first to ask for a map.'), section('Approved', all.approved, 'The next monthly batch is on ' + monthDay(all.next)), section('Your answered requests', all.answered)].filter(Boolean));
+  }
   await show();
-  return { title: 'Request a map', content: [h('h1', {}, 'Request a map'),
-    h('form.panel.stack.ask', { onsubmit: async e => {
-      e.preventDefault(); send.disabled = true; status.className = ''; status.textContent = 'Looking up the map…';
-      try { const { song } = await api('/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ link: link.value }) }); link.value = ''; status.textContent = `${song.name || 'The map'} is requested.`; await show(); whoAmI().catch(() => {}); }
-      catch (error) { status.className = 'wrong'; status.textContent = error.message; }
-      send.disabled = false;
-    } }, h('p', {}, 'A link to BeatSaver requests every difficulty of the map, one to a BeatLeader leaderboard only that difficulty. A rank admin then decides.'), h('label', {}, 'Link to the map', link), send, status), list] };
+  return { title: 'Requested maps', content: [h('h1', {}, 'Requested maps'),
+    state.player ? h('form.panel.stack.ask', { onsubmit: e => { e.preventDefault(); ask({ link: link.value }, send); } },
+      h('p', {}, 'A link to BeatSaver requests every difficulty of the map, one to a BeatLeader leaderboard only that difficulty. Approved maps are ranked once a month. On the headset, use Request ranking in the mod.'), h('label', {}, 'Link to the map', link), send, status)
+      : h('div.line', {}, h('a.button.primary', { href: '#/signin' }, 'Sign in to request a map')), list] };
 }
 
 /** Only for rank admins. The server tells everyone else that this doesn't exist. */
-async function requests() {
-  const all = await api('/requests'), status = h('p', { role: 'status' });
+async function requests(query) {
+  const all = await api('/requests/all'), status = h('p', { role: 'status', hidden: true }), wanted = query.get('map');
   const answer = (r, approve, name) => h(approve ? 'button.primary' : 'button', { 'aria-label': `${name} ${r.song.name}`, onclick: async e => {
     const buttons = e.target.parentElement.querySelectorAll('button');
     buttons.forEach(b => { b.disabled = true; });
-    try { await api('/requests/' + r.song.hash, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approve, from: r.state }) }); await whoAmI(); if (location.hash === '#/requests') open(); }
-    catch (error) { status.className = 'wrong'; status.textContent = error.message; buttons.forEach(b => { b.disabled = false; }); }
+    try { await api('/requests/' + r.song.hash, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approve, from: r.state }) }); await whoAmI(); if (location.hash === '#/requests') open(); else if (location.hash.startsWith('#/requests?')) location.hash = '/requests'; }
+    catch (error) { status.hidden = false; status.className = 'wrong'; status.textContent = error.message; buttons.forEach(b => { b.disabled = false; }); }
   } }, name);
-  const by = r => ['Requested by ', h('a', { href: '#/player/' + r.player }, r.playerName), ' ' + ago(r.at), r.judgeName && `, ${r.state === 'declined' ? 'declined' : 'approved'} by ${r.judgeName}`];
-  const section = (title, about, rows, ...buttons) => rows.length > 0 && h('section.main', {}, h('div.bar', {}, h('h2', {}, title), about && h('span.dim', {}, about)), h('ul.rows', {}, rows.map(r => requestRow(r, by(r), ...buttons.map(make => make(r))))));
-  return { title: 'Requests', content: [h('h1', {}, 'Requests'), status,
+  const by = r => ['First requested by ', h('a', { href: '#/player/' + r.player }, r.playerName), ' ' + ago(r.at), r.judgeName && `, ${r.state === 'declined' ? 'declined' : 'approved'} by ${r.judgeName}`];
+  const section = (title, about, rows, ...buttons) => rows.length > 0 && h('section.main', {}, h('div.bar', {}, h('h2', {}, title), about && h('span.dim', {}, about)), h('ul.rows', {}, rows.map(r => requestRow(r, by(r), onBeatSaver(r), ...buttons.map(make => make(r))))));
+  const content = [h('h1', {}, 'Requests'), status,
     all.open.length ? section('Waiting for your answer', null, all.open, r => answer(r, true, 'Approve'), r => answer(r, false, 'Decline')) : message('Nothing to answer', 'New requests from players show up here.'),
-    section('Approved', all.ready ? 'Being ranked now, one map after the other' : 'Ranked once the server has finished its current ranking', all.approved, r => answer(r, false, 'Decline')),
-    section('Finished', null, all.done), section('Declined', null, all.declined, r => answer(r, true, 'Approve'))] };
+    section('Approved', (all.running ? 'This month\'s batch is being ranked. ' : '') + 'The next monthly batch is on ' + monthDay(all.next), all.approved, r => answer(r, false, 'Decline')),
+    section('Finished', null, all.done), section('Declined', null, all.declined, r => answer(r, true, 'Approve'))].filter(Boolean);
+  // The map that was clicked on the public page
+  const row = wanted && content.flatMap(part => [...part.querySelectorAll('[data-hash]')]).find(one => one.dataset.hash === wanted);
+  if (row) { row.classList.add('chosen'); setTimeout(() => row.scrollIntoView({ block: 'center' })); }
+  return { title: 'Requests', content };
 }
 
 /** Only admins see this. */

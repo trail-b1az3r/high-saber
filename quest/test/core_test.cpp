@@ -142,6 +142,11 @@ int main(int count, char** args) {
     Same("on the board", board.value ? board.value->total : 0, 1);
     Same("mine", board.value && board.value->mine ? board.value->mine->id : 0, score.id);
     Same("no such map", GetBoard(server, "nothash", "Standard", "Expert", 1, 10).status, 404);
+    // The first player of a server may rank maps, others have to ask. Without BeatSaver's answer there is nothing to ask for
+    auto asked = RequestRanking(server, hash);
+    Same("a request is answered", !asked.value && !asked.error.empty() && (asked.status == 404 || asked.status == 503), true);
+    Same("no request without a key", RequestRanking({address, "nope"}, hash).error, "This headset isn't linked.");
+    Same("nobody asked yet", board.value ? board.value->request + std::to_string(board.value->requests) : "?", "0");
     // This map isn't on BeatSaver, so it has no pp
     auto curve = GetPpCurve(server, hash, "Standard", "Expert", "DA,FS");
     Same("answer about the pp curve", curve.status, 200);

@@ -116,6 +116,10 @@ button.chip[aria-pressed="true"] { background: var(--magenta); color: #1d0320; }
 .row.request { grid-template-columns: 42px minmax(0, 1fr) auto; }
 .row.request .title { white-space: normal; }
 .row.request .title a::after { content: none; }
+.row.request .title a[href^="#"]::after { content: ""; }
+.row.request .end { justify-content: flex-end; }
+.row.request .end button { position: relative; z-index: 1; }
+.row.chosen { outline: 2px solid var(--cyan); }
 .row.request a:hover { text-decoration: underline; }
 .row.request .sub { white-space: normal; }
 .row.request .line { margin-top: 4px; }
@@ -138,7 +142,7 @@ button.chip[aria-pressed="true"] { background: var(--magenta); color: #1d0320; }
 .avatar.cut { border-color: transparent; background: none; }
 .avatar.cut::before { content: ""; position: absolute; inset: -3px; border: inherit; border-color: var(--shade); border-radius: inherit; clip-path: polygon(0 0, 38% 0, 44% 50%, 56% 50%, 62% 0, 100% 0, 100% 100%, 78% 100%, 74% 60%, 68% 60%, 70% 100%, 0 100%); }
 .tag { justify-self: end; display: inline-block; padding: 1px 9px; border-radius: 6px; font-weight: 650; background: var(--raised); white-space: nowrap; }
-.row:hover .tag { background: var(--line); }
+.row:hover .tag:not(.diff) { background: var(--line); }
 .badge { width: 18px; height: 18px; flex: none; margin-left: 6px; vertical-align: -4px; }
 .badge path:first-of-type { fill: #c400c4; }
 .badge path:last-of-type { fill: #fff; }

@@ -29,6 +29,9 @@ public sealed class BeatLeaderOptions
     /// <summary>What a player may do on this server. The owner may do everything.</summary>
     public Roles RolesOf(long player, Store store) => player == Owner ? new(true, true) : store.RolesOf(player);
 
+    /// <summary>Admins kick and ban players, only the owner also other admins.</summary>
+    public bool MayBan(long admin, long player, Store store) => RolesOf(admin, store).Admin && player != Owner && player != admin && (admin == Owner || !RolesOf(player, store).Admin);
+
     public Badge? BadgeOf(long player) => player == Owner ? new("owner", "HighSaber's owner") : IsFirst(player) ? new("first", string.Create(CultureInfo.InvariantCulture, $"One of the first {FirstPlayers:N0} players")) : null;
 }
 

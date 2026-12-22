@@ -87,7 +87,7 @@ public sealed class ImportService(Store store, IPlayerSource source, IMapSource 
         if (!BeatSaverSource.IsHash(play.Song.Hash) || !ScoreService.IsName(play.Mode, 60) || !MapRater.IsDifficulty(play.Difficulty) || play.MaxScore <= 0 || play.BaseScore < 0) return;
         if (store.FindFingerprint(fingerprint) != null) return;
         bool had = maps.HasFolder(play.Song.Hash);
-        var map = store.AddDifficulty(play.Song.Hash, play.Mode, play.Difficulty, play.Song);
+        var map = store.AddDifficulty(play.Song.Hash, play.Mode, play.Difficulty, play.Song, options.RolesOf(player, store).Ranker);
         // Leaves the map waiting when BeatSaver is out of reach; its scores get their pp later
         if (map.State == "pending") map = await ranking.EnsureRatedAsync(map, cancel);
         string modifiers = ScoreService.CleanModifiers(play.Modifiers);

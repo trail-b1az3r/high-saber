@@ -11,6 +11,7 @@ public sealed class BatchTests
     {
         public Task<List<BatchMap>> GetAsync(int first, int last, CancellationToken cancel) => Task.FromResult(maps.Where(m => m.Batch >= first && m.Batch <= last).ToList());
         public Task<List<BatchMap>> GetLinkedAsync(string link, CancellationToken cancel) => Task.FromResult(link == "gone" ? [] : new List<BatchMap> { Map(BeatLeaderBatches.Linked, Fixtures.Hash) });
+        public Task<List<BatchMap>> GetMapAsync(string hash, CancellationToken cancel) => Task.FromResult(new List<BatchMap>());
     }
 
     static BatchMap Map(int batch, string hash) => new(batch, new(hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), "Standard", "Expert");
@@ -60,6 +61,7 @@ public sealed class BatchTests
             """));
         Assert.Equal(["Standard", "Legacy"], read.Select(m => m.Mode));
         Assert.Equal(("9203ca23075927e8c9d9e07369dd39cd6b9efee1", "5575d", "Animal"), (read[0].Song.Hash, read[0].Song.Key, read[0].Song.Name));
+        Assert.Empty(BeatLeaderBatches.ReadLinked(JsonNode.Parse("""{"id":"1","metadata":{},"versions":[{"state":"Published","hash":"9203ca23075927e8c9d9e07369dd39cd6b9efee1","diffs":[{"characteristic":"Standard","difficulty":"Easy"}]}]}"""), Fixtures.Hash));
     }
 
     [Fact]

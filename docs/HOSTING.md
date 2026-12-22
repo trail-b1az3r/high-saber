@@ -80,15 +80,17 @@ Start it with `systemctl --user enable --now highsaber`. `loginctl enable-linger
 
 ## Rating maps ahead of time
 
-A map is rated when someone first plays it. `Batches:Range=1-48` also rates what BeatLeader ranked in its weekly batches 1 to 48, oldest first, with HighSaber's own stars. The numbers are those on beatleader.com: batch 1 began on 19 August 2022, and the maps BeatLeader started with belong to none. Batches 1 to 48 are about 820 difficulties of 370 maps. `all` takes every ranked map: those of no batch first, then each batch. That is about 4,000 difficulties and takes a few hours.
+A map is rated when the owner or a rank admin first opens or plays it, or with the monthly batch of [approved requests](#requested-maps-and-helpers). `Batches:Range=1-48` also rates what BeatLeader ranked in its weekly batches 1 to 48, oldest first, with HighSaber's own stars. The numbers are those on beatleader.com: batch 1 began on 19 August 2022, and the maps BeatLeader started with belong to none. Batches 1 to 48 are about 820 difficulties of 370 maps. `all` takes every ranked map: those of no batch first, then each batch. That is about 4,000 difficulties and takes a few hours.
 
 The website shows how far it is. After a restart it goes on where it was, and map files are deleted once they are rated.
 
 ## Requested maps and helpers
 
-Signed-in players can request a map with **Maps > Request a map**. Rank admins see a **Requests** page and approve or decline. Approved maps are rated once the batches and any re-ranking are done.
+Signed-in players can request a map with **Maps > Requested maps**, or from the headset with **Request ranking** in HighSaber and in the Better Song Search fork. Everyone can see that list. Rank admins also have a **Requests** page to approve or decline. The maps most players asked for come first. Approved maps are rated together on the 1st of each month, at midnight on the server's clock, or as soon as the server is on and has finished its other ranking. Scores set before then get their pp at that moment.
 
-As the owner, open a player's page to make them an **Admin** (can re-rank everything) or a **Rank admin** (answers requests). Only the owner can change roles.
+As the owner, open a player's page to make them an **Admin** (can kick and ban players and re-rank everything) or a **Rank admin** (answers requests, and maps they open are ranked right away). Only the owner can change roles.
+
+Admins find **Moderation** on a player's page: a kick signs the player out everywhere, a ban for a time or for good also keeps them out. Bans are lifted on the account page. Only the owner can kick or ban an admin. Every player can **Block** another, who then can't open their page, plays and replays while signed in. Admins still can.
 
 ## Logs
 

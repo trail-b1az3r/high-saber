@@ -14,6 +14,9 @@ public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays
 /// <summary>Admin: may use the tools of this server. Ranker: decides which requested maps get ranked.</summary>
 public sealed record Roles(bool Admin, bool Ranker);
 
+/// <summary>Until: 0 for good.</summary>
+public sealed record Ban(long Player, string Name, long Until, string Reason, string? By, long At);
+
 /// <summary>Kind: "owner" or "first".</summary>
 public sealed record Badge(string Kind, string Text);
 
@@ -24,7 +27,7 @@ public sealed record MapFilter(string Search = "", string Sort = "", string Diff
 
 public sealed record OtherDifficulty(string Mode, string Difficulty, double Stars, string State);
 
-/// <summary>State: "ranked", "unranked" (not on BeatSaver, or too few notes) or "pending" (BeatSaver couldn't be reached yet).</summary>
+/// <summary>State: "ranked", "unranked" (not on BeatSaver, or too few notes) "pending" (is about to be rated) or "unrequested" (nobody who may rank it has looked at it, and no request was approved).</summary>
 public sealed record Difficulty(long Id, string Hash, string Mode, string Name, string State, int MaxScore, int Notes, double Njs,
     double Stars, Dictionary<string, SpeedRating> Ratings, long CheckedAt, SongInfo Song);
 
@@ -85,6 +88,10 @@ public sealed class Store
             CREATE TABLE IF NOT EXISTS requests (
                 hash TEXT NOT NULL, mode TEXT NOT NULL, name TEXT NOT NULL, song TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id),
                 at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'open', judge INTEGER REFERENCES players(id), judged INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (hash, mode, name));
+            -- until 0: for good
+            CREATE TABLE IF NOT EXISTS bans (player INTEGER PRIMARY KEY REFERENCES players(id), until INTEGER NOT NULL, reason TEXT NOT NULL, judge INTEGER REFERENCES players(id), at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS blocks (player INTEGER NOT NULL REFERENCES players(id), blocked INTEGER NOT NULL REFERENCES players(id), PRIMARY KEY (player, blocked));
+            CREATE TABLE IF NOT EXISTS votes (hash TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id), PRIMARY KEY (hash, player));
             """);
         AddColumn("scores", "staminaPp REAL NOT NULL DEFAULT 0");
         AddColumn("scores", "lengthPp REAL NOT NULL DEFAULT 0");
@@ -206,7 +213,7 @@ public sealed class Store
         return token;
     }
 
-    public long? PlayerOfSession(string token) => Number("SELECT player FROM sessions WHERE hash = $hash AND until > $now", ("$hash", TokenHash(token)), ("$now", Now));
+    public long? PlayerOfSession(string token) => Number("SELECT player FROM sessions WHERE hash = $hash AND until > $now AND player NOT IN (SELECT player FROM bans WHERE until = 0 OR until > $now)", ("$hash", TokenHash(token)), ("$now", Now));
     public void EndSession(string token) => Run("DELETE FROM sessions WHERE hash = $hash", ("$hash", TokenHash(token)));
 
     /// <summary>False when somebody else has the name.</summary>
@@ -291,10 +298,39 @@ public sealed class Store
         var plays = List("SELECT player, COUNT(*) FROM scores WHERE rejected = 0 GROUP BY player", r => (r.GetInt64(0), r.GetInt32(1))).ToDictionary(r => r.Item1, r => r.Item2);
         var looks = Looks();
         var roles = AllRoles();
-        return List("SELECT id, name FROM players", r => (Id: r.GetInt64(0), Name: r.GetString(1)))
+        return List($"SELECT id, name FROM players WHERE id NOT IN {Hidden}", r => (Id: r.GetInt64(0), Name: r.GetString(1)))
             .Select(p => (p.Id, p.Name, Pp: PpV1.PlayerTotal(pps[p.Id].Select(s => s.Pp)), Ranked: pps[p.Id].Where(s => s.Pp > 0).ToList())).OrderByDescending(p => p.Pp).ThenBy(p => p.Id)
             .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max(), looks.GetValueOrDefault(p.Id), BadgeOf(p.Id), roles.GetValueOrDefault(p.Id))).ToList();
     }
+
+    // ---- bans and blocks ----
+
+    /// <summary>Who is banned for good is in no ranking.</summary>
+    const string Hidden = "(SELECT player FROM bans WHERE until = 0)";
+
+    /// <summary>Signs the player out everywhere, and unlinks their headsets.</summary>
+    public void Kick(long player) => Run("DELETE FROM sessions WHERE player = $id; DELETE FROM secretTokens WHERE player = $id; DELETE FROM tokens WHERE player = $id", ("$id", player));
+
+    /// <summary>Until: 0 for good. Headsets stay linked, but nothing they send is taken meanwhile.</summary>
+    public void SetBan(long player, long until, string reason, long judge) =>
+        Run("INSERT OR REPLACE INTO bans (player, until, reason, judge, at) VALUES ($id, $until, $reason, $judge, $now); DELETE FROM sessions WHERE player = $id",
+            ("$id", player), ("$until", until), ("$reason", reason), ("$judge", judge), ("$now", Now));
+
+    public void Unban(long player) => Run("DELETE FROM bans WHERE player = $id", ("$id", player));
+
+    /// <summary>The bans in force: all of them, or of one player.</summary>
+    public List<Ban> Bans(long? player = null) => List("""
+            SELECT b.player, p.name, b.until, b.reason, j.name, b.at FROM bans b JOIN players p ON p.id = b.player LEFT JOIN players j ON j.id = b.judge
+            WHERE (b.until = 0 OR b.until > $now) AND ($id IS NULL OR b.player = $id) ORDER BY b.at DESC
+            """, r => new Ban(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetInt64(5)), ("$now", Now), ("$id", player));
+
+    public Ban? BanOf(long player) => Bans(player).FirstOrDefault();
+
+    public void SetBlock(long player, long other, bool block) =>
+        Run(block ? "INSERT OR IGNORE INTO blocks (player, blocked) VALUES ($id, $other)" : "DELETE FROM blocks WHERE player = $id AND blocked = $other", ("$id", player), ("$other", other));
+
+    public bool HasBlocked(long player, long other) => Number("SELECT 1 FROM blocks WHERE player = $id AND blocked = $other", ("$id", player), ("$other", other)) != null;
+    public Dictionary<long, string> BlockedBy(long player) => List("SELECT p.id, p.name FROM blocks b JOIN players p ON p.id = b.blocked WHERE b.player = $id ORDER BY p.name", r => (r.GetInt64(0), r.GetString(1)), ("$id", player)).ToDictionary(r => r.Item1, r => r.Item2);
 
     // ---- roles and requests ----
 
@@ -302,12 +338,29 @@ public sealed class Store
     public Roles RolesOf(long player) => AllRoles().GetValueOrDefault(player) ?? new(false, false);
     public void SetRoles(long player, Roles roles) => Run("INSERT OR REPLACE INTO roles (player, admin, ranker) VALUES ($id, $admin, $ranker)", ("$id", player), ("$admin", roles.Admin), ("$ranker", roles.Ranker));
 
-    /// <summary>False when all of them were requested before.</summary>
-    public bool AddRequest(long player, IEnumerable<BatchMap> map) => map.Sum(m =>
-        Run("INSERT OR IGNORE INTO requests (hash, mode, name, song, player, at) VALUES ($hash, $mode, $name, $song, $player, $now)",
-            ("$hash", m.Song.Hash), ("$mode", m.Mode), ("$name", m.Difficulty), ("$song", JsonSerializer.Serialize(m.Song)), ("$player", player), ("$now", Now))) > 0;
+    /// <summary>Counts the player once for this map. False when they already asked for all of this, or when it was declined.</summary>
+    public bool AddRequest(long player, List<BatchMap> map)
+    {
+        string hash = map[0].Song.Hash;
+        int fresh = map.Sum(m => Run("INSERT OR IGNORE INTO requests (hash, mode, name, song, player, at) VALUES ($hash, $mode, $name, $song, $player, $now)",
+            ("$hash", hash), ("$mode", m.Mode), ("$name", m.Difficulty), ("$song", JsonSerializer.Serialize(m.Song)), ("$player", player), ("$now", Now)));
+        if (fresh == 0 && Number("SELECT 1 FROM requests WHERE hash = $hash AND state != 'declined'", ("$hash", hash)) == null) return false;
+        return Run("INSERT OR IGNORE INTO votes (hash, player) VALUES ($hash, $player)", ("$hash", hash), ("$player", player)) + fresh > 0;
+    }
 
-    public int OpenRequestsOf(long player) => (int)(Number("SELECT COUNT(DISTINCT hash) FROM requests WHERE state = 'open' AND player = $id", ("$id", player)) ?? 0);
+    /// <summary>How many players asked for the map.</summary>
+    public int RequestCount(string hash) => (int)(Number("SELECT COUNT(*) FROM votes WHERE hash = $hash", ("$hash", hash)) ?? 0);
+
+    /// <summary>Whether this difficulty is requested, and by how many. Null when it isn't.</summary>
+    public RequestState? RequestOf(Difficulty map, long? player) => List("""
+            SELECT state, (SELECT COUNT(*) FROM votes v WHERE v.hash = r.hash), EXISTS (SELECT 1 FROM votes v WHERE v.hash = r.hash AND v.player = $player)
+            FROM requests r WHERE hash = $hash AND mode = $mode AND name = $name
+            """, r => new RequestState(r.GetString(0), r.GetInt32(1), r.GetBoolean(2)), ("$hash", map.Hash), ("$mode", map.Mode), ("$name", map.Name), ("$player", player)).FirstOrDefault();
+
+    /// <summary>What got ranked without an answer, such as through a batch or because somebody played it.</summary>
+    public void CloseRanked() => Run("UPDATE requests SET state = 'done' WHERE state IN ('open', 'approved') AND EXISTS (SELECT 1 FROM difficulties d WHERE d.hash = requests.hash AND d.mode = requests.mode AND d.name = requests.name AND d.state = 'ranked')");
+
+    public int OpenRequestsOf(long player) => (int)(Number("SELECT COUNT(DISTINCT r.hash) FROM requests r JOIN votes v ON v.hash = r.hash WHERE r.state = 'open' AND v.player = $id", ("$id", player)) ?? 0);
     public int OpenRequests() => (int)(Number("SELECT COUNT(DISTINCT hash) FROM requests WHERE state = 'open'") ?? 0);
     public bool WasDeclined(string hash) => Number("SELECT 1 FROM requests WHERE hash = $hash AND state = 'declined'", ("$hash", hash)) != null;
 
@@ -315,18 +368,18 @@ public sealed class Store
     public bool JudgeRequest(string hash, string from, bool approve, long judge) =>
         Run("UPDATE requests SET state = $state, judge = $judge, judged = $now WHERE hash = $hash AND state = $from AND state NOT IN ('done', $state)", ("$hash", hash), ("$from", from), ("$state", approve ? "approved" : "declined"), ("$judge", judge), ("$now", Now)) > 0;
 
-    /// <summary>The approved difficulties of the map that waits longest.</summary>
-    public List<BatchMap> NextApproved() => List("SELECT song, mode, name FROM requests WHERE state = 'approved' AND hash = (SELECT hash FROM requests WHERE state = 'approved' ORDER BY judged, hash LIMIT 1)",
-        r => new BatchMap(BeatLeaderBatches.Linked, JsonSerializer.Deserialize<SongInfo>(r.GetString(0))!, r.GetString(1), r.GetString(2)));
+    /// <summary>The approved difficulties of the most wanted map that was approved before this time.</summary>
+    public List<BatchMap> NextApproved(long before) => List("SELECT song, mode, name FROM requests WHERE state = 'approved' AND judged < $before AND hash = (SELECT hash FROM requests r WHERE state = 'approved' AND judged < $before ORDER BY (SELECT COUNT(*) FROM votes v WHERE v.hash = r.hash) DESC, judged, hash LIMIT 1)",
+        r => new BatchMap(BeatLeaderBatches.Linked, JsonSerializer.Deserialize<SongInfo>(r.GetString(0))!, r.GetString(1), r.GetString(2)), ("$before", before));
 
     public void FinishRequest(string hash, string mode, string name) => Run("UPDATE requests SET state = 'done' WHERE hash = $hash AND mode = $mode AND name = $name AND state = 'approved'", ("$hash", hash), ("$mode", mode), ("$name", name));
 
-    /// <summary>Requests, newest first: of one player, or everyone's in one state. A map is in several when its difficulties are.</summary>
+    /// <summary>Requests, those most players asked for first: of one player, or everyone's in one state. A map is in several when its difficulties are.</summary>
     public List<MapRequest> Requests(long? player, string? state = null, int most = 100) => List("""
-            SELECT r.hash, r.song, r.state, r.at, r.player, p.name, j.name, r.mode, r.name, d.state, COALESCE(d.stars, 0) FROM requests r
+            SELECT r.hash, r.song, r.state, r.at, r.player, p.name, j.name, r.mode, r.name, d.state, COALESCE(d.stars, 0), (SELECT COUNT(*) FROM votes v WHERE v.hash = r.hash) AS votes FROM requests r
             JOIN players p ON p.id = r.player LEFT JOIN players j ON j.id = r.judge LEFT JOIN difficulties d ON d.hash = r.hash AND d.mode = r.mode AND d.name = r.name
-            WHERE ($player IS NULL OR r.player = $player) AND ($state IS NULL OR r.state = $state) ORDER BY r.at DESC, r.rowid
-            """, r => (Hash: r.GetString(0), State: r.GetString(2), Request: new MapRequest(JsonSerializer.Deserialize<SongInfo>(r.GetString(1))!, r.GetString(2), r.GetInt64(3), r.GetInt64(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6),
+            WHERE ($player IS NULL OR EXISTS (SELECT 1 FROM votes v WHERE v.hash = r.hash AND v.player = $player)) AND ($state IS NULL OR r.state = $state) ORDER BY votes DESC, r.at DESC, r.rowid
+            """, r => (Hash: r.GetString(0), State: r.GetString(2), Request: new MapRequest(JsonSerializer.Deserialize<SongInfo>(r.GetString(1))!, r.GetString(2), r.GetInt32(11), r.GetInt64(3), r.GetInt64(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6),
                 [new(r.GetString(7), r.GetString(8), r.IsDBNull(9) ? null : r.GetString(9), r.GetDouble(10))])), ("$player", player), ("$state", state))
         .GroupBy(r => (r.Hash, r.State)).Take(most).Select(g => g.First().Request with { Difficulties = [.. g.SelectMany(r => r.Request.Difficulties)] }).ToList();
 
@@ -350,10 +403,12 @@ public sealed class Store
 
     public Difficulty? GetDifficulty(long id) => List($"SELECT {DifficultyColumns} FROM difficulties d WHERE id = $id", ReadDifficulty, ("$id", id)).FirstOrDefault();
 
-    public Difficulty AddDifficulty(string hash, string mode, string name, SongInfo song)
+    /// <summary>Rank: it is to be rated. Otherwise a new one waits until somebody requests it.</summary>
+    public Difficulty AddDifficulty(string hash, string mode, string name, SongInfo song, bool rank = true)
     {
-        Run("INSERT OR IGNORE INTO difficulties (hash, mode, name, state, song, songName) VALUES ($hash, $mode, $name, 'pending', $song, $songName)",
-            ("$hash", hash), ("$mode", mode), ("$name", name), ("$song", JsonSerializer.Serialize(song)), ("$songName", song.Name));
+        Run("INSERT OR IGNORE INTO difficulties (hash, mode, name, state, song, songName) VALUES ($hash, $mode, $name, $state, $song, $songName)"
+            + (rank ? "; UPDATE difficulties SET state = 'pending' WHERE hash = $hash AND mode = $mode AND name = $name AND state = 'unrequested'" : ""),
+            ("$state", rank ? "pending" : "unrequested"), ("$hash", hash), ("$mode", mode), ("$name", name), ("$song", JsonSerializer.Serialize(song)), ("$songName", song.Name));
         return FindDifficulty(hash, mode, name)!;
     }
 
@@ -364,6 +419,8 @@ public sealed class Store
             ("$hash", hash), ("$mode", mode), ("$name", name), ("$song", JsonSerializer.Serialize(song)), ("$songName", song.Name));
         return FindDifficulty(hash, mode, name)!;
     }
+
+    public void SetSong(long id, SongInfo song) => Run("UPDATE difficulties SET song = $song, songName = $songName WHERE id = $id", ("$song", JsonSerializer.Serialize(song)), ("$songName", song.Name), ("$id", id));
 
     public void SetRating(long id, string state, SongInfo song, RatedMap? map) =>
         Run("""
@@ -376,7 +433,7 @@ public sealed class Store
 
     /// <summary>Difficulties to rate again: BeatSaver was out of reach, or what is measured changed.</summary>
     public List<Difficulty> Unfinished() =>
-        List($"SELECT {DifficultyColumns} FROM difficulties d WHERE state = 'pending' OR version <> $version", ReadDifficulty, ("$version", PpV1.MeasureVersion));
+        List($"SELECT {DifficultyColumns} FROM difficulties d WHERE state = 'pending' OR (version <> $version AND state <> 'unrequested')", ReadDifficulty, ("$version", PpV1.MeasureVersion));
 
     /// <summary>Rated with an older pp formula.</summary>
     public List<Difficulty> OldFormula() =>
@@ -390,7 +447,7 @@ public sealed class Store
     public void KeepRating(long id) => Run("UPDATE difficulties SET version = $version, checked = $now WHERE id = $id", ("$version", PpV1.MeasureVersion), ("$now", Now), ("$id", id));
 
     /// <summary>Marks every map as out of date. Everything stays as it is until its turn comes.</summary>
-    public void WantRerank(bool measure) => Run("UPDATE difficulties SET formula = 0" + (measure ? ", version = 0" : "") + " WHERE state <> 'pending'");
+    public void WantRerank(bool measure) => Run("UPDATE difficulties SET formula = 0" + (measure ? ", version = 0" : "") + " WHERE state NOT IN ('pending', 'unrequested')");
 
     /// <summary>Rated maps, and those somebody has played.</summary>
     public (List<(Difficulty Map, int Players)> Rows, long Total) Maps(MapFilter filter, int page, int size)
@@ -500,7 +557,7 @@ public sealed class Store
     public List<ScoreRow> Leaderboard(long difficulty) =>
         List($"""
             WITH {Best} SELECT {ScoreColumns}, RANK() OVER (ORDER BY s.pp DESC, s.accuracy DESC) FROM best s {ScoreJoins}
-            WHERE s.place = 1 AND s.difficulty = $id ORDER BY s.pp DESC, s.accuracy DESC, s.setAt
+            WHERE s.place = 1 AND s.difficulty = $id AND s.player NOT IN {Hidden} ORDER BY s.pp DESC, s.accuracy DESC, s.setAt
             """, r => ReadScore(r, r.GetInt32(32)), ("$id", difficulty));
 
     public ScoreRow? GetScore(long id)
@@ -528,7 +585,9 @@ public sealed class Store
 
     /// <summary>Everybody's latest finished runs.</summary>
     public List<ScoreRow> LatestPlays(int count) =>
-        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.rejected = 0 AND s.failed = 0 ORDER BY s.setAt DESC, s.id DESC LIMIT $count", r => ReadScore(r, 0), ("$count", count));
+        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.rejected = 0 AND s.failed = 0 AND s.player NOT IN {Hidden} ORDER BY s.setAt DESC, s.id DESC LIMIT $count", r => ReadScore(r, 0), ("$count", count));
+
+    public long? PlayerOfScore(long score) => Number("SELECT player FROM scores WHERE id = $id", ("$id", score));
 
     public string? Coaching(long score) => List("SELECT report FROM coaching WHERE score = $id", r => r.GetString(0), ("$id", score)).FirstOrDefault();
 

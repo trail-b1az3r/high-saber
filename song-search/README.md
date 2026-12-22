@@ -6,6 +6,7 @@ What this fork adds:
 
 - **Ranked Status > HighSaber Ranked** only shows maps your HighSaber server has ranked. The stars, the star filter and sorting by stars then use HighSaber's own stars. The list comes from the server the HighSaber mod is linked to, and is kept on the headset for when that is offline.
 - **Song artist(s)**, first in the BeatSaver box. Part of a name is enough. Commas separate several artists, and `!` in front hides them instead.
+- **Request rank** under a selected song asks for it to be ranked on HighSaber. The HighSaber mod has to be linked.
 - **By Artist**, next to **By Uploader** under a selected song.
 
 `bash build.sh` makes `BetterSongSearch.qmod`, `bash test/run.sh` tests the text rules of the artist filter.

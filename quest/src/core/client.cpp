@@ -133,6 +133,8 @@ namespace HighSaber {
             auto& rating = Child(Child(map, "ratings"), "none");
             b.state = Text(map, "state");
             b.stars = {Number(rating, "stars"), Number(rating, "pass"), Number(rating, "acc"), Number(rating, "tech")};
+            auto& request = Child(v, "request");
+            b.request = Text(request, "state"); b.requests = Int(request, "count"); b.requested = Flag(request, "mine");
             b.total = Int(v, "total"); b.page = Int(v, "page"); b.pageSize = std::max(1, Int(v, "pageSize"));
             if (auto& scores = Child(v, "scores"); scores.IsArray()) for (auto& s : scores.GetArray()) b.scores.push_back(ReadScore(s));
             if (auto& mine = Child(v, "mine"); mine.IsObject()) b.mine = ReadScore(mine);
@@ -154,6 +156,13 @@ namespace HighSaber {
             if (auto& list = Child(v, "pp"); list.IsArray()) for (auto& p : list.GetArray()) curve.pp.push_back(p.IsNumber() ? p.GetDouble() : 0);
             return curve;
         });
+    }
+
+    Answer<int> RequestRanking(Server const& server, std::string const& hash) {
+        // Letters and digits only, so nothing in it has to be escaped
+        std::string plain;
+        for (unsigned char c : hash) if (std::isalnum(c)) plain.push_back(static_cast<char>(c));
+        return Read<int>(Http::Post(server.address + "/api/requests", server.token, "{\"hash\":\"" + plain + "\"}", 20, "application/json"), [](Json const& v) { return Int(v, "count"); });
     }
 
     Answer<Score> SendScore(Server const& server, std::string const& bsrp) {

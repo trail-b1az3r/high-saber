@@ -1,10 +1,10 @@
 # HighSaber
 
-A Beat Saber leaderboard where every map is ranked, with replays that show the lights and a coach that tells you why you missed.
+A Beat Saber leaderboard where players choose what gets ranked, with replays that show the lights and a coach that tells you why you missed.
 
 For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 
-- **Every map on BeatSaver is ranked** the first time someone looks at or plays it. Stars come from BeatLeader's own rating code.
+- **Any map can be ranked**: players request it on the headset or the website, a rank admin approves it, and the approved maps are ranked together once a month. A map the owner or a rank admin opens is ranked right away. Stars come from BeatLeader's own rating code.
 - **PPv1**: BeatLeader's v4.1 pp, with more attention to patterns, plus pp for stamina and song length.
 - **Re-ranking**: when the pp formula changes, all maps and scores are worked out again by themselves. The owner can also start it on the account page.
 - **Progress**: each player's page has a skill star with their level and prestige, and a graph of pp and new scores.

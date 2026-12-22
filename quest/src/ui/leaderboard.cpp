@@ -42,7 +42,7 @@ namespace HighSaber::Leaderboard {
     static UnityW<PlatformLeaderboardViewController> board;
     static UnityW<GameObject> screen;
     static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status;
-    static UnityW<UI::Button> toggle;
+    static UnityW<UI::Button> toggle, request;
     static UnityW<BSML::ClickableImage> up, me, down;
     /// What other leaderboard mods put here, hidden while HighSaber shows
     static std::vector<UnityW<GameObject>> hidden;
@@ -78,9 +78,47 @@ namespace HighSaber::Leaderboard {
 
     static void Load(int wanted, float wait);
 
+    static std::string Unranked(Board const& data) {
+        if (data.state == "pending") return "Rating this map…";
+        if (data.state == "unranked") return "This map can't be ranked";
+        if (data.request == "approved") return "Approved: ranked with the next monthly batch";
+        if (data.request == "declined") return "Not ranked: the request was declined";
+        if (data.requests > 0) return fmt::format("Not ranked yet. {} for it", data.requests == 1 ? "1 player asked" : fmt::format("{} players asked", data.requests));
+        return "Not ranked yet";
+    }
+
+    static void ShowRequest(Board const& data) {
+        request->gameObject->active = data.state == "unrequested" && data.request != "declined";
+        request->interactable = !data.requested;
+        BSML::Lite::SetButtonText(request, data.requested ? "Requested" : "Request ranking");
+    }
+
+    static void SendRequest() {
+        if (!board || !request) return;
+        request->interactable = false;
+        BSML::Lite::SetButtonText(request, "Requesting…");
+        App::Async<Answer<int>>([server = App::CurrentServer(), hash = MapHash(board->_beatmapKey)] { return RequestRanking(server, hash); }, [ask = asked](Answer<int>& answer) {
+            if (ask != asked || !request || !Shown()) return;
+            if (answer.value) {
+                Board now;
+                now.state = "unrequested";
+                now.request = "open";
+                now.requests = *answer.value;
+                now.requested = true;
+                header->text = Unranked(now);
+                ShowRequest(now);
+                return;
+            }
+            BSML::Lite::SetButtonText(request, "Request ranking");
+            request->interactable = true;
+            status->text = "<color=#FF8B7A>" + Format::Plain(answer.error, 120) + "</color>";
+        });
+    }
+
     static void Fill(Board const& data, int tries) {
         if (data.state == "ranked") header->text = fmt::format("<size=115%><b>{}</b></size>     {}", Format::StarRating(data.stars.stars), Format::Triangle(data.stars));
-        else header->text = data.state == "pending" ? "Rating this map…" : "Not ranked: BeatSaver doesn't have this map";
+        else header->text = Unranked(data);
+        ShowRequest(data);
         page = data.page;
         mine = data.mine;
         rows = data.scores;
@@ -225,6 +263,17 @@ namespace HighSaber::Leaderboard {
             rect->sizeDelta = {36, 8};
             rect->anchoredPosition = {Right, 27};
         }
+        request = BSML::Lite::CreateUIButton(screen->transform, "Request ranking", SendRequest);
+        request->name = "HighSaberRequest";
+        auto place = request->GetComponent<RectTransform*>();
+        place->anchorMin = {0.5f, 0.5f};
+        place->anchorMax = {0.5f, 0.5f};
+        place->pivot = {0.5f, 0.5f};
+        place->sizeDelta = {34, 8};
+        // Beside the arrows
+        place->anchoredPosition = {Right + 4, 2};
+        BSML::Lite::AddHoverHint(request, "Ask for this map to be ranked. Rank admins decide, and approved maps are ranked once a month");
+        request->gameObject->active = false;
         up = Icon(PNG_SPRITE(up), "Better scores", 2, [] { Turn(page - 1); });
         me = Icon(board->_aroundPlayerLeaderboardIcon, "Your score", -10, [] { if (mine) Turn((mine->rank - 1) / PageSize + 1); });
         down = Icon(PNG_SPRITE(down), "More scores", -22, [] { Turn(page + 1); });
@@ -239,6 +288,7 @@ namespace HighSaber::Leaderboard {
         if (screen) screen->active = ours || (toggle && IsCustom());
         for (auto text : {name, rank, status}) if (text) text->gameObject->active = ours;
         if (!ours) for (auto icon : {up, me, down}) if (icon) icon->gameObject->active = false;
+        if (!ours && request) request->gameObject->active = false;
         if (header) header->gameObject->active = ours;
         if (toggle) BSML::Lite::SetButtonText(toggle, ours ? "Hide HighSaber" : "Show HighSaber");
         if (board->_scopeSegmentedControl) board->_scopeSegmentedControl->gameObject->active = !ours;
@@ -287,6 +337,7 @@ namespace HighSaber::Leaderboard {
         Clean();
         header->text = "";
         for (auto icon : {up, me, down}) icon->gameObject->active = false;
+        request->gameObject->active = false;
         Say("Loading");
         // Waits until the player stays on a map
         Load(1, 0.25f);
@@ -381,7 +432,7 @@ namespace HighSaber::Leaderboard {
             board = nullptr;
             screen = nullptr;
             header = name = rank = status = nullptr;
-            toggle = nullptr;
+            toggle = request = nullptr;
             up = me = down = nullptr;
             hidden.clear();
             hiddenTexts.clear();

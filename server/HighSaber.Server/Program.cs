@@ -126,6 +126,18 @@ app.Use(async (context, next) =>
     try { await next(); }
     catch (RejectedException e) when (!context.Response.HasStarted) { await Problem(400, e.Message).ExecuteAsync(context); }
 });
+app.Use(async (context, next) =>
+{
+    var store = context.RequestServices.GetRequiredService<Store>();
+    if (HeadsetOf(context, store) is { } player && store.BanOf(player) is { } ban)
+    {
+        string until = ban.Until == 0 ? "You are banned" : "You are banned until " + DateTimeOffset.FromUnixTimeSeconds(ban.Until).ToString("d MMMM yyyy, HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture);
+        // The mod keeps a refused score for later, except with 400: runs from during a ban don't count
+        await Problem(context.Request.Path == "/api/scores" ? 400 : 403, until + (ban.Reason == "" ? "." : $": {ban.Reason}")).ExecuteAsync(context);
+        return;
+    }
+    await next();
+});
 app.UseDefaultFiles();
 app.UseStaticFiles();
 var viewer = app.Services.GetRequiredService<ArcViewer>();
@@ -157,6 +169,7 @@ app.MapGet("/auth/{provider:regex(^(steam|beatleader)$)}/callback", async (strin
     {
         string id = await signIn.WhoAsync(provider, context.Request.Query, origin, state, cancel);
         long player = await accounts.SignInAsync(provider, id, SignedIn(context, store), cancel);
+        if (store.BanOf(player) is { } ban) return SignInProblem("banned&until=" + ban.Until);
         if (context.Request.Cookies[SessionCookie] is { } old) store.EndSession(old);
         context.Response.Cookies.Append(SessionCookie, store.AddSession(player), Cookie(origin, TimeSpan.FromDays(30), "/"));
         app.Logger.LogInformation("Player {Player} signed in with {Provider}", player, provider);
@@ -177,7 +190,7 @@ api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService import
     var providers = new { steam = signIn.Has(SignIn.Steam), beatLeader = signIn.Has(SignIn.BeatLeader) };
     if (SignedIn(context, store) is not { } id || store.Players().FirstOrDefault(p => p.Id == id) is not { } player) return Results.Ok(new { player = (Player?)null, providers });
     var roles = accounts.RolesOf(id, store);
-    return Results.Ok(new { player, roles, openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id) });
+    return Results.Ok(new { player, roles, blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id) });
 });
 api.MapPost("/account/import", (HttpContext context, ImportService imports, Store store) =>
     SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : imports.Start(id) ? Results.Ok(imports.StateOf(id)) : Problem(429, "Your plays were just updated. Try again in a few minutes."));
@@ -261,26 +274,28 @@ api.MapGet("/me", (HttpContext context, Store store) =>
 api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, HttpContext context, Store store, ScoreService scores) =>
 {
     long? player = HeadsetOf(context, store) ?? SignedIn(context, store);
-    // A linked headset sees the stars of a map before anyone has played it
-    var map = player != null ? scores.Look(hash, mode, difficulty) : store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty);
+    var map = player is { } looking ? scores.Look(looking, hash, mode, difficulty) : store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty);
     if (map == null) return Problem(404, "Nobody has played this yet.");
     var all = store.Leaderboard(map.Id);
     int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
     var looks = store.Looks();
-    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine = all.FirstOrDefault(s => s.PlayerId == player) });
+    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine = all.FirstOrDefault(s => s.PlayerId == player), request = map.State == "ranked" ? null : store.RequestOf(map, player) });
 });
 // For the pp shown during a run
 api.MapGet("/pp/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, string? modifiers, HttpContext context, Store store, ScoreService scores) =>
 {
-    if (HeadsetOf(context, store) == null) return Problem(401, "This headset isn't linked.");
+    if (HeadsetOf(context, store) is not { } player) return Problem(401, "This headset isn't linked.");
     if (modifiers?.Length > 100) return Problem(400, "These modifiers don't exist.");
-    if (scores.Look(hash, mode, difficulty) is not { } map) return Problem(404, "This map isn't ranked.");
+    if (scores.Look(player, hash, mode, difficulty) is not { } map) return Problem(404, "This map isn't ranked.");
     return Results.Ok(new { map.State, pp = map.State == "ranked" ? PpV1.PpCurve(modifiers ?? "", map.Ratings) : [] });
 });
 api.MapGet("/players", (Store store) => store.Players());
-api.MapGet("/players/{id:long}", (long id, Store store) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player)) : Problem(404, "There is no such player."));
-api.MapGet("/players/{id:long}/history", (long id, Store store) => store.History(id));
-api.MapGet("/players/{id:long}/scores", (long id, string? sort, int? page, Store store) =>
+var players = api.MapGroup("/players/{id:long}");
+players.AddEndpointFilter(async (call, next) =>
+    long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id) && IsBlocked(call.HttpContext, id) ? Problem(403, "This player has blocked you.") : await next(call));
+players.MapGet("", (long id, Store store) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player)) : Problem(404, "There is no such player."));
+players.MapGet("/history", (long id, Store store) => store.History(id));
+players.MapGet("/scores", (long id, string? sort, int? page, Store store) =>
 {
     int skip = (Page(page) - 1) * PageSize;
     // One more shows whether there is a next page
@@ -311,19 +326,61 @@ api.MapPut("/players/{id:long}/roles", (long id, Roles roles, HttpContext contex
     return Results.Ok(roles);
 });
 
+// ---- kicks, bans and blocks ----
+
+api.MapGet("/bans", (HttpContext context, Store store, BeatLeaderOptions accounts) => SignedIn(context, store) is not { } me ? Problem(401, "Sign in first.")
+    : !accounts.RolesOf(me, store).Admin ? Problem(403, "Only an admin of this server can do this.") : Results.Ok(store.Bans()));
+// For what admins do to a player
+IResult Judge(HttpContext context, Store store, BeatLeaderOptions accounts, long id, string what, Action<long> action)
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (!accounts.RolesOf(me, store).Admin) return Problem(403, "Only an admin of this server can do this.");
+    if (store.NameOf(id) == null) return Problem(404, "There is no such player.");
+    if (!accounts.MayBan(me, id, store)) return Problem(403, me == id ? "You can't do this to yourself." : "Only the owner of this server can do this to an admin.");
+    action(me);
+    app.Logger.LogInformation("Player {Me}: {What} player {Player}", me, what, id);
+    return Results.Ok(new { });
+}
+api.MapPost("/players/{id:long}/kick", (long id, HttpContext context, Store store, BeatLeaderOptions accounts) => Judge(context, store, accounts, id, "kicked", _ => store.Kick(id)));
+api.MapPut("/players/{id:long}/ban", (long id, BanWish wish, HttpContext context, Store store, BeatLeaderOptions accounts) =>
+{
+    string reason = (wish.Reason ?? "").Trim();
+    if (wish.Hours is < 1 or > 24 * 365) return Problem(400, "A temporary ban takes 1 hour to 365 days.");
+    if (reason.Length > 200 || reason.Any(char.IsControl)) return Problem(400, "The reason can have up to 200 characters.");
+    return Judge(context, store, accounts, id, "banned", me => store.SetBan(id, wish.Hours is { } hours ? DateTimeOffset.UtcNow.AddHours(hours).ToUnixTimeSeconds() : 0, reason, me));
+});
+api.MapDelete("/players/{id:long}/ban", (long id, HttpContext context, Store store, BeatLeaderOptions accounts) => Judge(context, store, accounts, id, "unbanned", _ => store.Unban(id)));
+IResult Block(long id, HttpContext context, Store store, bool block)
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (me == id) return Problem(400, "You can't block yourself.");
+    if (store.NameOf(id) == null) return Problem(404, "There is no such player.");
+    store.SetBlock(me, id, block);
+    return Results.Ok(new { });
+}
+api.MapPut("/players/{id:long}/block", (long id, HttpContext context, Store store) => Block(id, context, store, true));
+api.MapDelete("/players/{id:long}/block", (long id, HttpContext context, Store store) => Block(id, context, store, false));
+
 // ---- maps that players want ranked ----
 
-api.MapGet("/requests/mine", (HttpContext context, Store store) => SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : Results.Ok(store.Requests(id, most: 50)));
+// For everyone, without who asked and who answered
+api.MapGet("/requests", (HttpContext context, Store store, RequestService requests) =>
+{
+    var mine = (HeadsetOf(context, store) ?? SignedIn(context, store)) is { } id ? store.Requests(id, most: int.MaxValue) : [];
+    var asked = mine.Select(r => r.Song.Hash).ToHashSet();
+    object Shown(MapRequest r) => new { r.Song, r.State, r.Count, r.At, r.Difficulties, mine = asked.Contains(r.Song.Hash) };
+    return new { next = requests.Next.ToUnixTimeSeconds(), open = store.Requests(null, "open").Select(Shown), approved = store.Requests(null, "approved").Select(Shown), answered = mine.Where(r => r.State is "done" or "declined").Take(50).Select(Shown) };
+});
 api.MapPost("/requests", async (RequestWish wish, HttpContext context, Store store, RequestService requests, CancellationToken cancel) =>
 {
-    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
-    var (song, status, problem) = await requests.AskAsync(id, wish.Link ?? "", cancel);
-    return problem != null ? Problem(status, problem) : Results.Ok(new { song });
+    if ((HeadsetOf(context, store) ?? SignedIn(context, store)) is not { } id) return Problem(401, context.Request.Headers.Authorization.Count > 0 ? "This headset isn't linked." : "Sign in first.");
+    var (song, count, status, problem) = await requests.AskAsync(id, wish.Link ?? "", wish.Hash, cancel);
+    return problem != null ? Problem(status, problem) : Results.Ok(new { song, count });
 });
 // Hidden: for everyone else these don't exist
-api.MapGet("/requests", (HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
+api.MapGet("/requests/all", (HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
     SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
-        : Results.Ok(new { ready = requests.Ready, open = store.Requests(null, "open"), approved = store.Requests(null, "approved"), declined = store.Requests(null, "declined", 30), done = store.Requests(null, "done", 30) }));
+        : Results.Ok(new { next = requests.Next.ToUnixTimeSeconds(), running = requests.Running, open = store.Requests(null, "open"), approved = store.Requests(null, "approved"), declined = store.Requests(null, "declined", 30), done = store.Requests(null, "done", 30) }));
 api.MapPost("/requests/{hash}", (string hash, RequestAnswer answer, HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
     SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
         : requests.Judge(hash.ToLowerInvariant(), answer.From, answer.Approve, id) ? Results.Ok(new { }) : Problem(409, "Somebody else has already answered this request."));
@@ -338,6 +395,13 @@ api.MapGet("/maps/{hash}/audio", async (string hash, IMapSource source, Store st
 });
 // A run brought over from BeatLeader gets its replay when somebody first opens it
 var run = api.MapGroup("/scores/{id:long}");
+run.AddEndpointFilter(async (call, next) =>
+{
+    var store = call.HttpContext.RequestServices.GetRequiredService<Store>();
+    if (!long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id) || store.PlayerOfScore(id) is not { } player) return await next(call);
+    if (store.BanOf(player) is { Until: 0 }) return Problem(404, "There is no such score.");
+    return IsBlocked(call.HttpContext, player) ? Problem(403, "This player has blocked you.") : await next(call);
+});
 run.AddEndpointFilter(async (call, next) =>
 {
     if (long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id)) await call.HttpContext.RequestServices.GetRequiredService<ImportService>().NeedReplayAsync(id, call.HttpContext.RequestAborted);
@@ -399,6 +463,14 @@ static int Page(int? page) => Math.Clamp(page ?? 1, 1, 100_000);
 static long? HeadsetOf(HttpContext context, Store store) =>
     context.Request.Headers.Authorization.ToString() is { Length: > 7 } header && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? store.PlayerOf(header[7..].Trim()) : null;
 
+// Admins have to see every page
+static bool IsBlocked(HttpContext context, long player)
+{
+    var services = context.RequestServices;
+    var store = services.GetRequiredService<Store>();
+    return (HeadsetOf(context, store) ?? SignedIn(context, store)) is { } id && store.HasBlocked(player, id) && !services.GetRequiredService<BeatLeaderOptions>().RolesOf(id, store).Admin;
+}
+
 // A website of someone else can make a browser send requests here, but not hide that it did
 static IResult SecretFor(HttpContext context, Store store, Func<long, string> get)
 {
@@ -447,7 +519,9 @@ static object View(Difficulty d) => new
 public sealed record Approval(string? Code, string? Name, string? Key = null);
 sealed record SecretLogin(string? Secret);
 sealed record RerankWish(bool Measure);
-sealed record RequestWish(string? Link);
+// Without hours: for good
+sealed record BanWish(int? Hours, string? Reason);
+sealed record RequestWish(string? Link, string? Hash = null);
 sealed record RequestAnswer(bool Approve, string From = "open");
 
 public partial class Program;

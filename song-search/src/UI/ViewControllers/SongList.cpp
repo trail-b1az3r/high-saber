@@ -26,6 +26,7 @@
 #include "GlobalNamespace/PlayerDataModel.hpp"
 #include "GlobalNamespace/SelectLevelCategoryViewController.hpp"
 #include "GlobalNamespace/SongPreviewPlayer.hpp"
+#include "HighSaber.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/InputFieldViewChangeBinder.hpp"
 #include "HMUI/TableView.hpp"
@@ -590,6 +591,9 @@ void ViewControllers::SongListController::UpdateDetails() {
 
     // downloadButton.set.text = "Download";
     SetIsDownloaded(downloaded);
+    bool ranked = std::all_of(song->begin(), song->end(), [](auto const& diff) { return HighSaber::Stars(&diff).has_value(); });
+    requestButton->set_interactable(!ranked);
+    BSML::Lite::SetButtonText(requestButton, ranked ? "Ranked" : "Request rank");
     selectedSongDiffInfo->set_text(fmt::format("{:.2f} - {:.2f} NPS \n {:.2f} - {:.2f} NJS", minNPS, maxNPS, minNJS, maxNJS));
     selectedSongName->set_text(song->songName());
     selectedSongAuthor->set_text(song->songAuthorName());
@@ -762,6 +766,24 @@ void ViewControllers::SongListController::FilterByArtist() {
     filters->songArtists = artist;
     SetStringSettingValue(filters->songArtistsControl, artist);
     filters->UpdateFilterSettings();
+}
+
+void ViewControllers::SongListController::RequestRanking() {
+    auto currentSong = GetCurrentSong();
+    if (!currentSong) {
+        return;
+    }
+    requestButton->set_interactable(false);
+    BSML::Lite::SetButtonText(requestButton, "Requesting…");
+    auto hash = std::string(currentSong->hash());
+    HighSaber::Request(hash, [self = UnityW<ViewControllers::SongListController>(this), hash](std::string says) {
+        // Another song may be selected by now
+        if (!self || !self->GetCurrentSong() || std::string(self->GetCurrentSong()->hash()) != hash) {
+            return;
+        }
+        BSML::Lite::SetButtonText(self->requestButton, says);
+        self->requestButton->set_interactable(says.ends_with("again") || says.ends_with("first"));
+    });
 }
 
 // BSML::CustomCellInfo
