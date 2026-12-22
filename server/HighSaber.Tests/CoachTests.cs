@@ -79,6 +79,118 @@ public class CoachTests
         Assert.Null(CoachReport.Sample(frames, 0.5f, 1, 0, 1, false).SwingOff);
     }
 
+    static (int Width, int Height, byte[] Pixels) Open(byte[] png)
+    {
+        int Number(int at) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(at));
+        int at = 33, size = Number(at);
+        Assert.Equal("IDAT", Encoding.ASCII.GetString(png, at + 4, 4));
+        using var unpacked = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZLibStream(new MemoryStream(png, at + 8, size), System.IO.Compression.CompressionMode.Decompress)) zip.CopyTo(unpacked);
+        return (Number(16), Number(20), unpacked.ToArray());
+    }
+
+    [Fact]
+    public void Ayva_sees_the_run_and_the_swings_around_its_worst_moments()
+    {
+        var replay = Fixtures.Replay(result: i => i is 40 or 41 or 42 or 120 ? NoteEventType.miss : NoteEventType.good);
+        var (statistic, _) = ReplayStatistic.ProcessReplay(replay);
+        var map = new Difficulty(1, Fixtures.Hash, "Standard", "Expert", "ranked", 1, Fixtures.Notes, 14, 5, [], 0, new SongInfo(Fixtures.Hash, "", "Test", "", "", "", 120, 60));
+        var report = CoachReport.Build(replay, statistic!, Row(misses: 4), map, [], [], new(120, [new(0, 10, 0, 0.5), new(10, 20, 1, 0.9), new(20, 60, 0, 0.4)]));
+        var pictures = ReplayPictures.Draw(replay, report);
+        Assert.Equal(2, pictures.Count);
+        foreach (var (width, height, pixels) in pictures.Select(p => Open(p.Png))) Assert.Equal(height * (width * 3 + 1), pixels.Length);
+        // Two rows: the three misses in a second are one moment
+        Assert.Equal(2 * 224, Open(pictures[1].Png).Height);
+        // The song's parts, with what went wrong in them
+        Assert.Equal(["A", "B", "A"], report.Music!.Parts.Select(p => p.Name));
+        Assert.Equal((4, Fixtures.Notes), (report.Music.Parts.Sum(p => p.Mistakes), report.Music.Parts.Sum(p => p.Notes)));
+    }
+
+    [Fact]
+    public void Broken_replays_are_drawn_too()
+    {
+        var replay = Fixtures.Replay(result: i => i == 9 ? NoteEventType.miss : NoteEventType.good, change: r =>
+        {
+            foreach (var frame in r.frames) frame.leftHand = new() { position = new(float.NaN, 1e30f, float.NegativeInfinity), rotation = new() };
+            r.notes[^1].eventTime = 1e30f;
+        });
+        var report = Report(i => i == 9 ? NoteEventType.miss : NoteEventType.good);
+        Assert.Equal(2, ReplayPictures.Draw(replay, report).Count);
+        Assert.Single(ReplayPictures.Draw(new Replay { info = replay.info }, report with { Mistakes = [], AccuracyGraph = [] }));
+    }
+
+    [Fact]
+    public void Says_which_part_of_the_song_goes_wrong_each_time()
+    {
+        // Mistakes only in the second and fourth quarter, which are the same music
+        var replay = Fixtures.Replay(result: i => i / 50 % 2 == 1 && i % 10 == 0 ? NoteEventType.miss : NoteEventType.good);
+        var (statistic, _) = ReplayStatistic.ProcessReplay(replay);
+        var map = new Difficulty(1, Fixtures.Hash, "Standard", "Expert", "ranked", 1, Fixtures.Notes, 14, 5, [], 0, new SongInfo(Fixtures.Hash, "", "Test", "", "", "", 120, 60));
+        float At(int i) => i == 0 ? 0 : i == 200 ? 99 : Fixtures.TimeOf(i) - 0.1f;
+        var parts = Enumerable.Range(0, 4).Select(i => new HeardSection(At(i * 50), At(i * 50 + 50), i % 2, 0.5)).ToList();
+        Assert.Contains(CoachReport.Build(replay, statistic!, Row(misses: 10), map, [], [], new(120, parts)).Findings, f => f.Title == "One part of the song costs you each time" && f.Detail.StartsWith("10 of 10"));
+        Assert.DoesNotContain(CoachReport.Build(replay, statistic!, Row(misses: 10), map, [], []).Findings, f => f.Title.Contains("part of the song"));
+    }
+
+    sealed class Ear : IMusicEar
+    {
+        public List<string> Devices { get; } = [];
+        public bool On => true;
+        public Task<Heard?> ListenAsync(string song, double bpm, string device, CancellationToken cancel)
+        {
+            Devices.Add(device);
+            return Task.FromResult<Heard?>(new(bpm, [new(0, 60, 0, 1)]));
+        }
+    }
+
+    [Fact]
+    public async Task Each_song_is_heard_once_for_a_device_without_a_name()
+    {
+        var ear = new Ear();
+        using var app = new App { Extra = s => Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IMusicEar>(s, ear) };
+        await File.WriteAllTextAsync(Path.Combine((await app.Source.GetFolderAsync(Fixtures.Hash, default))!, "song.egg"), "");
+        var ann = await app.Headset("Ann");
+        for (int i = 1; i <= 2; i++)
+        {
+            int misses = i;
+            var score = await App.Json(await ann.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(result: n => n < misses ? NoteEventType.miss : NoteEventType.good, change: r => r.info.timestamp = misses.ToString())))));
+            var report = await App.Json(await ann.PostAsync($"/api/scores/{score["id"]}/coach", null));
+            Assert.Equal(120, (double?)report["music"]!["tempo"]);
+        }
+        string device = Assert.Single(ear.Devices);
+        Assert.DoesNotContain(ann.DefaultRequestHeaders.Authorization!.Parameter!, device);
+        Assert.Equal(64, device.Length);
+    }
+
+    [Fact]
+    public async Task A_model_that_cannot_see_is_asked_again_without_pictures()
+    {
+        using var server = new HttpListener();
+        int port = 20000 + Random.Shared.Next(20000);
+        server.Prefixes.Add($"http://127.0.0.1:{port}/");
+        server.Start();
+        using var app = new App { Settings = { ["Coach:Ollama"] = $"http://127.0.0.1:{port}" } };
+        var ann = await app.Headset("Ann");
+        var score = await App.Json(await ann.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay()))));
+        var asked = new List<JsonNode>();
+        var answering = Task.Run(async () =>
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var context = await server.GetContextAsync();
+                asked.Add((await JsonNode.ParseAsync(context.Request.InputStream))!["messages"]![1]!["content"]!);
+                context.Response.StatusCode = i == 0 ? 500 : 200;
+                await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(i == 0 ? """{"error":{"message":"image input is not supported"}}""" : """{"choices":[{"message":{"content":"- Swing wider."}}]}"""));
+                context.Response.Close();
+            }
+        });
+        Assert.Equal("- Swing wider.", (string?)(await App.Json(await ann.PostAsync($"/api/scores/{score["id"]}/coach", null)))["advice"]);
+        await answering;
+        Assert.Equal(["text", "image_url", "image_url"], asked[0].AsArray().Select(p => (string?)p!["type"]));
+        Assert.StartsWith("data:image/png;base64,iVBOR", (string?)asked[0][1]!["image_url"]!["url"]);
+        Assert.IsType<string>(asked[1].GetValue<string>());
+    }
+
     [Theory]
     [InlineData("ollama", "/api/chat", """{"message":{"content":"<think>hm</think>\n- Swing wider."}}""")]
     [InlineData("openai", "/v1/chat/completions", """{"choices":[{"message":{"content":"- Swing wider."}}]}""")]
@@ -114,7 +226,9 @@ public class CoachTests
         Assert.Equal(path, called);
         // Ollama on a PC reached over Tailscale only answers to its own name
         if (api == "ollama") Assert.Equal(($"localhost:{port}", false), (host, (bool)asked!["think"]!));
-        string sent = (string)asked!["messages"]![1]!["content"]!;
+        var content = asked!["messages"]![1]!["content"]!;
+        string sent = api == "openai" ? (string)content[0]!["text"]! : (string)content!;
+        if (api == "ollama") Assert.Equal(2, asked["messages"]![1]!["images"]!.AsArray().Count);
         foreach (string part in new[] { "accuracyGraph", "mistakesWithSabers", "controller", "best", "worst", "pauses", "rating" }) Assert.Contains($"\"{part}\"", sent);
         ollama.Stop();
         // Kept: it isn't asked again

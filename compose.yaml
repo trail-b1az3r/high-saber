@@ -1,7 +1,7 @@
 # HighSaber on a server without a screen. Put this in a file named .env beside it:
 #   HIGHSABER_ADMIN_KEY=<at least 16 characters, needed to link headsets>
-#   HIGHSABER_COACH=http://<PC with the model>:11434   (optional)
-#   HIGHSABER_MODEL=qwen3:4b                           (optional)
+#   HIGHSABER_COACH=http://<PC with the model>:11435   (optional)
+#   HIGHSABER_MODEL=ayva                               (optional)
 #   HIGHSABER_PUBLIC_URL=https://...                   (optional, needed to sign in)
 #   HIGHSABER_BEATLEADER_ID and HIGHSABER_BEATLEADER_SECRET (optional, for BeatLeader sign-in)
 services:
@@ -16,8 +16,8 @@ services:
       PublicUrl: ${HIGHSABER_PUBLIC_URL:-}
       BeatLeader__ClientId: ${HIGHSABER_BEATLEADER_ID:-}
       BeatLeader__ClientSecret: ${HIGHSABER_BEATLEADER_SECRET:-}
-      Coach__Ollama: ${HIGHSABER_COACH:-}
-      Coach__Model: ${HIGHSABER_MODEL:-qwen3:4b}
-      Coach__Api: ${HIGHSABER_COACH_API:-ollama}
+      Coach__Address: ${HIGHSABER_COACH:-}
+      Coach__Model: ${HIGHSABER_MODEL:-ayva}
+      Coach__Api: ${HIGHSABER_COACH_API:-openai}
 volumes:
   highsaber:

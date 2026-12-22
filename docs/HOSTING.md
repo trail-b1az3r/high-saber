@@ -1,6 +1,6 @@
 # Hosting HighSaber for free
 
-One program is the server, the website and the coach, so there is nothing else to host. Its data is one folder.
+One program is the server, the website and the coach Ayva, so there is nothing else to host. Its data is one folder.
 
 | | Costs | On when | Good for |
 |---|---|---|---|
@@ -9,7 +9,7 @@ One program is the server, the website and the coach, so there is nothing else t
 | [Your PC with a tunnel](#public-without-a-domain-tailscale-or-port-forwarding) | nothing | your PC is on | public, without a domain, Tailscale or port forwarding |
 | [A free Oracle Cloud VM](#a-server-that-is-always-on) | nothing; a card is needed to sign up | always | a public leaderboard |
 
-**Recommended:** start with your PC and Tailscale. Move to the VM when others rely on it: copy the data folder and keep the coach's model on your PC.
+**Recommended:** start with your PC and Tailscale. Move to the VM when others rely on it: copy the data folder and keep Ayva's model on your PC.
 
 GitHub Pages and Cloudflare Pages can't run the server. Render's free plan sleeps when idle and loses its files. Google's free VM works, but 1 GB of traffic a month is only a few hundred replays.
 
@@ -25,7 +25,7 @@ Open http://localhost:7490 and choose **Link headset**. On the same Wi-Fi the he
 
 ## Settings
 
-Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variables (`Coach__Model`).
+Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variables (`Coach__Address`).
 
 | Setting | Default | |
 |---|---|---|
@@ -53,12 +53,13 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Attempts:PerMap` | 50 | How many failed, quit and restarted runs of a player are kept on each difficulty, the newest. 0: all of them. A replay takes about a megabyte |
 | `Log:Days` | 14 | How long log files are kept. 0: no log files. |
 | `Log:MostMegabytes` | 50 | The most one day's log may take |
-| `Coach:Ollama` | `http://127.0.0.1:11434` | Where the model runs. Empty: no model. |
-| `Coach:Model` | `qwen3:4b` | |
-| `Coach:Api` | `ollama` | `openai` for a server with `/v1/chat/completions` (llama.cpp, vLLM, LM Studio) |
-| `Coach:TimeoutSeconds` | 120 | |
+| `Coach:Address` | `http://127.0.0.1:11435` | Where [Ayva](#ayva)'s model runs. Empty: no model. `Coach:Ollama`, the old name, still works |
+| `Coach:Api` | `openai` | For a server with `/v1/chat/completions` (llama.cpp, vLLM, LM Studio), or `ollama` |
+| `Coach:Pictures` | `true` | `false` for a model that can't see |
+| `Coach:TimeoutSeconds` | 180 | |
+| `Groove:Key` | none | Lets Ayva [hear the song](#hearing-the-song) |
 
-Without a reachable model the coach still answers with what it measured in the replay.
+Without a reachable model Ayva still answers with what it measured in the replay.
 
 ## Events
 
@@ -93,7 +94,7 @@ Restart=on-failure
 WantedBy=default.target
 ```
 
-Start it with `systemctl --user enable --now highsaber`. `loginctl enable-linger` keeps it running while you're signed out. Settings go in `~/.config/highsaber.env`, one per line, with `__` for `:` (`Coach__Model=qwen3:4b`), followed by `systemctl --user restart highsaber`.
+Start it with `systemctl --user enable --now highsaber`. `loginctl enable-linger` keeps it running while you're signed out. Settings go in `~/.config/highsaber.env`, one per line, with `__` for `:` (`Coach__Model=ayva`), followed by `systemctl --user restart highsaber`.
 
 ## Rating maps ahead of time
 
@@ -140,7 +141,7 @@ A tunnel program on the PC connects outwards and gives you an https address. Eve
 | `cloudflared tunnel --url http://localhost:7490` | new at every start | no account; meant for testing, without any promise that it stays up ([Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)) |
 | `ngrok http 7490` | always the same | free account; 1 GB and 20,000 requests a month, a warning page before the site ([limits](https://ngrok.com/docs/pricing-limits/free-plan-limits)) |
 
-Visitors have to sign in before the coach's model works for them. Set `PublicUrl` to the address, or nobody can sign in through it. That makes a fixed address the better one for sign-in. Replays cost the most traffic: the viewer itself is about 3 MB, but each map a visitor watches is downloaded once, usually 5 to 15 MB and more for Vivify maps.
+Visitors have to sign in before Ayva's model works for them. Set `PublicUrl` to the address, or nobody can sign in through it. That makes a fixed address the better one for sign-in. Replays cost the most traffic: the viewer itself is about 3 MB, but each map a visitor watches is downloaded once, usually 5 to 15 MB and more for Vivify maps.
 
 ## Tailscale
 
@@ -158,31 +159,33 @@ tailscale funnel --bg 7490
 
 It prints an address like `https://my-pc.tail1234.ts.net`. Type it in the mod or open it in a browser. This makes your leaderboard public. Visitors can look at it. To link a headset they need your `AdminKey` or to [sign in](#steam-and-beatleader-sign-in), which needs `PublicUrl` set to this address. `tailscale funnel --https=443 off` ends it (`tailscale funnel reset` if that fails).
 
-## The coach's model on another PC
+## Ayva
 
-The server can stand anywhere while the model runs on a PC with a graphics card, reached over Tailscale.
+The coach is called Ayva: **A**ssistant for **Y**our **V**R **A**ccuracy. It measures a run by itself. A model puts that into words, after looking at pictures of the run: its accuracy over time, and the swings around the worst moments.
 
-On the PC with the model:
-
-1. Install Tailscale and [Ollama](https://ollama.com/download).
-2. Get a model: `ollama pull qwen3:4b`. For **your own model**, write a file named `Modelfile` with one line, then run `ollama create highsaber-coach`:
-   ```
-   FROM C:\models\my-model.gguf
-   ```
-   A folder with safetensors works too ([which kinds](https://docs.ollama.com/import)). A LoRA adapter needs `FROM <the model it was trained on>` and `ADAPTER <its folder>`.
-3. Let your tailnet, and nobody else, reach Ollama:
-   ```
-   tailscale serve --bg --tcp=11434 tcp://localhost:11434
-   ```
-   Never use Funnel for this: Ollama has no password.
-
-On the server, with the PC's `tailscale ip -4` address:
 
 ```
-dotnet run -c Release --project server/HighSaber.Server -- --Coach:Ollama http://100.x.y.z:11434 --Coach:Model highsaber-coach
 ```
 
-If the PC is off, the coach answers without the model after five seconds.
+The first line downloads everything and starts nothing. The server finds Ayva by itself at port 11435.
+
+**Your own model** works too, whatever its size, if a server offers it at `/v1/chat/completions`. Set `Coach__Address` and `Coach__Model`. The coach is still called Ayva. If the model can't see, set `Coach__Pictures=false`, which saves a try.
+
+### Hearing the song
+
+
+2. Put `Groove__Key=<the key>` in `~/.config/highsaber.env` and restart the server.
+
+
+### On another PC
+
+The server can stand anywhere while Ayva runs on a PC with a graphics card. On that PC, install Tailscale, do the steps above, and let your tailnet, and nobody else, reach it:
+
+```
+tailscale serve --bg --tcp=11435 tcp://localhost:11435
+```
+
+Never use Funnel for this: it has no password. On the server, set `Coach__Address=http://100.x.y.z:11435` with the PC's `tailscale ip -4` address. If the PC is off, the coach answers without the model after five seconds.
 
 ## A server that is always on
 
@@ -199,7 +202,7 @@ Oracle Cloud's [Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier
    ```
 4. Open the address it prints, choose Link headset, and use the key from `.env`.
 
-For the model on your PC, add `HIGHSABER_COACH=http://100.x.y.z:11434` and `HIGHSABER_MODEL=highsaber-coach` to `.env` and run `sudo docker compose up -d` again.
+For the model on your PC, add `HIGHSABER_COACH=http://100.x.y.z:11435` to `.env` and run `sudo docker compose up -d` again.
 
 For sign-in, add `HIGHSABER_PUBLIC_URL=<the address Tailscale printed>`, and for BeatLeader `HIGHSABER_BEATLEADER_ID` and `HIGHSABER_BEATLEADER_SECRET`.
 

@@ -22,7 +22,7 @@ using Microsoft.Extensions.FileProviders;
 const long MaxUpload = 64 * 1024 * 1024;
 const string ReplayType = "application/x-bsor";
 const int PageSize = 20, MapsPerPage = 24;
-const string SessionCookie = "highsaber_session", StateCookie = "highsaber_signin";
+const string SessionCookie = "highsaber_session", StateCookie = "highsaber_signin", DeviceCookie = "highsaber_device";
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning).AddFilter("System.Net.Http", LogLevel.Warning).AddFilter("RatingAPI", LogLevel.Warning);
@@ -82,6 +82,8 @@ services.AddSingleton(builder.Configuration.GetSection("Playlists").Get<Playlist
 services.AddSingleton<Playlists>();
 services.AddSingleton(s => new Events(s.GetRequiredService<Store>(), s.GetRequiredService<TimeProvider>(), Events.Read(builder.Configuration["Events"] is { Length: > 0 } events ? events : Path.Combine(AppContext.BaseDirectory, "events.json"))));
 services.AddSingleton<ScoreService>();
+services.AddSingleton<IMusicEar>(s => new Groove(builder.Configuration.GetSection("Groove").Get<GrooveOptions>() ?? new(), data, s.GetRequiredService<ILogger<Groove>>()));
+services.AddSingleton(s => new MusicService(s.GetRequiredService<IMapSource>(), s.GetRequiredService<IMusicEar>(), Path.Combine(data, "music"), s.GetRequiredService<ILogger<MusicService>>()));
 services.AddSingleton<CoachService>();
 services.AddSingleton<LinkService>();
 services.AddSingleton(s => new SecretService(s.GetRequiredService<Store>(), Path.Combine(data, "secret.key"), s.GetRequiredService<TimeProvider>()));
@@ -583,7 +585,7 @@ run.MapGet("/replay.packed", (long id, HttpContext context, Store store, ReplayF
 run.MapGet("/coach", (long id, CoachService coach) => coach.Cached(id) is { } report ? Results.Ok(report) : Problem(404, "This run hasn't been coached yet."));
 // The model runs on this PC, so a visitor from the internet has to be known here
 run.MapPost("/coach", async (long id, HttpContext context, Store store, CoachService coach) =>
-    IsForwarded(context) && HeadsetOf(context, store) == null && SignedIn(context, store) == null ? Problem(401, "Sign in to ask the coach.") : store.GetScore(id) is { } score && await coach.CoachAsync(score, CancellationToken.None) is { } report ? Results.Ok(report) : Problem(404, "There is no such replay."));
+    IsForwarded(context) && HeadsetOf(context, store) == null && SignedIn(context, store) == null ? Problem(401, "Sign in to ask Ayva.") : store.GetScore(id) is { } score && await coach.CoachAsync(score, Device(context), CancellationToken.None) is { } report ? Results.Ok(report) : Problem(404, "There is no such replay."));
 api.MapFallback("/{**rest}", () => Problem(404, "Not found."));
 
 app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("HighSaber is at http://localhost:{Port} (data in {Folder})", port, data));
@@ -643,6 +645,16 @@ static async Task<byte[]?> ReadAsync(HttpContext context, long most, Cancellatio
         body.Write(buffer, 0, read);
     }
     return body.ToArray();
+}
+
+// A random value for each headset and browser. Groove's license counts devices, never people
+string Device(HttpContext context)
+{
+    if (context.Request.Headers.Authorization is { Count: > 0 } token) return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("device " + token)));
+    if (context.Request.Cookies[DeviceCookie] is { } known && Guid.TryParseExact(known, "N", out _)) return known;
+    string device = Guid.NewGuid().ToString("N");
+    if (context.RequestServices.GetRequiredService<MusicService>().On) context.Response.Cookies.Append(DeviceCookie, device, Cookie(context.Request.IsHttps ? "https:" : "", TimeSpan.FromDays(365), "/api"));
+    return device;
 }
 
 static CookieOptions Cookie(string origin, TimeSpan age, string path) => new() { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = origin.StartsWith("https:", StringComparison.Ordinal), MaxAge = age, Path = path };

@@ -43,6 +43,18 @@ public static class CoachFindings
             }
         }
 
+        // Music that returns, and goes wrong more often than the rest
+        if (report.Music is { } music && wrong >= 4)
+        {
+            var part = music.Parts.GroupBy(p => p.Name).Where(g => g.Count() > 1).Select(g => (Times: g.ToList(), Mistakes: g.Sum(p => p.Mistakes), Notes: g.Sum(p => p.Notes)))
+                .OrderByDescending(p => p.Mistakes).FirstOrDefault();
+            if (part.Mistakes >= 4 && part.Mistakes * notes.Count > 1.5 * wrong * part.Notes)
+            {
+                Add(part.Mistakes * 1.3, "One part of the song costs you each time", $"{part.Mistakes} of {wrong} mistakes are in music that plays {part.Times.Count} times, from {string.Join(", ", part.Times.Take(4).Select(p => Clock((float)p.From)))}.",
+                    "Practise it once at 80% speed. It pays off every time that part returns.", (float)part.Times.MaxBy(p => p.Mistakes)!.From);
+            }
+        }
+
         // Swings already off before the note was lost
         var leading = report.Mistakes.SelectMany(m => m.Sabers.Where(s => s.Step is < 0 and >= -2 && s.SwingOff != null)).ToList();
         if (leading.Count >= 4 && leading.Average(s => s.SwingOff!.Value) is > 35 and var off)

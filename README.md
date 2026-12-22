@@ -11,7 +11,7 @@ For now: **Quest, Beat Saber 1.40.8 and 1.40.6**, with a server on your own PC.
 - **BSRP replays**: BeatLeader's recording plus Chroma, v2, v3 and v4 lights, walls and your colours. Watch them on the website in HyperViewer or, with the Replay mod or Replay4Vivify, in the game. They also keep your ReeSabers preset, and HyperViewer shows it.
 - **Attempts**: every run you fail, quit or restart is kept with its replay, as an ordinary BSOR. Only you can see them: on your page, on the map's page, and in the game behind the clock beside the leaderboard. They never count for PP.
 - **No Fail**: when it saves your run, the run is worth 10% of the PP it would have had. It costs nothing when you don't fail.
-- **Coach**: one press after a run. It reads the replay, your best and worst plays and your settings, and a small local model puts it into words.
+- **Ayva**, the Assistant for Your VR Accuracy: one press after a run. Ayva looks at the replay, listens to the song, reads your best and worst plays and your settings, and tells you what to work on. The model runs on your own PC.
 - **Sign in with Steam or BeatLeader** and your BeatLeader plays get HighSaber's pp and ranks ([setup](docs/HOSTING.md#steam-and-beatleader-sign-in)).
 - **Or an account with a name and a password**, without either. Until it passes 1700pp, it can send fewer scores per hour and its replays aren't kept, only the scores.
 - **Events**: contests over a few maps, with their own ranking and playlist. The first, *better tech*, runs from 31 December 2026 to 7 January 2027 ([how to plan one](docs/HOSTING.md#events)).
@@ -23,13 +23,12 @@ For now: **Quest, Beat Saber 1.40.8 and 1.40.6**, with a server on your own PC.
 ## Start
 
 1. On the PC, with the [.NET 10 SDK](https://dotnet.microsoft.com/download): `dotnet run -c Release --project server/HighSaber.Server`
-2. For the coach's words, install [Ollama](https://ollama.com/download) and run `ollama pull qwen3:4b`. Optional.
 3. Install `HighSaber.qmod` with your mod manager. **Get the mod** on the website has it for both game versions, together with the changed Better Song Search. Each push also builds it: open the newest **Build qmod** run under Actions.
 4. In the game, press **HighSaber** in the left menu, then **Link headset**. Type the code at http://localhost:7490. Or sign in on the website, click your name and then **Edit profile**, show your secret there, and type it with **Use my secret**. The mod tries the address in `quest/include/config.hpp` first, then looks for a PC on the Wi-Fi. **Address** in the same menu changes it.
 
-Scores wait on the headset while the PC is off. The coach button needs a replay mod and Camera Utils.
+Scores wait on the headset while the PC is off. **Ask Ayva** needs a replay mod and Camera Utils.
 
-To play away from home, host it for others, or run the coach's model on another PC, see [Hosting](docs/HOSTING.md).
+To play away from home, host it for others, or run Ayva on another PC, see [Hosting](docs/HOSTING.md).
 
 ## HyperViewer
 
@@ -70,7 +69,7 @@ The mod needs [qpm](https://github.com/QuestPackageManager/QPM.CLI), CMake, Ninj
 | Folder | |
 |---|---|
 | `song-search` | [Better Song Search](song-search/README.md) with filters for HighSaber ranked maps and song artists |
-| `server/HighSaber.Server` | API, website, rating, coach |
+| `server/HighSaber.Server` | API, website, rating, Ayva |
 | `server/Calibrate` | Compares stars with BeatLeader's |
 | `quest` | The mod |
 | [`docs/BSRP.md`](docs/BSRP.md) | The replay format |

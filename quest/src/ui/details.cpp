@@ -75,7 +75,7 @@ namespace HighSaber::Details {
             coachText->text = fmt::format("<size=125%><b>{}</b></size>{}\n{}\n\n<color=#C9B8FF>{}</color>", Format::Plain(f.title, 120),
                 f.time ? fmt::format("   <color=#B0A8D6>at {}</color>", Format::Clock(*f.time)) : "", Format::Plain(f.detail, 400), Format::Plain(f.advice, 400));
         }
-        coachTitle->text = pages > 1 ? fmt::format("Coach   <size=75%><color=#B0A8D6>{} of {}</color></size>", page + 1, pages) : "Coach";
+        coachTitle->text = pages > 1 ? fmt::format("Ayva   <size=75%><color=#B0A8D6>{} of {}</color></size>", page + 1, pages) : "Ayva";
         backButton->interactable = page > 0;
         nextButton->interactable = page + 1 < pages;
         coachReplayButton->interactable = watchable;
@@ -117,8 +117,8 @@ namespace HighSaber::Details {
         coach->Show();
         coaching = {};
         page = 0;
-        coachTitle->text = "Coach";
-        coachText->text = "Looking at your run…\n<size=80%><color=#B0A8D6>The first time can take a minute or two.</color></size>";
+        coachTitle->text = "Ayva";
+        coachText->text = "Ayva is looking at your run…\n<size=80%><color=#B0A8D6>The first time can take a minute or two.</color></size>";
         for (auto button : {backButton, nextButton, coachReplayButton}) button->interactable = false;
         App::Async<Answer<Coaching>>([server = App::CurrentServer(), id = current.id] { return GetCoaching(server, id); }, [ask](Answer<Coaching>& answer) {
             if (ask != asked || !coach) return;
@@ -191,7 +191,7 @@ namespace HighSaber::Details {
             return made;
         };
         replayButton = button("Watch replay", This - 13, 34, [] { WatchReplay(hint); });
-        coachButton = button("Coach", This + 20, 24, AskCoach);
+        coachButton = button("Ask Ayva", This + 20, 24, AskCoach);
         hint = Label(2.6f, {This, -36.5f}, {Wide, 4});
     }
 
@@ -298,7 +298,7 @@ namespace HighSaber::Details {
         coachButton->gameObject->active = mine;
         coachButton->interactable = coachable;
         hint->text = !replays ? "<color=#B0A8D6>Install the Replay mod to watch replays.</color>"
-            : mine && !coachable ? "<color=#B0A8D6>Install Camera Utils to use the coach.</color>" : "";
+            : mine && !coachable ? "<color=#B0A8D6>Install Camera Utils to ask Ayva.</color>" : "";
         details->Show();
         LoadBoth();
     }

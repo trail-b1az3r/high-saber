@@ -219,17 +219,18 @@ function objectText(o) {
 
 async function score(id) {
   const { score: s, map: m, replay, bsrp, graph, hits, accuracy, mistakes: wrong } = await api('/scores/' + id);
-  const coach = h('section.panel', {}, h('h2', {}, 'Coach'));
+  const name = () => h('h2', {}, 'Ayva');
+  const coach = h('section.panel', {}, name());
   const saved = await api(`/scores/${id}/coach`).catch(() => null);
-  const show = report => coach.replaceChildren(h('h2', {}, 'Coach'), ...coaching(report));
+  const show = report => coach.replaceChildren(name(), ...coaching(report));
   if (saved) show(saved);
   else {
     const button = h('button.primary', { style: { justifySelf: 'start' }, onclick: async () => {
-      button.disabled = true; button.textContent = 'Looking at your swings…';
+      button.disabled = true; button.textContent = 'Ayva is looking at your swings…';
       try { show(await api(`/scores/${id}/coach`, { method: 'POST' })); }
-      catch (error) { button.disabled = false; button.textContent = 'Coach me'; failed.textContent = error.message; }
-    } }, 'Coach me'), failed = h('p.wrong', { role: 'status' });
-    coach.append(h('p.dim', {}, 'Finds what cost you points in this run, from the replay, the map and your other plays.'), button, failed);
+      catch (error) { button.disabled = false; button.textContent = 'Ask Ayva'; failed.textContent = error.message; }
+    } }, 'Ask Ayva'), failed = h('p.wrong', { role: 'status' });
+    coach.append(h('p.dim', {}, 'Ayva, the Assistant for Your VR Accuracy, finds what cost you points in this run, from the replay, the map and your other plays.'), button, failed);
   }
   return { title: `${s.playerName} on ${s.song}`, content: [
     h('section.hero', {}, glow(s.cover), cover(s.cover), h('div.what', {}, h('h1', {}, h('a', { href: mapLink(s) }, s.song || s.hash)),
@@ -289,7 +290,7 @@ function coaching(r) {
   const degrees = v => v == null ? '' : Math.round(v) + '°';
   return [
     r.advice ? h('p.advice', {}, r.advice) : null,
-    r.advice ? h('p.dim', {}, `Written by ${r.model} on this server, from the measurements below.`) : h('p.dim', {}, 'Measured from your replay. Start Ollama on the server to also get tips in plain words.'),
+    r.advice ? h('p.dim', {}, 'Ayva runs on this server and can be wrong. The measurements below are exact.') : h('p.dim', {}, 'Measured from your replay. When Ayva\'s model is on, you also get tips in plain words.'),
     h('ul.findings', {}, r.findings.map(f => h('li', {}, h('strong', {}, f.title), h('span.dim', {}, f.detail + (f.time != null ? ` First at ${clock(f.time)}.` : '')), h('div', {}, f.advice)))),
     r.detailed && r.mistakes.length > 0 && h('details', {}, h('summary', {}, `Saber angles around ${r.mistakes.length === 1 ? 'the mistake' : `all ${r.mistakes.length} mistakes`}`), r.mistakes.map(m => h('div', { style: { marginTop: '14px' } },
       h('strong', {}, `${clock(m.time)} ${m.saber} ${m.kind}, ${m.direction}${m.reasons.length ? ` (${m.reasons.join(', ')})` : ''}`),

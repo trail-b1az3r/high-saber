@@ -21,6 +21,11 @@ public sealed record PlaySummary(string Song, string Mode, string Difficulty, do
 
 public sealed record ControllerSettings(string Hmd, string Controller, bool LeftHanded, double Height, double[] LeftPosition, double[] LeftRotation, double[] RightPosition, double[] RightRotation);
 
+/// <summary>A part of the song. Parts with the same name sound alike. Energy: 0 to 1.</summary>
+public sealed record SongPart(string Name, double From, double To, double Energy, int Notes, int Mistakes);
+
+public sealed record Music(double Tempo, List<SongPart> Parts);
+
 public sealed record CoachReport
 {
     public const int BestPlays = 15, WorstPlays = 25;
@@ -45,6 +50,8 @@ public sealed record CoachReport
     public required List<PlaySummary> Best { get; init; }
     public required List<PlaySummary> Worst { get; init; }
     public required List<Finding> Findings { get; init; }
+    /// <summary>What Groove heard in the song, or null when it doesn't listen here.</summary>
+    public Music? Music { get; init; }
     /// <summary>What the model wrote, or null when no model could be reached.</summary>
     public string? Advice { get; init; }
     public string? Model { get; init; }
@@ -52,7 +59,7 @@ public sealed record CoachReport
     static readonly string[] Directions = ["up", "down", "left", "right", "up-left", "up-right", "down-left", "down-right", "dot"];
     static readonly double[] DirectionAngles = [90, -90, 180, 0, 135, 45, -135, -45];
 
-    public static CoachReport Build(Replay replay, ScoreStatistic statistic, ScoreRow score, Difficulty map, List<ScoreRow> best, List<ScoreRow> worst)
+    public static CoachReport Build(Replay replay, ScoreStatistic statistic, ScoreRow score, Difficulty map, List<ScoreRow> best, List<ScoreRow> worst, Heard? heard = null)
     {
         var notes = replay.notes.Where(n => n.eventType != NoteEventType.bomb).Select(n => (Event: n, Note: new NoteParams(n.noteID, n.eventType)))
             .Where(n => n.Note.colorType is 0 or 1).OrderBy(n => n.Event.eventTime).ToList();
@@ -90,11 +97,19 @@ public sealed record CoachReport
                 Angles(offsets.leftSaberLocalRotation), Values(offsets.rightSaberLocalPosition), Angles(offsets.rightSaberLocalRotation)),
             AccuracyGraph = Thin(statistic.scoreGraphTracker.graph, 60), Mistakes = mistakes,
             Best = [.. best.Take(BestPlays).Select(Summary)], Worst = [.. worst.Take(WorstPlays).Select(Summary)], Findings = [],
+            Music = heard == null ? null : new(Round(heard.Tempo, 1), [.. heard.Sections.Take(40).Select(s =>
+            {
+                var inside = notes.Where(n => n.Event.eventTime >= s.Start && n.Event.eventTime < s.End).ToList();
+                return new SongPart(PartName(s.Group), Round(s.Start, 1), Round(s.End, 1), Round(s.Energy), inside.Count, inside.Count(n => n.Event.eventType != NoteEventType.good));
+            })]),
         };
         return report with { Findings = CoachFindings.Find(report, notes.Select(n => n.Event).ToList(), statistic) };
     }
 
     static PlaySummary Summary(ScoreRow s) => new(s.Song, s.Mode, s.Difficulty, Round(s.Stars), Round(s.Accuracy, 4), Round(s.Pp), s.Misses, s.BadCuts, s.Failed);
+
+    // A to Z, and Z for everything after it
+    static string PartName(int group) => ((char)('A' + Math.Clamp(group, 0, 25))).ToString();
 
     internal static string SaberName(int type) => type == 0 ? "left" : "right";
 
@@ -111,11 +126,8 @@ public sealed record CoachReport
     internal static SaberSample Sample(List<Frame> frames, float time, int saber, int step, int cutDirection, bool position)
     {
         var now = At(frames, time, saber);
-        var before = At(frames, time - 0.05f, saber);
-        var forward = now.rotation * Vector3.forward;
-        // The tip is a metre from the hand
-        Vector3 tip = now.position + forward, old = before.position + before.rotation * Vector3.forward;
-        double x = tip.x - old.x, y = tip.y - old.y;
+        var (tip, old) = (Tip(frames, time, saber), Tip(frames, time - 0.05f, saber));
+        double x = tip.X - old.X, y = tip.Y - old.Y;
         double? off = null;
         if (cutDirection is >= 0 and < 8 && Math.Sqrt(x * x + y * y) > 0.05)
         {
@@ -124,6 +136,14 @@ public sealed record CoachReport
         }
         var angles = Angles(now.rotation);
         return new(step, time, angles[0], angles[1], angles[2]) { Position = position ? Values(now.position) : null, SwingOff = off };
+    }
+
+    /// <summary>Where the saber's tip is, a metre from the hand.</summary>
+    internal static (double X, double Y) Tip(List<Frame> frames, float time, int saber)
+    {
+        var hand = At(frames, time, saber);
+        var tip = hand.position + hand.rotation * Vector3.forward;
+        return (tip.x, tip.y);
     }
 
     static Transform At(List<Frame> frames, float time, int saber)
