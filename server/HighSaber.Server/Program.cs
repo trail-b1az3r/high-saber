@@ -74,7 +74,9 @@ services.AddHttpClient("accounts", c =>
     c.Timeout = TimeSpan.FromSeconds(30);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("HighSaber/0.1");
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
-services.AddSingleton(builder.Configuration.GetSection("BeatLeader").Get<BeatLeaderOptions>() ?? new());
+var accountOptions = builder.Configuration.GetSection("BeatLeader").Get<BeatLeaderOptions>() ?? new();
+accountOptions.Launched = builder.Configuration.GetValue<bool>("Launched");
+services.AddSingleton(accountOptions);
 services.AddSingleton<IPlayerSource, BeatLeaderApi>();
 services.AddSingleton<SignIn>();
 services.AddSingleton<AccountService>();
@@ -180,7 +182,7 @@ api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService import
     var providers = new { steam = signIn.Has(SignIn.Steam), beatLeader = signIn.Has(SignIn.BeatLeader) };
     if (SignedIn(context, store) is not { } id || store.Players().FirstOrDefault(p => p.Id == id) is not { } player) return Results.Ok(new { player = (Player?)null, providers });
     var roles = accounts.RolesOf(id, store);
-    return Results.Ok(new { player, roles, blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id) });
+    return Results.Ok(new { player, roles, launched = accounts.Launched, blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id) });
 });
 api.MapPost("/account/import", (HttpContext context, ImportService imports, Store store) =>
     SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : imports.Start(id) ? Results.Ok(imports.StateOf(id)) : Problem(429, "Your plays were just updated. Try again in a few minutes."));

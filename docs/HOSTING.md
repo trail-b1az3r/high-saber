@@ -33,6 +33,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `DataFolder` | `HighSaber` in your user's application data | Scores, replays and maps. Back this up. |
 | `AdminKey` | none | At least 16 characters. Lets you link headsets from another device than the server. |
 | `PublicUrl` | none | The address others use, such as `https://my-name.ngrok-free.app`. Signing in through a public address needs it. |
+| `Launched` | false | Set to `true` when you open HighSaber to everyone. Maps are then only ranked through requests, also for the owner and rank admins. |
 | `BeatLeader:ClientId`, `BeatLeader:ClientSecret` | none | Turns on [BeatLeader sign-in](#steam-and-beatleader-sign-in). |
 | `BeatLeader:MostPlays` | 1000 | How many of a player's best plays are brought over |
 | `BeatLeader:FirstPlayers` | 1500 | How many of the first players get a badge and their BeatLeader picture. Everyone gets the text about them |
@@ -78,7 +79,7 @@ Start it with `systemctl --user enable --now highsaber`. `loginctl enable-linger
 
 ## Rating maps ahead of time
 
-A map is rated when the owner or a rank admin first opens or plays it, or with the monthly batch of [approved requests](#requested-maps-and-helpers). `Batches:Range=1-48` also rates what BeatLeader ranked in its weekly batches 1 to 48, oldest first, with HighSaber's own stars. The numbers are those on beatleader.com: batch 1 began on 19 August 2022, and the maps BeatLeader started with belong to none. Batches 1 to 48 are about 820 difficulties of 370 maps. `all` takes every ranked map: those of no batch first, then each batch. That is about 4,000 difficulties and takes a few hours.
+A map is rated when the owner or a rank admin first opens or plays it (until `Launched` is `true`), or with the monthly batch of [approved requests](#requested-maps-and-helpers). `Batches:Range=1-48` also rates what BeatLeader ranked in its weekly batches 1 to 48, oldest first, with HighSaber's own stars. The numbers are those on beatleader.com: batch 1 began on 19 August 2022, and the maps BeatLeader started with belong to none. Batches 1 to 48 are about 820 difficulties of 370 maps. `all` takes every ranked map: those of no batch first, then each batch. That is about 4,000 difficulties and takes a few hours.
 
 The website shows how far it is. After a restart it goes on where it was, and map files are deleted once they are rated.
 
@@ -86,7 +87,7 @@ The website shows how far it is. After a restart it goes on where it was, and ma
 
 Signed-in players can request a map with **Maps > Requested maps**, or from the headset with **Request ranking** in HighSaber and in the Better Song Search fork. Everyone can see that list. Rank admins also have a **Requests** page to approve or decline. The maps most players asked for come first. Approved maps are rated together on the 1st of each month, at midnight on the server's clock, or as soon as the server is on and has finished its other ranking. Scores set before then get their pp at that moment.
 
-As the owner, open a player's page to make them an **Admin** (can kick and ban players) or a **Rank admin** (answers requests, can re-rank everything, and maps they open are ranked right away). Only the owner can change roles.
+As the owner, open a player's page to make them an **Admin** (can kick and ban players) or a **Rank admin** (answers requests, can re-rank everything, and until `Launched` is `true`, maps they open are ranked right away). Only the owner can change roles.
 
 Admins find **Moderation** on a player's page: a kick signs the player out everywhere, a ban for a time or for good also keeps them out. Bans are lifted on the account page. Only the owner can kick or ban an admin. Every player can **Block** another, who then can't open their page, plays and replays while signed in. Admins still can.
 

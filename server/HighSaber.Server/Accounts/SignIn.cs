@@ -29,6 +29,12 @@ public sealed class BeatLeaderOptions
     /// <summary>What a player may do on this server. The owner may do everything.</summary>
     public Roles RolesOf(long player, Store store) => player == Owner ? new(true, true) : store.RolesOf(player);
 
+    /// <summary>HighSaber is open to everyone: from then on every map needs a request, also those of the owner and rank admins.</summary>
+    public bool Launched { get; set; }
+
+    /// <summary>Whether a map this player opens, plays or brings over is ranked without a request.</summary>
+    public bool RanksAtOnce(long player, Store store) => !Launched && RolesOf(player, store).Ranker;
+
     /// <summary>Admins kick and ban players, only the owner also other admins.</summary>
     public bool MayBan(long admin, long player, Store store) => RolesOf(admin, store).Admin && player != Owner && player != admin && (admin == Owner || !RolesOf(player, store).Admin);
 

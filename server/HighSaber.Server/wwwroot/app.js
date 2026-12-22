@@ -125,7 +125,7 @@ async function player(id, query) {
           h('div.line', {}, who.grades.filter(g => g.count > 0).map(g => h('span.chip', {}, g.name, h('strong', {}, whole(g.count)))))))),
     who.plays > 0 && h('div.two.progress', {}, h('section.panel', {}, h('h2', {}, 'Skills'), skillStar(who.skills, who.level), levelText(who.level)),
       history.length > 0 && h('section.panel', {}, h('h2', {}, 'PP and scores'), ppGraph(history))),
-    me.player?.badge?.kind === 'owner' && me.player.id !== who.id && rolesForm(who),
+    me.player?.badge?.kind === 'owner' && me.player.id !== who.id && rolesForm(who, me.launched),
     me.roles?.admin && me.player.id !== who.id && who.badge?.kind !== 'owner' && (!who.roles?.admin || me.player.badge?.kind === 'owner') && banForm(who),
     h('div.bar', {}, tabs([['pp', 'Top plays'], ['recent', 'Recent plays']], sort, key => `#/player/${id}?sort=${key}`)),
     scores.length ? h('ul.rows', {}, scores.map(s => playRow(s))) : message(sort === 'pp' ? 'No ranked plays yet' : 'No plays yet', 'Finish a map from BeatSaver to earn PP.'),
@@ -429,7 +429,7 @@ async function account() {
 }
 
 /** Only the owner of the server sees this, on the pages of others. */
-function rolesForm(who) {
+function rolesForm(who, launched) {
   const status = h('span', { role: 'status' }), has = { admin: false, ranker: false, ...who.roles };
   const role = (key, name, about) => h('label.check', {}, h('input', { type: 'checkbox', checked: has[key], onchange: async e => {
     const box = e.target, wanted = { admin: has.admin, ranker: has.ranker, [key]: box.checked };
@@ -438,7 +438,7 @@ function rolesForm(who) {
     catch (error) { box.checked = has[key]; status.className = 'wrong'; status.textContent = error.message; }
     box.disabled = false;
   } }), h('span', {}, h('strong', {}, name), ' ', h('span.dim', {}, about)));
-  return h('section.panel.stack', {}, h('h2', {}, 'Roles'), role('admin', 'Admin', 'can kick and ban players'), role('ranker', 'Rank admin', 'decides which requested maps get ranked, can re-rank everything, and maps they open are ranked right away'), status);
+  return h('section.panel.stack', {}, h('h2', {}, 'Roles'), role('admin', 'Admin', 'can kick and ban players'), role('ranker', 'Rank admin', launched ? 'decides which requested maps get ranked, and can re-rank everything' : 'decides which requested maps get ranked, can re-rank everything, and maps they open are ranked right away'), status);
 }
 
 const dateOf = seconds => new Date(seconds * 1000).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });

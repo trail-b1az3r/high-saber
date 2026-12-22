@@ -36,7 +36,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         string modifiers = CleanModifiers(info.modifiers);
         bool failed = info.failTime > 0.01;
 
-        bool rank = accounts.RolesOf(player, store).Ranker;
+        bool rank = accounts.RanksAtOnce(player, store);
         var map = store.FindDifficulty(hash, mode, difficulty);
         if (map == null || map.Song.Name == "" || rank && map.State == "unrequested")
         {
@@ -69,13 +69,13 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         return store.GetScore(id)!;
     }
 
-    /// <summary>The map a headset is looking at. For a rank admin, one that isn't ranked yet is rated in the background.</summary>
+    /// <summary>The map a headset is looking at. Before the launch, one that isn't ranked yet is rated in the background for a rank admin.</summary>
     public Difficulty? Look(long player, string hash, string mode, string difficulty)
     {
         hash = hash.ToLowerInvariant();
         if (store.FindDifficulty(hash, mode, difficulty) is { } known && known.State != "unrequested") return known;
         if (hash.Length != 40 || !hash.All(char.IsAsciiHexDigit) || !IsName(mode, 60) || !MapRater.IsDifficulty(difficulty)) return null;
-        bool rank = accounts.RolesOf(player, store).Ranker;
+        bool rank = accounts.RanksAtOnce(player, store);
         var map = store.AddDifficulty(hash, mode, difficulty, new(hash, "", "", "", "", "", 0, 0), rank);
         if (!rank) return map;
         _ = Task.Run(async () =>

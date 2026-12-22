@@ -185,6 +185,31 @@ public sealed class RequestTests
     }
 
     [Fact]
+    public async Task After_the_launch_the_owner_and_rank_admins_need_a_request_too()
+    {
+        using var app = new App { Extra = s => s.Replace(ServiceDescriptor.Singleton<IBatchSource>(links)).Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)) };
+        app.Settings["Launched"] = "true";
+        var owner = await app.Headset("One");
+        var ranker = await app.Headset("Two");
+        app.Services.GetRequiredService<Store>().SetRoles(2, new(false, true));
+        foreach (var who in new[] { owner, ranker })
+        {
+            var board = await App.Json(await who.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert"));
+            Assert.Equal("unrequested", (string?)board["map"]!["state"]);
+        }
+        var request = new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay()));
+        var score = await App.Json(await owner.PostAsync("/api/scores", request));
+        Assert.Equal(("unrequested", 0), ((string?)score["state"], (double)score["pp"]!));
+        // The usual way still works
+        Assert.Equal(HttpStatusCode.OK, await Ask(owner));
+        var store = app.Services.GetRequiredService<Store>();
+        Assert.True(store.JudgeRequest(Fixtures.Hash, "open", true, 2));
+        clock.Ahead = TimeSpan.FromDays(32);
+        for (int i = 0; i < 250 && store.FindDifficulty(Fixtures.Hash, "Standard", "Expert")!.State != "ranked"; i++) await Task.Delay(100);
+        Assert.Equal("ranked", store.FindDifficulty(Fixtures.Hash, "Standard", "Expert")!.State);
+    }
+
+    [Fact]
     public async Task Everyone_sees_the_list_and_the_most_wanted_map_comes_first()
     {
         var (app, owner, second, third) = await Start(batches: true);
