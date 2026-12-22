@@ -249,8 +249,10 @@ namespace HighSaber::Leaderboard {
             auto called = static_cast<std::string>(child->name);
             if (child != screen->transform && !child->GetComponent<HMUI::ModalView*>() && (called.starts_with("BSML") || called.starts_with("ScoreSaber") || called.starts_with("BeatLeader") || called == "SettingsButton")) hide(child->gameObject);
         }
+        // Not ptr(): that throws for the toggle, which is only made when other leaderboard mods are there
+        TMPro::TextMeshProUGUI *ownHeader = header, *ownToggle = toggle;
         for (auto text : board->transform->Find("HeaderPanel")->GetComponentsInChildren<TMPro::TextMeshProUGUI*>()) {
-            if (text == header.ptr() || static_cast<TMPro::TextMeshProUGUI*>(text) == static_cast<TMPro::TextMeshProUGUI*>(toggle.ptr()) || !text->enabled) continue;
+            if (text == ownHeader || text == ownToggle || !text->enabled) continue;
             text->enabled = false;
             hiddenTexts.emplace_back(text);
         }
@@ -321,7 +323,7 @@ namespace HighSaber::Leaderboard {
     }
 
     MAKE_HOOK_MATCH(CellForIdx, &LeaderboardTableView::CellForIdx, UnityW<HMUI::TableCell>, LeaderboardTableView* self, HMUI::TableView* table, int row) {
-        if (!Shown() || self != board->_leaderboardTableView.ptr() || row >= static_cast<int>(rows.size())) return CellForIdx(self, table, row);
+        if (!Shown() || self != board->_leaderboardTableView.unsafePtr() || row >= static_cast<int>(rows.size())) return CellForIdx(self, table, row);
         auto reused = table->DequeueReusableCellForIdentifier("HighSaberCell").try_cast<LeaderboardTableCell>();
         auto cell = reused && *reused && cells.contains(reused->ptr()) ? reused->ptr() : MakeCell(self);
         auto data = self->_scores->get_Item(row);

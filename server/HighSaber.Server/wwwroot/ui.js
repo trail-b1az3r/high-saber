@@ -56,9 +56,12 @@ export const pages = (page, size, total, go) => total <= size ? null : h('div.pa
   h('button', { disabled: page <= 1, onclick: () => go(page - 1) }, 'Previous'), h('span.dim', {}, `Page ${page} of ${Math.ceil(total / size)}`),
   h('button', { disabled: page * size >= total, onclick: () => go(page + 1) }, 'Next'));
 
-// No pictures of players here, so their first letter on one of the logo's colours
-const shades = ['#ff1fff', '#b93aff', '#ff2d7e', '#8cffff', '#ff8ad8', '#8f7bff'];
-export const avatar = (id, name) => h('span.avatar', { 'aria-hidden': 'true', vars: { '--shade': shades[id % shades.length] } }, [...name][0]?.toUpperCase() ?? '?');
+// A player's picture, or their first letter, in a frame of their colour. The logo's colours are the start
+export const shades = ['#ff1fff', '#b93aff', '#ff2d7e', '#8cffff', '#ff8ad8', '#8f7bff'];
+export const shadeOf = (id, look) => /^#[0-9a-f]{6}$/.test(look?.color ?? '') ? look.color : shades[id % shades.length];
+export const imageOf = (id, look, kind) => look?.[kind] ? `/api/players/${id}/${kind}?v=${look[kind]}` : null;
+export const avatar = (id, name, look, picture = imageOf(id, look, 'picture')) => h('span.avatar' + (['glow', 'cut'].includes(look?.frame) ? '.' + look.frame : ''), { 'aria-hidden': 'true', vars: { '--shade': shadeOf(id, look) } },
+  picture ? h('img', { src: picture, alt: '' }) : h('b', {}, [...name][0]?.toUpperCase() ?? '?'));
 
 /** BeatLeader's skill triangle: how much of the map is tech, accuracy and passing. */
 export function triangle(rating) {

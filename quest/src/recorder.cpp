@@ -374,7 +374,7 @@ namespace HighSaber {
 
     static void HeadEntered(UnityW<ObstacleController> wall) {
         if (!run || run->inWall || !run->audio) return;
-        auto found = run->walls.find(wall.ptr());
+        auto found = run->walls.find(wall.unsafePtr());
         if (found == run->walls.end()) return;
         found->second.time = run->audio->songTime;
         run->replay.walls.push_back(found->second);

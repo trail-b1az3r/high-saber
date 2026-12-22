@@ -9,13 +9,14 @@ For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 - **BSRP replays**: BeatLeader's recording plus Chroma, v2, v3 and v4 lights, walls and your colours. Watch them on the website in [ArcViewer](https://github.com/AllPoland/ArcViewer) or, with the Replay mod or Replay4Vivify, in the game.
 - **Coach**: one press after a run. It reads the replay, your best and worst plays and your settings, and a small local model puts it into words.
 - **Sign in with Steam or BeatLeader** and your BeatLeader plays get HighSaber's pp and ranks ([setup](docs/HOSTING.md#steam-and-beatleader-sign-in)).
+- **Your own profile**: name, picture, banner, colour, frame and a few words about you, on your account page.
 - **Leaderboard beside song select**, stars and your best under the play button.
 
 ## Start
 
 1. On the PC, with the [.NET 10 SDK](https://dotnet.microsoft.com/download): `dotnet run -c Release --project server/HighSaber.Server`
 2. For the coach's words, install [Ollama](https://ollama.com/download) and run `ollama pull qwen3:4b`. Optional.
-3. Install `HighSaber.qmod` with your mod manager.
+3. Install `HighSaber.qmod` with your mod manager. Each push builds it: open the newest **Build qmod** run under Actions and download it there.
 4. In the game, press **HighSaber** in the left menu, then **Link headset**. Type the code at http://localhost:7490.
 
 The first start downloads ArcViewer (80 MB). Scores wait on the headset while the PC is off. The coach button needs a replay mod and Camera Utils.

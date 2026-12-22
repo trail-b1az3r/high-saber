@@ -42,7 +42,10 @@ namespace HighSaber::App {
     }
 
     void Init() {
-        std::filesystem::create_directories(Folder());
+        // Without the error code a headset that refuses the folder would close the game
+        std::error_code error;
+        std::filesystem::create_directories(Folder(), error);
+        if (error) logger.error("The folder {} can't be made: {}", Folder(), error.message());
         auto certificates = Folder() + "/certificates.pem";
         CollectCertificates(certificates);
         Http::Init(certificates);

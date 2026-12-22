@@ -1,4 +1,4 @@
-import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mapLink, mistakes, message, pages, triangle, avatar } from './ui.js';
+import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mapLink, mistakes, message, pages, triangle, avatar, imageOf, shadeOf, shades } from './ui.js';
 
 const page = document.getElementById('page'), find = document.getElementById('find');
 let leave = null, visit = 0;
@@ -60,7 +60,7 @@ async function home() {
     h('div.split', {},
       h('div.main', {}, h('div.bar', {}, h('h2', {}, 'Just rated'), h('a.more', { href: '#/maps?sort=new' }, 'All maps')), fresh.length ? h('ul.cards', {}, fresh.filter((one, i) => fresh.findIndex(f => f.map.hash === one.map.hash) === i).slice(0, 8).map(mapCard)) : message('No maps yet', 'A map gets its stars the first time somebody plays it.')),
       h('aside', {}, h('section.panel', {}, h('div.bar', {}, h('h2', {}, 'Top players'), h('a.more', { href: '#/players' }, 'Ranking')),
-        all.length ? h('ol.top5', {}, all.slice(0, 5).map(p => h('li', {}, rank(p.rank), avatar(p.id, p.name), h('a', { href: '#/player/' + p.id }, p.name), h('strong', {}, pp(p.pp))))) : h('p.dim', {}, 'Link a headset to be the first.')))),
+        all.length ? h('ol.top5', {}, all.slice(0, 5).map(p => h('li', {}, rank(p.rank), avatar(p.id, p.name, p.look), h('a', { href: '#/player/' + p.id }, p.name), h('strong', {}, pp(p.pp))))) : h('p.dim', {}, 'Link a headset to be the first.')))),
     plays.length > 0 && h('section.main', {}, h('h2', {}, 'Latest plays'), h('ul.rows', {}, plays.map(s => playRow(s, s.playerName)))),
   ] };
 }
@@ -102,7 +102,7 @@ async function players(query) {
   const head = (key, name, extra) => h('a.right' + (extra ? '.extra' : ''), { href: '#/players?sort=' + key, 'aria-current': key === sort && 'true' }, name);
   return { title: 'Ranking', content: [h('div.bar', {}, h('h1', {}, 'Ranking'), h('span.dim', {}, all.length === 1 ? '1 player' : whole(all.length) + ' players')),
     all.length ? h('div.table', {}, h('div.row.player.head', {}, h('span', {}, 'Rank'), h('span'), h('span', {}, 'Player'), head('plays', 'Plays', true), h('span.right.extra', {}, 'Ranked maps'), head('accuracy', 'Average accuracy', true), head('best', 'Best play', true), head('pp', 'PP')),
-      h('ul.rows', {}, sorted.map(p => h('li.row.player', {}, rank(p.rank), avatar(p.id, p.name), h('div.title', {}, h('a', { href: '#/player/' + p.id }, p.name)),
+      h('ul.rows', {}, sorted.map(p => h('li.row.player', {}, rank(p.rank), avatar(p.id, p.name, p.look), h('div.title', {}, h('a', { href: '#/player/' + p.id }, p.name)),
         h('span.right.extra', {}, whole(p.plays)), h('span.right.extra', {}, whole(p.ranked)), h('span.right.extra', {}, p.ranked ? percent(p.accuracy) : '–'), h('span.right.extra', {}, p.ranked ? pp(p.topPp) : '–'), h('span.tag.pp', {}, pp(p.pp))))))
     : message('No players yet', 'Sign in or link a headset to be the first.', h('a.button.primary', { href: '#/link' }, 'Link headset'))] };
 }
@@ -112,7 +112,7 @@ async function player(id, query) {
   const [who, { scores, more }] = await Promise.all([api('/players/' + id), api(`/players/${id}/scores?` + new URLSearchParams({ sort, page: at }))]);
   const parts = [['Pass', who.shares.pass, 'var(--pass)'], ['Accuracy', who.shares.acc, 'var(--acc)'], ['Tech', who.shares.tech, 'var(--tech)']];
   return { title: who.name, content: [
-    h('section.profile', {}, h('div.hero', {}, glow(scores[0]?.cover), avatar(who.id, who.name), h('div.what', {}, h('h1', {}, who.name), h('div.line', {}, h('span.tag', {}, 'Rank #' + who.rank), h('span.dim', {}, who.plays === 1 ? '1 play' : whole(who.plays) + ' plays')))),
+    h('section.profile', { vars: { '--shade': shadeOf(who.id, who.look) } }, h('div.hero', {}, who.look?.banner ? h('img.banner', { src: imageOf(who.id, who.look, 'banner'), alt: '' }) : glow(scores[0]?.cover), avatar(who.id, who.name, who.look), h('div.what', {}, h('h1', {}, who.name), who.look?.bio && h('p.bio', {}, who.look.bio), h('div.line', {}, h('span.tag', {}, 'Rank #' + who.rank), h('span.dim', {}, who.plays === 1 ? '1 play' : whole(who.plays) + ' plays')))),
       h('div.stats', {}, h('p.big', {}, pp(who.pp)),
         who.ranked > 0 && h('div.numbers', {},
           h('div.line', {}, [['Best play', pp(who.topPp)], ['Average accuracy', percent(who.accuracy)], ['Ranked maps', whole(who.ranked)], ['Full combos', whole(who.fullCombos)]].map(([name, v]) => h('span.chip', {}, name, h('strong', {}, v)))),
@@ -139,7 +139,7 @@ async function map(hash, mode, difficulty, query) {
     h('div.main', {},
       h('div.levels', { role: 'group', 'aria-label': 'Difficulties' }, board.others.map(o => h('a', { href: mapLink({ ...m, ...o }), 'aria-current': o.mode === m.mode && o.difficulty === m.difficulty && 'true' }, difficultyName(o.difficulty) + (o.mode === 'Standard' ? '' : ' ' + o.mode), h('span', {}, o.state === 'ranked' ? o.stars.toFixed(2) + '★' : 'Unranked')))),
       m.state !== 'ranked' && message(m.state === 'pending' ? 'Waiting for BeatSaver' : 'This map is unranked', m.state === 'pending' ? 'The map is rated as soon as BeatSaver can be reached. The scores are safe.' : 'It isn\'t on BeatSaver, or it is too short to rate.'),
-      h('ul.rows', {}, board.scores.map(s => h('li.row.score', {}, rank(s.rank), avatar(s.playerId, s.playerName), h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.playerName)), h('div.sub', {}, [s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
+      h('ul.rows', {}, board.scores.map(s => h('li.row.score', {}, rank(s.rank), avatar(s.playerId, s.playerName, board.looks[s.playerId]), h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.playerName)), h('div.sub', {}, [s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
         h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), h('span.right.dim.extra', {}, whole(s.baseScore))))),
       board.total === 0 && message('Nobody has cleared this yet', m.state === 'ranked' ? 'Its stars are ready. The first clear takes rank 1.' : 'Failed runs are on each player\'s page.'),
       pages(at, board.pageSize, board.total, p => go(mapLink(m).slice(1), { page: p }))),
@@ -289,6 +289,61 @@ async function signin(query) {
       h('p.dim', {}, 'With Steam, this works if BeatLeader knows your Steam account. HighSaber never sees your password.'))] };
 }
 
+/** Cuts the middle out of a picture and makes it small. This also drops what a camera hides in it, such as the place. */
+async function shrink(file, width, height) {
+  const picture = await createImageBitmap(file).catch(() => { throw new Error('This file isn\'t a picture this browser can open.'); });
+  const canvas = Object.assign(document.createElement('canvas'), { width, height }), scale = Math.max(width / picture.width, height / picture.height), draw = canvas.getContext('2d');
+  draw.fillStyle = '#1b1226'; draw.fillRect(0, 0, width, height); draw.imageSmoothingQuality = 'high';
+  draw.drawImage(picture, (width - picture.width * scale) / 2, (height - picture.height * scale) / 2, picture.width * scale, picture.height * scale);
+  return { shown: canvas.toDataURL('image/jpeg', .88), file: await new Promise(done => canvas.toBlob(done, 'image/jpeg', .88)) };
+}
+
+const frames = [['plain', 'Plain'], ['glow', 'Glow'], ['cut', 'Cut']];
+
+function profileForm(me) {
+  const look = { color: '', frame: 'plain', ...me.look, frame: me.look?.frame || 'plain' }, chosen = {}, status = h('p', { role: 'status' }), preview = h('div.hero.preview', { 'aria-hidden': 'true' });
+  const name = h('input', { name: 'name', required: true, maxlength: 36, autocomplete: 'nickname', value: me.name }), bio = h('textarea', { name: 'bio', maxlength: 200, rows: 3 }, me.look?.bio ?? '');
+  const own = h('input', { type: 'color', 'aria-label': 'Your own colour', value: shadeOf(me.id, look), oninput: e => { look.color = e.target.value; show(); } });
+  const image = kind => chosen[kind] === null ? null : chosen[kind]?.shown ?? imageOf(me.id, me.look, kind);
+  const pick = (key, value, label, props = {}, text = label) => h('button.pick' + (key === 'color' ? '.swatch' : ''), { type: 'button', 'data-key': key, 'data-value': value, 'aria-label': label, onclick: () => { look[key] = value; show(); }, ...props }, text);
+  const colors = h('div.line', {}, shades.map((c, i) => pick('color', c, ['Magenta', 'Violet', 'Pink', 'Cyan', 'Rose', 'Blue'][i], { vars: { '--shade': c } }, '')), h('label.own', {}, own, 'Your own'));
+  const framePicks = h('div.line', {}, frames.map(([key, label]) => pick('frame', key, label)));
+  const upload = (kind, label, width, height) => {
+    const input = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+      if (!input.files[0]) return;
+      status.className = ''; status.textContent = '';
+      try { chosen[kind] = await shrink(input.files[0], width, height); } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+      input.value = ''; show();
+    } });
+    const remove = h('button', { type: 'button', onclick: () => { chosen[kind] = null; show(); } }, 'Remove');
+    return { kind, remove, row: h('div.line', {}, h('span.what', {}, label), h('button', { type: 'button', onclick: () => input.click() }, 'Choose a picture'), remove, input) };
+  };
+  const uploads = [upload('picture', 'Picture', 256, 256), upload('banner', 'Banner', 1200, 320)], save = h('button.primary', {}, 'Save profile');
+  function show() {
+    const banner = image('banner');
+    preview.replaceChildren(...[banner && h('img.banner', { src: banner, alt: '' }), avatar(me.id, name.value.trim() || '?', look, image('picture')), h('div.what', {}, h('strong.name', {}, name.value.trim() || '?'), bio.value.trim() && h('p.bio', {}, bio.value.trim()))].filter(Boolean));
+    form.querySelectorAll('.pick').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.key === 'color' ? shadeOf(me.id, look) === b.dataset.value : look[b.dataset.key] === b.dataset.value)));
+    own.value = shadeOf(me.id, look);
+    uploads.forEach(u => { u.remove.hidden = !image(u.kind); });
+  }
+  const form = h('form.edit', { oninput: () => show(), onsubmit: async e => {
+    e.preventDefault(); save.disabled = true; status.className = ''; status.textContent = '';
+    try {
+      const saved = await api('/account/profile', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.value, bio: bio.value, color: look.color, frame: look.frame }) });
+      for (const [kind, one] of Object.entries(chosen)) {
+        await api('/account/' + kind, one ? { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: one.file } : { method: 'DELETE' });
+        if (one === null) me.look = { ...me.look, [kind]: 0 };
+      }
+      document.querySelector('#page h1').textContent = me.name = saved.name;
+      await whoAmI();
+      status.textContent = 'Profile saved.';
+    } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+    save.disabled = false;
+  } }, h('label', {}, 'Name', name), h('label', {}, 'About you', bio), h('fieldset', {}, h('legend', {}, 'Colour'), colors), h('fieldset', {}, h('legend', {}, 'Frame'), framePicks), uploads.map(u => u.row), h('div.line', {}, save, status));
+  show();
+  return h('section.panel', {}, h('h2', {}, 'Your profile'), h('div.two', {}, form, h('div.stack', {}, h('span.dim', {}, 'How others see you'), preview)));
+}
+
 async function account() {
   const state = await whoAmI();
   if (!state.player) { location.replace('#/signin'); return { content: null }; }
@@ -312,6 +367,7 @@ async function account() {
   show(state.import);
   return { title: 'Your account', leave: () => { gone = true; clearTimeout(timer); }, content: [
     h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your plays'), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
+    profileForm(me),
     h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), status, bar, update),
       h('section.panel.stack', {}, h('h2', {}, 'Ways to sign in'), providerNames.filter(([key]) => providers[key] || connected[key]).map(([key, name, path]) => h('div.line', {}, h('span', {}, name), connected[key] ? h('span.tag', {}, 'Connected') : h('a.button', { href: `/auth/${path}/start` }, 'Connect'))),
         h('a.button', { href: '#/link' }, 'Link a headset')))] };

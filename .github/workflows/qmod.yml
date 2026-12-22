@@ -1,0 +1,40 @@
+name: Build qmod
+on:
+  push:
+    paths: [quest/**, server/HighSaber.Server/**, .github/workflows/qmod.yml]
+  pull_request:
+    paths: [quest/**, server/HighSaber.Server/**, .github/workflows/qmod.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qmod-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qmod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
+      - name: Install qpm
+        run: |
+          curl -fsSL -o qpm.zip https://github.com/QuestPackageManager/QPM.CLI/releases/download/v1.5.12/qpm-linux-x64.zip
+          echo "82850f5b325f5249cec15f5816511adcbc11610f19200ccbe88760596897ebd2  qpm.zip" | sha256sum -c
+          mkdir -p "$HOME/qpm" && unzip -q qpm.zip -d "$HOME/qpm" && chmod +x "$HOME/qpm/qpm" && echo "$HOME/qpm" >> "$GITHUB_PATH"
+          sudo apt-get update -q && sudo apt-get install -qy ninja-build libcurl4 zlib1g-dev
+      - run: qpm restore
+        working-directory: quest
+      - run: dotnet build server/HighSaber.Server
+      - run: bash quest/test/run.sh
+      - run: bash quest/build.sh
+      - name: Check the package
+        run: |
+          unzip -p quest/HighSaber.qmod mod.json | jq -e '.packageVersion == "1.40.8_7379" and (.lateModFiles | index("libhighsaber.so")) and (.dependencies | length > 0)'
+          unzip -l quest/HighSaber.qmod | grep -q libhighsaber.so
+      # Not zipped again, so the download can go straight into a mod manager
+      - uses: actions/upload-artifact@v7
+        with: { path: quest/HighSaber.qmod, archive: false, if-no-files-found: error }
+      # Turns the addresses in a crash report into lines of code
+      - uses: actions/upload-artifact@v7
+        with: { name: debug-symbols, path: quest/build/debug/libhighsaber.so, if-no-files-found: error }

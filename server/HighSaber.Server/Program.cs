@@ -36,6 +36,9 @@ string maps = Path.Combine(data, "maps");
 Directory.CreateDirectory(maps);
 if (string.IsNullOrEmpty(builder.Configuration["urls"])) builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
+// It says how long each map took
+builder.Logging.AddFilter("RatingAPI", LogLevel.Error);
+
 var services = builder.Services;
 var logFiles = builder.Configuration.GetSection("Log").Get<FileLogOptions>() ?? new();
 if (logFiles.Days > 0) services.AddSingleton<ILoggerProvider>(_ => new FileLog(Path.Combine(data, "logs"), logFiles));
@@ -74,6 +77,7 @@ services.AddSingleton<IPlayerSource, BeatLeaderApi>();
 services.AddSingleton<SignIn>();
 services.AddSingleton<AccountService>();
 services.AddSingleton<ImportService>();
+services.AddSingleton(s => new Profiles(s.GetRequiredService<Store>(), Path.Combine(data, "pictures"), s.GetRequiredService<ILogger<Profiles>>()));
 services.AddHostedService(s => s.GetRequiredService<ImportService>());
 if (builder.Configuration.GetValue("Discovery", true)) services.AddHostedService(s => new Discovery(port, port, s.GetRequiredService<ILogger<Discovery>>()));
 services.AddResponseCompression(o => o.EnableForHttps = true);
@@ -164,6 +168,27 @@ api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService import
 });
 api.MapPost("/account/import", (HttpContext context, ImportService imports, Store store) =>
     SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : imports.Start(id) ? Results.Ok(imports.StateOf(id)) : Problem(429, "Your plays were just updated. Try again in a few minutes."));
+api.MapPut("/account/profile", (ProfileChange change, HttpContext context, Profiles profiles, Store store) =>
+    SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : profiles.Change(id, change) is { } wrong ? Problem(400, wrong) : Results.Ok(store.Players().First(p => p.Id == id)));
+api.MapPut("/account/{kind:regex(^(picture|banner)$)}", async (string kind, HttpContext context, Profiles profiles, Store store, CancellationToken cancel) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    if (await ReadAsync(context, Profiles.MostBytes, cancel) is not { } picture) return Problem(413, "This picture is too large.");
+    return profiles.SetImage(id, kind, picture) is { } wrong ? Problem(400, wrong) : Results.Ok(new { });
+});
+api.MapDelete("/account/{kind:regex(^(picture|banner)$)}", (string kind, HttpContext context, Profiles profiles, Store store) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    profiles.RemoveImage(id, kind);
+    return Results.Ok(new { });
+});
+api.MapGet("/players/{id:long}/{kind:regex(^(picture|banner)$)}", (long id, string kind, HttpContext context, Profiles profiles) =>
+{
+    if (profiles.FileOf(id, kind) is not { } file) return Problem(404, "There is no picture.");
+    // Its address has a new number each time it changes
+    context.Response.Headers.CacheControl = "public, max-age=31536000";
+    return Results.File(file, "image/jpeg");
+});
 api.MapPost("/account/signout", (HttpContext context, Store store) =>
 {
     if (SignedIn(context, store) != null) store.EndSession(context.Request.Cookies[SessionCookie]!);
@@ -202,16 +227,9 @@ api.MapPost("/scores", async (HttpContext context, Store store, ScoreService sco
     if (HeadsetOf(context, store) is not { } player) return Problem(401, "This headset isn't linked.");
     if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxUpload;
     if (context.Request.ContentLength > MaxUpload) return Problem(413, "The replay is too large.");
-    using var body = new MemoryStream();
-    var buffer = new byte[81920];
-    int read;
-    while ((read = await context.Request.Body.ReadAsync(buffer, cancel)) > 0)
-    {
-        if (body.Length + read > MaxUpload) return Problem(413, "The replay is too large.");
-        body.Write(buffer, 0, read);
-    }
+    if (await ReadAsync(context, MaxUpload, cancel) is not { } body) return Problem(413, "The replay is too large.");
     // The headset may go to sleep meanwhile: finish anyway
-    return Results.Ok(await scores.SubmitAsync(player, body.ToArray(), CancellationToken.None));
+    return Results.Ok(await scores.SubmitAsync(player, body, CancellationToken.None));
 });
 api.MapGet("/me", (HttpContext context, Store store) =>
     HeadsetOf(context, store) is { } id && store.Players().FirstOrDefault(p => p.Id == id) is { } me ? Results.Ok(me) : Problem(401, "This headset isn't linked."));
@@ -226,7 +244,8 @@ api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode,
     if (map == null) return Problem(404, "Nobody has played this yet.");
     var all = store.Leaderboard(map.Id);
     int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
-    return Results.Ok(new { map = View(map), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine = all.FirstOrDefault(s => s.PlayerId == player) });
+    var looks = store.Looks();
+    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine = all.FirstOrDefault(s => s.PlayerId == player) });
 });
 api.MapGet("/players", (Store store) => store.Players());
 api.MapGet("/players/{id:long}", (long id, Store store) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player)) : Problem(404, "There is no such player."));
@@ -300,6 +319,20 @@ static long? HeadsetOf(HttpContext context, Store store) =>
 static long? SignedIn(HttpContext context, Store store) =>
     context.Request.Cookies[SessionCookie] is { Length: > 0 } session && (HttpMethods.IsGet(context.Request.Method) || context.Request.Headers["Sec-Fetch-Site"].ToString() is "" or "same-origin")
         ? store.PlayerOfSession(session) : null;
+
+/// <summary>The request's body, or null when it is larger than allowed.</summary>
+static async Task<byte[]?> ReadAsync(HttpContext context, long most, CancellationToken cancel)
+{
+    using var body = new MemoryStream();
+    var buffer = new byte[81920];
+    int read;
+    while ((read = await context.Request.Body.ReadAsync(buffer, cancel)) > 0)
+    {
+        if (body.Length + read > most) return null;
+        body.Write(buffer, 0, read);
+    }
+    return body.ToArray();
+}
 
 static CookieOptions Cookie(string origin, TimeSpan age, string path) => new() { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = origin.StartsWith("https:", StringComparison.Ordinal), MaxAge = age, Path = path };
 static IResult SignInProblem(string problem) => Results.Redirect("/#/signin?problem=" + problem);

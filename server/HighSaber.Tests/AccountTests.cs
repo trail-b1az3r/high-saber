@@ -91,6 +91,41 @@ public sealed class AccountTests : IDisposable
         }
     }
 
+    static ByteArrayContent Jpeg(int width, int height) => new([0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xC0, 0, 11, 8, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width, 1, 1, 0x11, 0, 0xFF, 0xD9]);
+
+    [Fact]
+    public async Task Players_change_only_their_own_profile()
+    {
+        await app.Headset("Taken");
+        var browser = Browser();
+        Task<HttpResponseMessage> Put(object change) => browser.PutAsJsonAsync("/api/account/profile", change);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Put(new { name = "Eve" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PutAsync("/api/account/picture", Jpeg(256, 256))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.DeleteAsync("/api/account/banner")).StatusCode);
+        await Finish(browser, await SteamAnswer(browser));
+
+        foreach (var wrong in new object[] { new { name = "" }, new { name = "taken" }, new { name = new string('a', 37) }, new { name = "An\u202en" }, new { bio = new string('b', 201) }, new { color = "red;" }, new { frame = "url(x)" } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await Put(wrong)).StatusCode);
+        var saved = await App.Json(await Put(new { name = " Neon ", bio = "Plays\n  tech", color = "#8CFFFF", frame = "glow" }));
+        long id = (long)saved["id"]!;
+        Assert.Equal(("Neon", "Plays tech", "#8cffff", "glow"), ((string?)saved["name"], (string?)saved["look"]!["bio"], (string?)saved["look"]!["color"], (string?)saved["look"]!["frame"]));
+        // The same name in other letters is still the player's own, and what isn't sent stays
+        saved = await App.Json(await Put(new { name = "NEON" }));
+        Assert.Equal(("NEON", "Plays tech"), ((string?)saved["name"], (string?)saved["look"]!["bio"]));
+        Assert.Contains((await App.Json(await browser.GetAsync("/api/players"))).AsArray(), p => (string?)p!["name"] == "Taken" && p["look"] == null);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync($"/api/players/{id}/picture")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PutAsync("/api/account/picture", new StringContent("<svg onload=alert(1)>"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PutAsync("/api/account/picture", Jpeg(9000, 9000))).StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await browser.PutAsync("/api/account/picture", new ByteArrayContent(new byte[1024 * 1024 + 1]))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await browser.PutAsync("/api/account/picture", Jpeg(256, 256))).StatusCode);
+        var picture = await browser.GetAsync($"/api/players/{id}/picture");
+        Assert.Equal((HttpStatusCode.OK, "image/jpeg"), (picture.StatusCode, picture.Content.Headers.ContentType!.MediaType));
+        Assert.True((long)(await App.Json(await browser.GetAsync($"/api/players/{id}")))["look"]!["picture"]! > 0);
+        await browser.DeleteAsync("/api/account/picture");
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync($"/api/players/{id}/picture")).StatusCode);
+    }
+
     [Fact]
     public async Task Steam_brings_the_linked_BeatLeader_plays_with_HighSaber_pp()
     {
