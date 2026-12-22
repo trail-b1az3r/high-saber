@@ -44,6 +44,8 @@ export const difficultyName = d => d === 'ExpertPlus' ? 'Expert+' : d;
 export const difficultyTag = (difficulty, mode) =>
   h('span.tag.diff', { vars: { '--diff': colors[difficulty] ?? '' } }, difficultyName(difficulty) + (mode && mode !== 'Standard' ? ' ' + mode : ''));
 export const starsTag = (stars, state) => h('span.tag' + (state === 'ranked' ? '.stars' : '.dim'), {}, state === 'ranked' ? stars.toFixed(2) + '★' : state === 'pending' ? 'Rating…' : 'Unranked');
+/** What a ranked map asks for most. */
+export const typeTag = type => type && h('span.tag.' + type, { title: { tech: 'Mostly unusual angles and patterns', speed: 'Mostly fast swings', acc: 'Mostly about clean, precise cuts' }[type] }, { tech: 'Tech', speed: 'Speed', acc: 'Acc' }[type]);
 // Warmer to cooler, like BeatLeader's accuracy colours
 export const accuracyColor = a => a >= .98 ? '#d9a6ff' : a >= .95 ? '#ff8296' : a >= .9 ? '#ffb454' : a >= .85 ? '#7ddf9c' : '#8fc7ff';
 export const accuracyTag = a => h('span.tag', { style: { color: accuracyColor(a) } }, percent(a));
@@ -89,7 +91,7 @@ export const rank = r => h('span.rank' + (['', '.first', '.second', '.third'][r]
 /** Sends JSON. */
 export const send = (path, method, body) => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-export const mapCard = ({ map: m, players }) => h('li.card', {}, cover(m.song.cover), h('div.tags', {}, starsTag(m.stars, m.state), difficultyTag(m.difficulty, m.mode)),
+export const mapCard = ({ map: m, players }) => h('li.card', {}, cover(m.song.cover), h('div.tags', {}, starsTag(m.stars, m.state), typeTag(m.type), difficultyTag(m.difficulty, m.mode)),
   h('div.about', {}, h('a.title', { href: mapLink(m) }, m.song.name || m.hash), h('span', {}, m.song.author), h('span.dim', {}, m.song.mapper && 'Mapper: ' + m.song.mapper)),
   h('div.foot', {}, players != null && h('span', {}, players === 0 ? 'Not played yet' : players === 1 ? '1 player' : players + ' players'), m.song.duration > 0 && h('span', {}, clock(m.song.duration))));
 

@@ -158,7 +158,7 @@ namespace HighSaber::Leaderboard {
     }
 
     static void Fill(Board const& data, int tries) {
-        if (data.state == "ranked") header->text = fmt::format("<size=115%><b>{}</b></size>     {}", Format::StarRating(data.stars.stars), Format::Triangle(data.stars));
+        if (data.state == "ranked") header->text = fmt::format("<size=115%><b>{}</b></size>     {}", Format::StarRating(data.stars.stars), Format::MapType(data.stars) + Format::Triangle(data.stars));
         else header->text = Unranked(data);
         ShowRequest(data);
         page = data.page;

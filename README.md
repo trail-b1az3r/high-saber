@@ -10,6 +10,8 @@ For now: **Quest, Beat Saber 1.40.8 and 1.40.6**, with a server on your own PC.
 - **Progress**: each player's page has a skill star with their level and prestige, and a graph of pp and new scores.
 - **BSRP replays**: BeatLeader's recording plus Chroma, v2, v3 and v4 lights, walls and your colours. Watch them on the website in HyperViewer or, with the Replay mod or Replay4Vivify, in the game. They also keep your ReeSabers preset, and HyperViewer shows it.
 - **Attempts**: every run you fail, quit or restart is kept with its replay, as an ordinary BSOR. Only you can see them: on your page, on the map's page, and in the game behind the clock beside the leaderboard. They never count for PP.
+- **Pauses**: five long ones (20 seconds or more) are free. Each one after that costs 1% of the score.
+- **Tech, speed or acc**: every ranked map says which of them it is, worked out from its ratings.
 - **No Fail**: when it saves your run, the run is worth 10% of the PP it would have had. It costs nothing when you don't fail.
 - **Ayva**, the Assistant for Your VR Accuracy: one press after a run. Ayva looks at the replay, listens to the song, reads your best and worst plays and your settings, and tells you what to work on. The model runs on your own PC.
 - **Sign in with Steam or BeatLeader** and your BeatLeader plays get HighSaber's pp and ranks ([setup](docs/HOSTING.md#steam-and-beatleader-sign-in)).

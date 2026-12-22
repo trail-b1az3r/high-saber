@@ -26,6 +26,8 @@ namespace HighSaber {
         int64_t id = 0, playerId = 0, setAt = 0;
         std::string player, modifiers, headset, state;
         int rank = 0, baseScore = 0, misses = 0, badCuts = 0, bombs = 0, walls = 0, pauses = 0, maxCombo = 0;
+        /// How many percent long pauses took off the score
+        int pausePenalty = 0;
         double accuracy = 0, pp = 0, passPp = 0, accPp = 0, techPp = 0, staminaPp = 0, lengthPp = 0;
         bool failed = false, fullCombo = false;
         /// How it stopped: failed, quit or restart. Empty for a clear
@@ -36,7 +38,11 @@ namespace HighSaber {
         int64_t picture = 0;
     };
 
-    struct Stars { double stars = 0, pass = 0, acc = 0, tech = 0; };
+    struct Stars {
+        double stars = 0, pass = 0, acc = 0, tech = 0;
+        /// tech, speed or acc. Empty on servers that don't say it
+        std::string type;
+    };
 
     struct Board {
         /// ranked, unranked, pending or unrequested

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json;
 using System.IO.Compression;
 using System.Net;
@@ -343,5 +344,27 @@ public class ApiTests
         Assert.Equal(HttpStatusCode.OK, await Approve(new { code = await Code(), name = "Ann" }));
         Assert.Equal(HttpStatusCode.NotFound, await Approve(new { code = "NOPE22", name = "Ann" }));
         Assert.Equal(HttpStatusCode.BadRequest, await Approve(new { code = await Code(), name = " " }));
+    }
+
+    [Fact]
+    public async Task Long_pauses_lower_the_score_its_accuracy_and_its_pp()
+    {
+        using var app = new App();
+        async Task<JsonNode> Play(string name, int pauses)
+        {
+            var headset = await app.Headset(name);
+            var run = Fixtures.Replay(change: r => { r.info.timestamp = name; for (int i = 0; i < pauses; i++) r.pauses.Add(new() { duration = 25, time = 10 + i }); });
+            return await App.Json(await headset.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(run))));
+        }
+        JsonNode calm = await Play("Ann", 5), tired = await Play("Bea", 9);
+        Assert.Equal((0, 4), ((int)calm["pausePenalty"]!, (int)tired["pausePenalty"]!));
+        Assert.Equal((int)((long)(int)calm["baseScore"]! * 96 / 100), (int)tired["baseScore"]!);
+        Assert.Equal((double)calm["accuracy"]! * 0.96, (double)tired["accuracy"]!, 5);
+        Assert.True((double)tired["pp"]! < (double)calm["pp"]!);
+        Assert.Equal(9, (int)tired["pauses"]!);
+        using var guest = app.CreateClient();
+        var board = await App.Json(await guest.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert"));
+        Assert.Contains((string?)board["map"]!["type"], new[] { "tech", "speed", "acc" });
+        Assert.Equal([1, 2], board["scores"]!.AsArray().Select(s => (int)s!["rank"]!));
     }
 }

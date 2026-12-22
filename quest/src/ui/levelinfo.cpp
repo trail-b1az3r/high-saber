@@ -58,7 +58,7 @@ namespace HighSaber::LevelInfo {
                     if (tries < 10) Refresh(tries + 1);
                     return;
                 }
-                auto text = board.state == "ranked" ? Format::StarRating(board.stars.stars) + "   <size=85%>" + Format::Triangle(board.stars) + "</size>" : "<color=#B0A8D6>Not ranked</color>";
+                auto text = board.state == "ranked" ? Format::StarRating(board.stars.stars) + "   <size=85%>" + Format::MapType(board.stars) + Format::Triangle(board.stars) + "</size>" : "<color=#B0A8D6>Not ranked</color>";
                 if (board.mine) text += fmt::format("   <color=#B0A8D6>Best</color> {} {}", Format::Accuracy(board.mine->accuracy), board.mine->pp > 0 ? Format::Pp(board.mine->pp) : "");
                 line->text = text;
             });

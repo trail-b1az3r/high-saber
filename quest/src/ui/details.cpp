@@ -290,7 +290,8 @@ namespace HighSaber::Details {
             + (score.staminaPp > 0 || score.lengthPp > 0 ? fmt::format("\n<color=#FFB454>Stamina {:.1f}pp</color>    <color=#6FE39A>Song length {:.1f}pp</color>", score.staminaPp, score.lengthPp) : "");
         auto count = [](int value, char const* name) { return value ? fmt::format("<color=#B0A8D6>{}</color> <color=#FF8B7A>{}</color>    ", name, value) : std::string(); };
         auto mistakes = score.fullCombo ? "<color=#5FD38A>Full combo</color>" : count(score.misses, "Misses") + count(score.badCuts, "Bad cuts") + count(score.bombs, "Bombs") + count(score.walls, "Walls");
-        counts->text = fmt::format("{}\n<color=#B0A8D6>Best combo</color> {}    <color=#B0A8D6>Pauses</color> {}{}", mistakes, score.maxCombo, score.pauses,
+        counts->text = fmt::format("{}\n<color=#B0A8D6>Best combo</color> {}    <color=#B0A8D6>Pauses</color> {}{}{}", mistakes, score.maxCombo, score.pauses,
+            score.pausePenalty > 0 ? fmt::format(" <color=#FF8B7A>(-{}% score)</color>", score.pausePenalty) : "",
             score.modifiers.empty() ? "" : "    <color=#B0A8D6>Modifiers</color> " + Format::Plain(score.modifiers));
         bool const replays = watchable = App::HasReplay(), coachable = mine && App::CanCoach();
         replayButton->interactable = replays;

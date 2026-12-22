@@ -30,17 +30,21 @@ public sealed record OtherDifficulty(string Mode, string Difficulty, double Star
 
 /// <summary>State: "ranked", "unranked" (not on BeatSaver, or too few notes) "pending" (is about to be rated) or "unrequested" (nobody who may rank it has looked at it, and no request was approved).</summary>
 public sealed record Difficulty(long Id, string Hash, string Mode, string Name, string State, int MaxScore, int Notes, double Njs,
-    double Stars, Dictionary<string, SpeedRating> Ratings, long CheckedAt, SongInfo Song);
+    double Stars, Dictionary<string, SpeedRating> Ratings, long CheckedAt, SongInfo Song)
+{
+    /// <summary>"tech", "speed" or "acc". Null while it isn't ranked.</summary>
+    public string? Type => State == "ranked" && Ratings.TryGetValue("none", out var rating) ? PpV1.TypeOf(rating) : null;
+}
 
 public sealed record NewScore(long PlayerId, long DifficultyId, string Fingerprint, long SetAt, int BaseScore, int ReplayMaxScore,
     double Accuracy, double Pp, ScorePp Parts, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller, string Ending = "");
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, string Ending = "", int PausePenalty = 0);
 
-/// <summary>Ending: "" for a clear, or "failed", "quit" or "restart". Those have Failed set, and Reached is about how much of the map they got through.</summary>
+/// <summary>PausePenalty: how many percent long pauses took off BaseScore. Ending: "" for a clear, or "failed", "quit" or "restart". Those have Failed set, and Reached is about how much of the map they got through.</summary>
 public sealed record ScoreRow(long Id, long PlayerId, string PlayerName, long DifficultyId, string Hash, string Mode, string Difficulty, string Song,
     string Author, string Mapper, string Cover, double Stars, string State, long SetAt, int BaseScore, int ReplayMaxScore, double Accuracy, double Pp,
     double PassPp, double AccPp, double TechPp, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double LengthPp = 0, bool Replay = false, string Ending = "", double Reached = 0);
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double LengthPp = 0, bool Replay = false, string Ending = "", double Reached = 0, int PausePenalty = 0);
 
 /// <summary>SQLite storage. Every call opens a pooled connection, so it can be used from any thread.</summary>
 public sealed class Store
@@ -111,6 +115,7 @@ public sealed class Store
         AddColumn("scores", "lengthPp REAL NOT NULL DEFAULT 0");
         // How a run that isn't a clear ended. All of them have failed = 1, so none ever counts
         AddColumn("scores", "ending TEXT NOT NULL DEFAULT ''");
+        AddColumn("scores", "pausePenalty INTEGER NOT NULL DEFAULT 0");
         Run("UPDATE scores SET ending = 'failed' WHERE failed = 1 AND ending = ''");
         // Whether a play from BeatLeader beat an older one of the same map. -1: not asked yet
         AddColumn("imported", "improved INTEGER NOT NULL DEFAULT -1");
@@ -642,7 +647,7 @@ public sealed class Store
     const string ScoreColumns = """
         s.id, s.player, p.name, s.difficulty, d.hash, d.mode, d.name, d.song, d.stars, d.state, s.setAt, s.baseScore, s.replayMaxScore, s.accuracy,
         s.pp, s.passPp, s.accPp, s.techPp, s.modifiers, s.failed, s.misses, s.badCuts, s.bombs, s.walls, s.pauses, s.maxCombo, s.fullCombo, s.hmd, s.controller,
-        (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.lengthPp, s.ending, d.maxScore
+        (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.lengthPp, s.ending, d.maxScore, s.pausePenalty
         """;
     const string ScoreJoins = "JOIN players p ON p.id = s.player JOIN difficulties d ON d.id = s.difficulty";
 
@@ -658,21 +663,21 @@ public sealed class Store
             r.GetInt32(23), r.GetInt32(24), r.GetInt32(25), r.GetBoolean(26), r.GetString(27), r.GetString(28), rank, !r.IsDBNull(29), r.GetDouble(30), r.GetDouble(31),
             // One from BeatLeader is fetched when somebody opens it
             !r.IsDBNull(29) && r.GetString(29).Length > 0 || HasReplay(r.GetInt64(0)),
-            r.GetString(32), r.GetBoolean(19) && r.GetInt32(33) > 0 ? Math.Min(1, r.GetInt32(12) / (double)r.GetInt32(33)) : 0);
+            r.GetString(32), r.GetBoolean(19) && r.GetInt32(33) > 0 ? Math.Min(1, r.GetInt32(12) / (double)r.GetInt32(33)) : 0, r.GetInt32(34));
     }
 
     /// <summary>Null when the same recording is already stored.</summary>
     public long? AddScore(NewScore s) => Number("""
         INSERT INTO scores (player, difficulty, fingerprint, setAt, baseScore, replayMaxScore, accuracy, pp, passPp, accPp, techPp, staminaPp, lengthPp, modifiers, failed,
-            misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller, ending)
+            misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller, ending, pausePenalty)
         VALUES ($player, $difficulty, $fingerprint, $setAt, $score, $max, $accuracy, $pp, $pass, $acc, $tech, $stamina, $length, $modifiers, $failed,
-            $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller, $ending)
+            $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller, $ending, $penalty)
         ON CONFLICT (fingerprint) DO NOTHING RETURNING id
         """,
         ("$player", s.PlayerId), ("$difficulty", s.DifficultyId), ("$fingerprint", s.Fingerprint), ("$setAt", s.SetAt), ("$score", s.BaseScore),
         ("$max", s.ReplayMaxScore), ("$accuracy", s.Accuracy), ("$pp", s.Pp), ("$pass", s.Parts.Pass), ("$acc", s.Parts.Acc), ("$tech", s.Parts.Tech), ("$stamina", s.Parts.Stamina), ("$length", s.Parts.Length),
         ("$modifiers", s.Modifiers), ("$failed", s.Failed), ("$misses", s.Misses), ("$badCuts", s.BadCuts), ("$bombs", s.Bombs), ("$walls", s.Walls),
-        ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller), ("$ending", s.Ending));
+        ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller), ("$ending", s.Ending), ("$penalty", s.PausePenalty));
 
     public long? FindFingerprint(string fingerprint) => Number("SELECT id FROM scores WHERE fingerprint = $f", ("$f", fingerprint));
 
@@ -692,7 +697,7 @@ public sealed class Store
         List($"""
             WITH {Best} SELECT {ScoreColumns}, RANK() OVER (ORDER BY s.pp DESC, s.accuracy DESC) FROM best s {ScoreJoins}
             WHERE s.place = 1 AND s.difficulty = $id AND s.player NOT IN {Hidden} ORDER BY s.pp DESC, s.accuracy DESC, s.setAt
-            """, r => ReadScore(r, r.GetInt32(34)), ("$id", difficulty));
+            """, r => ReadScore(r, r.GetInt32(35)), ("$id", difficulty));
 
     public ScoreRow? GetScore(long id)
     {

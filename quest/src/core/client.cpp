@@ -29,7 +29,7 @@ namespace HighSaber {
             s.player = Text(v, "playerName"); s.modifiers = Text(v, "modifiers"); s.headset = Text(v, "hmd"); s.state = Text(v, "state");
             s.rank = Int(v, "rank"); s.baseScore = Int(v, "baseScore");
             s.misses = Int(v, "misses"); s.badCuts = Int(v, "badCuts"); s.bombs = Int(v, "bombs"); s.walls = Int(v, "walls");
-            s.pauses = Int(v, "pauses"); s.maxCombo = Int(v, "maxCombo");
+            s.pauses = Int(v, "pauses"); s.pausePenalty = Int(v, "pausePenalty"); s.maxCombo = Int(v, "maxCombo");
             s.accuracy = Number(v, "accuracy"); s.pp = Number(v, "pp"); s.passPp = Number(v, "passPp"); s.accPp = Number(v, "accPp"); s.techPp = Number(v, "techPp");
             // An older server doesn't send these
             s.staminaPp = Number(v, "staminaPp"); s.lengthPp = Number(v, "lengthPp");
@@ -169,7 +169,7 @@ namespace HighSaber {
             auto& map = Child(v, "map");
             auto& rating = Child(Child(map, "ratings"), "none");
             b.state = Text(map, "state");
-            b.stars = {Number(rating, "stars"), Number(rating, "pass"), Number(rating, "acc"), Number(rating, "tech")};
+            b.stars = {Number(rating, "stars"), Number(rating, "pass"), Number(rating, "acc"), Number(rating, "tech"), Text(map, "type")};
             auto& request = Child(v, "request");
             b.request = Text(request, "state"); b.requests = Int(request, "count"); b.requested = Flag(request, "mine");
             b.total = Int(v, "total"); b.page = Int(v, "page"); b.pageSize = std::max(1, Int(v, "pageSize"));

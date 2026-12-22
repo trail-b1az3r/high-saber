@@ -163,6 +163,16 @@ public class CoachTests
     }
 
     [Fact]
+    public void Tips_about_mistakes_that_were_not_there_are_left_out()
+    {
+        var missed = Report(i => i == 9 ? NoteEventType.miss : NoteEventType.good);
+        Assert.Equal("- Look ahead.", CoachService.Checked("- Look ahead.\n\n- You used the wrong saber at 0:09.\n- Look ahead.\n- You swing too early.", missed));
+        Assert.Null(CoachService.Checked("- Wrong direction at 0:09.", missed));
+        // The test's bad cuts go against the arrow
+        Assert.Equal("- Wrong direction at 0:09.", CoachService.Checked("- Wrong direction at 0:09.", Report(i => i == 9 ? NoteEventType.bad : NoteEventType.good)));
+    }
+
+    [Fact]
     public async Task A_model_that_cannot_see_is_asked_again_without_pictures()
     {
         using var server = new HttpListener();
@@ -229,7 +239,7 @@ public class CoachTests
         var content = asked!["messages"]![1]!["content"]!;
         string sent = api == "openai" ? (string)content[0]!["text"]! : (string)content!;
         if (api == "ollama") Assert.Equal(2, asked["messages"]![1]!["images"]!.AsArray().Count);
-        foreach (string part in new[] { "accuracyGraph", "mistakesWithSabers", "controller", "best", "worst", "pauses", "rating" }) Assert.Contains($"\"{part}\"", sent);
+        foreach (string part in new[] { "The run:", "Accuracy so far", "Controller settings", "Every mistake", "best plays:", "worst plays:", "pauses" }) Assert.Contains(part, sent);
         ollama.Stop();
         // Kept: it isn't asked again
         Assert.Equal("- Swing wider.", (string?)(await App.Json(await ann.PostAsync(url, null)))["advice"]);

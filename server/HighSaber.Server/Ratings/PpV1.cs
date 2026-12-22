@@ -88,6 +88,16 @@ public static class PpV1
     /// <summary>2 minutes: 5.9, 3 minutes: 7.9, 5 minutes: 10.7. Each further minute adds less, so marathons aren't farmed.</summary>
     public static double LengthRating(double seconds) => Highest * (1 - Math.Exp(-Math.Max(0, seconds) / 240));
 
+    /// <summary>
+    /// What a map asks for most. Every map needs accuracy, so what counts is how much passing and tech there is beside it. The limits were
+    /// tuned on half of BeatLeader's 3,987 ranked maps, which people labelled by hand. On the other half it gives one of their labels for 74%.
+    /// </summary>
+    public static string TypeOf(SpeedRating rating)
+    {
+        double acc = Math.Max(rating.Acc, 0.01), pass = rating.Pass / acc, tech = rating.Tech / acc;
+        return tech > 0.6 && tech > pass * 0.6 ? "tech" : pass < 0.42 ? "acc" : "speed";
+    }
+
     public static double TimescaleOf(string speed) => speed switch { "SS" => 0.85, "FS" => 1.2, "SF" => 1.5, _ => 1 };
 
     /// <summary>The formula of today, on ratings that were stored earlier.</summary>

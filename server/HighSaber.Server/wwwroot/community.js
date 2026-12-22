@@ -1,5 +1,5 @@
 // Events, playlists, the mod's page and accounts with a password
-import { h, api, whole, percent, pp, ago, starsTag, difficultyTag, cover, mapLink, message, pages, avatar, badge, mapCard, playlistRow, rank, go, send } from './ui.js';
+import { h, api, whole, percent, pp, ago, starsTag, typeTag, difficultyTag, cover, mapLink, message, pages, avatar, badge, mapCard, playlistRow, rank, go, send } from './ui.js';
 
 const dayOf = seconds => new Date(seconds * 1000).toLocaleDateString('en', { day: 'numeric', month: 'long' });
 const momentOf = seconds => new Date(seconds * 1000).toLocaleString('en', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
@@ -98,7 +98,7 @@ export async function playlist(id) {
   const count = h('span.dim');
   function show() {
     count.textContent = maps.length === 1 ? '1 map' : maps.length + ' maps';
-    rows.replaceChildren(...maps.map((m, i) => h('li.row.listed', {}, cover(m.song.cover), h('div', {}, h('div.title', {}, h('a', { href: mapLink(m) }, m.song.name || m.hash)), h('div.sub', {}, [m.song.author, m.song.mapper && 'Mapper: ' + m.song.mapper].filter(Boolean).join(', '))), h('div.line.end', {}, starsTag(m.stars, m.state), difficultyTag(m.difficulty, m.mode)),
+    rows.replaceChildren(...maps.map((m, i) => h('li.row.listed', {}, cover(m.song.cover), h('div', {}, h('div.title', {}, h('a', { href: mapLink(m) }, m.song.name || m.hash)), h('div.sub', {}, [m.song.author, m.song.mapper && 'Mapper: ' + m.song.mapper].filter(Boolean).join(', '))), h('div.line.end', {}, starsTag(m.stars, m.state), typeTag(m.type), difficultyTag(m.difficulty, m.mode)),
       mayChange && h('div.line.end.edits', {}, h('button', { disabled: i === 0, 'aria-label': `Move ${m.song.name} up`, onclick: () => move(i, i - 1) }, 'Up'), h('button', { disabled: i === maps.length - 1, 'aria-label': `Move ${m.song.name} down`, onclick: () => move(i, i + 1) }, 'Down'), h('button', { 'aria-label': `Remove ${m.song.name}`, onclick: () => move(i) }, 'Remove')))));
     empty.hidden = maps.length > 0;
   }

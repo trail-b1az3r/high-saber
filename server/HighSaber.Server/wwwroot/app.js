@@ -1,4 +1,4 @@
-import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mapLink, mistakes, message, pages, triangle, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, playlistRow } from './ui.js';
+import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, typeTag, accuracyTag, cover, glow, mapLink, mistakes, message, pages, triangle, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, playlistRow } from './ui.js';
 import { kinds, skillStar, levelText, ppGraph } from './progress.js';
 import { eventBand, events, event, playlists, playlist, addToPlaylist, getMod, passwordForms, changePassword, awards } from './community.js';
 import { rules, brokenRules, checked } from './rules.js';
@@ -190,7 +190,7 @@ async function map(hash, mode, difficulty, query) {
       board.total === 0 && message('Nobody has cleared this yet', m.state === 'ranked' ? 'Its stars are ready. The first clear takes rank 1.' : 'The first clear shows up here.'),
       pages(at, board.pageSize, board.total, p => go(mapLink(m).slice(1), { page: p })), ownRuns(m)),
     h('aside', {}, h('section.panel.song', {}, glow(m.song.cover), cover(m.song.cover), h('h1', {}, m.song.name || m.hash), h('p.dim', {}, text),
-        h('div.line', {}, starsTag(m.stars, m.state), difficultyTag(m.difficulty, m.mode)), none && triangle(none),
+        h('div.line', {}, starsTag(m.stars, m.state), typeTag(m.type), difficultyTag(m.difficulty, m.mode)), none && triangle(none),
         h('dl.figures', {}, m.notes > 0 && figure('Notes', whole(m.notes)), m.njs > 0 && figure('Jump speed', m.njs), m.song.bpm > 0 && figure('BPM', Math.round(m.song.bpm)), m.song.duration > 0 && figure('Length', clock(m.song.duration))),
         h('a.button', { href: `#/look/${m.hash}/${encodeURIComponent(m.mode)}/${m.difficulty}` }, 'Preview map'), m.state === 'ranked' && addToPlaylist(m),
         /^[0-9a-f]{1,8}$/i.test(m.song.key) && h('a.button', { href: 'https://beatsaver.com/maps/' + m.song.key, target: '_blank', rel: 'noreferrer' }, 'Open on BeatSaver')),
@@ -239,6 +239,7 @@ async function score(id) {
     h('section.panel', {}, h('dl.figures', {}, s.failed ? figure('Result', ended(s)) : figure('Rank', '#' + s.rank), figure('Accuracy', percent(s.accuracy)), s.pp > 0 && figure('PP', pp(s.pp)), figure('Score', whole(s.baseScore)), figure('Missed', s.misses),
       figure('Bad cuts', s.badCuts), figure('Bombs', s.bombs), figure('Max combo', whole(s.maxCombo)), figure('Pauses', s.pauses), s.modifiers && figure('Modifiers', s.modifiers.replaceAll(',', ' '))),
       s.pp > 0 && h('p.dim', {}, kinds.map(([key, name]) => `${name} ${pp(s[key + 'Pp'])}`).join(', ') + '.'),
+      s.pausePenalty > 0 && h('p.dim', {}, `${s.pausePenalty + 5} pauses took 20 seconds or longer. Five are free, the others cost 1% of the score each: ${s.pausePenalty}% here.`),
       s.pp > 0 && s.modifiers.split(',').includes('NF') && h('p.dim', {}, 'No Fail saved this run, so it is worth 10% of its PP.'),
       s.imported && h('p.dim', {}, replay ? 'Played with BeatLeader. The stars, PP and rank are HighSaber\'s.' : 'Played with BeatLeader, which has no replay of it to show here. The stars, PP and rank are HighSaber\'s.')),
     graph && h('section.panel', {}, h('h2', {}, 'Accuracy through the song'), accuracyGraph(graph, wrong),

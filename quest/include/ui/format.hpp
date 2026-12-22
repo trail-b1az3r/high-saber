@@ -17,6 +17,8 @@ namespace HighSaber {
         std::string Accuracy(double accuracy);
         std::string Pp(double pp);
         std::string StarRating(double stars);
+        /// "Tech map", "Speed map" or "Acc map", with room after it. Empty when unknown
+        std::string MapType(HighSaber::Stars const& stars);
         /// Pass, accuracy and tech in their colours
         std::string Triangle(HighSaber::Stars const& stars);
         std::string Number(int value);

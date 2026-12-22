@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using HighSaber.Server.Bsrp;
 using HighSaber.Server.Data;
 using HighSaber.Server.Maps;
+using HighSaber.Server.Ratings;
 
 namespace HighSaber.Server.Scores;
 
@@ -52,6 +53,8 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         {
             throw new RejectedException("The score doesn't match the replay.");
         }
+        int penalty = PausePenalty.Percent(replay);
+        score = PausePenalty.Apply(score, penalty);
         string modifiers = CleanModifiers(info.modifiers);
         if (ending == "" && info.failTime > 0.01) ending = "failed";
         bool failed = ending != "";
@@ -72,7 +75,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         int misses = hits.leftMiss + hits.rightMiss, badCuts = hits.leftBadCuts + hits.rightBadCuts, bombs = hits.leftBombs + hits.rightBombs;
         var made = new NewScore(player, map.Id, fingerprint, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), score, max, accuracy, pp.Total, pp, modifiers, failed,
             misses, badCuts, bombs, replay.walls.Count, statistic.winTracker.nbOfPause, hits.maxCombo, misses + badCuts + bombs + replay.walls.Count == 0 && !failed,
-            Shorten(info.hmd), Shorten(info.controller), ending);
+            Shorten(info.hmd), Shorten(info.controller), ending, penalty);
         // What can't be shown isn't worth its room
         if (file[BsrpFile.Sabers] is { } sabers && SaberLook.Read(sabers) == null) file[BsrpFile.Sabers] = null;
         var before = store.BestOf(player, map.Id);

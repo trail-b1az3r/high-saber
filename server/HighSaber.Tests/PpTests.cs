@@ -54,4 +54,33 @@ public class PpTests
 
     [Fact]
     public void A_players_total_counts_the_best_first() => Assert.Equal(200 + 100 * 0.965, PpV1.PlayerTotal([100, 200, 0]), 6);
+
+    [Theory]
+    // Pass, tech and acc as the maps of each label have them on average
+    [InlineData(1.6, 2.4, 5.4, "acc")]
+    [InlineData(6.3, 8.0, 11.5, "tech")]
+    [InlineData(5.3, 4.6, 9.3, "speed")]
+    [InlineData(10.9, 5.1, 12.8, "speed")]
+    [InlineData(0, 0, 0, "acc")]
+    public void A_map_is_tech_speed_or_acc(double pass, double tech, double acc, string type) =>
+        Assert.Equal(type, PpV1.TypeOf(new() { Pass = pass, Tech = tech, Acc = acc }));
+
+    [Theory]
+    [InlineData(5, 20, 0)]
+    [InlineData(6, 20, 1)]
+    [InlineData(8, 300, 3)]
+    [InlineData(50, 19, 0)]
+    [InlineData(300, 20, 100)]
+    public void Long_pauses_after_the_fifth_cost_one_percent_each(int pauses, long seconds, int percent)
+    {
+        var replay = Fixtures.Replay(change: r =>
+        {
+            for (int i = 0; i < pauses; i++) r.pauses.Add(new() { duration = seconds, time = 10 });
+            // Before the first note and after the last one nothing counts
+            for (int i = 0; i < 9; i++) r.pauses.Add(new() { duration = 60, time = i % 2 == 0 ? 0 : 1000 });
+        });
+        Assert.Equal(percent, PausePenalty.Percent(replay));
+        Assert.Equal((100 - percent) * 9000, PausePenalty.Apply(900000, percent));
+        Assert.Equal(1_287_000_000, PausePenalty.Apply(1_300_000_000, 1));
+    }
 }

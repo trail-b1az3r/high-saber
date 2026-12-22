@@ -172,6 +172,9 @@ button.chip[aria-pressed="true"] { background: var(--magenta); color: #1d0320; }
 .badged .badge { margin: 0 6px 0 -3px; }
 .tag.pp { color: var(--cyan); }
 .tag.stars { color: #ff9dff; }
+.tag.tech { color: var(--tech); }
+.tag.speed { color: var(--pass); }
+.tag.acc { color: var(--acc); }
 .tag.diff { background: var(--diff, var(--raised)); color: #160f2e; }
 .wrong { color: var(--bad); }
 

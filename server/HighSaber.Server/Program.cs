@@ -672,7 +672,7 @@ static bool IsThisPc(HttpContext context) =>
 // Without the pp curves, which only the server uses
 static object View(Difficulty d) => new
 {
-    d.Hash, d.Mode, difficulty = d.Name, d.State, d.MaxScore, d.Notes, d.Njs, d.Stars, d.Song,
+    d.Hash, d.Mode, difficulty = d.Name, d.State, d.MaxScore, d.Notes, d.Njs, d.Stars, d.Type, d.Song,
     ratings = d.Ratings.ToDictionary(r => r.Key, r => r.Value with { Curve = [] }),
 };
 
