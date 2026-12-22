@@ -1,9 +1,10 @@
 // Notes, bombs, walls, chains and arcs on their way to the player, and the sabers that cut them. Everything follows from the time.
-import { IDENTITY, facing, lightOf, place, rotate, spin, times } from './math.js';
+import { IDENTITY, facing, lightOf, place, point, rotate, spin, times } from './math.js';
 import { Thing } from './scene.js';
 import { slerp, turn } from './values.js';
 import { LANE } from './events.js';
-import { Autoplay, Recorded, match, mirror } from './play.js';
+import { Recorded, match, mirror } from './play.js';
+import { Autoplay } from './human.js';
 
 const SIDES = [[.784, .078, .078], [.157, .557, .824]];
 // Degrees around z from a cut straight down. In the game's order: up, down, left, right, and the ones between
@@ -54,12 +55,33 @@ export class Game {
     const own = map.lights.colors ?? {};
     this.colors = [own.left ?? SIDES[0], own.right ?? SIDES[1]];
     this.wall = own.wall ?? [1, .1, .1];
-    this.player = replay?.times.length ? new Recorded(replay) : new Autoplay(this.objects, o => [laneOf(o.x), topOf(o.y), REACH], o => { const w = wayOf(o); return w === null ? null : [Math.sin(w), -Math.cos(w)]; });
+    this.player = replay?.times.length ? new Recorded(replay) : this.#human();
     this.trails = [0, 1].map(() => shapes.band(18));
   }
 
   /** When notes are cut, for the sound of it. */
   get cuts() { return this.objects.filter(o => o.gone < Infinity && o.kind !== 'bomb').map(o => ({ time: o.gone, good: !o.hit || o.hit.event === 'good' })).sort((a, b) => a.time - b.time); }
+
+  /** Somebody to play a map that nobody has played here. */
+  #human() {
+    const notes = this.objects.filter(o => o.kind === 'note' && !o.fake).map(o => {
+      const w = wayOf(o), lane = [laneOf(o.x), topOf(o.y), REACH];
+      let spot = lane;
+      if (o.tracks.length || Object.keys(o.moves).length) {
+        const at = this.where(o, o.time, this.map.clock.beat(o.time), [0, 1.7, 0]);
+        spot = point(at.parent, at.position);
+        // Too far for an arm: then as if it had come the usual way
+        if (!spot.every(Number.isFinite) || Math.abs(spot[0]) > 1.6 || spot[1] < .2 || spot[1] > 2.6 || Math.abs(spot[2] - REACH) > .4) spot = lane;
+      }
+      return { time: o.time, side: o.side, spot, way: w === null ? null : [Math.sin(w), -Math.cos(w)] };
+    });
+    // Only walls that come straight at the player. The ones that move by themselves are nearly always scenery
+    const walls = this.objects.filter(o => o.kind === 'wall' && !o.fake && !o.tracks.length && !Object.keys(o.moves).length && !o.world && o.wide > 0 && o.lasts >= 0).map(o => {
+      const left = (o.x - 2) * LANE, low = o.free ? rowOf(o.y) - .15 : Math.max(0, .1 + o.y * LANE), high = low + (o.free ? o.high * LANE : Math.min(o.high * LANE, 3.1 - low));
+      return { from: o.time, to: o.time + o.lasts, left, right: left + o.wide * LANE, low, high };
+    }).filter(w => w.high > 1.4 && w.low < 1.95 && w.right > -1.3 && w.left < 1.3);
+    return new Autoplay(notes, walls);
+  }
 
   #height(time) {
     if (!this.replay) return 0;

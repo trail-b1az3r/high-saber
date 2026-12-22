@@ -50,3 +50,26 @@ test('animations follow their points, tracks and tempo changes', () => {
   assert.equal(clock.seconds(4), 3);
   assert.equal(clock.beat(3), 4);
 });
+
+test('the player of a preview cuts every note and moves like a person', async () => {
+  const { Autoplay } = await import('../HighSaber.Server/wwwroot/hyperviewer/human.js'), { rotate } = await import('../HighSaber.Server/wwwroot/hyperviewer/math.js');
+  const notes = [];
+  for (let i = 0; i < 80; i++) for (const side of [0, 1]) notes.push({ time: 2 + i * (i < 40 ? .4 : .2) + (i < 40 ? 0 : 8), side, spot: [(side ? .3 : -.3) + (i % 3 ? 0 : side ? .6 : -.6), 1.2 + i % 3 * .3, 1.05], way: i % 7 === 0 ? null : [0, i % 2 ? 1 : -1] });
+  notes.sort((a, b) => a.time - b.time);
+  const walls = [{ from: 40, to: 41, left: -.6, right: .6, low: .1 }, { from: 45, to: 46, left: -1.2, right: 1.2, low: 1.3 }], player = new Autoplay(notes, walls), hand = n => n.side ? 'right' : 'left';
+  const tip = (time, name) => { const p = player.at(time)[name], r = rotate(p.rotation, [0, 0, 1]); return p.position.map((v, i) => v + r[i]); }, apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  for (const n of notes) {
+    const pose = player.at(n.time), p = pose[hand(n)], blade = rotate(p.rotation, [0, 0, 1]), to = n.spot.map((v, i) => v + (i === 2 ? pose.head.position[2] : 0) - p.position[i]), along = to.reduce((sum, v, i) => sum + v * blade[i], 0);
+    assert.ok(along < 1 && apart(to, blade.map(v => v * along)) < .08, `the note at ${n.time}`);
+  }
+  // Whips through the note, slow where it turns, and never jumps
+  const speed = (time, name) => apart(tip(time + .002, name), tip(time - .002, name)) / .004, middle = list => list.sort((a, b) => a - b)[list.length >> 1];
+  assert.ok(middle(notes.map(n => speed(n.time, hand(n)))) > 20);
+  for (let t = 0; t < 47; t += .005) for (const name of ['left', 'right']) assert.ok(speed(t, name) < 75 && Math.abs(speed(t + .005, name) - speed(t, name)) < 25, `${name} at ${t}`);
+  // Beside the first wall and under the second
+  assert.ok(Math.abs(player.at(40.5).head.position[0]) > .75);
+  assert.ok(player.at(45.5).head.position[1] < 1.2);
+  assert.ok(Math.abs(player.at(43).head.position[1] - 1.7) < .1);
+  assert.deepEqual(new Autoplay(notes, walls).at(12.34), player.at(12.34));
+  assert.ok(new Autoplay([]).at(3).left.position.every(Number.isFinite));
+});

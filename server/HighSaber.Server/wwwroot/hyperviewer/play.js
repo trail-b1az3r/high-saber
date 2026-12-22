@@ -1,5 +1,4 @@
-// What the player did: from a replay, or cuts of our own when somebody only wants to see the map.
-import { facing } from './math.js';
+// What the player did: from a replay. human.js plays when somebody only wants to see the map.
 import { posesAt } from './replay.js';
 
 const MIRRORED = [0, 1, 3, 2, 5, 4, 7, 6, 8];
@@ -74,50 +73,6 @@ export function scoreboard(replay) {
     }
     return { time, score, most, combo, misses };
   });
-}
-
-/** Moves of our own: each hand swings through its notes on time. */
-export class Autoplay {
-  constructor(objects, spotOf, directionOf) {
-    this.hands = [0, 1].map(side => {
-      const swings = [];
-      for (const o of objects) {
-        if (o.kind !== 'note' || o.fake || o.side !== side) continue;
-        const spot = spotOf(o), last = swings.at(-1);
-        if (last && o.time - last.time < .045) { last.spots.push(spot); continue; }
-        let way = directionOf(o);
-        // Dots are cut against the swing before
-        if (!way) way = last ? last.way.map(v => -v) : [0, -1];
-        swings.push({ time: o.time, spots: [spot], way });
-      }
-      for (const s of swings) s.spot = [0, 1, 2].map(i => s.spots.reduce((sum, p) => sum + p[i], 0) / s.spots.length);
-      const keys = [], home = [side ? .35 : -.35, 1.15, 1.1];
-      swings.forEach((s, i) => {
-        const before = swings[i - 1], after = swings[i + 1], gapIn = before ? (s.time - before.time) / 2 : .25, gapOut = after ? (after.time - s.time) / 2 : .25;
-        const at = (t, far) => keys.push({ time: s.time + t, tip: [s.spot[0] + s.way[0] * far, s.spot[1] + s.way[1] * far, s.spot[2] - Math.abs(far) * .25 + .1] });
-        if (gapIn > .6) keys.push({ time: s.time - .5, tip: home });
-        at(-Math.min(.14, gapIn * .9), -.75);
-        at(0, 0);
-        at(Math.min(.1, gapOut * .9), .7);
-        if (gapOut > .6) keys.push({ time: s.time + .5, tip: home });
-      });
-      if (!keys.length) keys.push({ time: 0, tip: home });
-      return { keys, home };
-    });
-  }
-
-  at(time) {
-    const hand = ({ keys, home }, side) => {
-      let i = 0, high = keys.length;
-      while (i < high) { const m = i + high >> 1; if (keys[m].time <= time) i = m + 1; else high = m; }
-      const a = keys[Math.max(0, i - 1)], b = keys[Math.min(keys.length - 1, i)], raw = b.time > a.time ? clamp((time - a.time) / (b.time - a.time)) : 0;
-      // Through the notes at full speed, slower where it turns
-      const t = b.time - a.time > .2 ? raw * raw * (3 - 2 * raw) : raw, tip = a.tip.map((v, k) => v + (b.tip[k] - v) * t);
-      const grip = [(side ? .22 : -.22) + (tip[0] - home[0]) * .45, 1 + (tip[1] - 1.15) * .4, .22], along = tip.map((v, k) => v - grip[k]);
-      return { position: grip, rotation: facing(along) };
-    };
-    return { head: { position: [0, 1.7, 0], rotation: [0, 0, 0, 1] }, left: hand(this.hands[0], 0), right: hand(this.hands[1], 1) };
-  }
 }
 
 export class Recorded {
