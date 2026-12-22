@@ -1,5 +1,6 @@
 // Runs the mod's own recording, upload and network code on a PC, against a real HighSaber server.
 // Built and started by test/run.sh.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
