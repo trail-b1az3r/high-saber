@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 if [ -f ndkpath.txt ]; then ANDROID_NDK_HOME=$(cat ndkpath.txt); export ANDROID_NDK_HOME; fi
 : "${ANDROID_NDK_HOME:?Set it to the folder of the Android NDK, or run: qpm ndk resolve -d}"
 
-cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -B build . > /dev/null
+cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -B build "$@" . > /dev/null
 cmake --build build
 
 rm -rf build/qmod HighSaber.qmod

@@ -7,6 +7,7 @@
 #include "custom-types/shared/register.hpp"
 #include "livepp.hpp"
 #include "recorder.hpp"
+#include "restart.hpp"
 #include "ui/leaderboard.hpp"
 #include "ui/levelinfo.hpp"
 #include "ui/linkmenu.hpp"
@@ -24,6 +25,7 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     custom_types::Register::AutoRegister();
     BSML::Init();
     HighSaber::App::Init();
+    HighSaber::Restart::Install();
     HighSaber::Recorder::Install();
     HighSaber::LivePp::Install();
     HighSaber::LinkMenu::Install();

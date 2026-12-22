@@ -1,5 +1,6 @@
-import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mapLink, mistakes, message, pages, triangle, avatar, imageOf, shadeOf, shades, badge, playButton } from './ui.js';
+import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mapLink, mistakes, message, pages, triangle, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, playlistRow } from './ui.js';
 import { kinds, skillStar, levelText, ppGraph } from './progress.js';
+import { eventBand, events, event, playlists, playlist, addToPlaylist, getMod, passwordForms, changePassword } from './community.js';
 
 const page = document.getElementById('page'), find = document.getElementById('find');
 let leave = null, visit = 0;
@@ -8,6 +9,7 @@ const routes = [
   [/^\/?$/, 'home', home], [/^\/maps(?:\?.*)?$/, 'maps', maps], [/^\/players(?:\?.*)?$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
   [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
   [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/request$/, 'maps', request], [/^\/requests(?:\?.*)?$/, 'requests', requests],
+  [/^\/events$/, 'events', events], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod],
 ];
 
 async function open() {
@@ -37,7 +39,6 @@ function mark() {
   document.querySelectorAll('.top [data-page]').forEach(a => a.dataset.page === section ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
 async function run(show, values, query) { const made = await show(...values, query); return { ...made, wide: made.wide ? 'wide' : '' }; }
-const go = (path, query) => { location.hash = path + '?' + new URLSearchParams(query); };
 addEventListener('hashchange', open);
 find.addEventListener('submit', e => { e.preventDefault(); go('/maps', { search: find.search.value.trim() }); find.search.blur(); });
 
@@ -54,19 +55,18 @@ async function whoAmI() {
 }
 
 const tabs = (options, chosen, href) => h('div.tabs', {}, options.map(([key, name]) => h('a', { href: href(key), 'aria-current': key === chosen && 'true' }, name)));
-const rank = r => h('span.rank' + (['', '.first', '.second', '.third'][r] ?? ''), {}, '#' + r);
 
 // ---- pages ----
 
 async function home() {
-  const [{ counts, plays, batches, rerank }, { maps: fresh }, all] = await Promise.all([api('/home'), api('/maps?sort=new'), api('/players')]);
+  const [{ counts, plays, batches, rerank }, { maps: fresh }, all, [next]] = await Promise.all([api('/home'), api('/maps?sort=new'), api('/players'), api('/events')]);
   return { content: [
     h('section.welcome', {}, h('div', {}, h('h1', {}, 'Every map counts'),
       h('p', {}, 'Play any map from BeatSaver. HighSaber keeps your replay and shows you what cost you points. Ranked maps give PP, and you can request the ones you want ranked.'),
-      h('div.line', {}, h('a.button.primary', { href: '#/link' }, 'Link headset'), h('a.button', { href: '#/maps' }, 'Browse maps')),
+      h('div.line', {}, h('a.button.primary', { href: '#/get' }, 'Get the mod'), h('a.button', { href: '#/link' }, 'Link headset'), h('a.button', { href: '#/maps' }, 'Browse maps')),
       h('dl.counts', {}, [['Ranked maps', counts.maps], ['Difficulties', counts.difficulties], ['Players', counts.players], ['Plays', counts.plays]].map(([name, n]) => h('div', {}, h('dt', {}, name), h('dd', {}, whole(n)))))),
       h('img', { src: 'logo.webp', alt: '', width: 560, height: 560 })),
-    batchLine(batches), rerankLine(rerank),
+    eventBand(next), batchLine(batches), rerankLine(rerank),
     h('div.split', {},
       h('div.main', {}, h('div.bar', {}, h('h2', {}, 'Just rated'), h('a.more', { href: '#/maps?sort=new' }, 'All maps')), fresh.length ? h('ul.cards', {}, fresh.filter((one, i) => fresh.findIndex(f => f.map.hash === one.map.hash) === i).slice(0, 8).map(mapCard)) : message('No maps yet', 'Ranked maps show up here with their stars.')),
       h('aside', {}, h('section.panel', {}, h('div.bar', {}, h('h2', {}, 'Top players'), h('a.more', { href: '#/players' }, 'Ranking')),
@@ -81,10 +81,6 @@ const batchLine = b => b && b.state !== 'done' && h('section.panel.batches', { r
 
 const rerankText = r => `${r.step === 'maps' ? 'Measuring every map again' : 'Working out the new PP'}, ${whole(r.done)} of ${whole(r.total)} difficulties done`;
 const rerankLine = r => r && h('section.panel.batches', { role: 'status' }, h('p', {}, h('strong', {}, 'Re-ranking'), h('span.dim', {}, rerankText(r))), h('progress', { max: r.total || 1, value: r.done, 'aria-label': 'Difficulties done' }));
-
-const mapCard = ({ map: m, players }) => h('li.card', {}, cover(m.song.cover), h('div.tags', {}, starsTag(m.stars, m.state), difficultyTag(m.difficulty, m.mode)),
-  h('div.about', {}, h('a.title', { href: mapLink(m) }, m.song.name || m.hash), h('span', {}, m.song.author), h('span.dim', {}, m.song.mapper && 'Mapper: ' + m.song.mapper)),
-  h('div.foot', {}, h('span', {}, players === 0 ? 'Not played yet' : players === 1 ? '1 player' : players + ' players'), m.song.duration > 0 && h('span', {}, clock(m.song.duration))));
 
 const sorts = [['recent', 'Latest plays'], ['new', 'Just rated'], ['stars', 'Hardest'], ['easiest', 'Easiest'], ['played', 'Most players']];
 const difficulties = ['Easy', 'Normal', 'Hard', 'Expert', 'ExpertPlus'];
@@ -122,7 +118,7 @@ async function players(query) {
 
 async function player(id, query) {
   const me = await api('/account'), own = me.player?.id === +id, wanted = query.get('sort') ?? 'pp', sort = wanted === 'attempts' && !own ? 'pp' : wanted, at = +(query.get('page') ?? 1);
-  const [who, { scores, more }, history] = await Promise.all([api('/players/' + id), api(sort === 'attempts' ? `/players/${id}/attempts?page=${at}` : `/players/${id}/scores?` + new URLSearchParams({ sort, page: at })), api(`/players/${id}/history`)]);
+  const [who, { scores, more }, history, { playlists: lists }] = await Promise.all([api('/players/' + id), api(sort === 'attempts' ? `/players/${id}/attempts?page=${at}` : `/players/${id}/scores?` + new URLSearchParams({ sort, page: at })), api(`/players/${id}/history`), api('/playlists?player=' + id)]);
   return { title: who.name, content: [
     h('section.profile', { vars: { '--shade': shadeOf(who.id, who.look) } }, h('div.hero', {}, who.look?.banner ? h('img.banner', { src: imageOf(who.id, who.look, 'banner'), alt: '' }) : glow(scores[0]?.cover), avatar(who.id, who.name, who.look), h('div.what', {}, h('h1', {}, who.name), who.look?.bio && h('p.bio', {}, who.look.bio), h('div.line', {}, who.badge && h('span.tag.badged', {}, badge(who.badge, true), who.badge.text), who.roles?.admin && h('span.tag', {}, 'Admin'), who.roles?.ranker && h('span.tag', {}, 'Rank admin'), h('span.tag', {}, 'Rank #' + who.rank), me.player && me.player.id !== who.id && blockButton(who, me.blocked), h('span.dim', {}, who.plays === 1 ? '1 play' : whole(who.plays) + ' plays')))),
       h('div.stats', {}, h('p.big', {}, pp(who.pp)),
@@ -131,6 +127,7 @@ async function player(id, query) {
           h('div.line', {}, who.grades.filter(g => g.count > 0).map(g => h('span.chip', {}, g.name, h('strong', {}, whole(g.count)))))))),
     who.plays > 0 && h('div.two.progress', {}, h('section.panel', {}, h('h2', {}, 'Skills'), skillStar(who.skills, who.level), levelText(who.level)),
       history.length > 0 && h('section.panel', {}, h('h2', {}, 'PP and scores'), ppGraph(history))),
+    lists.length > 0 && h('section.main', {}, h('h2', {}, 'Playlists'), h('ul.rows', {}, lists.map(l => playlistRow(l)))),
     me.player?.badge?.kind === 'owner' && me.player.id !== who.id && rolesForm(who, me.launched),
     me.roles?.admin && me.player.id !== who.id && who.badge?.kind !== 'owner' && (!who.roles?.admin || me.player.badge?.kind === 'owner') && banForm(who),
     h('div.bar', {}, tabs([['pp', 'Top plays'], ['recent', 'Recent plays'], ...own ? [['attempts', 'Attempts']] : []], sort, key => `#/player/${id}?sort=${key}`)),
@@ -193,7 +190,7 @@ async function map(hash, mode, difficulty, query) {
     h('aside', {}, h('section.panel.song', {}, glow(m.song.cover), cover(m.song.cover), h('h1', {}, m.song.name || m.hash), h('p.dim', {}, text),
         h('div.line', {}, starsTag(m.stars, m.state), difficultyTag(m.difficulty, m.mode)), none && triangle(none),
         h('dl.figures', {}, m.notes > 0 && figure('Notes', whole(m.notes)), m.njs > 0 && figure('Jump speed', m.njs), m.song.bpm > 0 && figure('BPM', Math.round(m.song.bpm)), m.song.duration > 0 && figure('Length', clock(m.song.duration))),
-        h('a.button', { href: `#/look/${m.hash}/${encodeURIComponent(m.mode)}/${m.difficulty}` }, 'Preview map'),
+        h('a.button', { href: `#/look/${m.hash}/${encodeURIComponent(m.mode)}/${m.difficulty}` }, 'Preview map'), m.state === 'ranked' && addToPlaylist(m),
         /^[0-9a-f]{1,8}$/i.test(m.song.key) && h('a.button', { href: 'https://beatsaver.com/maps/' + m.song.key, target: '_blank', rel: 'noreferrer' }, 'Open on BeatSaver')),
       none && h('section.panel', {}, h('h2', {}, 'How PPv0.1 rates it'),
         h('dl.figures', {}, figure('BeatLeader v4.1', none.baseStars.toFixed(2) + '★'), figure('With patterns and objects', none.stars.toFixed(2) + '★'),
@@ -353,7 +350,8 @@ async function signin(query) {
   return { title: 'Sign in', content: [h('h1', {}, 'Sign in'), problem && message('That didn\'t work', problem),
     h('section.panel.stack', {}, h('p', {}, 'Your BeatLeader plays come with you. HighSaber gives them its own stars, PP and ranks.'),
       h('div.line', {}, providerNames.filter(([key]) => providers[key]).map(([, name, path]) => h('a.button.primary', { href: `/auth/${path}/start` }, 'Sign in with ' + name))),
-      h('p.dim', {}, 'With Steam, this works if BeatLeader knows your Steam account. HighSaber never sees your password.'))] };
+      h('p.dim', {}, 'With Steam, this works if BeatLeader knows your Steam account. HighSaber never sees your password there.')),
+    passwordForms(async () => { await whoAmI(); location.hash = '/account'; })] };
 }
 
 /** Cuts the middle out of a picture and makes it small. This also drops what a camera hides in it, such as the place. */
@@ -451,10 +449,11 @@ async function account() {
   });
   return { title: 'Your account', leave: () => { gone = true; clearTimeout(timer); }, content: [
     h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your profile'), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
+    state.limitedUntil && h('section.panel.stack', {}, h('h2', {}, 'New account'), h('p', {}, `Until you pass ${whole(state.limitedUntil)}pp, you can send fewer scores per hour and your replays aren't kept. Scores and PP count as for everyone. Connecting Steam or BeatLeader lifts this right away.`)),
     profileForm(me),
-    h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), status, bar, update),
+    h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), connected.steam || connected.beatLeader ? [status, bar, update] : h('p', {}, 'Connect Steam or BeatLeader to bring your plays over.')),
       h('section.panel.stack', {}, h('h2', {}, 'Ways to sign in'), providerNames.filter(([key]) => providers[key] || connected[key]).map(([key, name, path]) => h('div.line', {}, h('span', {}, name), connected[key] ? h('span.tag', {}, 'Connected') : h('a.button', { href: `/auth/${path}/start` }, 'Connect'))),
-        h('a.button', { href: '#/link' }, 'Link a headset'))),
+        state.password && changePassword(), h('a.button', { href: '#/link' }, 'Link a headset'))),
     h('section.panel.stack', {}, h('h2', {}, 'Your HighSaber secret'), h('p', {}, 'Type this in the mod to link your Quest: open HighSaber in the left menu and choose Use my secret. Anyone who has it can post scores as you, so keep it to yourself.'),
       h('div.line', {}, secret, reveal, copy, renew), told),
     state.blocked.length > 0 && listPanel('Players you blocked', 'They can\'t open your page, plays and replays while signed in.', state.blocked, p => [h('strong', {}, p.name)], 'Unblock', p => `/players/${p.id}/block`),

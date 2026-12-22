@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using HighSaber.Server.Community;
 using HighSaber.Server.Maps;
 using HighSaber.Server.Ratings;
 using HighSaber.Server.Scores;
@@ -92,6 +93,11 @@ public sealed class Store
             -- until 0: for good
             CREATE TABLE IF NOT EXISTS bans (player INTEGER PRIMARY KEY REFERENCES players(id), until INTEGER NOT NULL, reason TEXT NOT NULL, judge INTEGER REFERENCES players(id), at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS blocks (player INTEGER NOT NULL REFERENCES players(id), blocked INTEGER NOT NULL REFERENCES players(id), PRIMARY KEY (player, blocked));
+            CREATE TABLE IF NOT EXISTS passwords (player INTEGER PRIMARY KEY REFERENCES players(id), salt BLOB NOT NULL, hash BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS playlists (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, player INTEGER NOT NULL REFERENCES players(id), name TEXT NOT NULL, about TEXT NOT NULL, created INTEGER NOT NULL, changed INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS playlistMaps (
+                playlist INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, place INTEGER NOT NULL, difficulty INTEGER NOT NULL REFERENCES difficulties(id), PRIMARY KEY (playlist, difficulty));
             CREATE TABLE IF NOT EXISTS votes (hash TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id), PRIMARY KEY (hash, player));
             """);
         AddColumn("scores", "staminaPp REAL NOT NULL DEFAULT 0");
@@ -248,6 +254,72 @@ public sealed class Store
 
     public List<long> NotCarried() => List("SELECT DISTINCT player FROM accounts WHERE player NOT IN (SELECT player FROM carried) ORDER BY player", r => r.GetInt64(0));
 
+    // ---- accounts with a password ----
+
+    public bool IsTaken(string name) => Number("SELECT 1 FROM players WHERE name = $name", ("$name", name)) != null;
+
+    /// <summary>Null when somebody else has the name.</summary>
+    public long? AddPasswordPlayer(string name, byte[] salt, byte[] hash)
+    {
+        if (Number("INSERT INTO players (name, created) VALUES ($name, $now) ON CONFLICT DO NOTHING RETURNING id", ("$name", name), ("$now", Now)) is not { } id) return null;
+        SetPassword(id, salt, hash);
+        return id;
+    }
+
+    public void SetPassword(long player, byte[] salt, byte[] hash) => Run("INSERT OR REPLACE INTO passwords (player, salt, hash) VALUES ($id, $salt, $hash)", ("$id", player), ("$salt", salt), ("$hash", hash));
+    public bool HasPassword(long player) => Number("SELECT 1 FROM passwords WHERE player = $id", ("$id", player)) != null;
+    public (long Player, byte[] Salt, byte[] Hash)? PasswordOf(string name) => List("SELECT p.id, w.salt, w.hash FROM players p JOIN passwords w ON w.player = p.id WHERE p.name = $name",
+        r => ((long, byte[], byte[])?)(r.GetInt64(0), r.GetFieldValue<byte[]>(1), r.GetFieldValue<byte[]>(2)), ("$name", name)).FirstOrDefault();
+
+    /// <summary>Whether Steam or BeatLeader is connected.</summary>
+    public bool HasAccount(long player) => Number("SELECT 1 FROM accounts WHERE player = $id LIMIT 1", ("$id", player)) != null;
+    public void EndSessions(long player) => Run("DELETE FROM sessions WHERE player = $id", ("$id", player));
+
+    // ---- playlists ----
+
+    const string PlaylistRows = """
+        SELECT l.id, l.player, p.name, l.name, l.about, l.changed, (SELECT COUNT(*) FROM playlistMaps m WHERE m.playlist = l.id),
+            (SELECT d.song FROM playlistMaps m JOIN difficulties d ON d.id = m.difficulty WHERE m.playlist = l.id ORDER BY m.place LIMIT 1)
+        FROM playlists l JOIN players p ON p.id = l.player
+        """;
+    static Playlist ReadPlaylist(SqliteDataReader r) => new(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5), r.GetInt32(6),
+        r.IsDBNull(7) ? "" : JsonSerializer.Deserialize<SongInfo>(r.GetString(7))!.Cover);
+
+    public Playlist? FindPlaylist(long id) => List(PlaylistRows + $" WHERE l.id = $id AND l.player NOT IN {Hidden}", ReadPlaylist, ("$id", id)).FirstOrDefault();
+    public List<Playlist> PlaylistsOf(long player) => List(PlaylistRows + $" WHERE l.player = $id AND l.player NOT IN {Hidden} ORDER BY l.changed DESC, l.id DESC", ReadPlaylist, ("$id", player));
+
+    /// <summary>The latest that have maps, without those of players who blocked the one who looks.</summary>
+    public List<Playlist> LatestPlaylists(long? viewer, int count, int skip) => List(PlaylistRows + $"""
+         WHERE l.player NOT IN {Hidden} AND EXISTS (SELECT 1 FROM playlistMaps m WHERE m.playlist = l.id) AND l.player NOT IN (SELECT player FROM blocks WHERE blocked = $viewer)
+        ORDER BY l.changed DESC, l.id DESC LIMIT $count OFFSET $skip
+        """, ReadPlaylist, ("$viewer", viewer), ("$count", count), ("$skip", skip));
+
+    public List<Difficulty> MapsOfPlaylist(long id) => List($"SELECT {DifficultyColumns} FROM playlistMaps m JOIN difficulties d ON d.id = m.difficulty WHERE m.playlist = $id ORDER BY m.place", ReadDifficulty, ("$id", id));
+
+    /// <summary>All of a change or nothing of it.</summary>
+    public long SavePlaylist(long player, long? id, string? name, string? about, List<long>? maps)
+    {
+        using var connection = Open();
+        using var change = connection.BeginTransaction();
+        long? Do(string sql, params (string, object?)[] values)
+        {
+            using var command = Command(connection, sql, values);
+            command.Transaction = change;
+            return command.ExecuteScalar() as long?;
+        }
+        long list = id == null ? Do("INSERT INTO playlists (player, name, about, created, changed) VALUES ($player, $name, $about, $now, $now) RETURNING id", ("$player", player), ("$name", name), ("$about", about ?? ""), ("$now", Now))!.Value
+            : Do("UPDATE playlists SET name = COALESCE($name, name), about = COALESCE($about, about), changed = $now WHERE id = $id RETURNING id", ("$id", id), ("$name", name), ("$about", about), ("$now", Now))!.Value;
+        if (maps != null)
+        {
+            Do("DELETE FROM playlistMaps WHERE playlist = $id", ("$id", list));
+            for (int i = 0; i < maps.Count; i++) Do("INSERT INTO playlistMaps (playlist, place, difficulty) VALUES ($id, $place, $map)", ("$id", list), ("$place", i), ("$map", maps[i]));
+        }
+        change.Commit();
+        return list;
+    }
+
+    public void DeletePlaylist(long id) => Run("DELETE FROM playlists WHERE id = $id", ("$id", id));
+
     // ---- plays from BeatLeader ----
 
     public List<long> WantedImports() => List("SELECT player FROM wantedImports", r => r.GetInt64(0));
@@ -295,6 +367,17 @@ public sealed class Store
 
     /// <summary>Set by the program, which knows whose server this is.</summary>
     public Func<long, Badge?> BadgeOf { get; set; } = _ => null;
+
+    /// <summary>The player's total.</summary>
+    public double PpOf(long player) => PpV1.PlayerTotal(List($"WITH {Best} SELECT pp FROM best WHERE place = 1 AND player = $id", r => r.GetDouble(0), ("$id", player)));
+
+    /// <summary>Everybody's best clear of each of these maps, out of those set from one time until before another.</summary>
+    public List<(long Player, string Name, double Pp, double Accuracy)> BestBetween(List<long> maps, long from, long until) => List($"""
+        SELECT player, name, pp, accuracy FROM (
+            SELECT s.player, p.name, s.pp, s.accuracy, ROW_NUMBER() OVER (PARTITION BY s.player, s.difficulty ORDER BY s.pp DESC, s.accuracy DESC, s.setAt) AS place
+            FROM scores s JOIN players p ON p.id = s.player WHERE s.failed = 0 AND s.rejected = 0 AND s.setAt >= $from AND s.setAt < $until
+                AND s.difficulty IN (SELECT value FROM json_each($maps)) AND s.player NOT IN {Hidden}) WHERE place = 1
+        """, r => (r.GetInt64(0), r.GetString(1), r.GetDouble(2), r.GetDouble(3)), ("$from", from), ("$until", until), ("$maps", JsonSerializer.Serialize(maps)));
 
     public List<Player> Players()
     {

@@ -11,6 +11,7 @@
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "main.hpp"
+#include "restart.hpp"
 #include "metacore/shared/events.hpp"
 #include "metacore/shared/songs.hpp"
 #include "ui/format.hpp"
@@ -68,7 +69,7 @@ namespace HighSaber::LevelInfo {
         using namespace MetaCore::Events;
         AddCallback(MapSelected, [] { Refresh(); });
         AddCallback(MapDeselected, [] { asked++; if (line) line->text = ""; });
-        AddCallback(SoftRestart, [] { asked++; line = nullptr; });
+        Restart::OnRestart([] { asked++; line = nullptr; });
         App::OnChange([] { if (App::PostState().kind == Uploads::State::Sent && line) Refresh(); });
     }
 }

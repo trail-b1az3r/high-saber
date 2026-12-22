@@ -26,6 +26,7 @@
 #include "bsml/shared/Helpers/utilities.hpp"
 #include "config.hpp"
 #include "main.hpp"
+#include "restart.hpp"
 #include "metacore/shared/events.hpp"
 #include "ui/details.hpp"
 #include "ui/format.hpp"
@@ -481,7 +482,7 @@ namespace HighSaber::Leaderboard {
 
     void Install() {
         INSTALL_HOOK(logger, MenuOpened);
-        MetaCore::Events::AddCallback(MetaCore::Events::SoftRestart, [] {
+        Restart::OnRestart([] {
             asked++;
             board = nullptr;
             screen = nullptr;

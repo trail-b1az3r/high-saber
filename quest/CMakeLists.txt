@@ -22,6 +22,10 @@ add_compile_options(-O3)
 # compile definitions used
 add_compile_definitions(VERSION=\"${MOD_VERSION}\")
 add_compile_definitions(MOD_ID=\"${MOD_ID}\")
+# set by scripts/for-1.40.6.sh
+if(BEAT_SABER_1_40_6)
+    add_compile_definitions(BEAT_SABER_1_40_6)
+endif()
 
 string(LENGTH "${CMAKE_CURRENT_LIST_DIR}/" FOLDER_LENGTH)
 add_compile_definitions("PAPER_ROOT_FOLDER_LENGTH=${FOLDER_LENGTH}")

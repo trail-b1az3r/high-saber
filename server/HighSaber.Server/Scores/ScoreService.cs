@@ -15,7 +15,7 @@ public sealed class AttemptOptions
 }
 
 /// <summary>Checks an uploaded recording, scores it and stores it.</summary>
-public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, AttemptOptions attempts, ILogger<ScoreService> log)
+public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, Accounts.PasswordService passwords, AttemptOptions attempts, ILogger<ScoreService> log)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
@@ -35,6 +35,8 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
 
     async Task<ScoreRow> AddAsync(long player, BsrpFile file, byte[] bsor, string ending, CancellationToken cancel)
     {
+        // Before this score can lift them over the limit
+        bool limited = passwords.IsLimited(player);
         string fingerprint = Convert.ToHexString(SHA256.HashData(bsor));
         // The headset sends a score again when it didn't get the answer
         if (store.FindFingerprint(fingerprint) is { } known) return Known(known, player);
@@ -77,7 +79,9 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         if (store.AddScore(made) is not { } id) return Known(store.FindFingerprint(fingerprint)!.Value, player);
         try
         {
-            if (store.BestOf(player, map.Id) != id) files.SavePlain(id, bsor);
+            // The recording proved the score. Of a new account, nothing more is kept
+            if (limited) { if (store.BestOf(player, map.Id) == id && before is { } earlier) files.MakePlain(earlier); }
+            else if (store.BestOf(player, map.Id) != id) files.SavePlain(id, bsor);
             else
             {
                 await AddSceneAsync(file, map, cancel);

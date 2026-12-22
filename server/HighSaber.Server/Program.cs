@@ -8,6 +8,7 @@ using HighSaber.Server;
 using HighSaber.Server.Accounts;
 using HighSaber.Server.Bsrp;
 using HighSaber.Server.Coach;
+using HighSaber.Server.Community;
 using HighSaber.Server.Data;
 using HighSaber.Server.Maps;
 using HighSaber.Server.Ratings;
@@ -28,6 +29,11 @@ builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning).AddFilter("S
 int port = builder.Configuration.GetValue("Port", 7490);
 string data = Path.GetFullPath(builder.Configuration["DataFolder"] is { Length: > 0 } folder ? folder
     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "HighSaber"));
+// true, false, or the time from which it is true, on this PC's clock unless it says otherwise
+DateTimeOffset? From(string setting) => builder.Configuration[setting] is not { Length: > 0 } text || text.Equals("false", StringComparison.OrdinalIgnoreCase) ? null
+    : text.Equals("true", StringComparison.OrdinalIgnoreCase) ? DateTimeOffset.MinValue
+    : DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal, out var when) ? when : throw new InvalidOperationException($"{setting} must be true, false or a time such as 2026-12-26T12:00.");
+var downloadsFrom = From("Downloads");
 // Lets the owner link headsets from another device, for a server without a screen
 string adminKey = builder.Configuration["AdminKey"] ?? "";
 if (adminKey.Length is > 0 and < 16) throw new InvalidOperationException("AdminKey needs at least 16 characters.");
@@ -67,6 +73,12 @@ services.AddHostedService(s => s.GetRequiredService<BatchService>());
 services.AddSingleton<RequestService>();
 services.AddSingleton(builder.Configuration.GetSection("Attempts").Get<AttemptOptions>() ?? new());
 services.AddHostedService(s => s.GetRequiredService<RequestService>());
+services.AddSingleton<RateLimits>();
+services.AddSingleton(builder.Configuration.GetSection("NewAccounts").Get<NewAccountOptions>() ?? new());
+services.AddSingleton<PasswordService>();
+services.AddSingleton(builder.Configuration.GetSection("Playlists").Get<PlaylistOptions>() ?? new());
+services.AddSingleton<Playlists>();
+services.AddSingleton(s => new Events(s.GetRequiredService<Store>(), s.GetRequiredService<TimeProvider>(), Events.Read(builder.Configuration["Events"] is { Length: > 0 } events ? events : Path.Combine(AppContext.BaseDirectory, "events.json"))));
 services.AddSingleton<ScoreService>();
 services.AddSingleton<CoachService>();
 services.AddSingleton<LinkService>();
@@ -77,7 +89,7 @@ services.AddHttpClient("accounts", c =>
     c.DefaultRequestHeaders.UserAgent.ParseAdd("HighSaber/0.1");
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
 var accountOptions = builder.Configuration.GetSection("BeatLeader").Get<BeatLeaderOptions>() ?? new();
-accountOptions.Launched = builder.Configuration.GetValue<bool>("Launched");
+accountOptions.LaunchedFrom = From("Launched");
 services.AddSingleton(accountOptions);
 services.AddSingleton<IPlayerSource, BeatLeaderApi>();
 services.AddSingleton<SignIn>();
@@ -183,8 +195,30 @@ api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService import
 {
     var providers = new { steam = signIn.Has(SignIn.Steam), beatLeader = signIn.Has(SignIn.BeatLeader) };
     if (SignedIn(context, store) is not { } id || store.Players().FirstOrDefault(p => p.Id == id) is not { } player) return Results.Ok(new { player = (Player?)null, providers });
+    var newAccounts = context.RequestServices.GetRequiredService<NewAccountOptions>();
     var roles = accounts.RolesOf(id, store);
-    return Results.Ok(new { player, roles, launched = accounts.Launched, blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id) });
+    return Results.Ok(new { player, roles, launched = accounts.Launched, password = store.HasPassword(id), limitedUntil = context.RequestServices.GetRequiredService<PasswordService>().IsLimited(id) ? newAccounts.FreeAbovePp : (double?)null, blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id) });
+});
+// An account of HighSaber's own, without Steam or BeatLeader
+api.MapPost("/account/signup", async (Credentials wish, HttpContext context, PasswordService passwords, Store store) =>
+{
+    if (SignedIn(context, store) != null) return Problem(409, "You are signed in already.");
+    var (player, status, problem) = await passwords.SignUpAsync(wish.Name, wish.Password, AddressOf(context));
+    return player is { } made ? Enter(context, store, made) : Problem(status, problem!);
+});
+api.MapPost("/account/signin", async (Credentials wish, HttpContext context, PasswordService passwords, Store store) =>
+{
+    var (player, status, problem) = await passwords.SignInAsync(wish.Name, wish.Password, AddressOf(context));
+    return player is not { } known ? Problem(status, problem!) : store.BanOf(known) != null ? Problem(403, "This account is banned.") : Enter(context, store, known);
+});
+api.MapPut("/account/password", async (PasswordChange change, HttpContext context, PasswordService passwords, Store store) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    var (status, problem) = await passwords.ChangeAsync(id, change.Old, change.Password);
+    if (problem != null) return Problem(status, problem);
+    // Whoever knew the old one is out
+    store.EndSessions(id);
+    return Enter(context, store, id);
 });
 api.MapPost("/account/import", (HttpContext context, ImportService imports, Store store) =>
     SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : imports.Start(id) ? Results.Ok(imports.StateOf(id)) : Problem(429, "Your plays were just updated. Try again in a few minutes."));
@@ -251,10 +285,10 @@ api.MapPost("/link/approve", (Approval approval, HttpContext context, LinkServic
 
 // ---- headset ----
 
-api.MapPost("/scores", (HttpContext context, Store store, ScoreService scores, CancellationToken cancel) => TakeAsync(context, store, cancel, (player, body) => scores.SubmitAsync(player, body, CancellationToken.None)));
+api.MapPost("/scores", (HttpContext context, Store store, ScoreService scores, CancellationToken cancel) => TakeAsync(context, store, "scores", cancel, (player, body) => scores.SubmitAsync(player, body, CancellationToken.None)));
 // A run that ended early. The body is an ordinary BSOR
 api.MapPost("/attempts", (string? ending, HttpContext context, Store store, ScoreService scores, CancellationToken cancel) => !ScoreService.Endings.Contains(ending) ? Task.FromResult(Problem(400, "Say how the run ended: failed, quit or restart."))
-    : TakeAsync(context, store, cancel, (player, body) => scores.AttemptAsync(player, body, ending!, CancellationToken.None)));
+    : TakeAsync(context, store, "attempts", cancel, (player, body) => scores.AttemptAsync(player, body, ending!, CancellationToken.None)));
 api.MapGet("/attempts/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, HttpContext context, Store store) =>
 {
     if ((HeadsetOf(context, store) ?? SignedIn(context, store)) is not { } player) return Problem(401, "Sign in to see your attempts.");
@@ -333,6 +367,13 @@ api.MapPut("/players/{id:long}/roles", (long id, Roles roles, HttpContext contex
 
 api.MapGet("/bans", (HttpContext context, Store store, BeatLeaderOptions accounts) => SignedIn(context, store) is not { } me ? Problem(401, "Sign in first.")
     : !accounts.RolesOf(me, store).Admin ? Problem(403, "Only an admin of this server can do this.") : Results.Ok(store.Bans()));
+IResult Enter(HttpContext context, Store store, long player)
+{
+    string origin = SignIn.Origin(context, publicUrl) ?? "http://" + context.Request.Host;
+    if (context.Request.Cookies[SessionCookie] is { } old) store.EndSession(old);
+    context.Response.Cookies.Append(SessionCookie, store.AddSession(player), Cookie(origin, TimeSpan.FromDays(30), "/"));
+    return Results.Ok(new { player, name = store.NameOf(player) });
+}
 // For what admins do to a player
 IResult Judge(HttpContext context, Store store, BeatLeaderOptions accounts, long id, string what, Action<long> action)
 {
@@ -377,6 +418,7 @@ api.MapGet("/requests", (HttpContext context, Store store, RequestService reques
 api.MapPost("/requests", async (RequestWish wish, HttpContext context, Store store, RequestService requests, CancellationToken cancel) =>
 {
     if ((HeadsetOf(context, store) ?? SignedIn(context, store)) is not { } id) return Problem(401, context.Request.Headers.Authorization.Count > 0 ? "This headset isn't linked." : "Sign in first.");
+    if (context.RequestServices.GetRequiredService<PasswordService>().TooOften(id, "requests") is { } often) return Problem(429, often);
     var (song, count, status, problem) = await requests.AskAsync(id, wish.Link ?? "", wish.Hash, cancel);
     return problem != null ? Problem(status, problem) : Results.Ok(new { song, count });
 });
@@ -387,6 +429,67 @@ api.MapGet("/requests/all", (HttpContext context, Store store, RequestService re
 api.MapPost("/requests/{hash}", (string hash, RequestAnswer answer, HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
     SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
         : requests.Judge(hash.ToLowerInvariant(), answer.From, answer.Approve, id) ? Results.Ok(new { }) : Problem(409, "Somebody else has already answered this request."));
+// ---- playlists ----
+
+api.MapGet("/playlists", (long? player, int? page, HttpContext context, Store store, Playlists playlists) =>
+{
+    long? me = HeadsetOf(context, store) ?? SignedIn(context, store);
+    if (player is { } of && IsBlocked(context, of)) return Problem(403, "This player has blocked you.");
+    var rows = player is { } maker ? store.PlaylistsOf(maker) : store.LatestPlaylists(me, MapsPerPage + 1, (Page(page) - 1) * MapsPerPage);
+    // An empty one is only of use to who fills it
+    if (player != null && player != me) rows = [.. rows.Where(r => r.Maps > 0)];
+    return Results.Ok(new { playlists = player != null ? rows : rows.Take(MapsPerPage), more = player == null && rows.Count > MapsPerPage, page = Page(page), from = playlists.FromPp, pp = me is { } id ? store.PpOf(id) : (double?)null });
+});
+api.MapGet("/playlists/{id:long}", (long id, HttpContext context, Store store, Playlists playlists) =>
+    store.FindPlaylist(id) is not { } list ? Problem(404, "There is no such playlist.") : IsBlocked(context, list.Player) ? Problem(403, "This player has blocked you.")
+        : Results.Ok(new { list, maps = store.MapsOfPlaylist(id).Select(View), mine = SignedIn(context, store) == list.Player, mayChange = SignedIn(context, store) == list.Player && playlists.MayMake(list.Player) }));
+api.MapGet("/playlists/{id:long}/file", (long id, HttpContext context, Store store) =>
+    store.FindPlaylist(id) is not { } list ? Problem(404, "There is no such playlist.") : IsBlocked(context, list.Player) ? Problem(403, "This player has blocked you.")
+        : Results.File(Playlists.File(list.Name, list.PlayerName, list.About, store.MapsOfPlaylist(id)), "application/octet-stream", $"highsaber-playlist-{id}.bplist"));
+IResult SaveList(long? id, PlaylistChange change, HttpContext context, Store store, Playlists playlists)
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    var (made, status, problem) = playlists.Save(me, id, change);
+    return problem != null ? Problem(status, problem) : Results.Ok(new { id = made });
+}
+api.MapPost("/playlists", (PlaylistChange change, HttpContext context, Store store, Playlists playlists) => SaveList(null, change, context, store, playlists));
+api.MapPut("/playlists/{id:long}", (long id, PlaylistChange change, HttpContext context, Store store, Playlists playlists) => SaveList(id, change, context, store, playlists));
+api.MapDelete("/playlists/{id:long}", (long id, HttpContext context, Store store, BeatLeaderOptions accounts) =>
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (store.FindPlaylist(id) is not { } list || list.Player != me && !accounts.RolesOf(me, store).Admin) return Problem(404, "This isn't one of your playlists.");
+    store.DeletePlaylist(id);
+    return Results.Ok(new { });
+});
+
+// ---- events ----
+
+object Shown(EventPlan plan, Events events) => new { plan.Id, plan.Name, plan.About, state = events.StateOf(plan), starts = events.TimeOf(plan).Starts, ends = events.TimeOf(plan).Ends, maps = events.MapsOf(plan).Select(View) };
+api.MapGet("/events", (Events events) => events.All.Select(e => Shown(e, events)));
+api.MapGet("/events/{id}", (string id, Events events, Store store) =>
+{
+    if (events.Find(id) is not { } plan) return Problem(404, "There is no such event.");
+    var ranking = events.Ranking(plan);
+    var looks = store.Looks();
+    return Results.Ok(new { @event = Shown(plan, events), ranking, looks = ranking.Where(r => looks.ContainsKey(r.Player)).ToDictionary(r => r.Player, r => looks[r.Player]), badges = ranking.ToDictionary(r => r.Player, r => store.BadgeOf(r.Player)) });
+});
+api.MapGet("/events/{id}/file", (string id, Events events) => events.Find(id) is not { } plan ? Problem(404, "There is no such event.")
+    : Results.File(Playlists.File(plan.Name, "HighSaber", plan.About, events.MapsOf(plan)), "application/octet-stream", $"highsaber-{plan.Id}.bplist"));
+
+// ---- the mod ----
+
+string downloads = Path.Combine(AppContext.BaseDirectory, "Downloads");
+// The owner and admins can try it first
+bool MayDownload(HttpContext context, Store store, BeatLeaderOptions accounts) => downloadsFrom <= DateTimeOffset.UtcNow || SignedIn(context, store) is { } id && accounts.RolesOf(id, store).Admin;
+api.MapGet("/downloads", (HttpContext context, Store store, BeatLeaderOptions accounts) => new
+{
+    from = downloadsFrom is { } day && day > DateTimeOffset.UtcNow ? day.ToUnixTimeSeconds() : (long?)null, open = MayDownload(context, store, accounts),
+    files = Directory.Exists(downloads) ? Directory.EnumerateFiles(downloads, "*.qmod").Order(StringComparer.Ordinal).Select(f => new { name = Path.GetFileName(f), size = new FileInfo(f).Length }).ToArray() : [],
+});
+api.MapGet("/downloads/{name}", (string name, HttpContext context, Store store, BeatLeaderOptions accounts) =>
+    !MayDownload(context, store, accounts) || !Directory.Exists(downloads) || Directory.EnumerateFiles(downloads, "*.qmod").FirstOrDefault(f => Path.GetFileName(f) == name) is not { } file ? Problem(404, "This file isn't here.")
+        : Results.File(file, "application/octet-stream", name));
+
 // A map's files never change under the same hash, so the browser can keep them
 api.MapGet("/maps/{hash}/files.zip", async (string hash, HttpContext context, IMapSource source, BundleSource bundles, Store store, CancellationToken cancel) =>
 {
@@ -482,9 +585,10 @@ app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("HighSa
 app.Run();
 
 /// <summary>A recording from a headset.</summary>
-static async Task<IResult> TakeAsync(HttpContext context, Store store, CancellationToken cancel, Func<long, byte[], Task<ScoreRow>> add)
+static async Task<IResult> TakeAsync(HttpContext context, Store store, string what, CancellationToken cancel, Func<long, byte[], Task<ScoreRow>> add)
 {
     if (HeadsetOf(context, store) is not { } player) return Problem(401, "This headset isn't linked.");
+    if (context.RequestServices.GetRequiredService<PasswordService>().TooOften(player, what) is { } often) return Problem(429, often);
     if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxUpload;
     if (context.Request.ContentLength > MaxUpload) return Problem(413, "The replay is too large.");
     if (await ReadAsync(context, MaxUpload, cancel) is not { } body) return Problem(413, "The replay is too large.");
@@ -494,6 +598,10 @@ static async Task<IResult> TakeAsync(HttpContext context, Store store, Cancellat
 
 static IResult Problem(int status, string message) => Results.Json(new { error = message }, statusCode: status);
 static int Page(int? page) => Math.Clamp(page ?? 1, 1, 100_000);
+
+/// <summary>Who asks, for counting how often. A tunnel or proxy on this PC adds the address it forwards for at the end.</summary>
+static string AddressOf(HttpContext context) =>
+    context.Connection.RemoteIpAddress is { } address && !IPAddress.IsLoopback(address) ? address.ToString() : context.Request.Headers["X-Forwarded-For"].ToString().Split(',')[^1].Trim();
 
 static long? HeadsetOf(HttpContext context, Store store) =>
     context.Request.Headers.Authorization.ToString() is { Length: > 7 } header && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? store.PlayerOf(header[7..].Trim()) : null;
@@ -552,6 +660,8 @@ static object View(Difficulty d) => new
 };
 
 public sealed record Approval(string? Code, string? Name, string? Key = null);
+sealed record Credentials(string? Name, string? Password);
+sealed record PasswordChange(string? Old, string? Password);
 sealed record SecretLogin(string? Secret);
 sealed record RerankWish(bool Measure);
 // Without hours: for good

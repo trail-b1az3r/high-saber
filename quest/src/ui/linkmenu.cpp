@@ -16,6 +16,7 @@
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "config.hpp"
 #include "main.hpp"
+#include "restart.hpp"
 #include "metacore/shared/events.hpp"
 #include "metacore/shared/ui.hpp"
 #include "ui/format.hpp"
@@ -245,6 +246,6 @@ namespace HighSaber::LinkMenu {
         BSML::Register::RegisterMainMenuViewControllerMethod("HighSaber", "HighSaber", "Link this headset to your HighSaber server", Activated);
         // While a code is up, the text belongs to it
         App::OnChange([] { if (code && code->text == "") ShowState(); });
-        MetaCore::Events::AddCallback(MetaCore::Events::SoftRestart, [] { attempt++; view = nullptr; status = code = nullptr; linkButton = secretButton = addressButton = nullptr; typing = typingSecret = nullptr; });
+        Restart::OnRestart([] { attempt++; view = nullptr; status = code = nullptr; linkButton = secretButton = addressButton = nullptr; typing = typingSecret = nullptr; });
     }
 }

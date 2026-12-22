@@ -1,0 +1,224 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using HighSaber.Server.Accounts;
+using HighSaber.Server.Data;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace HighSaber.Tests;
+
+/// <summary>Accounts made here, playlists, events and the day HighSaber opens.</summary>
+public sealed class CommunityTests
+{
+    const string Password = "correct horse battery";
+
+    static HttpClient Browser(App app) => app.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+    static Task<HttpResponseMessage> SignUp(HttpClient browser, string name, string password = Password) => browser.PostAsJsonAsync("/api/account/signup", new { name, password });
+    static async Task<long> Player(HttpClient browser) => (long)(await App.Json(await browser.GetAsync("/api/account")))["player"]!["id"]!;
+    static Task<HttpResponseMessage> Play(HttpClient headset, int seed = 0, string path = "/api/scores") =>
+        headset.PostAsync(path, new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(change: r => r.info.timestamp = (1 + seed).ToString()))));
+
+    /// <summary>A headset of a new account, linked as the mod does it.</summary>
+    static async Task<HttpClient> Linked(App app, HttpClient browser)
+    {
+        var headset = app.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        var code = await App.Json(await headset.PostAsync("/api/link/start", null));
+        (await browser.PostAsJsonAsync("/api/link/approve", new { code = (string?)code["code"] })).EnsureSuccessStatusCode();
+        headset.DefaultRequestHeaders.Authorization = new("Bearer", (string?)(await App.Json(await headset.GetAsync("/api/link/" + (string?)code["poll"])))["token"]);
+        return headset;
+    }
+
+    static App Ranked()
+    {
+        var app = new App();
+        app.Services.GetRequiredService<Store>().AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), true);
+        return app;
+    }
+
+    [Fact]
+    public async Task An_account_needs_only_a_name_and_a_password()
+    {
+        using var app = new App();
+        var browser = Browser(app);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SignUp(browser, "Ann", "short")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SignUp(browser, " ")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SignUp(browser, "correct horse battery")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SignUp(browser, "Ann")).StatusCode);
+        long id = await Player(browser);
+        Assert.Equal(HttpStatusCode.Conflict, (await SignUp(Browser(app), "ann")).StatusCode);
+
+        var other = Browser(app);
+        async Task<HttpStatusCode> SignIn(string name, string password) => (await other.PostAsJsonAsync("/api/account/signin", new { name, password })).StatusCode;
+        Assert.Equal(HttpStatusCode.Forbidden, await SignIn("Ann", "wrong horse battery"));
+        Assert.Equal(HttpStatusCode.Forbidden, await SignIn("Nobody", Password));
+        Assert.Equal(HttpStatusCode.OK, await SignIn("ann", Password));
+        Assert.Equal(id, await Player(other));
+
+        // A new password signs everyone else out
+        Assert.Equal(HttpStatusCode.Forbidden, (await browser.PutAsJsonAsync("/api/account/password", new { old = "wrong horse battery", password = "another horse battery" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await browser.PutAsJsonAsync("/api/account/password", new { old = Password, password = "another horse battery" })).StatusCode);
+        Assert.Equal(id, await Player(browser));
+        Assert.Null((await App.Json(await other.GetAsync("/api/account")))["player"]);
+        Assert.Equal(HttpStatusCode.Forbidden, await SignIn("Ann", Password));
+    }
+
+    [Fact]
+    public async Task Making_accounts_and_guessing_passwords_is_limited()
+    {
+        using var app = new App();
+        for (int i = 0; i < 3; i++) Assert.Equal(HttpStatusCode.OK, (await SignUp(Browser(app), "Player " + i)).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await SignUp(Browser(app), "One more")).StatusCode);
+        // Somebody else isn't held up by that
+        var elsewhere = Browser(app);
+        elsewhere.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.7");
+        Assert.Equal(HttpStatusCode.OK, (await SignUp(elsewhere, "Elsewhere")).StatusCode);
+        var answers = new List<HttpStatusCode>();
+        for (int i = 0; i < 9; i++) answers.Add((await Browser(app).PostAsJsonAsync("/api/account/signin", new { name = "Player 0", password = "wrong horse battery" })).StatusCode);
+        Assert.Equal([.. Enumerable.Repeat(HttpStatusCode.Forbidden, 8), HttpStatusCode.TooManyRequests], answers);
+    }
+
+    [Fact]
+    public async Task A_password_cannot_take_over_a_player_from_a_headset()
+    {
+        using var app = new App();
+        await app.Headset("Ann");
+        Assert.Equal(HttpStatusCode.Conflict, (await SignUp(Browser(app), "Ann")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Browser(app).PostAsJsonAsync("/api/account/signin", new { name = "Ann", password = Password })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_new_account_keeps_scores_but_no_replays_until_it_has_the_pp()
+    {
+        using var app = Ranked();
+        var browser = Browser(app);
+        await SignUp(browser, "Ann");
+        var headset = await Linked(app, browser);
+        var first = await App.Json(await Play(headset));
+        Assert.True((double)first["pp"]! > 0);
+        long id = (long)first["id"]!;
+        Assert.False((bool)(await App.Json(await browser.GetAsync("/api/scores/" + id)))["replay"]!);
+        Assert.Equal(1700, (double)(await App.Json(await browser.GetAsync("/api/account")))["limitedUntil"]!);
+
+        // Past it, everything is kept
+        app.Services.GetRequiredService<NewAccountOptions>().FreeAbovePp = 1;
+        Assert.Null((await App.Json(await browser.GetAsync("/api/account")))["limitedUntil"]);
+        long next = (long)(await App.Json(await Play(headset, 1)))["id"]!;
+        Assert.True((bool)(await App.Json(await browser.GetAsync("/api/scores/" + next)))["replay"]!);
+    }
+
+    [Fact]
+    public async Task A_new_account_can_send_fewer_scores_than_others()
+    {
+        using var app = Ranked();
+        app.Services.GetRequiredService<NewAccountOptions>().ScoresPerHour = 2;
+        var browser = Browser(app);
+        await SignUp(browser, "Ann");
+        HttpClient limited = await Linked(app, browser), free = await app.Headset("Bob");
+        for (int i = 0; i < 2; i++) Assert.Equal(HttpStatusCode.OK, (await Play(limited, i)).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await Play(limited, 2)).StatusCode);
+        for (int i = 3; i < 6; i++) Assert.Equal(HttpStatusCode.OK, (await Play(free, i)).StatusCode);
+        // With Steam or BeatLeader connected, it is like any other account
+        app.Services.GetRequiredService<Store>().AddAccount(SignIn.Steam, "76561198000000000", await Player(browser));
+        Assert.Equal(HttpStatusCode.OK, (await Play(limited, 7)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Playlists_unlock_with_pp_and_belong_to_their_maker()
+    {
+        using var app = Ranked();
+        var options = app.Services.GetRequiredService<HighSaber.Server.Community.PlaylistOptions>();
+        Assert.Equal(2635, options.FromPp);
+        var ann = Browser(app);
+        await SignUp(ann, "Ann");
+        await Play(await Linked(app, ann));
+        object list = new { name = "Warm up", about = "Easy ones", maps = new[] { new { hash = Fixtures.Hash, mode = "Standard", difficulty = "Expert" } } };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Browser(app).PostAsJsonAsync("/api/playlists", list)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ann.PostAsJsonAsync("/api/playlists", list)).StatusCode);
+        options.FromPp = 1;
+        long id = (long)(await App.Json(await ann.PostAsJsonAsync("/api/playlists", list)))["id"]!;
+        Assert.Equal(HttpStatusCode.BadRequest, (await ann.PutAsJsonAsync("/api/playlists/" + id, new { maps = new[] { new { hash = Fixtures.Unpublished, mode = "Standard", difficulty = "Expert" } } })).StatusCode);
+
+        var bob = Browser(app);
+        await SignUp(bob, "Bob");
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.PutAsJsonAsync("/api/playlists/" + id, new { name = "Mine" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.DeleteAsync("/api/playlists/" + id)).StatusCode);
+        var shown = await App.Json(await bob.GetAsync("/api/playlists/" + id));
+        Assert.Equal("Warm up", (string?)shown["list"]!["name"]);
+        Assert.Single(shown["maps"]!.AsArray());
+        Assert.Single((await App.Json(await bob.GetAsync("/api/playlists")))["playlists"]!.AsArray());
+
+        var song = JsonNode.Parse(await bob.GetByteArrayAsync($"/api/playlists/{id}/file"))!["songs"]!.AsArray().Single()!;
+        Assert.Equal(Fixtures.Hash.ToUpperInvariant(), (string?)song["hash"]);
+        Assert.Equal("expert", (string?)song["difficulties"]![0]!["name"]);
+
+        // Changing one part leaves the rest
+        Assert.Equal(HttpStatusCode.OK, (await ann.PutAsJsonAsync("/api/playlists/" + id, new { name = "Cool down" })).StatusCode);
+        shown = await App.Json(await ann.GetAsync("/api/playlists/" + id));
+        Assert.Equal(("Cool down", "Easy ones", 1), ((string?)shown["list"]!["name"], (string?)shown["list"]!["about"], (int)shown["list"]!["maps"]!));
+
+        // Who blocks somebody hides their playlists from them too
+        await ann.PutAsync($"/api/players/{await Player(bob)}/block", null);
+        Assert.Equal(HttpStatusCode.Forbidden, (await bob.GetAsync("/api/playlists/" + id)).StatusCode);
+        Assert.Empty((await App.Json(await bob.GetAsync("/api/playlists")))["playlists"]!.AsArray());
+        Assert.Equal(HttpStatusCode.OK, (await ann.DeleteAsync("/api/playlists/" + id)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync("/api/playlists/" + id)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(-1, 1, "on", 1)]
+    [InlineData(1, 2, "soon", 0)]
+    [InlineData(-3, -2, "over", 0)]
+    public async Task An_event_counts_only_runs_set_while_it_is_on(int from, int until, string state, int counted)
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new[] { new { id = "test", name = "Test", about = "", starts = DateTime.Now.AddHours(from), ends = DateTime.Now.AddHours(until), maps = new[] { new { hash = Fixtures.Hash, mode = "Standard", difficulty = "Expert" } } } }));
+            using var app = new App();
+            app.Settings["Events"] = file;
+            app.Services.GetRequiredService<Store>().AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), true);
+            var headset = await app.Headset("Ann");
+            var score = await App.Json(await Play(headset));
+            await Play(headset, 1);
+            var found = await App.Json(await headset.GetAsync("/api/events/test"));
+            Assert.Equal(state, (string?)found["event"]!["state"]);
+            Assert.Single(found["event"]!["maps"]!.AsArray());
+            Assert.Equal(counted, found["ranking"]!.AsArray().Count);
+            if (counted > 0) Assert.Equal((double)score["pp"]!, (double)found["ranking"]![0]!["pp"]!, 3);
+            Assert.Equal(HttpStatusCode.NotFound, (await headset.GetAsync("/api/events/other")).StatusCode);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void The_first_event_is_better_tech_with_seven_maps()
+    {
+        var plan = Assert.Single(HighSaber.Server.Community.Events.Read(Path.Combine(AppContext.BaseDirectory, "events.json")));
+        Assert.Equal(("better tech", new DateTime(2026, 12, 31), 7), (plan.Name, plan.Starts, plan.Maps.Distinct().Count()));
+    }
+
+    [Theory]
+    [InlineData("2000-01-01", true)]
+    [InlineData("2999-01-01", false)]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public void The_launch_can_be_a_day(string setting, bool launched)
+    {
+        using var app = new App();
+        app.Settings["Launched"] = setting;
+        Assert.Equal(launched, app.Services.GetRequiredService<BeatLeaderOptions>().Launched);
+    }
+
+    [Fact]
+    public async Task The_mod_is_only_for_admins_before_its_day()
+    {
+        using var app = new App();
+        app.Settings["Downloads"] = "2999-01-01";
+        var before = await App.Json(await Browser(app).GetAsync("/api/downloads"));
+        Assert.False((bool)before["open"]!);
+        Assert.NotNull(before["from"]);
+        Assert.Equal(HttpStatusCode.NotFound, (await Browser(app).GetAsync("/api/downloads/..%2Fappsettings.json")).StatusCode);
+    }
+}

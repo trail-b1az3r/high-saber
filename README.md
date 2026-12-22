@@ -2,9 +2,9 @@
 
 A Beat Saber leaderboard where players choose what gets ranked, with replays that show the lights and a coach that tells you why you missed.
 
-For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
+For now: **Quest, Beat Saber 1.40.8 and 1.40.6**, with a server on your own PC.
 
-- **Any map can be ranked**: players request it on the headset or the website, a rank admin approves it, and the approved maps are ranked together once a month. Until the public launch, a map the owner or a rank admin opens is ranked right away. Stars come from BeatLeader's own rating code.
+- **Any map can be ranked**: players request it on the headset or the website, a rank admin approves it, and the approved maps are ranked together once a month. Until the day set as `Launched`, a map the owner or a rank admin opens is ranked right away. Stars come from BeatLeader's own rating code.
 - **PPv0.1**: BeatLeader's v4.1 pp, with more attention to patterns, plus pp for stamina and song length. The same map always gets the same stars, and notes that are only decoration in Noodle Extensions maps don't count. Bombs in the way, jump walls and arcs count too (a note on an arc is worth about 0.875 of a normal one).
 - **Re-ranking**: when the pp formula changes, all maps and scores are worked out again by themselves. The owner and rank admins can also start it with **Edit profile** at the bottom of their own page.
 - **Progress**: each player's page has a skill star with their level and prestige, and a graph of pp and new scores.
@@ -13,6 +13,9 @@ For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 - **No Fail**: when it saves your run, the run is worth 10% of the PP it would have had. It costs nothing when you don't fail.
 - **Coach**: one press after a run. It reads the replay, your best and worst plays and your settings, and a small local model puts it into words.
 - **Sign in with Steam or BeatLeader** and your BeatLeader plays get HighSaber's pp and ranks ([setup](docs/HOSTING.md#steam-and-beatleader-sign-in)).
+- **Or an account with a name and a password**, without either. Until it passes 1700pp, it can send fewer scores per hour and its replays aren't kept, only the scores.
+- **Events**: contests over a few maps, with their own ranking and playlist. The first, *better tech*, runs from 31 December 2026 to 7 January 2027 ([how to plan one](docs/HOSTING.md#events)).
+- **Playlists**: players with 2635pp or more make their own on the website. Everyone can download them for the game.
 - **Your own profile**: name, picture, banner, colour, frame and a few words about you. Click your name, then **Edit profile** at the bottom.
 - **Live pp during a run** with [Qounters Qounts](https://github.com/trail-b1az3r/qounters-qounts), beside BeatLeader's and ScoreSaber's.
 - **Leaderboard beside song select**, stars and your best under the play button.
@@ -21,7 +24,7 @@ For now: **Quest, Beat Saber 1.40.8**, with a server on your own PC.
 
 1. On the PC, with the [.NET 10 SDK](https://dotnet.microsoft.com/download): `dotnet run -c Release --project server/HighSaber.Server`
 2. For the coach's words, install [Ollama](https://ollama.com/download) and run `ollama pull qwen3:4b`. Optional.
-3. Install `HighSaber.qmod` with your mod manager. Each push builds it: open the newest **Build qmod** run under Actions and download it there.
+3. Install `HighSaber.qmod` with your mod manager. **Get the mod** on the website has it for both game versions, together with the changed Better Song Search. Each push also builds it: open the newest **Build qmod** run under Actions.
 4. In the game, press **HighSaber** in the left menu, then **Link headset**. Type the code at http://localhost:7490. Or sign in on the website, click your name and then **Edit profile**, show your secret there, and type it with **Use my secret**. The mod tries the address in `quest/include/config.hpp` first, then looks for a PC on the Wi-Fi. **Address** in the same menu changes it.
 
 Scores wait on the headset while the PC is off. The coach button needs a replay mod and Camera Utils.

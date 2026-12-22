@@ -8,5 +8,7 @@ obj/
 /quest/ndkpath.txt
 /quest/include/assets.hpp
 *.qmod
+# What the website offers
+!/server/HighSaber.Server/Downloads/*.qmod
 *.user
 /quest/mod.json

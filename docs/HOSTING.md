@@ -33,7 +33,13 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `DataFolder` | `HighSaber` in your user's application data | Scores, replays and maps. Back this up. |
 | `AdminKey` | none | At least 16 characters. Lets you link headsets from another device than the server. |
 | `PublicUrl` | none | The address others use, such as `https://my-name.ngrok-free.app`. Signing in through a public address needs it. |
-| `Launched` | false | Set to `true` when you open HighSaber to everyone. Maps are then only ranked through requests, also for the owner and rank admins. |
+| `Launched` | 2026-12-26 | `true`, `false`, or the day from which it is true, such as `2026-12-26`. Maps are then only ranked through requests, also for the owner and rank admins. |
+| `Downloads` | 2026-12-24 | `true`, `false`, or the day from which everyone can download the mod from the website. Before that only the owner and admins can. The files are those in the `Downloads` folder beside the server. |
+| `NewAccounts:FreeAbovePp` | 1700 | Accounts with only a password have the limits below, and no replays are kept, until they have more pp than this or connect Steam or BeatLeader |
+| `NewAccounts:ScoresPerHour`, `NewAccounts:AttemptsPerHour`, `NewAccounts:RequestsPerDay` | 20, 20, 3 | The most such an account can send. The headset sends the rest later |
+| `NewAccounts:PerAddress`, `NewAccounts:PerHour` | 3, 60 | How many accounts can be made from one internet address in a day, and from everywhere in an hour |
+| `Playlists:FromPp` | 2635 | The pp a player needs to make playlists |
+| `Events` | `events.json` beside the server | The file with the [events](#events) |
 | `BeatLeader:ClientId`, `BeatLeader:ClientSecret` | none | Turns on [BeatLeader sign-in](#steam-and-beatleader-sign-in). |
 | `BeatLeader:MostPlays` | 1000 | How many of a player's best plays are brought over |
 | `BeatLeader:FirstPlayers` | 1500 | How many of the first players get a badge and their BeatLeader picture. Everyone gets the text about them |
@@ -50,6 +56,12 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Coach:TimeoutSeconds` | 120 | |
 
 Without a reachable model the coach still answers with what it measured in the replay.
+
+## Events
+
+`server/HighSaber.Server/events.json` lists them: a short `id` for the address, `name`, `about`, `starts` and `ends` on the PC's clock, and the `maps`, each with `hash`, `mode` and `difficulty` as in the address of its page. The maps have to be ranked before the event. Restart the server after a change.
+
+Only runs set while the event is on count. Each player's best run on each map adds up like their total pp. What counts is when a run reaches the server, so keep it on when an event ends.
 
 ## Always running on Linux
 
