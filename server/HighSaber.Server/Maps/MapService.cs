@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using beatleader_analyzer;
 using beatleader_parser;
 using HighSaber.Server.Ratings;
+using Parser.Map;
 using Parser.Utils;
 using RatingAPI.Controllers;
 using RatingAPI.Pp;
@@ -132,20 +133,33 @@ public sealed class MapRater(ILoggerFactory logs)
 
     public static bool IsDifficulty(string name) => Ranks.ContainsKey(name);
 
+    /// <summary>What the engine's Get does with a map it read itself.</summary>
+    static Dictionary<string, RatingResult> RateSet(RatingsController engine, DifficultySet set, string mode, string difficulty, double bpm)
+    {
+        if (set.Data.Notes.Count < 20) return [];
+        var results = Speeds.ToDictionary(s => s, s => engine.GetBLRatings(set, mode, difficulty, bpm, PpV1.TimescaleOf(s == "SFS" ? "SF" : s)));
+        RatingsController.UseNomodHighPass(results);
+        RatingsController.BlendLowNoteSpeeds(results);
+        RatingsController.BlendLowStarSpeeds(results);
+        return results;
+    }
+
     /// <summary>Null when the folder has no such difficulty or it can't be rated (fewer than 20 notes).</summary>
     public RatedMap? Rate(string folder, string mode, string difficulty)
     {
-        var map = new Parse().TryLoadPath(folder, mode, difficulty);
-        var set = map?.Difficulties.FirstOrDefault(d => d.Characteristic == mode && d.Difficulty == difficulty);
+        var noodle = NoodleNotes.Load(folder, mode, difficulty);
+        var map = noodle?.Map ?? new Parse().TryLoadPath(folder, mode, difficulty);
+        var set = noodle?.Cut ?? map?.Difficulties.FirstOrDefault(d => d.Characteristic == mode && d.Difficulty == difficulty);
         if (map == null || set == null) return null;
 
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["MapsPath"] = Path.GetDirectoryName(Path.GetFullPath(folder)) }).Build();
         using var engine = new RatingsController(configuration, logs.CreateLogger<RatingsController>());
-        var results = engine.Get(Path.GetFileName(folder), mode, Ranks[difficulty], Speeds).Value;
+        var results = noodle == null ? engine.Get(Path.GetFileName(folder), mode, Ranks[difficulty], Speeds).Value : RateSet(engine, set, mode, difficulty, map.Info._beatsPerMinute);
+        var scored = noodle?.Scored ?? set;
 
         var ratings = new Dictionary<string, SpeedRating>();
-        int maxScore = set.MaxScore();
+        int maxScore = scored.MaxScore();
         if (results != null && results.TryGetValue("none", out var nomod) && nomod.LackMapCalculation.PassRating > 0)
         {
             var swings = new Analyze().GetRating(set.Data, mode, difficulty, map.Info._beatsPerMinute)?.SwingData ?? [];
@@ -159,6 +173,6 @@ public sealed class MapRater(ILoggerFactory logs)
                 ratings[speed] = PpV1.Adjust(v41, PatternAnalyzer.Measure(swings, timescale), StaminaAnalyzer.Measure(swings, timescale));
             }
         }
-        return new(maxScore, set.Data.Notes.Count, set.BeatMap._noteJumpMovementSpeed, ratings);
+        return new(maxScore, scored.Data.Notes.Count, scored.BeatMap._noteJumpMovementSpeed, ratings);
     }
 }

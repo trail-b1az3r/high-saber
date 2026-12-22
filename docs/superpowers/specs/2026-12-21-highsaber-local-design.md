@@ -50,6 +50,15 @@ Limits: pass and tech +/-8%, acc +/-5%. Weights are hand-set, not trained on sco
 - Song length, 0 to 15: `15 × (1 − e^(−seconds / 240))`, from the first swing to the last. It adds up to 8%. Each further minute adds less, so marathons aren't farmed.
 - The bonus sizes are set by hand. On 48 ranked maps at 95%, stamina is 5.3% of the pp and song length 3.7% (median).
 
+**Noodle Extensions maps** are cleaned first (`NoodleNotes`), because the engine knows neither decoration nor positions off the grid. It only runs on difficulties that require Noodle Extensions; all others are rated exactly as BeatLeader does.
+
+- Fake notes count for nothing: not for the stars, and not for the possible score.
+- Notes that can't be touched (`uninteractable`, `interactable` animations) or are out of reach count for the possible score only. The reach is not checked when the map moves the player or whole tracks.
+- Notes are moved to the lane, row and direction Noodle gives them, and most notes' own jump speed is used.
+- Pictures and trails: notes of one hand less than 45 ms apart and going the same way are one swing, and one hand begins at most 13 swings a second.
+
+**The same map file always gives the same stars.** Nothing but the file goes in: no plays, no time, no random numbers.
+
 **Re-ranking** has two steps, each with its own version in `PpV1`. `FormulaVersion`: stars and pp are worked out again from what is stored, in seconds. `MeasureVersion`: every map is also downloaded and measured again, in the background. Maps that left BeatSaver keep what is known. Until a map is measured, stamina is estimated from its notes and length.
 
 **Skill star**: the pp of each kind in the player's total, divided by its usual share (`Skills.Typical`, printed by the Calibrate tool). 20% on every arm is the typical mix. **Levels** come from playing: score / 10,000, plus 50 for a finished run. After level 50 a new prestige starts, up to 10.
