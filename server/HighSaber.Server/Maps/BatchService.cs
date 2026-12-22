@@ -65,7 +65,27 @@ public sealed partial class BeatLeaderBatches(IHttpClientFactory clients) : IBat
 
     public async Task<List<BatchMap>> GetLinkedAsync(string link, CancellationToken cancel)
     {
-        return AddressOf(link) is { } address ? ReadLinked(await AskAsync(address, cancel)) : [];
+        if (AddressOf(link) is not { } address) return [];
+        var found = ReadLinked(await AskAsync(address, cancel));
+        return found.Count > 0 || MapLink().Match(link) is not { Success: true } map ? found : await GetRemovedAsync(map.Groups[1].Value.ToLowerInvariant(), cancel);
+    }
+
+    /// <summary>BeatLeader still knows maps that left BeatSaver. Its leaderboards are named key, difficulty, mode.</summary>
+    async Task<List<BatchMap>> GetRemovedAsync(string key, CancellationToken cancel)
+    {
+        foreach (int difficulty in (int[])[9, 7, 5, 3, 1])
+        {
+            if (ReadRemoved(await AskAsync($"https://api.beatleader.com/leaderboard/{key}{difficulty}1?count=0", cancel), key) is { Count: > 0 } found) return found;
+        }
+        return [];
+    }
+
+    internal static List<BatchMap> ReadRemoved(JsonNode? board, string key)
+    {
+        if (board?["song"] is not { } about || about["id"].Text() != key) return [];
+        var song = Accounts.BeatLeaderApi.Song(about);
+        return [.. about["difficulties"].Items().Select(d => new BatchMap(Linked, song, d["modeName"].Text() ?? "", d["difficultyName"].Text() ?? ""))
+            .Where(m => BeatSaverSource.IsHash(song.Hash) && ScoreService.IsName(m.Mode, 60) && MapRater.IsDifficulty(m.Difficulty))];
     }
 
     public async Task<List<BatchMap>> GetMapAsync(string hash, CancellationToken cancel) =>

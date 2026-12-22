@@ -61,7 +61,7 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
     public async Task<SongInfo?> GetSongAsync(string hash, CancellationToken cancel)
     {
         var map = await FetchAsync(hash, cancel);
-        if (map == null) return null;
+        if (map == null) return await GetFolderAsync(hash, cancel) is { } folder ? RemovedMap.Song(folder, hash) : null;
         var meta = map["metadata"];
         string name = string.Join(' ', new[] { meta?["songName"].Text(), meta?["songSubName"].Text() }.Where(s => !string.IsNullOrWhiteSpace(s)));
         return new(hash.ToLowerInvariant(), map["id"].Text() ?? "", name, meta?["songAuthorName"].Text() ?? "", meta?["levelAuthorName"].Text() ?? "",
@@ -93,7 +93,9 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
     async Task<string?> DownloadAsync(string hash, string folder)
     {
         var map = await FetchAsync(hash, CancellationToken.None);
-        if (map == null || VersionOf(map, hash)?["downloadURL"].Text() is not { } url) return null;
+        // Removed maps are often still on the download server
+        bool removed = map == null;
+        if ((removed ? $"https://cdn.beatsaver.com/{hash}.zip" : VersionOf(map!, hash)?["downloadURL"].Text()) is not { } url) return null;
         string temporary = folder + "." + Guid.NewGuid().ToString("N") + ".tmp";
         Directory.CreateDirectory(temporary);
         try
@@ -101,6 +103,7 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
             string zip = Path.Combine(temporary, "map.zip");
             using (var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
             {
+                if (removed && response.StatusCode == HttpStatusCode.NotFound) return null;
                 response.EnsureSuccessStatusCode();
                 if (response.Content.Headers.ContentLength > MaxZip) throw new InvalidDataException("The map is too large.");
                 await using var file = File.Create(zip);
@@ -112,6 +115,8 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
                 if (archive.Entries.Sum(e => e.Length) > MaxUnpacked) throw new InvalidDataException("The map is too large.");
                 archive.ExtractToDirectory(files);
             }
+            // Nobody vouches for these but the hash
+            if (removed && RemovedMap.HashOf(files) != hash) return null;
             Directory.Move(files, folder);
             return folder;
         }

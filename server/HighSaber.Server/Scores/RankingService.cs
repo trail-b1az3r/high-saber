@@ -53,7 +53,8 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             {
                 if (await source.GetSongAsync(difficulty.Hash, cancel) is { } found)
                 {
-                    song = found;
+                    // A removed map has no key any more, and what was known of it before says more
+                    song = found.Key == "" && song.Key != "" ? song : found;
                     if (await source.GetFolderAsync(difficulty.Hash, cancel) is { } folder)
                     {
                         map = await Task.Run(() => rater.Rate(folder, difficulty.Mode, difficulty.Name), cancel);
