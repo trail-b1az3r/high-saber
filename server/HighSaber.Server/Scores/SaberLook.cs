@@ -9,7 +9,7 @@ namespace HighSaber.Server.Scores;
 public static class SaberLook
 {
     public const int MaxBytes = 4 * 1024 * 1024;
-    const int MaxParts = 48, MaxPoints = 48, MaxDepth = 12, MaxMeshes = 16, MaxCorners = 30000;
+    const int MaxParts = 48, MaxPoints = 48, MaxDepth = 12, MaxMeshes = 16, MaxCorners = 30000, MoreMeshes = 48, MoreCorners = 90000;
 
     /// <param name="Way">From the saber's handle to the part: position, rotation in degrees, scale and degrees a second, 3 numbers each.</param>
     /// <param name="Shape">Time and value, flat. Times go from 0 at the bottom or the newest end to 1.</param>
@@ -26,20 +26,22 @@ public static class SaberLook
     public sealed record Model(int Mesh, float Grown, bool Turned, bool Solid, bool Covers);
 
     /// <summary>What notes and bombs are drawn with. Null for what the preset leaves to the game.</summary>
-    public sealed record Things(Part[]? Note, Part[]? Arrow, Part[]? Dot, Part[]? Head, Part[]? Link, Part[]? Bomb);
+    /// <param name="DotNote">For the notes with a dot, where those have their own. Empty for the game's.</param>
+    public sealed record Things(Part[]? Note, Part[]? Arrow, Part[]? Dot, Part[]? Head, Part[]? Link, Part[]? Bomb, Part[]? DotNote = null);
 
-    public sealed record Hands(Part[]? Left, Part[]? Right, Things? Notes = null, SaberModels.Mesh[]? Meshes = null);
+    /// <param name="RightNotes">For the right hand, where that has its own.</param>
+    public sealed record Hands(Part[]? Left, Part[]? Right, Things? Notes = null, SaberModels.Mesh[]? Meshes = null, Things? RightNotes = null);
 
     /// <summary>The models of one preset, and those that are used.</summary>
-    sealed class Shelf(JsonElement models, List<SaberModels.Mesh> used, Dictionary<string, int> known)
+    sealed class Shelf(JsonElement models, List<SaberModels.Mesh> used, Dictionary<string, int> known, bool more)
     {
         public int? Find(string name)
         {
             var file = At(models, name);
             if (file.ValueKind != JsonValueKind.String || file.GetString() is not { Length: > 0 } text) return null;
             if (known.TryGetValue(text, out int index)) return index < 0 ? null : index;
-            var mesh = used.Count < MaxMeshes && file.TryGetBytesFromBase64(out byte[]? bytes) ? SaberModels.Read(bytes) : null;
-            if (mesh != null && used.Sum(m => m.Points.Length) + mesh.Points.Length > MaxCorners * 3) mesh = null;
+            var mesh = used.Count < (more ? MoreMeshes : MaxMeshes) && file.TryGetBytesFromBase64(out byte[]? bytes) ? SaberModels.Read(bytes) : null;
+            if (mesh != null && used.Sum(m => m.Points.Length) + mesh.Points.Length > (more ? MoreCorners : MaxCorners) * 3) mesh = null;
             if (mesh == null) { known[text] = -1; return null; }
             used.Add(mesh);
             return known[text] = used.Count - 1;
@@ -70,8 +72,21 @@ public static class SaberLook
         catch (JsonException) { return null; }
     }
 
+    /// <summary>From presets that a player picked for each place. One that isn't there leaves its place to the game.</summary>
+    public static Hands? Of(JsonElement? left, JsonElement? right, JsonElement? leftArrow, JsonElement? rightArrow, JsonElement? leftDot, JsonElement? rightDot, JsonElement? bomb)
+    {
+        var meshes = new List<SaberModels.Mesh>();
+        var known = new Dictionary<string, int>();
+        Part[]? One(JsonElement? from, params int[] kinds) => from is { } given ? kinds.Select(kind => Parts(given, kind, meshes, known, true)).FirstOrDefault(parts => parts != null) : null;
+        Things Notes(JsonElement? arrow, JsonElement? dot) => new(One(arrow, 7), One(arrow, 8), One(dot, 9), One(arrow, 10), One(arrow, 11, 13), One(bomb, 12), One(dot, 7) ?? []);
+        var hands = new Hands(One(left, 0), One(right, 0), Notes(leftArrow, leftDot), null, Notes(rightArrow, rightDot));
+        static bool Nothing(Things of) => of is { Note: null, Arrow: null, Dot: null, Head: null, Link: null, Bomb: null, DotNote.Length: 0 };
+        if (Nothing(hands.Notes!) && Nothing(hands.RightNotes!)) hands = hands with { Notes = null, RightNotes = null };
+        return hands is { Left: null, Right: null, Notes: null } ? null : hands with { Meshes = meshes.Count == 0 ? null : [.. meshes] };
+    }
+
     /// <summary>One kind of thing out of a preset. 0: sabers, 7: notes, 8: arrows, 9: dots, 10: the first note of a chain, 11 and 13: its links, 12: bombs.</summary>
-    static Part[]? Parts(JsonElement given, int wanted, List<SaberModels.Mesh> meshes, Dictionary<string, int> known)
+    static Part[]? Parts(JsonElement given, int wanted, List<SaberModels.Mesh> meshes, Dictionary<string, int> known, bool more = false)
     {
         var preset = At(given, "preset");
         var modules = At(preset, "Modules");
@@ -82,7 +97,7 @@ public static class SaberLook
         if (modules.ValueKind != JsonValueKind.Array) return null;
         var parts = new List<Part>();
         int seen = 0;
-        Walk(modules, modules, [WayOf(At(preset, "LocalTransform"), default)], parts, 0, ref seen, new(At(given, "models"), meshes, known), wanted);
+        Walk(modules, modules, [WayOf(At(preset, "LocalTransform"), default)], parts, 0, ref seen, new(At(given, "models"), meshes, known, more), wanted);
         return parts.Count == 0 ? null : [.. parts];
     }
 

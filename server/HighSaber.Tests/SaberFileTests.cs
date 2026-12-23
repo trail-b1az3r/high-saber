@@ -60,15 +60,57 @@ public sealed class SaberFileTests
         await Put("old one.json", Encoding.UTF8.GetBytes(Preset()));
         await Put("../../SY <Prismatic>.reesaber", mine);
         var kept = await App.Json(await Put("Bomb.reesaber", Zip(("preset.json", $$"""{"Roots":[{"Type":12,"Modules":[{{Blade}}]}]}"""))));
-        Assert.Equal("""{"sabers":"SY Prismatic","bombs":"Bomb"}""", kept.ToJsonString());
-
-        var list = (await App.Json(await browser.GetAsync($"/api/scores/{id}/reesabers"))).AsArray();
-        Assert.Equal(["SY Prismatic left+right", "Bomb "], list.Select(p => $"{p!["name"]} {string.Join('+', p["hands"]!.AsArray())}"));
-        Assert.Equal(mine, await browser.GetByteArrayAsync((string)list[0]!["file"]!));
+        Assert.Equal(["old one", "SY Prismatic"], kept["sabers"]!.AsArray().Select(one => (string?)one!["name"]));
+        // The first one stays where it is until another is picked
+        Assert.Equal("old one", (string?)kept["picks"]!["leftSaber"]);
+        async Task<JsonNode> Pick(string place, string name) => await App.Json(await browser.PutAsync($"/api/account/reesabers/places/{place}?name={Uri.EscapeDataString(name)}", null));
+        await Pick("leftSaber", "SY Prismatic");
+        async Task<string[]> List() => [.. (await App.Json(await browser.GetAsync($"/api/scores/{id}/reesabers"))).AsArray().Select(p => $"{p!["name"]} {string.Join('+', p["hands"]!.AsArray())}")];
+        Assert.Equal(["SY Prismatic left", "old one right", "Bomb "], await List());
+        await Pick("rightSaber", "SY Prismatic");
+        Assert.Equal(["SY Prismatic left+right", "Bomb "], await List());
+        Assert.Equal(mine, await browser.GetByteArrayAsync($"/api/scores/{id}/reesabers/left.reesaber"));
         var drawn = (await App.Json(await browser.GetAsync($"/api/scores/{id}/scene")))["sabers"]!;
         Assert.Equal("blade", (string?)drawn["right"]![0]!["kind"]);
         Assert.NotNull(drawn["notes"]!["bomb"]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PutAsync("/api/account/reesabers/places/leftSaber?name=Nothing", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PutAsync("/api/account/reesabers/places/hat?name=Bomb", null)).StatusCode);
 
-        Assert.Equal("""{"bombs":"Bomb"}""", (await App.Json(await browser.DeleteAsync("/api/account/reesabers/sabers"))).ToJsonString());
+        // Each kind of note has its own, or the game's
+        string Notes(double z) => $$"""{"Roots":[{{string.Join(',', new[] { 7, 8, 9 }.Select(type => $$"""{"Type":{{type}},"Modules":[{{Blade.Replace("\"zOffsetTo\":1", "\"zOffsetTo\":" + z.ToString(System.Globalization.CultureInfo.InvariantCulture))}}]}"""))}}]}""";
+        for (int i = 1; i <= 4; i++) Assert.Equal(HttpStatusCode.OK, (await Put($"n{i}.json", Encoding.UTF8.GetBytes(Notes(i / 2.0)))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Put("n5.json", Encoding.UTF8.GetBytes(Notes(1)))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Put("n4.json", Encoding.UTF8.GetBytes(Notes(2)))).StatusCode);
+        await Pick("rightArrow", "n2");
+        await Pick("leftDot", "n3");
+        await Pick("rightDot", "");
+        drawn = (await App.Json(await browser.GetAsync($"/api/scores/{id}/scene")))["sabers"]!;
+        double Long(string hand, string part) => (double)drawn[hand]![part]![0]!["size"]![1]!;
+        Assert.Equal([.5, .5, 1.5, 1.5, 1, 1], [Long("notes", "note"), Long("notes", "arrow"), Long("notes", "dotNote"), Long("notes", "dot"), Long("rightNotes", "note"), Long("rightNotes", "arrow")]);
+        Assert.Empty(drawn["rightNotes"]!["dotNote"]!.AsArray());
+        Assert.Null(drawn["rightNotes"]!["dot"]);
+
+        // Four sabers of up to 8 MB, but not all of them that big
+        byte[] Heavy(int bytes) => [.. Encoding.UTF8.GetBytes(Preset()[..^1]), .. Enumerable.Repeat((byte)' ', bytes), (byte)'}'];
+        byte[] Stuffed(int bytes)
+        {
+            using var made = new MemoryStream();
+            using (var zip = new ZipArchive(made, ZipArchiveMode.Create, true))
+            {
+                using (var to = new StreamWriter(zip.CreateEntry("preset.json").Open())) to.Write(Preset());
+                using var picture = zip.CreateEntry("textures/a.png", CompressionLevel.NoCompression).Open();
+                picture.Write(new byte[bytes]);
+            }
+            return made.ToArray();
+        }
+        await browser.DeleteAsync("/api/account/reesabers/sabers/old%20one");
+        const int big = 8 * 1024 * 1024 - 2000;
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.BadRequest], [(await Put("a", Stuffed(big))).StatusCode, (await Put("b", Stuffed(big))).StatusCode, (await Put("b", Stuffed(big))).StatusCode, (await Put("c", Heavy(5000))).StatusCode, (await Put("c", Stuffed(big))).StatusCode]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Put("d", Heavy(1))).StatusCode);
+
+        kept = await App.Json(await browser.DeleteAsync("/api/account/reesabers/notes/n3"));
+        Assert.Equal(["n1", "n2", "n4"], kept["notes"]!.AsArray().Select(one => (string?)one!["name"]));
+        Assert.Equal("n1", (string?)kept["picks"]!["leftDot"]);
+        Assert.Null(kept["picks"]!["rightDot"]);
     }
 }

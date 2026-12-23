@@ -146,6 +146,7 @@ services.AddSingleton<IDiscord, Discord>();
 services.AddSingleton<SignIn>();
 services.AddSingleton<AccountService>();
 services.AddSingleton<ImportService>();
+services.AddSingleton(s => new PrivateLinks(Path.Combine(data, "links.json"), s.GetRequiredService<BeatLeaderOptions>()));
 services.AddSingleton(s => new SaberFiles(Path.Combine(data, "sabers"), s.GetRequiredService<ILogger<SaberFiles>>()));
 services.AddSingleton(s => new Profiles(s.GetRequiredService<Store>(), Path.Combine(data, "pictures"), s.GetRequiredService<ILogger<Profiles>>()));
 services.AddHostedService(s => s.GetRequiredService<ImportService>());
@@ -298,7 +299,7 @@ api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService import
     var newAccounts = context.RequestServices.GetRequiredService<NewAccountOptions>();
     var roles = accounts.RolesOf(id, store);
     return Results.Ok(new { player, roles, launched = accounts.Launched, password = store.HasPassword(id), limitedUntil = context.RequestServices.GetRequiredService<PasswordService>().IsLimited(id) ? newAccounts.FreeAbovePp : (double?)null, blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id),
-        storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, mayHaveBio = store.MayHaveBio(id), bioAbove = Bios.Above, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id) });
+        storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, mayHaveBio = store.MayHaveBio(id), bioAbove = Bios.Above, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id), owner = id == accounts.Owner, links = context.RequestServices.GetRequiredService<PrivateLinks>().For(id) });
 });
 // An account of HighSaber's own, without Steam or BeatLeader
 api.MapPost("/account/signup", async (Credentials wish, HttpContext context, PasswordService passwords, Store store) =>
@@ -346,10 +347,12 @@ api.MapPut("/account/reesabers", async (string? name, HttpContext context, Saber
     if (await ReadAsync(context, SaberFiles.MostBytes, cancel) is not { } file) return Problem(413, "This preset is over 8 MB.");
     return sabers.Save(id, name ?? "", file) is { } wrong ? Problem(400, wrong) : Results.Ok(sabers.Of(id));
 });
-api.MapDelete("/account/reesabers/{kind}", (string kind, HttpContext context, SaberFiles sabers, Store store) =>
+api.MapPut("/account/reesabers/places/{place}", (string place, string? name, HttpContext context, SaberFiles sabers, Store store) =>
+    SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : sabers.Pick(id, place, string.IsNullOrEmpty(name) ? null : name) is { } wrong ? Problem(400, wrong) : Results.Ok(sabers.Of(id)));
+api.MapDelete("/account/reesabers/{kind}/{name}", (string kind, string name, HttpContext context, SaberFiles sabers, Store store) =>
 {
     if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
-    sabers.Remove(id, kind);
+    sabers.Remove(id, kind, name);
     return Results.Ok(sabers.Of(id));
 });
 api.MapGet("/players/{id:long}/{kind:regex(^(picture|banner)$)}", (long id, string kind, HttpContext context, Profiles profiles) =>
@@ -533,6 +536,13 @@ api.MapGet("/home", (HttpContext context, Store store, BatchService batches, Ran
 api.MapPost("/rerank", (RerankWish wish, HttpContext context, Store store, RankingService ranking, BeatLeaderOptions accounts) =>
     SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : !accounts.RolesOf(id, store).Ranker ? Problem(403, "Only a rank admin of this server can do this.")
         : ranking.StartRerank(wish.Measure) ? Results.Ok(new { }) : Problem(409, "The maps are already being ranked again."));
+// Not even admins may know of these
+IResult OwnerOnly(HttpContext context, Store store, BeatLeaderOptions accounts, Func<IResult> then) =>
+    SignedIn(context, store) is not { } me ? Problem(401, "Sign in first.") : me != accounts.Owner ? Problem(403, "Only the owner of this server can do this.") : then();
+IResult ShowLinks(PrivateLinks links, Store store) => Results.Ok(links.All().Select(l => new { l.Text, l.Address, players = l.Players.Select(p => new { id = p, name = store.NameOf(p) }) }));
+api.MapGet("/links", (HttpContext context, PrivateLinks links, Store store, BeatLeaderOptions accounts) => OwnerOnly(context, store, accounts, () => ShowLinks(links, store)));
+api.MapPut("/links", (PrivateLink[] wanted, HttpContext context, PrivateLinks links, Store store, BeatLeaderOptions accounts) => OwnerOnly(context, store, accounts, () =>
+    wanted.SelectMany(l => l.Players ?? []).FirstOrDefault(p => store.NameOf(p) == null) is var nobody and not 0 ? Problem(404, $"There is no player {nobody}.") : links.Save(wanted) is { } wrong ? Problem(400, wrong) : ShowLinks(links, store)));
 // Only the owner decides who helps
 api.MapPut("/players/{id:long}/roles", (long id, Roles roles, HttpContext context, Store store, BeatLeaderOptions accounts) =>
 {

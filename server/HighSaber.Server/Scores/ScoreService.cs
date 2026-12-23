@@ -143,7 +143,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             if (!await AddSceneAsync(file, store.GetDifficulty(score.DifficultyId)!, cancel)) return null;
             if (!files.IsPlain(score.Id)) files.Save(score.Id, file);
         }
-        return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!, PlayedColors(file), SaberLook.Read(presets.SectionOf(file[BsrpFile.Sabers], score.PlayerId)), Tricks.Read(file[BsrpFile.SaberTricks]));
+        return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!, PlayedColors(file), presets.LookOf(file[BsrpFile.Sabers], score.PlayerId), Tricks.Read(file[BsrpFile.SaberTricks]));
     }
 
     async Task<bool> AddSceneAsync(BsrpFile file, Difficulty map, CancellationToken cancel)

@@ -292,26 +292,40 @@ function profileForm(me, state) {
 
 /** Presets for replays that were recorded without any. The server tells what a file is for. */
 async function sabersForm() {
-  const rows = h('div.edit', {}), status = h('p', { role: 'status' }), input = h('input', { type: 'file', accept: '.reesaber,.json', multiple: true, hidden: true }), choose = h('button', { type: 'button', onclick: () => input.click() }, 'Add a preset');
-  const show = mine => rows.replaceChildren(...[['sabers', 'Sabers'], ['notes', 'Notes'], ['bombs', 'Bombs']].map(([kind, label]) => h('div.line', {}, h('span.what', {}, label), h('span' + (mine[kind] ? '' : '.dim'), {}, mine[kind] ?? 'None'),
-    mine[kind] && h('button', { type: 'button', 'aria-label': `Remove ${mine[kind]}`, onclick: () => work(() => api('/account/reesabers/' + kind, { method: 'DELETE' }), 'Preset removed.') }, 'Remove'))));
-  const work = async (does, done) => {
+  const rows = h('div.edit', {}), status = h('p', { role: 'status' }), input = h('input', { type: 'file', accept: '.reesaber,.json', multiple: true, hidden: true }), choose = h('button', { type: 'button', onclick: () => input.click() }, 'Add presets');
+  const size = bytes => (bytes / 1048576).toFixed(1) + ' MB', all = list => list.reduce((sum, one) => sum + one.bytes, 0);
+  const kinds = [['sabers', 'Sabers', 4, [['leftSaber', 'Left'], ['rightSaber', 'Right']]], ['notes', 'Notes', 4, [['leftArrow', 'Left with an arrow'], ['rightArrow', 'Right with an arrow'], ['leftDot', 'Left with a dot'], ['rightDot', 'Right with a dot']]], ['bombs', 'Bomb', 1, []]];
+  let now;
+  const show = mine => {
+    now = mine;
+    rows.replaceChildren(...kinds.map(([kind, label, most, places]) => h('fieldset.presets', {}, h('legend', {}, label, ' ', h('span.dim', {}, `${mine[kind].length} of ${most}${kind === 'sabers' && mine[kind].length ? `, ${size(all(mine[kind]))} of 24.1 MB` : ''}`)),
+      mine[kind].map(one => h('div.line', {}, h('span.what', {}, one.name), h('span.dim', {}, size(one.bytes)), h('button', { type: 'button', 'aria-label': `Remove ${one.name}`, onclick: () => work(() => api(`/account/reesabers/${kind}/${encodeURIComponent(one.name)}`, { method: 'DELETE' }), 'Preset removed.') }, 'Remove'))),
+      mine[kind].length > 0 && places.length > 0 && h('div.places', {}, places.map(([place, name]) => {
+        const pick = h('select', { onchange: () => work(() => api(`/account/reesabers/places/${place}?name=${encodeURIComponent(pick.value)}`, { method: 'PUT' }), 'Your replays show it now.', place), 'data-place': place }, h('option', { value: '' }, 'The game\'s own'), mine[kind].map(one => h('option', { value: one.name }, one.name)));
+        pick.value = mine.picks[place] ?? '';
+        return h('label', {}, name, pick);
+      })))));
+  };
+  const work = async (does, done, place) => {
     choose.disabled = true; status.className = ''; status.textContent = '';
-    try { show(await does()); status.textContent = done; } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+    try { show(await does()); status.textContent = done; } catch (error) { show(now); status.className = 'wrong'; status.textContent = error.message; }
     choose.disabled = false;
+    if (place) rows.querySelector(`[data-place=${place}]`)?.focus();
   };
   input.addEventListener('change', () => {
     const files = [...input.files];
     input.value = '';
-    if (files.length) work(async () => { let mine; for (const file of files) mine = await api('/account/reesabers?name=' + encodeURIComponent(file.name), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file }); return mine; }, 'Your replays show it now.');
+    // Those before one that can't be added are there all the same
+    if (files.length) work(async () => { for (const file of files) now = await api('/account/reesabers?name=' + encodeURIComponent(file.name), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file }); return now; }, 'Your replays can show it now.');
   });
   show(await api('/account/reesabers'));
-  return h('section.panel', {}, h('h2', {}, 'ReeSabers in your replays'), h('p.dim', {}, 'Replays show the preset that your headset recorded. Those recorded without one show the files you add here: .reesaber or .json, up to 8 MB each.'), rows, h('div.line', {}, choose, input, status));
+  return h('section.panel', {}, h('h2', {}, 'ReeSabers in your replays'), h('p.dim', {}, 'Replays show the preset that your headset recorded. Those recorded without one show the files you add here: .reesaber or .json, up to 8 MB each. You can keep 4 sabers (24.1 MB together), 4 notes and 1 bomb.'), rows, h('div.line', {}, choose, input, status));
 }
 
 async function account() {
   const state = await whoAmI();
   if (!state.player) { location.replace('#/signin'); return { content: null }; }
+  state.links ??= [];
   const bans = state.roles.admin ? await api('/bans') : [];
   const sabers = await sabersForm();
   const { player: me, providers, connected } = state, status = h('p', { role: 'status' }), bar = h('progress', { 'aria-label': 'Plays brought over' }), update = h('button', {}, 'Update plays');
@@ -349,7 +363,7 @@ async function account() {
     if (await load('POST')) told.textContent = 'This is your new secret.';
   });
   return { title: 'Your account', leave: () => { gone = true; clearTimeout(timer); }, content: [
-    h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your profile'), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
+    h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your profile'), state.links.map(l => h('a.button', { href: l.address }, l.text)), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
     state.limitedUntil && h('section.panel.stack', {}, h('h2', {}, 'New account'), h('p', {}, `Until you pass ${whole(state.limitedUntil)}pp, you can send fewer scores per hour and your replays aren't kept. Scores and PP count as for everyone. Connecting Steam or BeatLeader lifts this right away.`)),
     profileForm(me, state), sabers,
     await bioForm(me, state),
@@ -360,7 +374,36 @@ async function account() {
       h('div.line', {}, secret, reveal, copy, renew), told),
     state.blocked.length > 0 && listPanel('Players you blocked', 'They can\'t open your page, plays and replays while signed in.', state.blocked, p => [h('strong', {}, p.name)], 'Unblock', p => `/players/${p.id}/block`),
     bans.length > 0 && listPanel('Banned players', null, bans, b => [h('strong', {}, b.name), h('span', {}, b.until ? 'until ' + dateOf(b.until) : 'for good'), h('span.dim', {}, [b.reason, b.by && 'by ' + b.by].filter(Boolean).join(', '))], 'Lift ban', b => `/players/${b.player}/ban`),
-    state.roles.ranker && reranker(() => gone)] };
+    state.roles.ranker && reranker(() => gone),
+    state.owner && await linksForm()] };
+}
+
+/** Buttons on the account page for the owner and the players they put in. */
+async function linksForm() {
+  const rows = h('div.edit', {}), status = h('p', { role: 'status' });
+  let links;
+  const show = given => { links = given; rows.replaceChildren(...links.map(linkRow)); };
+  const save = async (wanted, done) => {
+    status.className = ''; status.textContent = '';
+    try { show(await api('/links', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wanted.map(l => ({ text: l.text, address: l.address, players: l.players.map(p => p.id) }))) })); status.textContent = done; }
+    catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+  };
+  const linkRow = link => {
+    const who = h('input', { placeholder: 'Profile address or number', required: true, 'aria-label': `Player who may see ${link.text}` }), others = links.filter(l => l !== link), at = links.indexOf(link);
+    const change = (players, done) => save(links.with(at, { ...link, players }), done);
+    return h('fieldset', {}, h('legend', {}, link.text), h('div.line', {}, h('span.dim', {}, link.address), h('button', { type: 'button', 'aria-label': `Remove ${link.text}`, onclick: () => save(others, 'Link removed.') }, 'Remove link')),
+      link.players.map(p => h('div.line', {}, h('span', {}, p.name ?? `Player ${p.id}`), h('button', { type: 'button', 'aria-label': `${p.name ?? p.id} may no longer see ${link.text}`, onclick: () => change(link.players.filter(o => o !== p), 'They can\'t see it any more.') }, 'Remove'))),
+      h('form.line', { onsubmit: e => {
+        e.preventDefault();
+        const id = +(who.value.match(/player\/(\d+)/)?.[1] ?? who.value.trim());
+        if (!Number.isSafeInteger(id) || id < 1) { status.className = 'wrong'; status.textContent = 'Paste the address of their profile, or the number in it.'; return; }
+        change([...link.players, { id }], 'They can see it now.');
+      } }, who, h('button', {}, 'Let them see it')));
+  };
+  const text = h('input', { required: true, maxLength: 40 }), address = h('input', { type: 'url', required: true, placeholder: 'https://' });
+  show(await api('/links'));
+  return h('section.panel.stack', {}, h('h2', {}, 'Private links'), h('p.dim', {}, 'Buttons on top of this page. Only you and the players you add here see them. Being an admin isn\'t enough.'), rows,
+    h('form.line', { onsubmit: async e => { e.preventDefault(); const wanted = links.length; await save([...links, { text: text.value, address: address.value, players: [] }], 'Link added.'); if (links.length > wanted) text.value = address.value = ''; } }, h('label', {}, 'Text', text), h('label', {}, 'Address', address), h('button', {}, 'Add link')), status);
 }
 
 /** Only the owner of the server sees this, on the pages of others. */

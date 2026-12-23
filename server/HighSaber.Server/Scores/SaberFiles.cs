@@ -12,25 +12,37 @@ namespace HighSaber.Server.Scores;
 public sealed class SaberFiles(string folder, ILogger<SaberFiles> log)
 {
     public const int MostBytes = 8 * 1024 * 1024;
-    const int MostJson = 4 * 1024 * 1024, MostModel = 1024 * 1024, MostModels = 2 * 1024 * 1024, LongestName = 60;
+    const int MostJson = 4 * 1024 * 1024, MostModel = 4 * 1024 * 1024, MostModels = 16 * 1024 * 1024, LongestName = 60;
     /// <summary>What a preset can be for.</summary>
     public static readonly string[] Kinds = ["sabers", "notes", "bombs"];
+    /// <summary>Sabers and notes a player can keep, and what all the sabers can weigh.</summary>
+    public const int Most = 4, MostSaberBytes = 24_100 * 1024;
+    /// <summary>Where a preset can be used, and the kind it takes.</summary>
+    static readonly Dictionary<string, string> Places = new()
+    {
+        ["leftSaber"] = "sabers", ["rightSaber"] = "sabers", ["leftArrow"] = "notes", ["rightArrow"] = "notes", ["leftDot"] = "notes", ["rightDot"] = "notes", ["bomb"] = "bombs",
+    };
     static readonly JsonDocumentOptions Deep = new() { MaxDepth = 128 };
+    static readonly JsonSerializerOptions Whole = new() { MaxDepth = 256 };
 
     /// <param name="Hands">Which sabers it is for: "left", "right". Notes and bombs have none.</param>
     public sealed record Preset(string Part, string Name, string[] Hands);
 
     readonly Lock writing = new();
 
-    /// <summary>What a player keeps on their profile: the kind to the preset's name.</summary>
-    public Dictionary<string, string> Of(long player)
+    public sealed record Kept(string Name, long Bytes);
+
+    /// <param name="Picks">What is shown where, null for the game's own.</param>
+    public sealed record Shelf(Kept[] Sabers, Kept[] Notes, Kept[] Bombs, Dictionary<string, string?> Picks);
+
+    /// <summary>What a player keeps on their profile, and where each is used.</summary>
+    public Shelf Of(long player)
     {
-        var found = new Dictionary<string, string>();
-        foreach (string kind in Kinds) if (PathOf(player, kind) is { } path) found[kind] = NameOf(path, player, kind);
-        return found;
+        Kept[] List(string kind) => [.. PathsOf(player, kind).Select(path => new Kept(NameOf(path, player, kind), new FileInfo(path).Length))];
+        return new(List("sabers"), List("notes"), List("bombs"), Places.Keys.ToDictionary(place => place, place => PickOf(player, place) is { } path ? NameOf(path, player, Places[place]) : null));
     }
 
-    /// <summary>What is wrong with it, or null when it was saved.</summary>
+    /// <summary>What is wrong with it, or null when it was saved. One with the name of another takes its place.</summary>
     public string? Save(long player, string name, byte[] file)
     {
         if (Open(file) is not { } preset) return "This isn't a ReeSabers preset. Choose a .reesaber or .json file.";
@@ -39,23 +51,44 @@ public sealed class SaberFiles(string folder, ILogger<SaberFiles> log)
         lock (writing)
         {
             string to = Path.Combine(folder, $"{player}-{kind}-{Clean(name)}.reesaber"), temporary = Path.Combine(folder, $"{player}-{kind}.tmp");
+            // There is only ever one for the bombs, so a new one takes its place
+            string[] others = [.. PathsOf(player, kind).Where(path => path != to)];
+            if (kind != "bombs" && others.Length >= Most) return $"You already have {Most} presets for {kind}. Remove one first.";
+            if (kind == "sabers" && others.Sum(path => new FileInfo(path).Length) + file.Length > MostSaberBytes) return "Your sabers can take up 24.1 MB together. Remove one first.";
             File.WriteAllBytes(temporary, file);
-            Remove(player, kind);
             File.Move(temporary, to, true);
+            if (kind == "bombs") foreach (string old in others) File.Delete(old);
         }
         log.LogInformation("Player {Player} has a new ReeSabers preset for {Kind}", player, kind);
         return null;
     }
 
-    public void Remove(long player, string kind)
+    public void Remove(long player, string kind, string name)
     {
-        lock (writing) while (PathOf(player, kind) is { } path) File.Delete(path);
+        lock (writing) foreach (string path in PathsOf(player, kind).Where(path => NameOf(path, player, kind) == name)) File.Delete(path);
+    }
+
+    /// <summary>Uses a preset in a place, null for the game's own. Says what is wrong, or null.</summary>
+    public string? Pick(long player, string place, string? name)
+    {
+        if (!Places.TryGetValue(place, out string? kind)) return "There is no such place for a preset.";
+        lock (writing)
+        {
+            if (name != null && !PathsOf(player, kind).Any(path => NameOf(path, player, kind) == name)) return "You don't have this preset any more.";
+            var picks = PicksOf(player);
+            picks[place] = name;
+            Directory.CreateDirectory(folder);
+            string temporary = Path.Combine(folder, $"{player}-picks.tmp");
+            File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(picks));
+            File.Move(temporary, PicksPath(player), true);
+        }
+        return null;
     }
 
     /// <summary>The presets a replay is shown with: its own, or else the player's.</summary>
     public Preset[] For(byte[]? section, long player)
     {
-        if (Recorded(section) is not { } root) return [.. Of(player).Select(p => new Preset(p.Key, p.Value, p.Key == "sabers" ? ["left", "right"] : []))];
+        if (Recorded(section) is not { } root) return OnProfile(player);
         var found = new List<Preset>();
         // Without its own entry, the right hand has the same as the left
         void Add(string part, params string[] hands) { if (root[part] is JsonObject one && one["preset"] is JsonObject) found.Add(new(part, Name(one), hands)); }
@@ -65,14 +98,29 @@ public sealed class SaberFiles(string folder, ILogger<SaberFiles> log)
         return [.. found];
     }
 
+    /// <summary>BeatLeader's viewer has one preset for all notes: the one for arrows.</summary>
+    Preset[] OnProfile(long player)
+    {
+        var found = new List<Preset>();
+        void Add(string place, string part, params string[] hands) { if (PickOf(player, place) is { } path) found.Add(new(part, NameOf(path, player, Places[place]), hands)); }
+        if (PickOf(player, "leftSaber") == PickOf(player, "rightSaber")) Add("leftSaber", "left", "left", "right"); else { Add("leftSaber", "left", "left"); Add("rightSaber", "right", "right"); }
+        Add(PickOf(player, "leftArrow") == null ? "rightArrow" : "leftArrow", "notes");
+        Add("bomb", "bombs");
+        return [.. found];
+    }
+
     /// <summary>One of <see cref="For"/> as a file.</summary>
     public byte[]? Pack(byte[]? section, long player, string part)
     {
-        if (Recorded(section) is not { } root) return PathOf(player, part) is { } path ? File.ReadAllBytes(path) : null;
+        if (Recorded(section) is not { } root)
+        {
+            string? path = part switch { "left" => PickOf(player, "leftSaber"), "right" => PickOf(player, "rightSaber"), "notes" => PickOf(player, "leftArrow") ?? PickOf(player, "rightArrow"), "bombs" => PickOf(player, "bomb"), _ => null };
+            return path == null ? null : File.ReadAllBytes(path);
+        }
         if (root[part] is not JsonObject one || one["preset"] is not JsonObject preset) return null;
         // The file on the profile has the pictures too
         string kind = part is "left" or "right" ? "sabers" : part;
-        if (Kinds.Contains(kind) && PathOf(player, kind) is { } same && NameOf(same, player, kind) == Clean(Name(one))) return File.ReadAllBytes(same);
+        if (PathsOf(player, kind).FirstOrDefault(path => NameOf(path, player, kind) == Clean(Name(one))) is { } same) return File.ReadAllBytes(same);
         using var bytes = new MemoryStream();
         using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
         {
@@ -84,22 +132,23 @@ public sealed class SaberFiles(string folder, ILogger<SaberFiles> log)
         return bytes.ToArray();
     }
 
-    /// <summary>The section to draw from: the recording's, or else one made of the player's files.</summary>
-    public byte[]? SectionOf(byte[]? section, long player)
+    /// <summary>What a replay is drawn with: its recording's presets, or else the player's.</summary>
+    public SaberLook.Hands? LookOf(byte[]? section, long player)
     {
-        if (Recorded(section) != null) return section;
-        var root = new JsonObject();
+        if (Recorded(section) != null) return SaberLook.Read(section);
+        var read = new Dictionary<string, JsonElement>();
         int room = MostModels;
-        foreach (string kind in Kinds)
+        JsonElement? Given(string place)
         {
-            if (PathOf(player, kind) is not { } path || Open(File.ReadAllBytes(path), room) is not { } one) continue;
+            if (PickOf(player, place) is not { } path) return null;
+            if (read.TryGetValue(path, out var known)) return known;
+            if (Open(File.ReadAllBytes(path), room) is not { } one) return null;
             room -= one.Models.Sum(m => m.Value.Length);
-            root[kind == "sabers" ? "left" : kind] = new JsonObject
-            {
-                ["preset"] = one.Json, ["models"] = new JsonObject(one.Models.Select(m => KeyValuePair.Create(m.Key, (JsonNode?)Convert.ToBase64String(m.Value)))),
-            };
+            return read[path] = JsonSerializer.SerializeToElement(new { preset = one.Json, models = one.Models.ToDictionary(m => m.Key, m => Convert.ToBase64String(m.Value)) }, Whole);
         }
-        return root.Count == 0 ? null : JsonSerializer.SerializeToUtf8Bytes(root);
+        // A saber's preset can bring notes and bombs of its own. Those are used while the player keeps none
+        JsonElement? Or(string place) => Given(place) ?? (PathsOf(player, Places[place]).Length == 0 ? Given("leftSaber") : null);
+        return SaberLook.Of(Given("leftSaber"), Given("rightSaber"), Or("leftArrow"), Or("rightArrow"), Or("leftDot"), Or("rightDot"), Or("bomb"));
     }
 
     static JsonObject? Recorded(byte[]? section)
@@ -120,7 +169,25 @@ public sealed class SaberFiles(string folder, ILogger<SaberFiles> log)
         return name.Length == 0 ? "Preset" : name.Length > LongestName ? name[..LongestName].Trim() : name;
     }
 
-    string? PathOf(long player, string kind) => Kinds.Contains(kind) && Directory.Exists(folder) ? Directory.EnumerateFiles(folder, $"{player}-{kind}-*.reesaber").FirstOrDefault() : null;
+    /// <summary>The oldest first.</summary>
+    string[] PathsOf(long player, string kind) => !Kinds.Contains(kind) || !Directory.Exists(folder) ? [] : [.. Directory.EnumerateFiles(folder, $"{player}-{kind}-*.reesaber").OrderBy(File.GetCreationTimeUtc).ThenBy(path => path, StringComparer.Ordinal)];
+    string PicksPath(long player) => Path.Combine(folder, $"{player}-picks.json");
+
+    Dictionary<string, string?> PicksOf(long player)
+    {
+        try { return File.Exists(PicksPath(player)) ? JsonSerializer.Deserialize<Dictionary<string, string?>>(File.ReadAllBytes(PicksPath(player))) ?? [] : []; }
+        catch (JsonException) { return []; }
+    }
+
+    /// <summary>The file for a place: the picked one, the first one as long as nothing was picked, or null for the game's own.</summary>
+    string? PickOf(long player, string place)
+    {
+        string kind = Places[place];
+        string[] all = PathsOf(player, kind);
+        if (!PicksOf(player).TryGetValue(place, out string? name)) return all.FirstOrDefault();
+        return name == null ? null : all.FirstOrDefault(path => NameOf(path, player, kind) == name) ?? all.FirstOrDefault();
+    }
+
     static string NameOf(string path, long player, string kind) => Path.GetFileNameWithoutExtension(path)[$"{player}-{kind}-".Length..];
 
     static string? KindOf(JsonObject preset)

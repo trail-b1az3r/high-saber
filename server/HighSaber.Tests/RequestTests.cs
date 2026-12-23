@@ -53,6 +53,31 @@ public sealed class RequestTests
     static async Task<int> Count(HttpClient who, string state) => (await App.Json(await who.GetAsync("/api/requests/all")))[state]!.AsArray().Count;
 
     [Fact]
+    public async Task Private_links_are_for_the_owner_and_those_they_put_in_but_not_for_admins()
+    {
+        using var app = new App();
+        foreach (string name in new[] { "Ann", "Bo", "Cy" }) await app.Headset(name);
+        HttpClient Browser(long id) { var client = app.CreateClient(); client.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + app.Services.GetRequiredService<Store>().AddSession(id)); return client; }
+        var (owner, admin, player) = (Browser(1), Browser(2), Browser(3));
+        Assert.Equal(HttpStatusCode.OK, await SetRoles(owner, 2, true, true));
+        Task<HttpResponseMessage> Put(HttpClient who, string address, params long[] players) => who.PutAsJsonAsync("/api/links", new[] { new { text = "Secret page", address, players } });
+        async Task<string> Seen(HttpClient who) => (await App.Json(await who.GetAsync("/api/account")))["links"]!.ToJsonString();
+        const string page = "https://example.com/manage", shown = """[{"text":"Secret page","address":"https://example.com/manage"}]""";
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Put(admin, page, 2)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Put(owner, page)).StatusCode);
+        Assert.Equal([shown, "[]", "[]"], [await Seen(owner), await Seen(admin), await Seen(player)]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/api/links")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync("/api/links")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await Put(owner, page, 3)).StatusCode);
+        Assert.Equal([shown, "[]", shown], [await Seen(owner), await Seen(admin), await Seen(player)]);
+        Assert.Equal(HttpStatusCode.NotFound, (await Put(owner, page, 99)).StatusCode);
+        foreach (string wrong in new[] { "javascript:alert(1)", "http://example.com", "" }) Assert.Equal(HttpStatusCode.BadRequest, (await Put(owner, wrong)).StatusCode);
+        Assert.Equal(shown, await Seen(player));
+    }
+
+    [Fact]
     public async Task Only_the_owner_gives_roles_and_they_open_only_their_own_doors()
     {
         var (app, owner, second, third) = await Start();
