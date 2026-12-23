@@ -6,7 +6,8 @@ using HighSaber.Server.Scores;
 namespace HighSaber.Server.Community;
 
 /// <summary>Starts and Ends without an offset are on this PC's clock. Without Ends, an event takes scores for 31 days.</summary>
-public sealed record EventPlan(string Id, string Name, string About, DateTime Starts, DateTime? Ends, List<MapRef> Maps, Made? Made = null);
+/// <summary>Picture: the name of a PNG in the folder EventPictures beside events.json. Null for one made of the covers of its maps.</summary>
+public sealed record EventPlan(string Id, string Name, string About, DateTime Starts, DateTime? Ends, List<MapRef> Maps, Made? Made = null, string? Picture = null);
 /// <summary>For taking part. Rank: 1 to 5 once the event is over, otherwise null.</summary>
 public sealed record Award(string Event, string Name, int? Rank);
 public sealed record EventPlace(int Rank, long Player, string Name, double Pp, int Cleared, double Accuracy);

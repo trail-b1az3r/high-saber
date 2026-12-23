@@ -21,6 +21,7 @@
 #include "metacore/shared/ui.hpp"
 #include "ui/format.hpp"
 #include "ui/pictures.hpp"
+#include "ui/windows.hpp"
 
 using namespace UnityEngine;
 
@@ -123,7 +124,7 @@ namespace HighSaber::Details {
     static void AskCoach() {
         int ask = ++asked;
         details->Hide();
-        coach->Show();
+        Windows::Open(coach);
         coaching = {};
         page = 0;
         coachTitle->text = "Ayva";
@@ -431,7 +432,7 @@ namespace HighSaber::Details {
         coachButton->interactable = coachable;
         hint->text = !replays ? "<color=#B0A8D6>Install the Replay mod to watch replays.</color>"
             : mine && !coachable ? "<color=#B0A8D6>Install Camera Utils to ask Ayva.</color>" : "";
-        details->Show();
+        Windows::Open(details);
         LoadBoth();
     }
 

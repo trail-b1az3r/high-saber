@@ -9,7 +9,7 @@ using StbImageSharp;
 namespace HighSaber.Server.Community;
 
 /// <summary>One picture for an event: the covers of its hardest maps, cropped and put together. Kept on disk until the covers change.</summary>
-public sealed class EventPictures(Events events, HttpClient http, string folder, ILogger<EventPictures> log)
+public sealed class EventPictures(Events events, HttpClient http, string folder, string chosen, ILogger<EventPictures> log)
 {
     public const int Size = 256, Most = 6;
     const int Seam = 4, Corner = 24, LargestSide = 4096, LargestFile = 8 * 1024 * 1024;
@@ -19,9 +19,15 @@ public sealed class EventPictures(Events events, HttpClient http, string folder,
     /// <summary>Pictures that lack a cover which couldn't be fetched, so a slow download server isn't asked for every headset.</summary>
     readonly Dictionary<string, (DateTime At, byte[]? Png)> unfinished = [];
 
-    /// <summary>A PNG with round corners. Null when no cover can be had.</summary>
+    /// <summary>The PNG that comes with the event, or its covers with round corners. Null when no cover can be had.</summary>
     public async Task<byte[]?> OfAsync(EventPlan plan, CancellationToken cancel)
     {
+        if (plan.Picture is { Length: > 0 } picked)
+        {
+            string own = Path.Combine(chosen, Path.GetFileName(picked));
+            if (File.Exists(own)) return await File.ReadAllBytesAsync(own, cancel);
+            log.LogWarning("The picture {File} of an event is missing", own);
+        }
         string[] covers = [.. events.MapsOf(plan).OrderByDescending(m => m.Stars).DistinctBy(m => m.Hash).Select(m => m.Song.Cover).Where(c => c.StartsWith("https://", StringComparison.Ordinal))];
         if (covers.Length == 0) return null;
         string key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', covers))))[..24], file = Path.Combine(folder, key + ".png");

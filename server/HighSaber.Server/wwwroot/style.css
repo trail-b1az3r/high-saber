@@ -81,6 +81,9 @@ button:disabled { opacity: .55; cursor: default; }
 .event.open h1 { font-size: clamp(34px, 5vw, 52px); }
 .when { color: var(--dim); }
 .when .until { color: var(--text); font-weight: 650; }
+.poster { flex: none; width: 96px; aspect-ratio: 1; object-fit: cover; border-radius: 6px; }
+.event.open .poster { width: 160px; }
+@media (max-width: 600px) { .poster { width: 72px; } .event.open .poster { width: 96px; } .poster + div { flex-basis: 180px !important; } }
 .covers { position: absolute; inset: 0; z-index: -1; display: flex; opacity: .75; }
 .covers .cover { flex: 1; width: 0; height: 100%; border-radius: 0; }
 .covers::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #1a171df2 20%, #1a171d40); }

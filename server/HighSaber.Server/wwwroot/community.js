@@ -24,8 +24,8 @@ function countdown(event, over) {
   return h('p.when', {}, event.state === 'soon' ? 'Starts in ' : 'Ends in ', show);
 }
 
-/** The chosen picture, or the covers of some of its maps. */
-const covers = e => h('div.covers', { 'aria-hidden': 'true' }, e.picture ? h('img.cover', { src: e.picture, alt: '' }) : [...new Set(e.maps.map(m => m.song.cover))].slice(0, 10).map(cover));
+/** The chosen picture as a whole, or behind the name the covers of some of its maps. */
+const covers = e => e.picture ? h('img.poster', { src: e.picture, alt: '' }) : h('div.covers', { 'aria-hidden': 'true' }, [...new Set(e.maps.map(m => m.song.cover))].slice(0, 10).map(cover));
 
 /** On the first page, while an event is on or comes next. */
 export const eventBand = event => event && event.state !== 'over' && h('section.event', {}, covers(event),

@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <Version>0.0.1-dev.r22</Version>
+    <Version>0.0.1-dev.r23</Version>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
@@ -13,6 +13,7 @@
     <ProjectReference Include="..\third_party\replay-decoder\ReplayDecoder.csproj" />
     <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="events.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="EventPictures\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="news.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="unranked.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Downloads\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

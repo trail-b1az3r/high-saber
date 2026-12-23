@@ -50,10 +50,10 @@ public sealed class Playlists(Store store, PlaylistOptions options)
         return (store.SavePlaylist(player, id, name, about, maps), 200, null);
     }
 
-    /// <summary>The file that Beat Saber's playlist mods read.</summary>
-    public static byte[] File(string title, string author, string about, IEnumerable<Difficulty> maps) => JsonSerializer.SerializeToUtf8Bytes(new JsonObject
+    /// <summary>The file that Beat Saber's playlist mods read. Cover: a PNG.</summary>
+    public static byte[] File(string title, string author, string about, IEnumerable<Difficulty> maps, byte[]? cover = null) => JsonSerializer.SerializeToUtf8Bytes(new JsonObject
     {
-        ["playlistTitle"] = title, ["playlistAuthor"] = author, ["playlistDescription"] = about,
+        ["playlistTitle"] = title, ["playlistAuthor"] = author, ["playlistDescription"] = about, ["image"] = cover == null ? "" : Convert.ToBase64String(cover),
         // One song with all of its chosen difficulties, in the order of the list
         ["songs"] = new JsonArray([.. maps.GroupBy(m => m.Hash).Select(g => (JsonNode)new JsonObject
         {

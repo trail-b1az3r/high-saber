@@ -41,6 +41,7 @@
 #include "ui/details.hpp"
 #include "ui/format.hpp"
 #include "ui/pictures.hpp"
+#include "ui/windows.hpp"
 #include "ui/signs.hpp"
 
 using namespace GlobalNamespace;
@@ -513,7 +514,7 @@ namespace HighSaber::Leaderboard {
         scopes[1] = Icon(board->_friendsLeaderboardIcon, "Friends", -0.5f, 4.6f, [] { Choose(1); });
         scopes[2] = Icon(Pictures::Glyph("clan"), "My clans", -7.5f, 4.2f, [] { Choose(2); });
         down = Icon(PNG_SPRITE(down), "More scores", -14.5f, 5, [] { Turn(page + 1); });
-        kind = Icon(Pictures::Glyph("runs"), "Runs shown: All runs", -21, 4.6f, [] { if (kinds) kinds->Show(); });
+        kind = Icon(Pictures::Glyph("runs"), "Runs shown: All runs", -21, 4.6f, [] { if (kinds) Windows::Open(kinds); });
         own = Icon(PNG_SPRITE(attempts), "Attempts: every run of yours on this map, also the failed ones. Only you see those", -29, 4.6f, [] {
             attempts = !attempts;
             Turn(1);

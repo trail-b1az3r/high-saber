@@ -87,7 +87,7 @@ services.AddSingleton<PasswordService>();
 services.AddSingleton(builder.Configuration.GetSection("Playlists").Get<PlaylistOptions>() ?? new());
 services.AddSingleton<Playlists>();
 services.AddSingleton(s => new Events(s.GetRequiredService<Store>(), s.GetRequiredService<TimeProvider>(), Events.Read(builder.Configuration["Events"] is { Length: > 0 } events ? events : Path.Combine(AppContext.BaseDirectory, "events.json"))));
-services.AddSingleton(s => new EventPictures(s.GetRequiredService<Events>(), s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), Path.Combine(data, "events"), s.GetRequiredService<ILogger<EventPictures>>()));
+services.AddSingleton(s => new EventPictures(s.GetRequiredService<Events>(), s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), Path.Combine(data, "events"), Path.Combine(AppContext.BaseDirectory, "EventPictures"), s.GetRequiredService<ILogger<EventPictures>>()));
 services.AddSingleton(s => new EventDesk(s.GetRequiredService<Store>(), s.GetRequiredService<IBatchSource>(), s.GetRequiredService<StorageService>(), s.GetRequiredService<TimeProvider>(), Path.Combine(data, "events"), s.GetRequiredService<ILogger<EventDesk>>()));
 services.AddSingleton<EventMaps>();
 services.AddHostedService(s => s.GetRequiredService<EventMaps>());
@@ -669,7 +669,7 @@ api.MapDelete("/playlists/{id:long}", (long id, HttpContext context, Store store
 
 // ---- events ----
 
-object Shown(EventPlan plan, Events events) => new { made = plan.Made?.Id, picture = plan.Made is { } made ? News.PictureOf(made) : "", plan.Id, plan.Name, plan.About, state = events.StateOf(plan), starts = events.TimeOf(plan).Starts, ends = events.TimeOf(plan).Ends, maps = events.MapsOf(plan).Select(View) };
+object Shown(EventPlan plan, Events events) => new { made = plan.Made?.Id, picture = plan.Made is { } made ? News.PictureOf(made) : plan.Picture is { Length: > 0 } ? $"/api/events/{plan.Id}/picture" : "", plan.Id, plan.Name, plan.About, state = events.StateOf(plan), starts = events.TimeOf(plan).Starts, ends = events.TimeOf(plan).Ends, maps = events.MapsOf(plan).Select(View) };
 api.MapGet("/events", (Events events) => events.All.Select(e => Shown(e, events)));
 api.MapGet("/events/{id}", (string id, Events events, Store store) =>
 {
@@ -678,18 +678,23 @@ api.MapGet("/events/{id}", (string id, Events events, Store store) =>
     var looks = store.Looks();
     return Results.Ok(new { @event = Shown(plan, events), ranking, looks = ranking.Where(r => looks.ContainsKey(r.Player)).ToDictionary(r => r.Player, r => looks[r.Player]), badges = ranking.ToDictionary(r => r.Player, r => store.BadgeOf(r.Player)) });
 });
-api.MapGet("/events/{id}/file", (string id, Events events) => events.Find(id) is not { } plan ? Problem(404, "There is no such event.")
-    : Results.File(Playlists.File(plan.Name, "HighSaber", plan.About, events.MapsOf(plan)), "application/octet-stream", $"highsaber-{plan.Id}.bplist"));
+async Task<byte[]?> EventPicture(EventPlan plan, EventPictures pictures, EventDesk desk, CancellationToken cancel) =>
+    plan.Made is { } made && desk.PictureOf(made) is { } own ? await File.ReadAllBytesAsync(own, cancel) : await pictures.OfAsync(plan, cancel);
+api.MapGet("/events/{id}/file", async (string id, Events events, EventPictures pictures, EventDesk desk, CancellationToken cancel) =>
+{
+    if (events.Find(id) is not { } plan) return Problem(404, "There is no such event.");
+    // A playlist without its cover is better than one that takes too long
+    using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+    limit.CancelAfter(TimeSpan.FromSeconds(10));
+    byte[]? cover = null;
+    try { cover = await EventPicture(plan, pictures, desk, limit.Token); } catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { }
+    return Results.File(Playlists.File(plan.Name, "HighSaber", plan.About, events.MapsOf(plan), cover), "application/octet-stream", $"highsaber-{plan.Id}.bplist");
+});
 api.MapGet("/events/{id}/picture", async (string id, HttpContext context, Events events, EventPictures pictures, EventDesk desk, CancellationToken cancel) =>
 {
     if (events.Find(id) is not { } plan) return Problem(404, "There is no such event.");
-    if (plan.Made is { } made && desk.PictureOf(made) is { } own)
-    {
-        context.Response.Headers.CacheControl = "public, max-age=300";
-        return Results.File(own, "image/png");
-    }
-    if (await pictures.OfAsync(plan, cancel) is not { } png) return Problem(404, "There is no picture.");
-    context.Response.Headers.CacheControl = "public, max-age=3600";
+    if (await EventPicture(plan, pictures, desk, cancel) is not { } png) return Problem(404, "There is no picture.");
+    context.Response.Headers.CacheControl = "public, max-age=300";
     return Results.File(png, "image/png");
 });
 

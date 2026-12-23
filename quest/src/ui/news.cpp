@@ -46,6 +46,7 @@
 #include "restart.hpp"
 #include "ui/format.hpp"
 #include "ui/pictures.hpp"
+#include "ui/windows.hpp"
 #include "updates.hpp"
 
 using namespace GlobalNamespace;
@@ -208,7 +209,7 @@ namespace HighSaber::NewsPanel {
         download->gameObject->active = item.IsEvent();
         download->interactable = item.maps > 0;
         PlaceButton(close, {item.IsEvent() ? 20.f : 0.f, -21}, {20, 8});
-        popup->Show();
+        Windows::Open(popup);
     }
 
     static void BuildPopup() {
@@ -375,6 +376,13 @@ namespace HighSaber::NewsPanel {
         auto view = scroll->_viewport;
         view->offsetMin = {0, 0};
         view->offsetMax = {-4, 0};
+        // A list only scrolls while something in it is pointed at. Texts, pictures and the room between rows don't count, so this
+        // lies behind all of them.
+        auto sheet = Box(scroll->transform, "Hover", {0, 0}, {0, 0});
+        sheet->anchorMin = {0, 0};
+        sheet->anchorMax = {1, 1};
+        sheet->gameObject->AddComponent<HMUI::Touchable*>();
+        sheet->SetAsFirstSibling();
         list->GetComponent<UI::VerticalLayoutGroup*>()->spacing = spacing;
         return {list, notice};
     }
@@ -478,6 +486,8 @@ namespace HighSaber::NewsPanel {
         auto at = panel->anchoredPosition;
         if (std::abs(at.x - (left + Width / 2)) > 0.5f) panel->anchoredPosition = {left + Width / 2, 0};
         panel->gameObject->active = true;
+        // In front of the invisible sheets other mods may have laid over this screen since
+        panel->SetAsLastSibling();
     }
 
     /// BeatLeader builds its panels later and swaps them during its events, so this looks again as long as the menu is open

@@ -227,6 +227,20 @@ public sealed class CommunityTests
     }
 
     [Fact]
+    public async Task Better_tech_has_its_own_picture_also_on_its_playlist()
+    {
+        using var app = new App();
+        app.Settings["Events"] = Path.Combine(AppContext.BaseDirectory, "events.json");
+        using var anyone = app.CreateClient();
+        byte[] picture = await anyone.GetByteArrayAsync("/api/events/better-tech/picture");
+        var seen = StbImageSharp.ImageResult.FromMemory(picture);
+        Assert.Equal((360, 360), (seen.Width, seen.Height));
+        var list = JsonNode.Parse(await anyone.GetByteArrayAsync("/api/events/better-tech/file"))!;
+        Assert.Equal(picture, Convert.FromBase64String((string)list["image"]!));
+        Assert.Equal("/api/events/better-tech/picture", (string?)(await App.Json(await anyone.GetAsync("/api/events/better-tech")))["event"]!["picture"]);
+    }
+
+    [Fact]
     public async Task The_posts_that_come_with_the_server_can_be_read()
     {
         using var app = new App();
@@ -309,7 +323,7 @@ public sealed class CommunityTests
         string folder = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            var pictures = new EventPictures(new Events(store, TimeProvider.System, [plan]), new HttpClient(covers), folder, NullLogger<EventPictures>.Instance);
+            var pictures = new EventPictures(new Events(store, TimeProvider.System, [plan]), new HttpClient(covers), folder, folder, NullLogger<EventPictures>.Instance);
             var picture = StbImageSharp.ImageResult.FromMemory((await pictures.OfAsync(plan, default))!, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
             Assert.Equal((EventPictures.Size, EventPictures.Size), (picture.Width, picture.Height));
             Assert.Equal(0, picture.Data[3]);
