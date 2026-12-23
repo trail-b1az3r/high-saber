@@ -77,6 +77,8 @@ Whoever clears a map gets the event's badge on their page. Once the event is ove
 
 The panel in the game's main menu shows the events and your own short posts. `server/HighSaber.Server/news.json` lists the posts, each with `title`, `text` and `at`, a time on the PC's clock. Until that time a post stays hidden. A change shows without a restart.
 
+Events get a picture from the covers of their hardest maps, up to six. Posts get a shape by their order in time: the first a triangle, the next a square, and so on.
+
 An update of the server brings its own `news.json`. To keep yours apart from it, put it somewhere else and set `News` to its address.
 
 ## Always running on Linux

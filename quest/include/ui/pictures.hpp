@@ -18,6 +18,10 @@ namespace HighSaber::Pictures {
     void Show(Place place, int64_t player, int64_t version, std::string const& name);
     /// Shows a PNG and drops the picture that was there. Empty bytes only do the second.
     void Set(HMUI::ImageView* image, std::string const& png);
+    /// A picture that isn't a player's, from bytes. Loaded once for each name and kept. Null when it can't be shown.
+    UnityEngine::Sprite* Keep(std::string const& name, std::string const& png);
+    /// The one from before, or null
+    UnityEngine::Sprite* Kept(std::string const& name);
     /// The game restarted: every object is gone
     void Reset();
 }

@@ -152,6 +152,8 @@ namespace HighSaber {
         std::string id, title, text;
         int64_t at = 0, starts = 0, ends = 0;
         int maps = 0;
+        /// Which post it is, from 1 for the first there ever was. 0 for events, and from older servers
+        int number = 0;
         bool IsEvent() const { return !id.empty(); }
     };
 
@@ -182,6 +184,8 @@ namespace HighSaber {
     Answer<std::string> GetReplay(Server const& server, int64_t score);
     /// The headset doesn't have to be linked for these two
     Answer<std::vector<NewsItem>> GetNews(Server const& server);
+    /// The covers of its hardest maps in one PNG
+    Answer<std::string> GetEventPicture(Server const& server, std::string const& event);
     /// The event's maps as a .bplist, checked to have songs in it
     Answer<std::string> GetEventPlaylist(Server const& server, std::string const& event);
     Answer<Coaching> GetCoaching(Server const& server, int64_t score);

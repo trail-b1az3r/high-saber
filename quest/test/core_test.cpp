@@ -289,6 +289,10 @@ int main(int count, char** args) {
     auto event = news.value ? std::find_if(news.value->begin(), news.value->end(), [](NewsItem const& n) { return n.id == "better-tech"; }) : std::vector<NewsItem>::iterator{};
     Same("the event is news", news.value && event != news.value->end() && event->title == "better tech" && event->ends > event->starts, true);
     Same("so are posts", news.value && std::any_of(news.value->begin(), news.value->end(), [](NewsItem const& n) { return !n.IsEvent() && n.at > 0; }), true);
+    Same("posts are numbered", news.value && std::any_of(news.value->begin(), news.value->end(), [](NewsItem const& n) { return n.number == 1; }) && event->number == 0, true);
+    Same("no covers here either", GetEventPicture({address, ""}, "better-tech").status, 404);
+    Same("a shape for every post", Draw::PostShape(1).starts_with("\x89PNG") && Draw::PostShape(1) != Draw::PostShape(6) && Draw::PostShape(1000).starts_with("\x89PNG"), true);
+    if (auto to = std::getenv("SHAPES")) for (int i = 1; i <= 12; i++) std::ofstream(std::string(to) + "/" + std::to_string(i) + "s.png", std::ios::binary) << Draw::PostShape(i);
     Same("no maps of it here", GetEventPlaylist({address, ""}, "better-tech").error, "This event has no maps yet.");
     Same("no such event", GetEventPlaylist({address, ""}, "a/b").error, "There is no such event.");
 

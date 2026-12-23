@@ -47,6 +47,8 @@ namespace HighSaber::Draw {
         /// How long the run was, in seconds
         double end = 0;
     };
+    /// The picture of a post: the first has a triangle, and each one after it a side more. After the hexagon come stars, with a point more each
+    std::string PostShape(int number);
     /// Three quarters of a circle that fades out, to be turned while something loads
     std::string Spinner();
     constexpr int ChartWidth = 700, ChartHeight = 200;

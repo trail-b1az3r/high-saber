@@ -86,6 +86,7 @@ services.AddSingleton<PasswordService>();
 services.AddSingleton(builder.Configuration.GetSection("Playlists").Get<PlaylistOptions>() ?? new());
 services.AddSingleton<Playlists>();
 services.AddSingleton(s => new Events(s.GetRequiredService<Store>(), s.GetRequiredService<TimeProvider>(), Events.Read(builder.Configuration["Events"] is { Length: > 0 } events ? events : Path.Combine(AppContext.BaseDirectory, "events.json"))));
+services.AddSingleton(s => new EventPictures(s.GetRequiredService<Events>(), s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), Path.Combine(data, "events"), s.GetRequiredService<ILogger<EventPictures>>()));
 services.AddSingleton(s => new News(s.GetRequiredService<Events>(), s.GetRequiredService<TimeProvider>(), builder.Configuration["News"] is { Length: > 0 } news ? news : Path.Combine(AppContext.BaseDirectory, "news.json"), s.GetRequiredService<ILogger<News>>()));
 services.AddSingleton<ScoreService>();
 services.AddSingleton<IMusicEar>(s => new Groove(builder.Configuration.GetSection("Groove").Get<GrooveOptions>() ?? new(), data, s.GetRequiredService<ILogger<Groove>>()));
@@ -579,6 +580,13 @@ api.MapGet("/events/{id}", (string id, Events events, Store store) =>
 });
 api.MapGet("/events/{id}/file", (string id, Events events) => events.Find(id) is not { } plan ? Problem(404, "There is no such event.")
     : Results.File(Playlists.File(plan.Name, "HighSaber", plan.About, events.MapsOf(plan)), "application/octet-stream", $"highsaber-{plan.Id}.bplist"));
+api.MapGet("/events/{id}/picture", async (string id, HttpContext context, Events events, EventPictures pictures, CancellationToken cancel) =>
+{
+    if (events.Find(id) is not { } plan) return Problem(404, "There is no such event.");
+    if (await pictures.OfAsync(plan, cancel) is not { } png) return Problem(404, "There is no picture.");
+    context.Response.Headers.CacheControl = "public, max-age=3600";
+    return Results.File(png, "image/png");
+});
 
 // What the panel in the main menu shows
 api.MapGet("/news", (News news) => new { news = news.All() });

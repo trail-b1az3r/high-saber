@@ -100,6 +100,18 @@ namespace HighSaber::Pictures {
         Object::Destroy(before);
     }
 
+    // A space at the start, which no address of a server has
+    Sprite* Kept(std::string const& name) {
+        auto found = known.find(" " + name);
+        return found != known.end() && found->second ? found->second.ptr() : nullptr;
+    }
+    Sprite* Keep(std::string const& name, std::string const& png) {
+        if (auto before = Kept(name)) return before;
+        auto sprite = Load(png, 0);
+        if (sprite) known[" " + name] = sprite;
+        return sprite;
+    }
+
     void Reset() {
         known.clear();
         waiting.clear();

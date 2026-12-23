@@ -3,9 +3,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HighSaber.Server.Accounts;
+using HighSaber.Server.Community;
 using HighSaber.Server.Data;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HighSaber.Tests;
 
@@ -212,6 +214,8 @@ public sealed class CommunityTests
             Assert.Equal(("event", "now", 1), ((string?)all[0]!["kind"], (string?)all[0]!["id"], (int?)all[0]!["maps"]));
             Assert.Equal(7200, (long)all[0]!["ends"]! - (long)all[0]!["starts"]!);
             Assert.Equal(("post", ""), ((string?)all[2]!["kind"], (string?)all[2]!["text"]));
+            Assert.Equal([0, 0, 2, 1, 0], all.Select(n => (int)n!["number"]!));
+            Assert.Equal(HttpStatusCode.NotFound, (await anyone.GetAsync("/api/events/now/picture")).StatusCode);
             // A slip while writing a post hides the posts, not the events
             await File.WriteAllTextAsync(news, "[{");
             Assert.Equal(["now", "next", "past"], (await News()).Select(n => (string?)n!["title"]));
@@ -257,5 +261,50 @@ public sealed class CommunityTests
         Assert.False((bool)before["open"]!);
         Assert.NotNull(before["from"]);
         Assert.Equal(HttpStatusCode.NotFound, (await Browser(app).GetAsync("/api/downloads/..%2Fappsettings.json")).StatusCode);
+    }
+
+    sealed class Covers : HttpMessageHandler
+    {
+        public int Asked;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            Asked++;
+            int n = int.Parse(Path.GetFileNameWithoutExtension(request.RequestUri!.AbsolutePath));
+            if (n == 2) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("no picture") });
+            byte[] pixels = [.. Enumerable.Repeat<byte[]>([(byte)(n * 20), 100, 200, 255], 60 * 40).SelectMany(p => p)];
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(EventPictures.Png(pixels, 60, 40)) });
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(5, 4)]
+    [InlineData(6, 5)]
+    [InlineData(9, 6)]
+    public async Task An_event_has_the_covers_of_its_hardest_maps_in_one_picture(int maps, int shown)
+    {
+        using var app = new App();
+        var store = app.Services.GetRequiredService<Store>();
+        var refs = Enumerable.Range(1, maps).Select(i => new MapRef(i.ToString("x40"), "Standard", "Expert")).ToList();
+        for (int i = 1; i <= maps; i++) store.AddDifficulty(i.ToString("x40"), "Standard", "Expert", new(i.ToString("x40"), "1", "Map", "", "", $"https://example.com/{i}.png", 120, 60), true);
+        var plan = new EventPlan("test", "Test", "", DateTime.Now, null, refs);
+        var covers = new Covers();
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var pictures = new EventPictures(new Events(store, TimeProvider.System, [plan]), new HttpClient(covers), folder, NullLogger<EventPictures>.Instance);
+            var picture = StbImageSharp.ImageResult.FromMemory((await pictures.OfAsync(plan, default))!, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+            Assert.Equal((EventPictures.Size, EventPictures.Size), (picture.Width, picture.Height));
+            Assert.Equal(0, picture.Data[3]);
+            HashSet<int> seen = [];
+            for (int i = 0; i < picture.Data.Length; i += 4) if (picture.Data[i + 1] == 100 && picture.Data[i + 3] == 255) seen.Add(picture.Data[i] / 20);
+            // Number 2 is broken
+            Assert.Equal(shown, seen.Count);
+            Assert.DoesNotContain(2, seen);
+            int asked = covers.Asked;
+            await pictures.OfAsync(plan, default);
+            Assert.Equal(asked, covers.Asked);
+        }
+        finally { Directory.Delete(folder, true); }
     }
 }

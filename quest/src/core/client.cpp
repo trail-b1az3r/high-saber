@@ -183,11 +183,18 @@ namespace HighSaber {
         return Read<std::vector<NewsItem>>(Http::Get(server.address + "/api/news", server.token), [](Json const& v) {
             std::vector<NewsItem> news;
             if (auto& list = Child(v, "news"); list.IsArray()) for (auto& n : list.GetArray()) {
-                NewsItem item{Text(n, "id"), Text(n, "title"), Text(n, "text"), Long(n, "at"), Long(n, "starts"), Long(n, "ends"), Int(n, "maps")};
+                NewsItem item{Text(n, "id"), Text(n, "title"), Text(n, "text"), Long(n, "at"), Long(n, "starts"), Long(n, "ends"), Int(n, "maps"), Int(n, "number")};
                 if (!item.title.empty()) news.push_back(std::move(item));
             }
             return news;
         });
+    }
+
+    Answer<std::string> GetEventPicture(Server const& server, std::string const& event) {
+        // The first time, the server gets the covers
+        auto response = Http::Get(server.address + "/api/events/" + Escape(event) + "/picture", server.token, 60);
+        if (!response.Ok() || !response.body.starts_with("\x89PNG")) return {{}, "There is no picture.", response.status};
+        return {std::move(response.body), "", response.status};
     }
 
     Answer<std::string> GetEventPlaylist(Server const& server, std::string const& event) {

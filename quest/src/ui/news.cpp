@@ -39,28 +39,33 @@
 #include "bsml/shared/Helpers/creation.hpp"
 #include "conditional-dependencies/shared/main.hpp"
 #include "config.hpp"
+#include "core/draw.hpp"
 #include "core/news.hpp"
 #include "main.hpp"
 #include "metacore/shared/ui.hpp"
 #include "restart.hpp"
 #include "ui/format.hpp"
+#include "ui/pictures.hpp"
 
 using namespace GlobalNamespace;
 using namespace UnityEngine;
 
 namespace HighSaber::NewsPanel {
-    /// BeatLeader's columns are this large too. Everything stands at a fixed place in it, so nothing can grow out of it.
-    static constexpr float Width = 74, Height = 82, Gap = 3, RowWidth = 66, RowHeight = 12;
+    /// BeatLeader has its posts on the left and its events on the right, each in a box this wide. Here the events stand above
+    /// the posts, so that all of it fits beside BeatLeader's. Everything has a fixed place, so nothing can grow out of it.
+    static constexpr float Width = 72, Height = 82, Gap = 3, EventsHeight = 34, PostsHeight = Height - EventsHeight - 1;
+    static constexpr float RowWidth = 64, RowHeight = 12, PostWidth = 62;
     static constexpr int FreshSeconds = 300;
-    static Color const Row{0, 0, 0, 0.5f}, Hovered{0, 0, 0, 0.9f};
+    static Color const Grey{0.62f, 0.6f, 0.7f, 1}, Row{0, 0, 0, 0.5f}, Hovered{0, 0, 0, 0.9f};
 
     /// Fills the screen on the right when no other mod does
     static UnityW<HMUI::ViewController> host;
     static UnityW<MainFlowCoordinator> flow;
     static UnityW<RectTransform> panel;
-    static UnityW<Transform> list;
-    static UnityW<TMPro::TextMeshProUGUI> notice;
+    static UnityW<Transform> events, posts;
+    static UnityW<TMPro::TextMeshProUGUI> eventsNotice, postsNotice;
     static UnityW<Sprite> logo;
+    static UnityW<HMUI::ImageView> look;
     static UnityW<BSML::ModalView> popup;
     static UnityW<TMPro::TextMeshProUGUI> title, when, about, status;
     static UnityW<UI::Button> download, close;
@@ -99,10 +104,13 @@ namespace HighSaber::NewsPanel {
         return back->background;
     }
 
+    /// With an ellipsis, a line that is even a little higher than its room isn't shown at all. So a single line gets room to spare.
     static TMPro::TextMeshProUGUI* Text(Transform* parent, float size, Vector2 at, Vector2 room, bool wraps) {
+        if (!wraps) room.y = std::max(room.y, size * 2);
         auto text = BSML::Lite::CreateText(parent, "", TMPro::FontStyles::Italic, size, at, room);
         Place(text, at, room);
         text->alignment = TMPro::TextAlignmentOptions::Center;
+        text->color = {1, 1, 1, 1};
         text->enableWordWrapping = wraps;
         text->overflowMode = TMPro::TextOverflowModes::Ellipsis;
         // Smaller letters before letters are left out
@@ -194,7 +202,7 @@ namespace HighSaber::NewsPanel {
         // It opens over this panel, not over BeatLeader's
         popup->moveToCenter = false;
         auto inside = popup->transform;
-        title = Text(inside, 5, {0, 21}, {64, 7}, true);
+        title = Text(inside, 5, {0, 20.5f}, {64, 9}, true);
         when = Text(inside, 3.4f, {0, 12}, {64, 9}, true);
         about = Text(inside, 3.2f, {0, -1}, {64, 15}, true);
         status = Text(inside, 2.8f, {0, -12.5f}, {64, 7}, true);
@@ -212,14 +220,30 @@ namespace HighSaber::NewsPanel {
         switch (News::StateOf(item, now)) {
             case News::State::Soon: return "Starts in " + News::Span(item.starts - now);
             case News::State::On: return "<color=#88FF88>Ends in " + News::Span(item.ends - now);
-            default: return "Ended " + Format::Ago(item.ends);
+            default: return "<color=#C46A6A>Ended " + Format::Ago(item.ends);
         }
     }
 
-    static void AddRow(NewsItem const& item) {
+    /// The covers of an event's hardest maps, or HighSaber's logo until they are there
+    static void ShowPicture(HMUI::ImageView* image, std::string const& event) {
+        auto name = "event " + event;
+        if (auto kept = Pictures::Kept(name)) {
+            image->sprite = kept;
+            return;
+        }
+        auto server = App::CurrentServer();
+        if (server.address.empty()) server.address = DefaultAddress;
+        App::Async<Answer<std::string>>([=] { return GetEventPicture(server, event); }, [name, image = UnityW<HMUI::ImageView>(image)](Answer<std::string>& answer) mutable {
+            if (!answer.value) return;
+            auto sprite = Pictures::Keep(name, *answer.value);
+            if (sprite && image) image->sprite = sprite;
+        });
+    }
+
+    /// As BeatLeader's FeaturedPreviewPanel
+    static void AddEvent(NewsItem const& item) {
         auto show = [item] { Open(item); };
-        auto look = panel->GetComponent<HMUI::ImageView*>();
-        auto row = BSML::Lite::CreateClickableImage(list, look->sprite, show, {0, 0}, {RowWidth, RowHeight});
+        auto row = BSML::Lite::CreateClickableImage(events, look->sprite, show, {0, 0}, {RowWidth, RowHeight});
         row->material = look->material;
         row->type = UI::Image::Type::Sliced;
         row->pixelsPerUnitMultiplier = look->pixelsPerUnitMultiplier;
@@ -227,28 +251,70 @@ namespace HighSaber::NewsPanel {
         row->set_highlightColor(Hovered);
         Skew(row);
         MetaCore::UI::SetLayoutSize(row, RowWidth, RowHeight);
-        auto picture = BSML::Lite::CreateImage(row->transform, logo, {-27, 0}, {9, 9});
+        auto picture = BSML::Lite::CreateImage(row->transform, logo, {-26, 0}, {10, 10});
         picture->preserveAspect = true;
         picture->raycastTarget = false;
         Skew(picture);
-        auto name = Text(row->transform, 4, {-2.5f, 2}, {38, 5}, false);
+        ShowPicture(picture, item.id);
+        auto name = Text(row->transform, 4, {-0.5f, 2.2f}, {37, 8}, false);
         name->alignment = TMPro::TextAlignmentOptions::Left;
         name->text = Format::Plain(item.title, 60);
-        auto line = Text(row->transform, 3, {-2.5f, -3}, {38, 4}, false);
+        auto line = Text(row->transform, 3, {-0.5f, -2.6f}, {37, 6}, false);
         line->alignment = TMPro::TextAlignmentOptions::Left;
-        line->color = {0.69f, 0.66f, 0.84f, 1};
+        line->color = Grey;
         line->text = Line(item);
         auto button = BSML::Lite::CreateUIButton(row->transform, "Details", show);
-        Place(button, {24.5f, 0}, {15, 7});
+        Place(button, {24.5f, 0}, {13, 8});
         BSML::Lite::SetButtonTextSize(button, 3);
-        if (auto inside = button->GetComponentInChildren<UI::LayoutGroup*>()) inside->padding = RectOffset::New_ctor(1, 1, 0, 0);
+        if (auto inside = button->GetComponentInChildren<UI::LayoutGroup*>()) inside->padding = RectOffset::New_ctor(0, 0, 0, 0);
+    }
+
+    /// As BeatLeader's TextNewsPostPanel: a bar with the picture, the title and when it was, and all of the text under it
+    static void AddPost(NewsItem const& item) {
+        constexpr float bar = 6, between = 1.5f;
+        auto post = Box(posts, "Post", {0, 0}, {PostWidth, bar});
+        auto body = Text(post, 3, {0, 0}, {PostWidth - 2, 10}, true);
+        body->enableAutoSizing = false;
+        body->overflowMode = TMPro::TextOverflowModes::Overflow;
+        body->alignment = TMPro::TextAlignmentOptions::TopLeft;
+        auto words = Format::Plain(item.text, 1500);
+        body->text = words;
+        float high = item.text.empty() ? 0 : body->GetPreferredValues(words, PostWidth - 2, 1000).y;
+        float all = bar + between + high;
+        MetaCore::UI::SetLayoutSize(post, PostWidth, all);
+        Place(body, {0, all / 2 - bar - between - high / 2}, {PostWidth - 2, high});
+        auto header = Box(post, "Header", {0, (all - bar) / 2}, {PostWidth, bar});
+        Skew(Back(header, {0, 0, 0, 0.5f}));
+        auto name = "post " + std::to_string(item.number);
+        auto shape = item.number > 0 ? Pictures::Kept(name) : logo.unsafePtr();
+        if (!shape) shape = Pictures::Keep(name, Draw::PostShape(item.number));
+        auto picture = BSML::Lite::CreateImage(header, shape, {-27.5f, 0}, {5.5f, 5.5f});
+        picture->preserveAspect = true;
+        picture->raycastTarget = false;
+        Skew(picture);
+        auto called = Text(header, 3.6f, {-4, 0}, {40, bar}, false);
+        called->alignment = TMPro::TextAlignmentOptions::Left;
+        called->text = Format::Plain(item.title, 80);
+        // Long titles get smaller before letters are left out
+        called->enableAutoSizing = true;
+        called->fontSizeMin = 2.6f;
+        auto when = Text(header, 2.6f, {23, 0}, {14, bar}, false);
+        when->alignment = TMPro::TextAlignmentOptions::Right;
+        when->color = Grey;
+        when->text = Format::Ago(item.at);
     }
 
     static void Fill() {
         if (!panel) return;
-        for (int i = list->childCount - 1; i >= 0; i--) Object::Destroy(list->GetChild(i)->gameObject);
-        for (auto const& item : news) AddRow(item);
-        notice->text = !news.empty() ? "" : loading ? "Loading…" : !failure.empty() ? "<color=#FF8888>" + Format::Plain(failure, 120) : "There is no news yet.";
+        for (auto list : {events, posts}) for (int i = list->childCount - 1; i >= 0; i--) Object::Destroy(list->GetChild(i)->gameObject);
+        bool anyEvent = false, anyPost = false;
+        for (auto const& item : news) {
+            (item.IsEvent() ? anyEvent : anyPost) = true;
+            item.IsEvent() ? AddEvent(item) : AddPost(item);
+        }
+        std::string missing = loading ? "Loading…" : !failure.empty() ? "<color=#FF8888>" + Format::Plain(failure, 120) : "";
+        eventsNotice->text = anyEvent ? "" : !missing.empty() ? missing : "There are no events";
+        postsNotice->text = anyPost ? "" : !missing.empty() ? missing : "There is no news";
     }
 
     static void Load() {
@@ -269,21 +335,14 @@ namespace HighSaber::NewsPanel {
         });
     }
 
-    static void Build(Transform* parent) {
-        panel = Box(parent, "HighSaberNews", {0, 0}, {Width, Height});
-        // Until its place is known
-        panel->gameObject->active = false;
-        // Without this, a click between the rows would go to what is behind
-        Back(panel, {1, 1, 1, 0.33f})->raycastTarget = true;
-        auto header = Box(panel, "Header", {0, Height / 2 - 3.5f}, {Width - 2, 5});
-        Skew(Back(header, {0, 0, 0, 0.5f}));
-        Text(header, 4, {0, 0}, {Width - 4, 5}, false)->text = "HighSaber News";
-        auto room = Box(panel, "Room", {0, -3}, {Width - 2, Height - 8});
+    /// A box with rows to scroll through, and the words that stand there without any
+    static std::pair<Transform*, TMPro::TextMeshProUGUI*> List(RectTransform* parent, Vector2 at, Vector2 size, float spacing) {
+        auto room = Box(parent, "Room", at, size);
         Back(room, {0, 0, 0, 0.4f});
-        notice = Text(room, 4, {0, 0}, {Width - 12, 20}, true);
-
-        list = BSML::Lite::CreateScrollView(room)->transform;
+        auto notice = Text(room, 4, {0, 0}, {size.x - 10, 16}, true);
+        auto list = BSML::Lite::CreateScrollView(room)->transform;
         auto scroll = list->GetComponentInParent(csTypeOf(HMUI::ScrollView*), true).cast<HMUI::ScrollView>();
+        scroll->_pageStepNormalizedSize = 0.5f;
         auto outer = scroll->GetComponent<RectTransform*>();
         outer->offsetMin = {0, 1};
         outer->offsetMax = {0, -1};
@@ -299,7 +358,34 @@ namespace HighSaber::NewsPanel {
         auto view = scroll->_viewport;
         view->offsetMin = {0, 0};
         view->offsetMax = {-4, 0};
-        list->GetComponent<UI::VerticalLayoutGroup*>()->spacing = 1;
+        list->GetComponent<UI::VerticalLayoutGroup*>()->spacing = spacing;
+        return {list, notice};
+    }
+
+    static void Build(Transform* parent) {
+        panel = Box(parent, "HighSaberNews", {0, 0}, {Width, Height});
+        // Until its place is known
+        panel->gameObject->active = false;
+        // BeatLeader's boxes: 1 of room around, a skewed header, then the rows
+        auto upper = Box(panel, "Events", {0, (Height - EventsHeight) / 2}, {Width, EventsHeight});
+        look = Back(upper, {1, 1, 1, 0.33f});
+        auto lower = Box(panel, "Posts", {0, (PostsHeight - Height) / 2}, {Width, PostsHeight});
+        // Without this, a click between the rows would go to what is behind
+        look->raycastTarget = true;
+        Back(lower, {1, 1, 1, 0.33f})->raycastTarget = true;
+        auto header = [](RectTransform* box, float height, char const* says) {
+            auto bar = Box(box, "Header", {0, height / 2 - 3.5f}, {Width - 2, 5});
+            Skew(Back(bar, {0, 0, 0, 0.5f}));
+            Text(bar, 4, {0, 0}, {Width - 4, 5}, false)->text = says;
+        };
+        header(upper, EventsHeight, "HighSaber Events");
+        header(lower, PostsHeight, "HighSaber News");
+        auto [eventRows, noEvents] = List(upper, {0, -3}, {Width - 2, EventsHeight - 8}, 1);
+        auto [postRows, noPosts] = List(lower, {0, -3}, {Width - 2, PostsHeight - 8}, 3);
+        events = eventRows;
+        posts = postRows;
+        eventsNotice = noEvents;
+        postsNotice = noPosts;
 
         logo = PNG_SPRITE(logo);
         BuildPopup();
@@ -431,8 +517,9 @@ namespace HighSaber::NewsPanel {
             host = nullptr;
             flow = nullptr;
             panel = nullptr;
-            list = nullptr;
-            notice = title = when = about = status = nullptr;
+            events = posts = nullptr;
+            look = nullptr;
+            eventsNotice = postsNotice = title = when = about = status = nullptr;
             logo = nullptr;
             popup = nullptr;
             download = close = nullptr;

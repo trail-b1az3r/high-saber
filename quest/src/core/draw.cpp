@@ -191,6 +191,33 @@ namespace HighSaber::Draw {
         return Chart{canvas.Png(), low, end};
     }
 
+    std::string PostShape(int number) {
+        constexpr int size = 64;
+        Canvas canvas(size, size, 3);
+        Point const middle{size / 2.0, size / 2.0};
+        int const points = 2 + std::clamp(number, 1, 48);
+        bool const star = points > 6;
+        auto const& c = SkillColors[static_cast<size_t>(std::max(0, number - 1)) % SkillColors.size()];
+        // A dark tile with round corners, so a shape stands out on any background
+        std::vector<Point> tile;
+        for (int corner = 0; corner < 4; corner++) for (int i = 0; i <= 8; i++) {
+            double angle = Turn / 4 * (corner + i / 8.0), reach = size / 2.0 - 7;
+            tile.push_back({middle.x + (corner < 2 ? reach : -reach) + std::sin(angle) * 6.5, middle.y + (corner == 1 || corner == 2 ? reach : -reach) - std::cos(angle) * 6.5});
+        }
+        canvas.Fill(tile, {c[0] * 0.2f + 0.04f, c[1] * 0.2f + 0.02f, c[2] * 0.2f + 0.05f});
+        auto shape = [&](double reach) {
+            std::vector<Point> corners;
+            int const all = points * (star ? 2 : 1);
+            // A triangle's middle is lower than the middle of the room it takes
+            Point const at{middle.x, middle.y + (points == 3 ? 4 : points == 5 ? 1.5 : 0)};
+            for (int i = 0; i < all; i++) corners.push_back(At(at, i * Turn / all + (points == 4 ? Turn / 8 : 0), star && i % 2 ? reach * 0.68 : reach));
+            return corners;
+        };
+        canvas.Fill(shape(23), {c[0], c[1], c[2]});
+        canvas.Fill(shape(13), {c[0] * 0.35f, c[1] * 0.35f, c[2] * 0.35f});
+        return canvas.Png();
+    }
+
     std::string Spinner() {
         // Pixel by pixel: with a colour that changes all the way round, pieces next to each other would show their seams
         constexpr int size = 200;

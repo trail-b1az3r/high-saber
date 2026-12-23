@@ -4,6 +4,7 @@
 |---|---|---|
 | `server/third_party`: `rating`, `analyzer`, `parser`, `replay-decoder` | BeatLeader's rating, analyzer, parser and replay decoder ([commits](server/third_party/README.md)) | MIT, in each folder |
 | `server/third_party/bcdec`, built into `wwwroot/hyperviewer/bcdec/unpack.wasm` | [bcdec](https://github.com/iOrange/bcdec) by Sergii Kudlai | MIT or Unlicense, at the end of `bcdec.h` |
+| [StbImageSharp](https://github.com/StbSharp/StbImageSharp), a NuGet package that reads covers for event pictures | Roman Shapiro, after stb_image by Sean Barrett | MIT or Unlicense |
 | `quest/src/recorder.cpp` | Ported from `src/Core/ReplayRecorder.cpp` and `src/Enhancers` of [beatleader-qmod](https://github.com/BeatLeader/beatleader-qmod) | MIT, below |
 | `quest/src/ui/leaderboard.cpp` | Layout and table handling follow `src/UI/LeaderboardUI.cpp` of beatleader-qmod | MIT, below |
 | `quest/src/ui/details.cpp` | What the second page shows follows `src/UI/ScoreDetails` of beatleader-qmod | MIT, below |
