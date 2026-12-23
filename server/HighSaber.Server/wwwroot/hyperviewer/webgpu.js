@@ -27,6 +27,7 @@ export class WebGpu {
   flipped = true;
   deep = true;
   samples = 4;
+  #byHand = null;
   #blank = new Map();
   #pipelines = new Map();
   #groups = new Map();
@@ -99,7 +100,16 @@ export class WebGpu {
   }
 
   /** Puts the picture a video has now into a texture. */
-  film({ texture, width, height }, video) { this.device.queue.copyExternalImageToTexture({ source: video, flipY: true }, { texture }, [Math.min(width, video.videoWidth), Math.min(height, video.videoHeight)]); }
+  film({ texture, width, height }, video) {
+    const size = [Math.min(width, video.videoWidth), Math.min(height, video.videoHeight)], copy = source => this.device.queue.copyExternalImageToTexture({ source, flipY: true }, { texture }, size);
+    if (!this.#byHand) try { return copy(video); } catch { this.#byHand = document.createElement('canvas').getContext('2d'); }
+    // Some browsers can't copy from a video, but draw it
+    const { canvas } = this.#byHand;
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) Object.assign(canvas, { width: video.videoWidth, height: video.videoHeight });
+    else this.#byHand.clearRect(0, 0, canvas.width, canvas.height);
+    this.#byHand.drawImage(video, 0, 0);
+    copy(canvas);
+  }
 
   blank(kind) {
     if (!this.#blank.has(kind)) this.#blank.set(kind, this.texture({ width: 1, height: 1, kind, levels: kind === 'samplerCube' ? Array(6).fill([new Uint8Array(4)]) : [new Uint8Array([255, 255, 255, 255])] }));

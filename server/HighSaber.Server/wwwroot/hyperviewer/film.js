@@ -35,8 +35,8 @@ export class Films {
       if (video.paused) video.play().catch(() => {});
     } else if (!video.paused) video.pause();
     if (video.readyState < 2 || video.seeking || state.shown === video.currentTime) return;
-    state.shown = video.currentTime;
-    this.gpu.film(film.texture, video);
+    // WebGPU refuses a picture that isn't ready yet. The last one stays, and the next frame tries again
+    try { this.gpu.film(film.texture, video); state.shown = video.currentTime; } catch { /* not ready */ }
   }
 
   free() { for (const { video, url } of this.#films.values()) { video.pause(); video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); } this.#films.clear(); }

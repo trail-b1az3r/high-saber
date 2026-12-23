@@ -308,3 +308,17 @@ test('a trail follows the hand with the size, colours and picture of its preset'
   near([...points.slice(last)], [2.5, 0, 1, 2.5, 0, 1, 2.5, 0, 1]);
   assert.equal(put[3].get('_Moves')[0], 6);
 });
+
+test('a video whose picture is not ready yet does not stop the replay', async () => {
+  const { Films } = await from('film');
+  const video = { readyState: 4, duration: 10, currentTime: 0, paused: true, pause() {}, play: async () => {} }, was = globalThis.document;
+  globalThis.document = { createElement: () => video };
+  try {
+    let asked = 0;
+    const films = new Films({ film() { if (++asked === 1) throw new Error('Failed to copy content from video element.'); } });
+    const things = [{ age: 0, nodes: [{ film: { bytes: () => new Uint8Array(1), length: 10, speed: 1, texture: {} } }] }];
+    for (let i = 0; i < 3; i++) films.show(things, 0);
+    // Tried again once, and then the same picture isn't copied twice
+    assert.equal(asked, 2);
+  } finally { globalThis.document = was; }
+});
