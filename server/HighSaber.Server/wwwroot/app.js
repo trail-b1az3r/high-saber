@@ -1,4 +1,4 @@
-import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mistakes, message, pages, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, tabs, result } from './ui.js';
+import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mistakes, message, pages, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, mapLink, tabs, result } from './ui.js';
 import { profile, storageOverview } from './profile.js';
 import { clans, clan, newClan, clanMap, clanTags } from './clans.js';
 import { eventBand, events, event, playlists, playlist, getMod, passwordForms, changePassword } from './community.js';
@@ -7,6 +7,8 @@ import { map } from './map.js';
 import { score } from './play.js';
 import { countries, countryName, flag, setCountry } from './places.js';
 import { bioForm } from './bio.js';
+import { make } from './make.js';
+import { suggest, songLook, playerLook, fits } from './suggest.js';
 
 const page = document.getElementById('page'), find = document.getElementById('find');
 let leave = null, visit = 0;
@@ -16,7 +18,7 @@ const routes = [
   [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/replay\/(\d+)(?:\?.*)?$/, 'maps', replay], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
   [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/request$/, 'maps', request], [/^\/rules$/, 'maps', rules], [/^\/requests(?:\?.*)?$/, 'requests', requests],
   [/^\/clans$/, 'clans', clans], [/^\/clans\/new$/, 'clans', newClan], [/^\/clans\/map(?:\?.*)?$/, 'clans', clanMap], [/^\/clan\/(\d+)$/, 'clans', clan],
-  [/^\/events$/, 'events', events], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod], [/^\/credits$/, 'credits', credits],
+  [/^\/events$/, 'events', events], [/^\/make(?:\?.*)?$/, 'events', make], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod], [/^\/credits$/, 'credits', credits],
 ];
 
 async function open() {
@@ -48,6 +50,10 @@ function mark() {
 async function run(show, values, query) { const made = await show(...values, query); return { ...made, wide: made.wide ? 'wide' : '' }; }
 addEventListener('hashchange', open);
 find.addEventListener('submit', e => { e.preventDefault(); go('/maps', { search: find.search.value.trim() }); find.search.blur(); });
+suggest(find.search, async text => {
+  const { maps, players } = await fits(text), to = href => () => { find.search.value = ''; find.search.blur(); location.hash = href; };
+  return [...maps.map(m => ({ group: 'Maps', look: songLook(m.song, starsTag(m.stars, m.state)), choose: to(mapLink(m)) })), ...players.map(p => ({ group: 'Players', look: playerLook(p), choose: to('#/player/' + p.id) }))];
+});
 
 /** Who is signed in. Also keeps the name in the top bar right. */
 async function whoAmI() {
@@ -333,15 +339,15 @@ async function account() {
 
 /** Only the owner of the server sees this, on the pages of others. */
 function rolesForm(who, launched) {
-  const status = h('span', { role: 'status' }), has = { admin: false, ranker: false, ...who.roles };
+  const status = h('span', { role: 'status' }), has = { admin: false, ranker: false, manager: false, ...who.roles };
   const role = (key, name, about) => h('label.check', {}, h('input', { type: 'checkbox', checked: has[key], onchange: async e => {
-    const box = e.target, wanted = { admin: has.admin, ranker: has.ranker, [key]: box.checked };
+    const box = e.target, wanted = { admin: has.admin, ranker: has.ranker, manager: has.manager, [key]: box.checked };
     box.disabled = true; status.className = ''; status.textContent = '';
     try { Object.assign(has, await api(`/players/${who.id}/roles`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wanted) })); status.textContent = 'Saved.'; }
     catch (error) { box.checked = has[key]; status.className = 'wrong'; status.textContent = error.message; }
     box.disabled = false;
   } }), h('span', {}, h('strong', {}, name), ' ', h('span.dim', {}, about)));
-  return h('section.panel.stack', {}, h('h2', {}, 'Roles'), role('admin', 'Admin', 'can kick and ban players'), role('ranker', 'Rank admin', launched ? 'decides which requested maps get ranked, and can re-rank everything' : 'decides which requested maps get ranked, can re-rank everything, and maps they open are ranked right away'), status);
+  return h('section.panel.stack', {}, h('h2', {}, 'Roles'), role('admin', 'Admin', 'can kick and ban players'), role('ranker', 'Rank admin', launched ? 'decides which requested maps get ranked, and can re-rank everything' : 'decides which requested maps get ranked, can re-rank everything, and maps they open are ranked right away'), role('manager', 'Event manager', 'can make events and news'), status);
 }
 
 const dateOf = seconds => new Date(seconds * 1000).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });

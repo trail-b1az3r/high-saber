@@ -27,7 +27,7 @@ public sealed class BeatLeaderOptions
     public bool IsFirst(long player) => player == Owner || (player > Owner ? player - 1 : player) <= FirstPlayers;
 
     /// <summary>What a player may do on this server. The owner may do everything.</summary>
-    public Roles RolesOf(long player, Store store) => player == Owner ? new(true, true) : store.RolesOf(player);
+    public Roles RolesOf(long player, Store store) => player == Owner ? new(true, true, true) : store.RolesOf(player);
 
     /// <summary>From then on every map needs a request, also those of the owner and rank admins. Null: not planned.</summary>
     public DateTimeOffset? LaunchedFrom { get; set; }

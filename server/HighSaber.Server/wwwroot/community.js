@@ -24,10 +24,11 @@ function countdown(event, over) {
   return h('p.when', {}, event.state === 'soon' ? 'Starts in ' : 'Ends in ', show);
 }
 
-const covers = maps => h('div.covers', { 'aria-hidden': 'true' }, maps.map(m => cover(m.song.cover)));
+/** The chosen picture, or the covers of some of its maps. */
+const covers = e => h('div.covers', { 'aria-hidden': 'true' }, e.picture ? h('img.cover', { src: e.picture, alt: '' }) : [...new Set(e.maps.map(m => m.song.cover))].slice(0, 10).map(cover));
 
 /** On the first page, while an event is on or comes next. */
-export const eventBand = event => event && event.state !== 'over' && h('section.event', {}, covers(event.maps),
+export const eventBand = event => event && event.state !== 'over' && h('section.event', {}, covers(event),
   h('div', {}, h('h2', {}, h('a', { href: '#/event/' + event.id }, event.name)), countdown(event)),
   h('a.button.primary', { href: '#/event/' + event.id }, event.state === 'soon' ? 'See the maps' : 'See the ranking'));
 
@@ -40,16 +41,16 @@ export const medal = place => h('svg.medal' + (place ? '.of' + place : ''), { vi
 export const awards = all => all?.length > 0 && h('section.main', {}, h('h2', {}, 'Events'), h('ul.awards', {}, all.map(a => h('li', {}, medal(a.rank), h('div', {}, h('a', { href: '#/event/' + a.event }, a.name), h('span.dim', {}, a.rank ? ordinal(a.rank) + ' place' : 'Took part'))))));
 
 export async function events() {
-  const all = await api('/events'), states = { on: 'On now', soon: 'Coming up', over: 'Over' };
-  return { title: 'Events', content: [h('h1', {}, 'Events'), all.length === 0 && message('No events yet', 'The next one shows up here.'),
+  const [all, { roles }] = await Promise.all([api('/events'), api('/account')]), states = { on: 'On now', soon: 'Coming up', over: 'Over' };
+  return { title: 'Events', content: [h('div.bar', {}, h('h1', {}, 'Events'), roles?.manager && h('a.button.primary', { href: '#/make' }, 'Make an event or news')), all.length === 0 && message('No events yet', 'The next one shows up here.'),
     ...Object.entries(states).map(([state, name]) => all.some(e => e.state === state) && h('section.main', {}, h('h2', {}, name), all.filter(e => e.state === state).map(e => state === 'over'
-      ? h('section.event', {}, covers(e.maps), h('div', {}, h('h2', {}, h('a', { href: '#/event/' + e.id }, e.name)), h('p.when', {}, `${dayOf(e.starts)} to ${dayOf(e.ends)}`)), h('a.button', { href: '#/event/' + e.id }, 'See the ranking')) : eventBand(e))))] };
+      ? h('section.event', {}, covers(e), h('div', {}, h('h2', {}, h('a', { href: '#/event/' + e.id }, e.name)), h('p.when', {}, `${dayOf(e.starts)} to ${dayOf(e.ends)}`)), h('a.button', { href: '#/event/' + e.id }, 'See the ranking')) : eventBand(e))))] };
 }
 
 export async function event(id) {
   const { event: e, ranking, looks, badges } = await api('/events/' + encodeURIComponent(id));
   return { title: e.name, content: [
-    h('section.event.open', {}, covers(e.maps), h('div', {}, h('h1', {}, e.name), h('p', {}, e.about), e.state === 'over' ? h('p.when', {}, 'This event is over.') : countdown(e, () => dispatchEvent(new HashChangeEvent('hashchange'))),
+    h('section.event.open', {}, covers(e), h('div', {}, h('h1', {}, e.name), h('p.about', {}, e.about), e.state === 'over' ? h('p.when', {}, 'This event is over.') : countdown(e, () => dispatchEvent(new HashChangeEvent('hashchange'))),
       h('p.dim', {}, `${momentOf(e.starts)} to ${momentOf(e.ends)}, your time`)), h('a.button', { href: `/api/events/${encodeURIComponent(e.id)}/file`, download: true }, 'Download playlist')),
     h('section.main', {}, h('div.bar', {}, h('h2', {}, 'Ranking'), h('span.dim', {}, e.state === 'over' ? 'The final places' : 'Places 1 to 5 win an award. Everyone who clears a map gets the event\'s badge.')), ranking.length ? h('ul.rows', {}, ranking.map(r => h('li.row.place', {}, e.state === 'over' && r.rank <= 5 ? h('span.won', { role: 'img', 'aria-label': ordinal(r.rank) + ' place' }, medal(r.rank)) : rank(r.rank), avatar(r.player, r.name, looks[r.player]), h('div', {}, h('div.title', {}, h('a', { href: '#/player/' + r.player }, r.name), badge(badges[r.player])), h('div.sub', {}, `${r.cleared} of ${e.maps.length} maps`)),
       h('span.right.extra', {}, percent(r.accuracy)), h('span.tag.pp', {}, pp(r.pp)))))

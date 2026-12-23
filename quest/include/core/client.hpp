@@ -164,6 +164,8 @@ namespace HighSaber {
         int maps = 0;
         /// Which post it is, from 1 for the first there ever was. 0 for events, and from older servers
         int number = 0;
+        /// The address of the picture somebody chose for a post, on the server. Empty for its shape
+        std::string picture;
         bool IsEvent() const { return !id.empty(); }
     };
 
@@ -194,6 +196,8 @@ namespace HighSaber {
     Answer<std::string> GetReplay(Server const& server, int64_t score);
     /// The headset doesn't have to be linked for these two
     Answer<std::vector<NewsItem>> GetNews(Server const& server);
+    /// The PNG at the address in a post
+    Answer<std::string> GetPostPicture(Server const& server, std::string const& picture);
     /// The covers of its hardest maps in one PNG
     Answer<std::string> GetEventPicture(Server const& server, std::string const& event);
     /// The event's maps as a .bplist, checked to have songs in it

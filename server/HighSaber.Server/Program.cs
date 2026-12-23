@@ -88,7 +88,10 @@ services.AddSingleton(builder.Configuration.GetSection("Playlists").Get<Playlist
 services.AddSingleton<Playlists>();
 services.AddSingleton(s => new Events(s.GetRequiredService<Store>(), s.GetRequiredService<TimeProvider>(), Events.Read(builder.Configuration["Events"] is { Length: > 0 } events ? events : Path.Combine(AppContext.BaseDirectory, "events.json"))));
 services.AddSingleton(s => new EventPictures(s.GetRequiredService<Events>(), s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), Path.Combine(data, "events"), s.GetRequiredService<ILogger<EventPictures>>()));
-services.AddSingleton(s => new News(s.GetRequiredService<Events>(), s.GetRequiredService<TimeProvider>(), builder.Configuration["News"] is { Length: > 0 } news ? news : Path.Combine(AppContext.BaseDirectory, "news.json"), s.GetRequiredService<ILogger<News>>()));
+services.AddSingleton(s => new EventDesk(s.GetRequiredService<Store>(), s.GetRequiredService<IBatchSource>(), s.GetRequiredService<StorageService>(), s.GetRequiredService<TimeProvider>(), Path.Combine(data, "events"), s.GetRequiredService<ILogger<EventDesk>>()));
+services.AddSingleton<EventMaps>();
+services.AddHostedService(s => s.GetRequiredService<EventMaps>());
+services.AddSingleton(s => new News(s.GetRequiredService<Events>(), s.GetRequiredService<Store>(), s.GetRequiredService<TimeProvider>(), builder.Configuration["News"] is { Length: > 0 } news ? news : Path.Combine(AppContext.BaseDirectory, "news.json"), s.GetRequiredService<ILogger<News>>()));
 services.AddSingleton<ScoreService>();
 services.AddSingleton<IMusicEar>(s => new Groove(builder.Configuration.GetSection("Groove").Get<GrooveOptions>() ?? new(), data, s.GetRequiredService<ILogger<Groove>>()));
 services.AddSingleton(s => new MusicService(s.GetRequiredService<IMapSource>(), s.GetRequiredService<IMusicEar>(), Path.Combine(data, "music"), s.GetRequiredService<ILogger<MusicService>>()));
@@ -649,7 +652,7 @@ api.MapDelete("/playlists/{id:long}", (long id, HttpContext context, Store store
 
 // ---- events ----
 
-object Shown(EventPlan plan, Events events) => new { plan.Id, plan.Name, plan.About, state = events.StateOf(plan), starts = events.TimeOf(plan).Starts, ends = events.TimeOf(plan).Ends, maps = events.MapsOf(plan).Select(View) };
+object Shown(EventPlan plan, Events events) => new { made = plan.Made?.Id, picture = plan.Made is { } made ? News.PictureOf(made) : "", plan.Id, plan.Name, plan.About, state = events.StateOf(plan), starts = events.TimeOf(plan).Starts, ends = events.TimeOf(plan).Ends, maps = events.MapsOf(plan).Select(View) };
 api.MapGet("/events", (Events events) => events.All.Select(e => Shown(e, events)));
 api.MapGet("/events/{id}", (string id, Events events, Store store) =>
 {
@@ -660,12 +663,77 @@ api.MapGet("/events/{id}", (string id, Events events, Store store) =>
 });
 api.MapGet("/events/{id}/file", (string id, Events events) => events.Find(id) is not { } plan ? Problem(404, "There is no such event.")
     : Results.File(Playlists.File(plan.Name, "HighSaber", plan.About, events.MapsOf(plan)), "application/octet-stream", $"highsaber-{plan.Id}.bplist"));
-api.MapGet("/events/{id}/picture", async (string id, HttpContext context, Events events, EventPictures pictures, CancellationToken cancel) =>
+api.MapGet("/events/{id}/picture", async (string id, HttpContext context, Events events, EventPictures pictures, EventDesk desk, CancellationToken cancel) =>
 {
     if (events.Find(id) is not { } plan) return Problem(404, "There is no such event.");
+    if (plan.Made is { } made && desk.PictureOf(made) is { } own)
+    {
+        context.Response.Headers.CacheControl = "public, max-age=300";
+        return Results.File(own, "image/png");
+    }
     if (await pictures.OfAsync(plan, cancel) is not { } png) return Problem(404, "There is no picture.");
     context.Response.Headers.CacheControl = "public, max-age=3600";
     return Results.File(png, "image/png");
+});
+
+// ---- what event managers make ----
+
+IResult? NoManager(HttpContext context, Store store, BeatLeaderOptions accounts, out long me)
+{
+    me = SignedIn(context, store) ?? 0;
+    return me == 0 ? Problem(401, "Sign in first.") : !accounts.RolesOf(me, store).Manager ? Problem(403, "Only an event manager of this server can do this.") : null;
+}
+api.MapGet("/made", (HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk, TimeProvider time) =>
+{
+    if (NoManager(context, store, accounts, out _) is { } no) return no;
+    object Line(Made m) => new { m.Id, m.Kind, m.Slug, m.Title, m.Text, m.At, ends = m.Kind == Made.Event ? Events.EndOf(m.At, time) : (long?)null, picture = News.PictureOf(m), by = m.PlayerName,
+        maps = m.Maps.GroupBy(r => r.Hash).Select(g => new { hash = g.Key, song = store.DifficultiesOf(g.Key).FirstOrDefault()?.Song,
+            chosen = g.Select(r => new { r.Mode, r.Difficulty, points = store.FindDifficulty(r.Hash, r.Mode, r.Difficulty) is { } d && d.State != "ranked" && store.EventRatingOf(d.Id) is { Ratings.Count: 0 } ? "none" : "" }) }) };
+    return Results.Ok(new { events = store.AllMade(Made.Event).Select(Line), posts = store.AllMade(Made.Post).Select(Line), mostMaps = EventDesk.MostMaps, longestTitle = EventDesk.LongestTitle, longestAbout = EventDesk.LongestAbout, longestPost = EventDesk.LongestPost, days = Events.Days, side = desk.SideNow });
+});
+api.MapGet("/made/map", async (string of, HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk, CancellationToken cancel) =>
+{
+    if (NoManager(context, store, accounts, out _) is { } no) return no;
+    var (map, status, problem) = await desk.FindAsync(of, cancel);
+    return problem != null ? Problem(status, problem) : Results.Ok(map);
+});
+async Task<IResult> SaveMade(long? id, MadeWish wish, HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk, CancellationToken cancel)
+{
+    if (NoManager(context, store, accounts, out long me) is { } no) return no;
+    var (saved, status, problem) = await desk.SaveAsync(me, id, wish, cancel);
+    return problem != null ? Problem(status, problem) : Results.Ok(new { id = saved, store.FindMade(saved)!.Slug });
+}
+api.MapPost("/made", (MadeWish wish, HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk, CancellationToken cancel) => SaveMade(null, wish, context, store, accounts, desk, cancel));
+api.MapPut("/made/{id:long}", (long id, MadeWish wish, HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk, CancellationToken cancel) => SaveMade(id, wish, context, store, accounts, desk, cancel));
+api.MapDelete("/made/{id:long}", (long id, HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk) =>
+    NoManager(context, store, accounts, out long me) is { } no ? no : desk.Delete(me, id) ? Results.Ok(new { }) : Problem(404, "It has been deleted."));
+api.MapGet("/made/{id:long}/picture", (long id, HttpContext context, Store store, EventDesk desk) =>
+{
+    if (store.FindMade(id) is not { } made || desk.PictureOf(made) is not { } file) return Problem(404, "There is no picture.");
+    context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+    return Results.File(file, "image/png");
+});
+api.MapPut("/made/{id:long}/picture", async (long id, HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk, CancellationToken cancel) =>
+{
+    if (NoManager(context, store, accounts, out _) is { } no) return no;
+    if (await ReadAsync(context, EventDesk.MostBytes, cancel) is not { } picture) return Problem(413, "This picture is too large.");
+    return desk.SetPicture(id, picture) is { } problem ? Problem(400, problem) : Results.Ok(new { });
+});
+api.MapDelete("/made/{id:long}/picture", (long id, HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk) =>
+{
+    if (NoManager(context, store, accounts, out _) is { } no) return no;
+    desk.RemovePicture(id);
+    return Results.Ok(new { });
+});
+
+// What to offer while somebody types in the search box
+api.MapGet("/suggest", (string? text, Store store) =>
+{
+    text = text?.Trim() ?? "";
+    if (text.Length is 0 or > 100) return Results.Ok(new { maps = Array.Empty<object>(), players = Array.Empty<object>() });
+    var (maps, found) = store.Suggest(text, 6, 3);
+    var looks = store.Looks();
+    return Results.Ok(new { maps = maps.Select(m => new { m.Hash, m.Mode, difficulty = m.Name, m.State, m.Stars, m.Song }), players = found.Select(p => new { p.Id, p.Name, look = looks.GetValueOrDefault(p.Id) }) });
 });
 
 // What the panel in the main menu shows

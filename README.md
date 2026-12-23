@@ -66,6 +66,10 @@ Shaders are translated for WebGPU by [naga](https://github.com/gfx-rs/wgpu/tree/
 - **Countries** come from BeatLeader until a player chooses one. `#/players?country=DE` is the ranking of a country. The flags are from [country-flag-icons](https://gitlab.com/catamphetamine/country-flag-icons) (MIT).
 - **Movement** (`Scores/Movement.cs`) is the way both hands went in a replay. Plays without one, and maps, are estimated with 4 m a second and 0.46 m a note, fitted to 12 replays. Energy is for 70 kg: 2 kcal a minute and 0.85 kcal per 60 m, so about 6 kcal a minute on easy maps and 9 on hard ones.
 
+## Events and news
+
+The events and posts in `events.json` and `news.json` come with the server. Event managers make more of them on the website under Events: with a title, a description, a PNG or WebP picture (kept as a square PNG of 360 pixels, or 240 when a tenth or less of the room for replays is left) and up to 34 maps with any of their difficulties. An event is open for 31 days. Maps that aren't ranked are measured for the event only (`EventMaps` in `Community/Made.cs`), so they count there and stay unranked. The owner gives out the role on a player's page.
+
 ## Stars and pp
 
 | | |

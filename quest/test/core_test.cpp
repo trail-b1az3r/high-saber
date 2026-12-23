@@ -389,6 +389,7 @@ int main(int count, char** args) {
     Same("so are posts", news.value && std::any_of(news.value->begin(), news.value->end(), [](NewsItem const& n) { return !n.IsEvent() && n.at > 0; }), true);
     Same("posts are numbered", news.value && std::any_of(news.value->begin(), news.value->end(), [](NewsItem const& n) { return n.number == 1; }) && event->number == 0, true);
     Same("no covers here either", GetEventPicture({address, ""}, "better-tech").status, 404);
+    Same("pictures only come from the server", GetPostPicture({address, ""}, "@example.com/a.png").error, "There is no picture.");
     Same("a shape for every post", Draw::PostShape(1).starts_with("\x89PNG") && Draw::PostShape(1) != Draw::PostShape(6) && Draw::PostShape(1000).starts_with("\x89PNG"), true);
     Stars stars{.pass = 2.1, .acc = 5.3, .tech = 3.2};
     Same("a triangle for a map", Draw::MapTriangle(stars).starts_with("\x89PNG") && Draw::MapTriangle(stars) != Draw::MapTriangle({}) && Draw::MapTriangle({.pass = 99, .acc = -1, .tech = 1e9}).starts_with("\x89PNG"), true);

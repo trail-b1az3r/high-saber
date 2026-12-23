@@ -238,16 +238,15 @@ namespace HighSaber::NewsPanel {
         }
     }
 
-    /// The covers of an event's hardest maps, or HighSaber's logo until they are there
-    static void ShowPicture(HMUI::ImageView* image, std::string const& event) {
-        auto name = "event " + event;
+    /// Puts what the server has in place of what stands there, once it is here
+    static void ShowPicture(HMUI::ImageView* image, std::string const& name, Answer<std::string> (*get)(Server const&, std::string const&), std::string const& of) {
         if (auto kept = Pictures::Kept(name)) {
             image->sprite = kept;
             return;
         }
         auto server = App::CurrentServer();
         if (server.address.empty()) server.address = DefaultAddress;
-        App::Async<Answer<std::string>>([=] { return GetEventPicture(server, event); }, [name, image = UnityW<HMUI::ImageView>(image)](Answer<std::string>& answer) mutable {
+        App::Async<Answer<std::string>>([=] { return get(server, of); }, [name, image = UnityW<HMUI::ImageView>(image)](Answer<std::string>& answer) mutable {
             if (!answer.value) return;
             auto sprite = Pictures::Keep(name, *answer.value);
             if (sprite && image) image->sprite = sprite;
@@ -269,7 +268,8 @@ namespace HighSaber::NewsPanel {
         picture->preserveAspect = true;
         picture->raycastTarget = false;
         Skew(picture);
-        ShowPicture(picture, item.id);
+        // The one its maker chose, or the covers of its hardest maps
+        ShowPicture(picture, "event " + item.id, GetEventPicture, item.id);
         auto name = Text(row->transform, 4, {-0.5f, 2.2f}, {37, 8}, false);
         name->alignment = TMPro::TextAlignmentOptions::Left;
         name->text = Format::Plain(item.title, 60);
@@ -308,6 +308,7 @@ namespace HighSaber::NewsPanel {
         picture->preserveAspect = true;
         picture->raycastTarget = false;
         Skew(picture);
+        if (!item.picture.empty()) ShowPicture(picture, "picture " + item.picture, GetPostPicture, item.picture);
         auto called = Text(header, 3.6f, {-4, 0}, {40, bar}, false);
         called->alignment = TMPro::TextAlignmentOptions::Left;
         called->text = Format::Plain(item.title, 80);

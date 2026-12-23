@@ -82,7 +82,7 @@ public sealed class EventPictures(Events events, HttpClient http, string folder,
             int row = i < top ? 0 : 1, columns = row == 0 ? top : pictures.Count - top, column = row == 0 ? i : i - top;
             int left = Start(column, columns), right = Start(column + 1, columns) - (column + 1 < columns ? Seam : 0);
             int upper = Start(row, rows), lower = Start(row + 1, rows) - (row + 1 < rows ? Seam : 0);
-            Crop(pictures[i], all, left, upper, right - left, lower - upper);
+            Crop(pictures[i], all, Size, left, upper, right - left, lower - upper);
         }
         for (int y = 0; y < Size; y++) for (int x = 0; x < Size; x++)
         {
@@ -102,8 +102,16 @@ public sealed class EventPictures(Events events, HttpClient http, string folder,
     static ReadOnlySpan<byte> Dark => [16, 9, 26];
     static int Start(int part, int parts) => (Size + Seam) * part / parts - (part == parts ? Seam : 0);
 
+    /// <summary>The middle of a picture, this many pixels wide and high.</summary>
+    public static byte[] Square(ImageResult from, int side)
+    {
+        var to = new byte[side * side * 4];
+        Crop(from, to, side, 0, 0, side, side);
+        return to;
+    }
+
     /// <summary>The middle of a picture, as large as fits, made smaller by averaging.</summary>
-    static void Crop(ImageResult from, byte[] to, int left, int top, int width, int height)
+    static void Crop(ImageResult from, byte[] to, int across, int left, int top, int width, int height)
     {
         double scale = Math.Min((double)from.Width / width, (double)from.Height / height), startX = (from.Width - width * scale) / 2, startY = (from.Height - height * scale) / 2;
         for (int y = 0; y < height; y++) for (int x = 0; x < width; x++)
@@ -116,7 +124,7 @@ public sealed class EventPictures(Events events, HttpClient http, string folder,
                 int at = (v * from.Width + u) * 4;
                 r += from.Data[at]; g += from.Data[at + 1]; b += from.Data[at + 2]; a += from.Data[at + 3];
             }
-            int into = ((top + y) * Size + left + x) * 4;
+            int into = ((top + y) * across + left + x) * 4;
             to[into] = (byte)(r / count); to[into + 1] = (byte)(g / count); to[into + 2] = (byte)(b / count); to[into + 3] = (byte)(a / count);
         }
     }

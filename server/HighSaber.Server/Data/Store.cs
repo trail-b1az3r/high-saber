@@ -13,8 +13,8 @@ namespace HighSaber.Server.Data;
 /// <summary>Ranked: maps that earned pp. Accuracy: average over those.</summary>
 public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays, int Ranked = 0, double Accuracy = 0, double TopPp = 0, Look? Look = null, Badge? Badge = null, Roles? Roles = null, List<ClanTag>? Clans = null, string Country = "", int CountryRank = 0);
 
-/// <summary>Admin: may use the tools of this server. Ranker: decides which requested maps get ranked.</summary>
-public sealed record Roles(bool Admin, bool Ranker);
+/// <summary>Admin: may use the tools of this server. Ranker: decides which requested maps get ranked. Manager: makes events and news posts.</summary>
+public sealed record Roles(bool Admin, bool Ranker, bool Manager = false);
 
 /// <summary>Until: 0 for good.</summary>
 public sealed record Ban(long Player, string Name, long Until, string Reason, string? By, long At);
@@ -130,6 +130,9 @@ public sealed partial class Store
         Run("CREATE TABLE IF NOT EXISTS bios (player INTEGER PRIMARY KEY REFERENCES players(id), html TEXT NOT NULL, css TEXT NOT NULL, js TEXT NOT NULL, at INTEGER NOT NULL)");
         MakeClanTables();
         MakeRunTables();
+        MakeEventTables();
+        // Those who already helped to rank maps when event managers came are the first of them
+        if (List("SELECT 1 FROM pragma_table_info('roles') WHERE name = 'manager'", r => 1).Count == 0) Run("ALTER TABLE roles ADD COLUMN manager INTEGER NOT NULL DEFAULT 0; UPDATE roles SET manager = 1 WHERE ranker = 1");
     }
 
     // ---- plumbing ----
@@ -428,7 +431,7 @@ public sealed partial class Store
     /// <summary>The pp from which a player can have a banner of their own. Admins always can.</summary>
     public const double BannerFrom = 8005;
     bool MayHaveBanner(double pp, long player, Dictionary<long, Roles> roles) => pp >= BannerFrom || BadgeOf(player)?.Kind == "owner" || roles.GetValueOrDefault(player)?.Admin == true;
-    bool MayHaveBio(double pp, long player, Dictionary<long, Roles> roles) => pp > Bios.Above || BadgeOf(player) != null || roles.GetValueOrDefault(player) is { Admin: true } or { Ranker: true };
+    bool MayHaveBio(double pp, long player, Dictionary<long, Roles> roles) => pp > Bios.Above || BadgeOf(player) != null || roles.GetValueOrDefault(player) is { Admin: true } or { Ranker: true } or { Manager: true };
     public bool MayHaveBio(long player) => MayHaveBio(PpOf(player), player, AllRoles());
     public bool MayHaveBanner(long player) => MayHaveBanner(PpOf(player), player, AllRoles());
 
@@ -479,9 +482,9 @@ public sealed partial class Store
 
     // ---- roles and requests ----
 
-    public Dictionary<long, Roles> AllRoles() => List("SELECT player, admin, ranker FROM roles WHERE admin OR ranker", r => (r.GetInt64(0), new Roles(r.GetBoolean(1), r.GetBoolean(2)))).ToDictionary(r => r.Item1, r => r.Item2);
+    public Dictionary<long, Roles> AllRoles() => List("SELECT player, admin, ranker, manager FROM roles WHERE admin OR ranker OR manager", r => (r.GetInt64(0), new Roles(r.GetBoolean(1), r.GetBoolean(2), r.GetBoolean(3)))).ToDictionary(r => r.Item1, r => r.Item2);
     public Roles RolesOf(long player) => AllRoles().GetValueOrDefault(player) ?? new(false, false);
-    public void SetRoles(long player, Roles roles) => Run("INSERT OR REPLACE INTO roles (player, admin, ranker) VALUES ($id, $admin, $ranker)", ("$id", player), ("$admin", roles.Admin), ("$ranker", roles.Ranker));
+    public void SetRoles(long player, Roles roles) => Run("INSERT OR REPLACE INTO roles (player, admin, ranker, manager) VALUES ($id, $admin, $ranker, $manager)", ("$id", player), ("$admin", roles.Admin), ("$ranker", roles.Ranker), ("$manager", roles.Manager));
 
     /// <summary>Counts the player once for this map. False when they already asked for all of this, or when it was declined.</summary>
     public bool AddRequest(long player, List<BatchMap> map)
@@ -569,6 +572,8 @@ public sealed partial class Store
     public Difficulty? FindDifficulty(string hash, string mode, string name) =>
         List($"SELECT {DifficultyColumns} FROM difficulties d WHERE hash = $hash AND mode = $mode AND name = $name", ReadDifficulty,
             ("$hash", hash), ("$mode", mode), ("$name", name)).FirstOrDefault();
+
+    public List<Difficulty> DifficultiesOf(string hash) => List($"SELECT {DifficultyColumns} FROM difficulties d WHERE hash = $hash ORDER BY id", ReadDifficulty, ("$hash", hash));
 
     public bool HasMap(string hash) =>
         List("SELECT id FROM difficulties WHERE hash = $hash LIMIT 1", r => r.GetInt64(0), ("$hash", hash.ToLowerInvariant())).Count > 0;
