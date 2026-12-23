@@ -1,4 +1,5 @@
 #include "core/sabers.hpp"
+#include "core/zip.hpp"
 
 #include <zlib.h>
 
@@ -126,13 +127,13 @@ namespace HighSaber {
     }
 
     /// One file of a zip. Every length in it may be a lie.
-    static std::string Unzip(std::string const& zip, std::string const& wanted, size_t longest) {
+    std::string Unzip(std::string const& zip, std::string const& wanted, size_t longest) {
         auto end = zip.rfind(std::string("PK\5\6", 4));
         if (end == std::string::npos) return "";
         size_t at = Little(zip, end + 16, 4);
         for (uint32_t i = Little(zip, end + 10, 2); i > 0 && at + 46 <= zip.size() && zip.compare(at, 4, "PK\1\2", 4) == 0; i--) {
             uint32_t method = Little(zip, at + 10, 2), packed = Little(zip, at + 20, 4), raw = Little(zip, at + 24, 4), name = Little(zip, at + 28, 2);
-            size_t local = Little(zip, at + 42, 4);
+            size_t local = Little(zip, at + 42, 4), crcAt = at + 16;
             bool found = zip.compare(at + 46, name, wanted) == 0;
             at += 46 + size_t{name} + Little(zip, at + 30, 2) + Little(zip, at + 32, 2);
             if (!found) continue;
@@ -151,7 +152,7 @@ namespace HighSaber {
             int result = inflate(&stream, Z_FINISH);
             size_t made = stream.total_out;
             inflateEnd(&stream);
-            return result == Z_STREAM_END && made == raw ? out : "";
+            return result == Z_STREAM_END && made == raw && crc32(0, reinterpret_cast<Bytef const*>(out.data()), raw) == Little(zip, crcAt, 4) ? out : "";
         }
         return "";
     }

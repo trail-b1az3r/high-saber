@@ -7,6 +7,7 @@ using HighSaber.Server.Maps;
 using HighSaber.Server.Ratings;
 using HighSaber.Server.Scores;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace HighSaber.Tests;
 
@@ -96,6 +97,10 @@ public sealed class ClanTests
         Assert.Equal(HttpStatusCode.OK, await Make(three, "XY", "Day & $un-Owls"));
         async Task<HttpStatusCode> Change(object change) => (await two.PutAsJsonAsync("/api/clans/1", change)).StatusCode;
         Assert.Equal(HttpStatusCode.Conflict, await Change(new { tag = "X_Y" }));
+        // The letters stay as they were at the start
+        Assert.Equal(HttpStatusCode.Conflict, await Change(new { tag = "ABC" }));
+        Assert.Equal(HttpStatusCode.Conflict, await Change(new { name = "Day Owls" }));
+        Assert.Equal(HttpStatusCode.OK, await Change(new { tag = "-ab$", about = "New text" }));
         // Its own name in other capitals is fine
         Assert.Equal(HttpStatusCode.OK, await Change(new { name = "NIGHT-OWLS" }));
 
@@ -107,7 +112,59 @@ public sealed class ClanTests
         Assert.Equal(HttpStatusCode.OK, await Change(new { about = "Hoot" }));
         Assert.False(store.Clans().Single(c => c.Id == 1).Outline);
         Assert.Equal(HttpStatusCode.BadRequest, await Change(new { name = "Owls (new)" }));
+        Assert.Equal(HttpStatusCode.OK, await Change(new { name = "Owls-Old" }));
     }
+
+    sealed class FakeDiscord : IDiscord
+    {
+        public bool Down;
+        public Task<DiscordServer?> FindAsync(string invite, CancellationToken cancel) => Down ? throw new HttpRequestException("down")
+            : Task.FromResult(invite switch { "owls" => new DiscordServer("Owl <nest>", [0x89, 0x50, 0x4e, 0x47]), "bare" => new DiscordServer("Bare", null), _ => null });
+    }
+
+    [Fact]
+    public async Task A_clan_shows_its_Discord_server()
+    {
+        var discord = new FakeDiscord();
+        using var app = new App { Extra = s => s.Replace(ServiceDescriptor.Singleton<IDiscord>(discord)) };
+        var two = await Player(app, "Two", 1);
+        Assert.Equal(HttpStatusCode.OK, (await two.PostAsJsonAsync("/api/clans", Wish("OWL"))).StatusCode);
+        async Task<HttpStatusCode> Change(string link) => (await two.PutAsJsonAsync("/api/clans/1", new { discord = link })).StatusCode;
+        async Task<System.Text.Json.Nodes.JsonNode?> Shown() => (await App.Json(await app.CreateClient().GetAsync("/api/clans/1")))["clan"]!["discord"];
+
+        Assert.Null(await Shown());
+        Assert.Equal(HttpStatusCode.OK, await Change("https://discord.gg/owls"));
+        Assert.Equal(("owls", "Owl <nest>", true), ((string?)(await Shown())!["invite"], (string?)(await Shown())!["name"], (bool)(await Shown())!["hasIcon"]!));
+        Assert.Equal("image/png", (await app.CreateClient().GetAsync("/api/clans/1/discord")).Content.Headers.ContentType!.MediaType);
+        // Other changes leave it alone
+        Assert.Equal(HttpStatusCode.OK, (await two.PutAsJsonAsync("/api/clans/1", new { color = "#112233" })).StatusCode);
+        Assert.Equal("owls", (string?)(await Shown())!["invite"]);
+
+        Assert.Equal(HttpStatusCode.BadRequest, await Change("https://discord.gg/expired"));
+        discord.Down = true;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, await Change("discord.gg/bare"));
+        Assert.Equal(HttpStatusCode.OK, await Change("discord.gg/owls"));
+        Assert.Equal("owls", (string?)(await Shown())!["invite"]);
+        discord.Down = false;
+        Assert.Equal(HttpStatusCode.OK, await Change("https://discord.com/invite/bare?event=1"));
+        Assert.False((bool)(await Shown())!["hasIcon"]!);
+        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync("/api/clans/1/discord")).StatusCode);
+        // A link to anything else is removed
+        Assert.Equal(HttpStatusCode.OK, await Change("https://example.com/discord.gg/owls"));
+        Assert.Null(await Shown());
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await Player(app, "Three", 2)).PutAsJsonAsync("/api/clans/1", new { discord = "discord.gg/owls" })).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("discord.gg/abc", "abc"), InlineData("https://discord.com/invite/a-B9/", "a-B9"), InlineData("HTTPS://DISCORDAPP.COM/invite/abc", "abc")]
+    [InlineData("https://discord.gg.evil.com/abc", null), InlineData("https://evil.com/discord.gg/abc", null), InlineData("https://discord.gg@evil.com/abc", null), InlineData("javascript:discord.gg/abc", null), InlineData("https://discord.com/channels/1", null), InlineData("", null)]
+    public void Only_invites_to_Discord_count(string link, string? code) => Assert.Equal(code, Discord.CodeOf(link));
+
+    [Theory]
+    [InlineData("See https://evil.com/x and play", "See and play"), InlineData("www.shop.org", ""), InlineData("Go to shop.xyz/buy now", "Go to now"), InlineData("youtube.com!", "!")]
+    [InlineData("Join https://discord.gg/abc today", "Join https://discord.gg/abc today"), InlineData("https://discord.gg.evil.com/abc", ""), InlineData("https://discord.gg@evil.com", "")]
+    [InlineData("Version 1.5, e.g. for 10.5pp at 8/10. Night owls.", "Version 1.5, e.g. for 10.5pp at 8/10. Night owls.")]
+    public void Links_leave_a_text(string text, string left) => Assert.Equal(left, Discord.WithoutLinks(text));
 
     static SpeedRating Map(double sustained, double rhythm = 0.35) => new() { Stars = 8, Pass = 5, Tech = 3, Acc = 7, PredictedAcc = 0.96, Sustained = sustained, Seconds = 180, Patterns = new(0, rhythm, 0, 0.3, 0.045) };
 

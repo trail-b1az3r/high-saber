@@ -10,7 +10,7 @@ flags="-std=c++20 -g -Wall -Wextra -Wno-missing-field-initializers -Wno-class-me
 printf '%s\n' test/core_test.cpp src/core/*.cpp | xargs -P "$(nproc)" -I{} sh -c 'g++ '"$flags"' -c {} -o "'"$work"'/$(basename {}).o"'
 g++ -fsanitize=address,undefined "$work"/*.o -o "$work/core_test" "$curl_library" -lz -lpthread
 port=${PORT:-7497}
-Coach__Ollama= dotnet ../server/HighSaber.Server/bin/Debug/net10.0/HighSaber.Server.dll --Port "$port" --DataFolder "$work/data" > "$work/server.log" 2>&1 &
+Coach__Ollama= Downloads=2020-01-01 dotnet ../server/HighSaber.Server/bin/Debug/net10.0/HighSaber.Server.dll --Port "$port" --DataFolder "$work/data" > "$work/server.log" 2>&1 &
 server=$!
 # Two self-made certificates: the mod may only trust the one it is told to
 for name in good other; do

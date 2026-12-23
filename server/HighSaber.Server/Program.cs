@@ -104,6 +104,13 @@ var accountOptions = builder.Configuration.GetSection("BeatLeader").Get<BeatLead
 accountOptions.LaunchedFrom = From("Launched");
 services.AddSingleton(accountOptions);
 services.AddSingleton<IPlayerSource, BeatLeaderApi>();
+services.AddHttpClient("discord", c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(10);
+    c.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("HighSaber/0.1");
+});
+services.AddSingleton<IDiscord, Discord>();
 services.AddSingleton<SignIn>();
 services.AddSingleton<AccountService>();
 services.AddSingleton<ImportService>();
@@ -500,10 +507,16 @@ api.MapGet("/clans/{id:long}/picture", (long id, HttpContext context, Profiles p
     context.Response.Headers.CacheControl = "public, max-age=31536000";
     return Results.File(file, Profiles.TypeOf(file));
 });
-api.MapPost("/clans", (ClanChange wish, HttpContext context, Clans clans, Store store) =>
+api.MapGet("/clans/{id:long}/discord", (long id, HttpContext context, Store store) =>
+{
+    if (store.ClanDiscordIcon(id) is not { } icon) return Problem(404, "There is no picture.");
+    context.Response.Headers.CacheControl = "public, max-age=31536000";
+    return Results.File(icon, "image/png");
+});
+api.MapPost("/clans", async (ClanChange wish, HttpContext context, Clans clans, Store store, CancellationToken cancel) =>
 {
     if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
-    var (id, status, problem) = clans.Make(me, wish);
+    var (id, status, problem) = await clans.MakeAsync(me, wish, cancel);
     return problem != null ? Problem(status, problem) : Results.Ok(new { id });
 });
 // What only the leader may do. Admins may delete a clan
@@ -515,7 +528,12 @@ IResult Lead(long id, HttpContext context, Clans clans, Store store, BeatLeaderO
     var (status, problem) = action();
     return problem != null ? Problem(status, problem) : Results.Ok(new { });
 }
-api.MapPut("/clans/{id:long}", (long id, ClanChange change, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts) => Lead(id, context, clans, store, accounts, false, () => clans.Change(id, change)));
+api.MapPut("/clans/{id:long}", async (long id, ClanChange change, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts, CancellationToken cancel) =>
+{
+    var result = (Status: 200, Problem: (string?)null);
+    if (SignedIn(context, store) is { } me && clans.Find(id)?.Leader == me) result = await clans.ChangeAsync(id, change, cancel);
+    return Lead(id, context, clans, store, accounts, false, () => result);
+});
 api.MapDelete("/clans/{id:long}", (long id, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts) => Lead(id, context, clans, store, accounts, true, () => { clans.Delete(id); return (200, null); }));
 api.MapPut("/clans/{id:long}/picture", async (long id, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts, CancellationToken cancel) =>
     clans.Find(id) is not { } clan || SignedIn(context, store) != clan.Leader ? Problem(403, "Only the clan's leader can do this.") : await ReadAsync(context, Profiles.MostBytes, cancel) is not { } picture ? Problem(413, "This picture is too large.")
@@ -624,7 +642,10 @@ api.MapGet("/news", (News news) => new { news = news.All() });
 
 string downloads = Path.Combine(AppContext.BaseDirectory, "Downloads");
 // The owner and admins can try it first
-bool MayDownload(HttpContext context, Store store, BeatLeaderOptions accounts) => downloadsFrom <= DateTimeOffset.UtcNow || SignedIn(context, store) is { } id && accounts.RolesOf(id, store).Admin;
+bool MayDownload(HttpContext context, Store store, BeatLeaderOptions accounts) => downloadsFrom <= DateTimeOffset.UtcNow || (HeadsetOf(context, store) ?? SignedIn(context, store)) is { } id && accounts.RolesOf(id, store).Admin;
+var updates = new ModUpdates(downloads);
+// The mod asks this when the game starts, with the version of the game
+api.MapGet("/mod", (string game, HttpContext context, Store store, BeatLeaderOptions accounts) => MayDownload(context, store, accounts) && updates.For(game) is { } update ? Results.Ok(update) : Problem(404, "There is no mod for this version of the game."));
 api.MapGet("/downloads", (HttpContext context, Store store, BeatLeaderOptions accounts) => new
 {
     from = downloadsFrom is { } day && day > DateTimeOffset.UtcNow ? day.ToUnixTimeSeconds() : (long?)null, open = MayDownload(context, store, accounts),

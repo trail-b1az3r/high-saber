@@ -15,6 +15,8 @@
 #include "core/replay.hpp"
 #include "core/sabers.hpp"
 #include "core/uploads.hpp"
+#include "core/update.hpp"
+#include "core/zip.hpp"
 
 using namespace HighSaber;
 namespace fs = std::filesystem;
@@ -55,6 +57,82 @@ static Replay Sample(std::string const& hash) {
     r.heights.push_back({1.7f, 0});
     r.leftOffset.position.z = 0.1f;
     return r;
+}
+
+static std::string Content(fs::path const& path) {
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+static void Put(fs::path const& path, std::string const& bytes) {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << bytes;
+}
+
+static void TestUpdate(std::string const& address, fs::path const& folder) {
+    for (auto [newer, older] : {std::pair{"0.0.1-dev.r20", "0.0.1-dev.r19"}, {"0.0.1-dev.r100", "0.0.1-dev.r99"}, {"0.0.1", "0.0.1-dev.r99"}, {"0.0.2-dev.r1", "0.0.1"}, {"1.0.0", "0.9.9"}}) {
+        Same(newer, IsNewer(newer, older), true);
+        Same(older, IsNewer(older, newer) || IsNewer(newer, newer), false);
+    }
+    Server const server{address, ""};
+    Same("no mod for another game", GetModUpdate(server, "1.29.1").status, 404);
+    auto update = GetModUpdate(server, "1.40.8");
+    Same("the newest mod", update.value.has_value(), true);
+    if (!update.value) return;
+    auto file = GetModFile(server, *update.value);
+    Same("the whole mod", static_cast<int64_t>(file.body.size()), update.value->size);
+    Same("a file cut short", GetModFile(server, {"", update.value->file, update.value->size + 1}).Ok(), false);
+
+    auto const& qmod = file.body;
+    auto json = Unzip(qmod, "mod.json", 1 << 20), library = Unzip(qmod, "libhighsaber.so", 64 << 20);
+    auto game = json.substr(json.find("1.40.8_"), 11);
+    auto root = folder / "update", mod = root / "mods/libhighsaber.so", packages = root / "Packages", own = root / "own", mine = packages / game / "highsaber_v1";
+    fs::remove_all(root);
+    std::string const now = "0.0.1-dev.r1";
+    auto another = [&](std::string const& running) { return std::make_unique<Updater>(mod, packages, own, running, "1.40.8"); };
+    auto needs = [&](char const* version) {
+        for (auto id : {"beatsaber-hook", "paper2_scotland2", "custom-types", "bsml", "metacore", "songcore"})
+            Put(packages / game / id / "mod.json", std::string("{\"id\":\"") + id + "\",\"version\":\"" + version + "\"}");
+        // The real versions of what the mod is built with
+        for (auto [id, real] : {std::pair{"beatsaber-hook", "6.4.9"}, {"paper2_scotland2", "4.9.0"}, {"custom-types", "0.18.9"}, {"bsml", "0.4.99"}, {"metacore", "1.99.0"}, {"songcore", "1.1.99"}})
+            if (!*version) Put(packages / game / id / "mod.json", std::string("{\"id\":\"") + id + "\",\"version\":\"" + real + "\"}");
+    };
+    Same("no library to replace", another(now)->Install(qmod, *update.value).empty(), false);
+    Put(mod, "old");
+    Put(mine / "mod.json", "{\"id\":\"highsaber\",\"version\":\"0.0.1-dev.r1\"}");
+    Put(mine / "libhighsaber.so", "old");
+    Same("other mods are unknown", another(now)->Install(qmod, *update.value).starts_with("It needs a newer"), true);
+    needs("0.0.1");
+    Same("other mods are too old", another(now)->Install(qmod, *update.value).starts_with("It needs a newer"), true);
+    needs("");
+    auto damaged = qmod;
+    damaged[damaged.size() / 2] ^= 1;
+    Same("a damaged file", another(now)->Install(damaged, *update.value).empty(), false);
+    Same("another version than announced", another(now)->Install(qmod, {"9.9.9", "", 0}).empty(), false);
+    Same("another game", Updater(mod, packages, own, now, "1.40.6").Install(qmod, *update.value).empty(), false);
+    Same("nothing changed so far", Content(mod) + Content(mine / "libhighsaber.so"), "oldold");
+
+    Same("the update", another(now)->Install(qmod, *update.value), "");
+    Same("the new library", Content(mod) == library && Content(mine / "libhighsaber.so") == library, true);
+    Same("the mod manager's note", Content(mine / "mod.json") == json, true);
+
+    // It works
+    auto const next = update.value->version;
+    auto first = another(next);
+    first->Starting();
+    first->Works();
+    for (int i = 0; i < 5; i++) another(next)->Starting();
+    Same("it stays", Content(mod) == library && !another(next)->Refused(next) && !fs::exists(own / "previous.so"), true);
+
+    // It never reaches the menu
+    Put(mod, "old");
+    Same("once more", another(now)->Install(qmod, *update.value), "");
+    another(now)->Works();
+    another(next)->Starting();
+    another(next)->Starting();
+    Same("two tries", Content(mod) == library, true);
+    another(next)->Starting();
+    Same("the old one is back", Content(mod), "old");
+    Same("and the new one isn't tried again", another(now)->Refused(next), true);
 }
 
 static void Addresses() {
@@ -355,6 +433,8 @@ int main(int count, char** args) {
     Same("pp at and past the ends", made.At(-1) == 0 && made.At(0) == 0 && made.At(1) == 30 && made.At(2) == 30, true);
     auto coaching = GetCoaching(server, score.id);
     Same("coach finds something", coaching.value && !coaching.value->findings.empty(), true);
+
+    TestUpdate(address, folder);
 
     if (failures) return std::cerr << failures << " checks failed\n", 1;
     std::cout << "All checks passed\n";

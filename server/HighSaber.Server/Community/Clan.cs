@@ -9,7 +9,10 @@ namespace HighSaber.Server.Community;
 public sealed record ClanTag(long Id, string Tag, string Color);
 
 /// <summary>Captured: ranked difficulties on which this clan's scores are worth most. Picture counts up like a player's. Outline: a frame in the clan's colour around it.</summary>
-public sealed record Clan(long Id, string Tag, string Name, string Color, string About, long Leader, string LeaderName, long Created, long Picture, int Players, double Pp, int Rank, int Captured, double AverageAccuracy, bool Outline = true);
+public sealed record Clan(long Id, string Tag, string Name, string Color, string About, long Leader, string LeaderName, long Created, long Picture, int Players, double Pp, int Rank, int Captured, double AverageAccuracy, bool Outline = true, ClanDiscord? Discord = null);
+
+/// <summary>Invite: what follows discord.gg/. At: when Discord was asked, in seconds. It also tells browsers when the icon is a new one.</summary>
+public sealed record ClanDiscord(string Invite, string Name, long At, bool HasIcon);
 
 public sealed record ClanScore(long Clan, long Difficulty, long Player, double Pp);
 
@@ -17,16 +20,16 @@ public sealed record ClanScore(long Clan, long Difficulty, long Player, double P
 public sealed record ClanStanding(long Clan, double Pp, int Players);
 public sealed record MapStanding(long Difficulty, long? Holder, List<ClanStanding> Clans);
 
-public sealed record ClanChange(string? Tag = null, string? Name = null, string? Color = null, string? About = null, bool? Outline = null);
+public sealed record ClanChange(string? Tag = null, string? Name = null, string? Color = null, string? About = null, bool? Outline = null, string? Discord = null);
 
 /// <summary>Players who compete together. As on BeatLeader, each ranked map belongs to the clan whose members' scores on it are worth most.</summary>
-public sealed partial class Clans(Store store, Profiles profiles, TimeProvider time, ILogger<Clans> log)
+public sealed partial class Clans(Store store, Profiles profiles, IDiscord discord, TimeProvider time, ILogger<Clans> log)
 {
     /// <summary>As at BeatLeader: a player can be in three. Their scores count for each.</summary>
     public const int MostPerPlayer = 3, LongestName = 25, LongestAbout = 300;
     /// <summary>Each score of a clan on a map counts this much of the one above it.</summary>
     public const double MapWeight = 0.8;
-    static readonly TimeSpan Fresh = TimeSpan.FromSeconds(20);
+    static readonly TimeSpan Fresh = TimeSpan.FromSeconds(20), IconFresh = TimeSpan.FromMinutes(10);
 
     [GeneratedRegex(@"^[A-Z0-9_\-&$]{2,4}\z")] private static partial Regex Tag();
     /// <summary>Letters, their marks and digits of any language, single spaces, and four signs.</summary>
@@ -56,7 +59,7 @@ public sealed partial class Clans(Store store, Profiles profiles, TimeProvider t
             if (known is { } old && now - old.At < Fresh) return (old.Clans, old.Maps);
             var maps = Standings(store.ClanScores());
             var held = maps.Values.Where(m => m.Holder != null).CountBy(m => m.Holder!.Value).ToDictionary();
-            var clans = store.Clans().Select(c => c with { Captured = held.GetValueOrDefault(c.Id) }).OrderByDescending(c => c.Pp).ThenBy(c => c.Id).Select((c, i) => c with { Rank = i + 1 }).ToList();
+            var clans = store.Clans().Select(c => c with { Captured = held.GetValueOrDefault(c.Id), About = Discord.WithoutLinks(c.About) }).OrderByDescending(c => c.Pp).ThenBy(c => c.Id).Select((c, i) => c with { Rank = i + 1 }).ToList();
             known = (now, clans, maps);
             return (clans, maps);
         }
@@ -81,12 +84,50 @@ public sealed partial class Clans(Store store, Profiles profiles, TimeProvider t
         return c.About != null && (c.About.Length > LongestAbout || !Profiles.IsPlain(c.About.Replace("\u200d", ""))) ? $"Keep the text to {LongestAbout} characters." : null;
     }
 
-    static ClanChange Clean(ClanChange c) => new(c.Tag?.Trim().ToUpperInvariant(), c.Name?.Trim(), c.Color?.ToLowerInvariant(), c.About == null ? null : string.Join(' ', c.About.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), c.Outline);
+    static ClanChange Clean(ClanChange c) => new(c.Tag?.Trim().ToUpperInvariant(), c.Name?.Trim(), c.Color?.ToLowerInvariant(), c.About == null ? null : Discord.WithoutLinks(string.Join(' ', c.About.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))), c.Outline, c.Discord);
 
     string? Taken(ClanChange c, long self = 0) => store.ClanNames().FirstOrDefault(o => o.Id != self && (c.Tag != null && KeyOf(o.Tag) == KeyOf(c.Tag) || c.Name != null && KeyOf(o.Name) == KeyOf(c.Name))) is { Id: > 0 } other
         ? $"Too close to the clan {other.Name} ({other.Tag}). Capitals, spaces and signs alone don't make a tag or name different." : null;
 
-    public (long Id, int Status, string? Problem) Make(long player, ClanChange wish)
+    /// <summary>Asks Discord about the link in a change. Links to anything else are dropped, as if there was none.</summary>
+    async Task<(int Status, string? Problem, Action<long>? Save)> DiscordOf(string? link, ClanDiscord? now, CancellationToken cancel)
+    {
+        if (link == null) return (200, null, null);
+        if (Discord.CodeOf(link) is not { } invite) return (200, null, clan => store.SetClanDiscord(clan, null, null));
+        bool same = invite == now?.Invite;
+        if (same && time.GetUtcNow().ToUnixTimeSeconds() - now!.At < IconFresh.TotalSeconds) return (200, null, null);
+        try
+        {
+            return await discord.FindAsync(invite, cancel) is { } server ? (200, null, clan => store.SetClanDiscord(clan, invite, server)) : (400, "Discord doesn't know this invite. Make one that never expires.", null);
+        }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException || error is OperationCanceledException && !cancel.IsCancellationRequested)
+        {
+            log.LogWarning("Discord could not be asked: {Error}", error.Message);
+            return same ? (200, null, null) : (503, "Discord doesn't answer. Try again in a few minutes.", null);
+        }
+    }
+
+    public async Task<(long Id, int Status, string? Problem)> MakeAsync(long player, ClanChange wish, CancellationToken cancel = default)
+    {
+        // Nobody can make the server ask Discord without a clan to show for it
+        if (store.LedBy(player) != null) return (0, 409, "You already lead a clan.");
+        var (status, problem, save) = await DiscordOf(wish.Discord, null, cancel);
+        if (problem != null) return (0, status, problem);
+        var made = Make(player, wish);
+        if (made.Problem == null && save != null) { save(made.Id); Forget(); }
+        return made;
+    }
+
+    public async Task<(int Status, string? Problem)> ChangeAsync(long clan, ClanChange change, CancellationToken cancel = default)
+    {
+        var (status, problem, save) = await DiscordOf(change.Discord, Find(clan)?.Discord, cancel);
+        if (problem != null) return (status, problem);
+        var changed = Change(clan, change);
+        if (changed.Problem == null && save != null) { save(clan); Forget(); }
+        return changed;
+    }
+
+    (long Id, int Status, string? Problem) Make(long player, ClanChange wish)
     {
         wish = Clean(wish);
         wish = wish with { Tag = wish.Tag ?? "", Name = wish.Name ?? "", Color = wish.Color ?? "", About = wish.About ?? "" };
@@ -105,7 +146,7 @@ public sealed partial class Clans(Store store, Profiles profiles, TimeProvider t
         return (id, 200, null);
     }
 
-    public (int Status, string? Problem) Change(long clan, ClanChange change)
+    (int Status, string? Problem) Change(long clan, ClanChange change)
     {
         change = Clean(change);
         lock (naming)
@@ -114,6 +155,7 @@ public sealed partial class Clans(Store store, Profiles profiles, TimeProvider t
             var now = store.ClanNames().FirstOrDefault(c => c.Id == clan);
             change = change with { Tag = change.Tag == now.Tag ? null : change.Tag, Name = change.Name == now.Name ? null : change.Name };
             if (Wrong(change) is { } wrong) return (400, wrong);
+            if (change.Tag != null && KeyOf(change.Tag) != KeyOf(now.Tag) || change.Name != null && KeyOf(change.Name) != KeyOf(now.Name)) return (409, "Letters and digits stay as the clan was started. Only capitals, spaces and _ - & $ can change.");
             if (Taken(change, clan) is { } taken) return (409, taken);
             if (!store.ChangeClan(clan, change)) return (409, "Another clan already has this tag or name.");
         }

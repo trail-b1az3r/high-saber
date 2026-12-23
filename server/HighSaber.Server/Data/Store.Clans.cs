@@ -21,6 +21,10 @@ public sealed partial class Store
         CREATE TABLE IF NOT EXISTS friends (player INTEGER NOT NULL REFERENCES players(id), friend INTEGER NOT NULL REFERENCES players(id), PRIMARY KEY (player, friend));
         """);
         AddColumn("clans", "outline INTEGER NOT NULL DEFAULT 1");
+        AddColumn("clans", "discord TEXT NOT NULL DEFAULT ''");
+        AddColumn("clans", "discordName TEXT NOT NULL DEFAULT ''");
+        AddColumn("clans", "discordAt INTEGER NOT NULL DEFAULT 0");
+        AddColumn("clans", "discordIcon BLOB");
     }
 
     /// <summary>All clans, without what they hold.</summary>
@@ -28,11 +32,11 @@ public sealed partial class Store
     {
         var members = List("SELECT clan, player FROM clanPlayers", r => (Clan: r.GetInt64(0), Player: r.GetInt64(1))).ToLookup(m => m.Clan, m => m.Player);
         var players = Players().ToDictionary(p => p.Id);
-        return List("SELECT c.id, c.tag, c.name, c.color, c.about, c.leader, p.name, c.created, c.picture, c.outline FROM clans c JOIN players p ON p.id = c.leader", r =>
+        return List("SELECT c.id, c.tag, c.name, c.color, c.about, c.leader, p.name, c.created, c.picture, c.outline, c.discord, c.discordName, c.discordAt, c.discordIcon IS NOT NULL FROM clans c JOIN players p ON p.id = c.leader", r =>
         {
             var here = members[r.GetInt64(0)].Select(m => players.GetValueOrDefault(m)).OfType<Player>().ToList();
             return new Clan(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5), r.GetString(6), r.GetInt64(7), r.GetInt64(8), here.Count,
-                PpV1.PlayerTotal(here.Select(p => p.Pp)), 0, 0, here.Where(p => p.Ranked > 0).Select(p => p.Accuracy).DefaultIfEmpty().Average(), r.GetBoolean(9));
+                PpV1.PlayerTotal(here.Select(p => p.Pp)), 0, 0, here.Where(p => p.Ranked > 0).Select(p => p.Accuracy).DefaultIfEmpty().Average(), r.GetBoolean(9), r.GetString(10) is { Length: > 0 } invite ? new ClanDiscord(invite, r.GetString(11), r.GetInt64(12), r.GetBoolean(13)) : null);
         });
     }
 
@@ -58,6 +62,11 @@ public sealed partial class Store
 
     public bool ChangeClan(long id, ClanChange c) => Run("UPDATE OR IGNORE clans SET tag = COALESCE($tag, tag), name = COALESCE($name, name), color = COALESCE($color, color), about = COALESCE($about, about), outline = COALESCE($outline, outline) WHERE id = $id",
         ("$id", id), ("$tag", c.Tag), ("$name", c.Name), ("$color", c.Color), ("$about", c.About), ("$outline", c.Outline)) > 0;
+
+    /// <summary>The Discord server of a clan, or null for none.</summary>
+    public void SetClanDiscord(long id, string? invite, DiscordServer? server) => Run("UPDATE clans SET discord = $invite, discordName = $name, discordAt = $now, discordIcon = $icon WHERE id = $id",
+        ("$id", id), ("$invite", invite ?? ""), ("$name", server?.Name ?? ""), ("$icon", server?.Icon), ("$now", Now));
+    public byte[]? ClanDiscordIcon(long id) => List("SELECT discordIcon FROM clans WHERE id = $id AND discordIcon IS NOT NULL", r => (byte[])r.GetValue(0), ("$id", id)).FirstOrDefault();
 
     public void SetClanPicture(long id, bool here) => Run("UPDATE clans SET picture = CASE WHEN $here THEN MAX(picture + 1, $now) ELSE 0 END WHERE id = $id", ("$id", id), ("$here", here), ("$now", Now));
     public void SetLeader(long id, long player) => Run("UPDATE clans SET leader = $player WHERE id = $id", ("$id", id), ("$player", player));

@@ -36,6 +36,10 @@ Scores wait on the headset while the PC is off. **Ask Ayva** needs a replay mod 
 
 To play away from home, host it for others, or run Ayva on another PC, see [Hosting](docs/HOSTING.md).
 
+## Updates of the mod
+
+From r20 on the mod looks for a newer version when the game starts, at the address in `quest/include/config.hpp` and only over https. It puts the new library in place for the next start, and into the mod manager's own copy. If a new version doesn't reach the main menu twice, the one before it comes back. A version that needs newer other mods has to be installed by hand. Players can turn this off in the mod's page. The server offers what is in `server/HighSaber.Server/Downloads`.
+
 ## BeatLeader's viewer
 
 Replays also open in BeatLeader's web viewer of December 2026, which this server hosts in `wwwroot/replayer`. It needs a browser with WebGPU, and loads the game's models and sounds from BeatLeader. `server/replayer/build.sh` builds it from the commit in `server/replayer/COMMIT`.

@@ -6,6 +6,7 @@
 #include "beatsaber-hook/shared/rapidjson/include/rapidjson/document.h"
 #include "core/draw.hpp"
 #include "core/http.hpp"
+#include "core/update.hpp"
 
 namespace HighSaber {
     using Json = rapidjson::Value;
@@ -153,6 +154,16 @@ namespace HighSaber {
         std::string plain;
         for (unsigned char c : secret) if (std::isalnum(c)) plain.push_back(static_cast<char>(c));
         return Read<LinkState>(Http::Post(address + "/api/link/secret", "", "{\"secret\":\"" + plain + "\"}", 15, "application/json"), ReadLink);
+    }
+
+    Answer<ModUpdate> GetModUpdate(Server const& server, std::string const& game) {
+        return Read<ModUpdate>(Http::Get(server.address + "/api/mod?game=" + Escape(game), server.token), [](Json const& v) { return ModUpdate{Text(v, "version"), Text(v, "file"), Long(v, "size")}; });
+    }
+    Http::Response GetModFile(Server const& server, ModUpdate const& update) {
+        auto response = Http::Get(server.address + "/api/downloads/" + Escape(update.file), server.token, 600);
+        // Cut off on the way
+        if (response.Ok() && static_cast<int64_t>(response.body.size()) != update.size) response.status = 0;
+        return response;
     }
 
     Answer<Player> GetMe(Server const& server) { return Read<Player>(Http::Get(server.address + "/api/me", server.token), ReadPlayer); }

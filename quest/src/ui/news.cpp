@@ -46,6 +46,7 @@
 #include "restart.hpp"
 #include "ui/format.hpp"
 #include "ui/pictures.hpp"
+#include "updates.hpp"
 
 using namespace GlobalNamespace;
 using namespace UnityEngine;
@@ -63,7 +64,7 @@ namespace HighSaber::NewsPanel {
     static UnityW<MainFlowCoordinator> flow;
     static UnityW<RectTransform> panel;
     static UnityW<Transform> events, posts;
-    static UnityW<TMPro::TextMeshProUGUI> eventsNotice, postsNotice;
+    static UnityW<TMPro::TextMeshProUGUI> postsHeader, eventsNotice, postsNotice;
     static UnityW<Sprite> logo;
     static UnityW<HMUI::ImageView> look;
     static UnityW<BSML::ModalView> popup;
@@ -377,6 +378,10 @@ namespace HighSaber::NewsPanel {
         return {list, notice};
     }
 
+    static void ShowUpdate() {
+        if (postsHeader && !Updates::Ready().empty()) postsHeader->text = "Restart the game for " + Updates::Ready();
+    }
+
     static void Build(Transform* parent) {
         panel = Box(parent, "HighSaberNews", {0, 0}, {Width, Height});
         // Until its place is known
@@ -391,10 +396,13 @@ namespace HighSaber::NewsPanel {
         auto header = [](RectTransform* box, float height, char const* says) {
             auto bar = Box(box, "Header", {0, height / 2 - 3.5f}, {Width - 2, 5});
             Skew(Back(bar, {0, 0, 0, 0.5f}));
-            Text(bar, 4, {0, 0}, {Width - 4, 5}, false)->text = says;
+            auto text = Text(bar, 4, {0, 0}, {Width - 4, 5}, false);
+            text->text = says;
+            return text;
         };
         header(upper, EventsHeight, "HighSaber Events");
-        header(lower, PostsHeight, "HighSaber News");
+        postsHeader = header(lower, PostsHeight, "HighSaber News");
+        ShowUpdate();
         auto [eventRows, noEvents] = List(upper, {0, -3}, {Width - 2, EventsHeight - 8}, 1);
         auto [postRows, noPosts] = List(lower, {0, -3}, {Width - 2, PostsHeight - 8}, 3);
         events = eventRows;
@@ -517,6 +525,7 @@ namespace HighSaber::NewsPanel {
 
     MAKE_HOOK_MATCH(MenuShows, &MainMenuViewController::DidActivate, void, MainMenuViewController* self, bool first, bool added, bool enabling) {
         MenuShows(self, first, added, enabling);
+        Updates::Works();
         if (popup) popup->Hide();
         Load();
         // "In 3 days" changes with time
@@ -527,6 +536,7 @@ namespace HighSaber::NewsPanel {
     void Install() {
         INSTALL_HOOK(logger, MenuStarts);
         INSTALL_HOOK(logger, MenuShows);
+        App::OnChange(ShowUpdate);
         Restart::OnRestart([] {
             visit++;
             host = nullptr;
@@ -534,7 +544,7 @@ namespace HighSaber::NewsPanel {
             panel = nullptr;
             events = posts = nullptr;
             look = nullptr;
-            eventsNotice = postsNotice = title = when = about = status = nullptr;
+            postsHeader = eventsNotice = postsNotice = title = when = about = status = nullptr;
             logo = nullptr;
             popup = nullptr;
             download = close = nullptr;

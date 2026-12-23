@@ -44,6 +44,11 @@ export async function clans() {
   ] };
 }
 
+const discordLink = d => 'https://discord.gg/' + d.invite;
+/** The clan's server on Discord: its icon, and a click goes there. */
+const discordBadge = c => c.discord && h('a.discord', { href: discordLink(c.discord), target: '_blank', rel: 'noopener noreferrer', title: 'Open the Discord server' },
+  c.discord.hasIcon ? h('img', { src: `/api/clans/${c.id}/discord?v=${c.discord.at}`, alt: '', width: 32, height: 32 }) : h('b', { 'aria-hidden': 'true' }, c.discord.name.slice(0, 1).toUpperCase()), h('span', {}, h('strong', {}, c.discord.name), h('small', {}, 'Discord server')));
+
 /** For a new clan, or to change one. */
 function clanForm(clan, save) {
   const field = (name, label, props) => { const input = h(props.rows ? 'textarea' : 'input', { name, ...props }, ...props.rows ? [clan?.[name] ?? ''] : []); if (!props.rows && clan) input.value = clan[name]; return [input, h('label', {}, label, input)]; };
@@ -51,12 +56,17 @@ function clanForm(clan, save) {
   const [color, colorRow] = field('color', 'Colour', { type: 'color' }), [about, aboutRow] = field('about', 'What the clan is about', { rows: 3, maxlength: 300 });
   const outline = clan && h('input', { type: 'checkbox', checked: clan.outline });
   if (!clan) color.value = '#8c5cff';
+  // Links to anything but Discord go away right after typing them
+  const dropped = h('p.dim.kept', { role: 'status' }), [discord, discordRow] = field('discord', 'Discord server, optional', { type: 'url', placeholder: 'https://discord.gg/...', maxlength: 200, autocomplete: 'off' });
+  discord.type = 'text'; discord.value = clan?.discord ? discordLink(clan.discord) : '';
+  const check = () => { const other = discord.value.trim() && !/^(https?:\/\/)?(www\.)?(discord\.gg|discord(app)?\.com\/invite)\/[a-z0-9-]{2,64}\/?([?#].*)?$/i.test(discord.value.trim()); if (other) discord.value = ''; dropped.textContent = other ? 'Only invites to a Discord server are kept.' : ''; };
+  discord.addEventListener('change', check);
   const status = h('p', { role: 'status' }), button = h('button.primary', {}, clan ? 'Save clan' : 'Start clan');
   return h('form', { onsubmit: async e => {
-    e.preventDefault(); button.disabled = true; status.className = ''; status.textContent = '';
-    try { await save({ tag: tag.value, name: name.value, color: color.value, about: about.value, ...clan && { outline: outline.checked } }); } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+    e.preventDefault(); check(); button.disabled = true; status.className = ''; status.textContent = '';
+    try { await save({ tag: tag.value, name: name.value, color: color.value, about: about.value, discord: discord.value, ...clan && { outline: outline.checked } }); } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
     button.disabled = false;
-  } }, nameRow, tagRow, h('p.dim', {}, 'Letters and digits, and of other characters _ - & $. Each tag and name exists once: capitals and signs alone don\'t make it different.'), colorRow, outline && h('label.check', {}, outline, 'Outline around the picture'), aboutRow, h('div.line', {}, button, status));
+  } }, nameRow, tagRow, h('p.dim', {}, clan ? 'The letters and digits stay. You can change capitals, spaces and _ - & $.' : 'Letters and digits, and of other characters _ - & $. Choose well: later only capitals, spaces and these signs can change.'), colorRow, outline && h('label.check', {}, outline, 'Outline around the picture'), aboutRow, h('p.dim', {}, 'Links in the text are removed, except to Discord.'), discordRow, dropped, h('div.line', {}, button, status));
 }
 
 export async function newClan() {
@@ -73,7 +83,7 @@ export async function clan(id) {
     : d.waiting === 'asked' ? h('span.tag.dim', {}, 'You asked to join') : act('Ask to join', async () => { await api(`/clans/${id}/join`, { method: 'POST' }); again(); }, 'button.primary');
   const leave = d.member && !d.leads && act('Leave clan', async () => { if (!confirm(`Leave ${c.name}?`)) throw new Error(''); await api(`/clans/${id}/players/${me.id}`, { method: 'DELETE' }); again(); });
   return { title: c.name, content: [
-    h('section.profile', { vars: { '--shade': plain(c.color) } }, h('div.hero', {}, emblem(c), h('div.what', {}, h('h1', {}, c.name), c.about && h('p.bio', {}, c.about),
+    h('section.profile', { vars: { '--shade': plain(c.color) } }, h('div.hero', {}, emblem(c), h('div.what', {}, h('h1', {}, c.name), c.about && h('p.bio', {}, c.about), discordBadge(c),
       h('div.line', {}, clanTag(c), h('span.tag', {}, 'Rank #' + c.rank), h('span.dim', {}, 'Led by ', h('a', { href: '#/player/' + c.leader }, c.leaderName)), join, leave))),
       h('div.stats', {}, h('p.big', {}, pp(c.pp)), h('dl.figures', {}, [['Maps held', `${whole(c.captured)} of ${whole(d.ranked)}`], ['Players', whole(c.players)], ['Average accuracy', c.averageAccuracy ? percent(c.averageAccuracy) : '–']].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))))),
     d.leads && leaderPanel(d, everyone),

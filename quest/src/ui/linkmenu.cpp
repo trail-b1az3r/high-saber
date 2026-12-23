@@ -20,6 +20,7 @@
 #include "metacore/shared/events.hpp"
 #include "metacore/shared/ui.hpp"
 #include "ui/format.hpp"
+#include "updates.hpp"
 
 /// "HighSaber" in the left menu: which PC the scores go to
 namespace HighSaber::LinkMenu {
@@ -38,6 +39,7 @@ namespace HighSaber::LinkMenu {
         if (!server.Linked()) status->text = "Start HighSaber on your PC, then press Link headset.\n<size=80%><color=#B0A8D6>Without an address, the PC is looked for on the same Wi-Fi. Over Tailscale, type its name or 100.x address.</color></size>";
         else status->text = fmt::format("Linked as <b>{}</b>\n<size=80%><color=#B0A8D6>{}{}</color></size>", Format::Plain(getConfig().Name.GetValue(), 40), Format::Plain(server.address, 80),
             post.left > 0 ? fmt::format("\n{} score{} waiting to be posted", post.left, post.left == 1 ? " is" : "s are") : "");
+        if (!Updates::State().empty()) status->text = static_cast<std::string>(status->text) + "\n<size=80%><color=#FF8AF5>" + Format::Plain(Updates::State(), 200) + "</color></size>";
         BSML::Lite::SetButtonText(linkButton, server.Linked() ? "Link again" : "Link headset");
     }
 
@@ -219,6 +221,11 @@ namespace HighSaber::LinkMenu {
             typed = getConfig().Found.GetValue() ? DefaultAddress : getConfig().Address.GetValue();
             addressButton = BSML::Lite::CreateUIButton(column, "", TypeAddress);
             ShowAddress();
+            auto itself = BSML::Lite::CreateToggle(column, "Update by itself", getConfig().Updates.GetValue(), [](bool on) {
+                getConfig().Updates.SetValue(on);
+                if (on) Updates::Look();
+            });
+            BSML::Lite::AddHoverHint(itself, "New versions of HighSaber are installed while you play, and start with the next start of the game");
             // Only for who has a saber mod with presets
             App::Async<App::Sabers>([] { return App::FindSabers(SabersOff); }, [column = UnityW<UnityEngine::UI::VerticalLayoutGroup>(column)](App::Sabers& sabers) {
                 if (!column || sabers.presets.empty()) return;

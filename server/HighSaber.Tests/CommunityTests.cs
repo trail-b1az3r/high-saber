@@ -264,6 +264,20 @@ public sealed class CommunityTests
         Assert.False((bool)before["open"]!);
         Assert.NotNull(before["from"]);
         Assert.Equal(HttpStatusCode.NotFound, (await Browser(app).GetAsync("/api/downloads/..%2Fappsettings.json")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync("/api/mod?game=1.40.8")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("1.40.8"), InlineData("1.40.6")]
+    public async Task The_mod_finds_its_newest_version(string game)
+    {
+        using var app = new App();
+        app.Settings["Downloads"] = "2020-01-01";
+        var update = await App.Json(await app.CreateClient().GetAsync("/api/mod?game=" + game));
+        Assert.StartsWith("0.", (string?)update["version"]);
+        Assert.Equal((long)update["size"]!, (await app.CreateClient().GetByteArrayAsync("/api/downloads/" + update["file"])).Length);
+        Assert.EndsWith(game + ".qmod", (string?)update["file"]);
+        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync("/api/mod?game=1.29.1")).StatusCode);
     }
 
     sealed class Covers : HttpMessageHandler

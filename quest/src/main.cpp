@@ -12,6 +12,7 @@
 #include "ui/levelinfo.hpp"
 #include "ui/linkmenu.hpp"
 #include "ui/news.hpp"
+#include "updates.hpp"
 
 modloader::ModInfo modInfo = {MOD_ID, VERSION, 0};
 
@@ -22,6 +23,7 @@ extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) noe
 }
 
 extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
+    HighSaber::Updates::Install();
     il2cpp_functions::Init();
     custom_types::Register::AutoRegister();
     BSML::Init();
@@ -33,4 +35,5 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     HighSaber::Leaderboard::Install();
     HighSaber::LevelInfo::Install();
     HighSaber::NewsPanel::Install();
+    HighSaber::Updates::Look();
 }
