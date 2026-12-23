@@ -1,5 +1,6 @@
 // HyperViewer: shows a replay or a map in the browser, with what Vivify maps bring in their bundles.
 // ?score=12 plays a replay, ?map=hash&mode=Standard&difficulty=9 a map. &t=30 starts there. &renderer=webgl leaves WebGPU out.
+import { Bases } from './bases.js';
 import { Events } from './events.js';
 import { Game } from './game.js';
 import { openGpu } from './gpu.js';
@@ -18,7 +19,7 @@ import { Shapes } from './shapes.js';
 import { Sound } from './sound.js';
 import { Stage } from './stage.js';
 import { Bundle } from './unity.js';
-import { slerp } from './values.js';
+import { live, slerp } from './values.js';
 import { Films } from './film.js';
 import { openReplay } from '../replay.js';
 
@@ -76,9 +77,10 @@ async function build({ what, scene, files, replay }, renderer) {
   }
   // Without its bundle, the map's prefabs and effects have nothing to show
   const custom = assets ? map.custom : { ...map.custom, customEvents: map.custom.customEvents?.filter(e => ['AnimateTrack', 'AssignPathAnimation', 'AssignTrackParent', 'AssignPlayerToTrack'].includes(e.t)) };
-  const events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers, tricks: scene.tricks }), lights = new Lights(shapes, map.lights, scene.played, map.bpm), scenery = new Scenery(shapes, custom, events, lights);
+  const bases = new Bases(map.clock, map.lights.colors, replay), events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers, tricks: scene.tricks }), lights = new Lights(shapes, map.lights, scene.played, map.bpm), scenery = new Scenery(shapes, custom, events, lights);
   if (assets) {
     const { wanted } = events;
+    assets.depths.push(...events.depths);
     let since = performance.now();
     for (let i = 0; i < wanted.length; i++) {
       assets.warm(wanted[i]);
@@ -87,7 +89,8 @@ async function build({ what, scene, files, replay }, renderer) {
   }
   stage.glow = assets && !events.empty ? 0 : .8;
   stage.ownGlow = stage.glow;
-  return { gpu, stage, films: new Films(gpu), shapes, map, assets, events, game, lights, scenery, own: Boolean(assets) && !events.empty, canvas: gpu.canvas };
+  stage.deep = Boolean(events?.deep);
+  return { gpu, stage, bases, films: new Films(gpu), shapes, map, assets, events, game, lights, scenery, own: Boolean(assets) && !events.empty, canvas: gpu.canvas };
 }
 
 let detail = 1, realistic = false;
@@ -141,6 +144,7 @@ async function start() {
   // ---- the page ----
   // Nobody played a preview: there it is what the made-up player would have got
   const played = replay ?? { notes: game.cutsMade, walls: [] }, qounters = new Qounters($, scoreboard(played), got.scene.pp, sound.length), numbers = new Numbers($('numbers'), numbersOf(played.notes));
+  shown.bases.play(game, qounters, played.notes, sound.length);
   $('who').textContent = score ? `${score.playerName}, ${score.song}` : `${map.info._songName ?? map.info.song?.title ?? 'Map'}, preview`;
   $('who').hidden = $('controls').hidden = false;
   // Shown on another site: a way to the replay on HighSaber, where there is more about it
@@ -218,19 +222,29 @@ async function start() {
     if (gpu.problem && gpu.name === 'WebGPU') return again();
     last = time;
     size(canvas);
-    const beat = map.clock.beat(time), { things, blits } = events.update(beat, stage.painter), eye = game.carried(eyeAt($('camera').value, game.player, replay?.times.length ? replay : null, time), beat);
-    shown.films.show(things, sound.playing ? +$('speed').value : 0);
-    // Calm: no effects over the whole picture, which is where the flashing is
-    const effects = calm ? [] : blits.map(b => ({ material: assets?.materialAt(b.asset), pass: b.pass })).filter(b => b.material);
-    // The first reflection probe that is shown, where it is now
-    let probe = null;
-    for (const thing of things) { const node = thing.nodes?.find(n => n.probe && n.seen); if (node) { const m = node.matrix, o = node.probe.offset; probe = { ...node.probe, id: thing, position: [m[12] + o[0], m[13] + o[1], m[14] + o[2]] }; break; } }
-    stage.draw(eye, time, delta, own || map.bare ? [0, 0, 0, 0] : [.0025, .0015, .005, 0], painter => {
-      for (const thing of things) painter.add(thing);
-      if (!own && !map.bare) shown.lights.add(painter, time, calm);
-      if (!shown.scenery.empty) shown.scenery.add(painter, time, beat, calm, shown.lights);
-      shown.game.add(painter, time, beat, calm);
-    }, effects, probe);
+    if (stage.fit()) events.forget();
+    let eye = null;
+    const picture = (time, beat, delta, now) => {
+      live.time = time;
+      const { things, blits, ...more } = events.update(beat, stage.painter);
+      eye = game.carried(eyeAt($('camera').value, game.player, replay?.times.length ? replay : null, time), beat);
+      if (now) shown.films.show(things, sound.playing ? +$('speed').value : 0);
+      // Calm: no effects over the whole picture, which is where the flashing is
+      const effects = blits.filter(b => !calm || !b.to.includes('_Main')).map(b => ({ ...b, material: b.asset ? assets?.materialAt(b.asset) : null })).filter(b => b.material || !b.asset);
+      // The first reflection probe that is shown, where it is now
+      let probe = null;
+      for (const thing of things) { const node = thing.nodes?.find(n => n.probe && n.seen); if (node) { const m = node.matrix, o = node.probe.offset; probe = { ...node.probe, id: thing, position: [m[12] + o[0], m[13] + o[1], m[14] + o[2]] }; break; } }
+      stage.draw(eye, time, delta, own || map.bare ? [0, 0, 0, 0] : [.0025, .0015, .005, 0], painter => {
+        for (const thing of things) { painter.tracks = thing.tracks; painter.add(thing); }
+        painter.tracks = [];
+        if (!own && !map.bare) shown.lights.add(painter, time, calm);
+        if (!shown.scenery.empty) shown.scenery.add(painter, time, beat, calm, shown.lights);
+        shown.game.add(painter, time, beat, calm);
+      }, { ...more, blits: effects, probe, things });
+    };
+    // Effects can show a moment from before again. That one is drawn first, also after a jump
+    for (const beat of events.missed(map.clock.beat(time))) picture(map.clock.seconds(beat), beat, 0, false);
+    picture(time, map.clock.beat(time), delta, true);
     sound.tick();
     if (document.activeElement !== $('seek') || sound.playing) $('seek').value = time;
     $('clock').textContent = `${clock(time)} / ${clock(sound.length)}`;
@@ -249,7 +263,7 @@ async function start() {
     busy = true;
     console.warn('WebGPU stopped:', shown.gpu.problem);
     const from = sound.time;
-    try { const next = await build({ ...got, files }, 'webgl'); next.map = map; shown = next; graphics(); before = 0; } catch (error) { sound.pause(); return fail(error); }
+    try { const next = await build({ ...got, files }, 'webgl'); next.map = map; next.bases.play(game, qounters, played.notes, sound.length); shown = next; graphics(); before = 0; } catch (error) { sound.pause(); return fail(error); }
     if (Math.abs(sound.time - from) > 5) await sound.seek(from);
     $('loading').hidden = true;
     busy = false;

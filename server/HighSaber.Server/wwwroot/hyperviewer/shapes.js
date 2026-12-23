@@ -4,6 +4,8 @@ const SOLID = { blend: null, mask: 15, test: 4, write: true, cull: 2, offset: [0
 const SHINE = { ...SOLID, blend: [5, 1, 1, 1, 0, 0], write: false, cull: 0 };
 const GLASS = { ...SOLID, blend: [5, 10, 1, 10, 0, 0], write: false, cull: 0 };
 
+import { deepened } from './glsl.js';
+
 const program = (varyings, vertex, fragment) => `#ifdef VERTEX
 uniform vec4 hlslcc_mtx4x4unity_ObjectToWorld[4];
 uniform vec4 hlslcc_mtx4x4unity_MatrixVP[4];
@@ -158,7 +160,7 @@ export class Shapes {
 
   constructor(gpu) {
     this.gpu = gpu;
-    const [body, plain, wall, cut] = [BODY, PLAIN, WALL, CUT].map(p => gpu.program(p)), paint = (program, state, queue) => ({ queue, on: new Set(), get: () => undefined, state: () => state, shader: { passes: [{}], program: () => program } });
+    const [body, plain, wall, cut] = [BODY, PLAIN, WALL, CUT].map(p => gpu.program(p)), paint = (program, state, queue) => ({ queue, on: new Set(), get: () => undefined, state: () => state, shader: { casts: queue <= 2500, passes: [{}], program: (pass, on, deep) => deep ? program.deep ??= gpu.program(deepened(program.source)) : program } });
     this.body = paint(body, SOLID, 2000);
     this.flat = paint(plain, { ...SOLID, cull: 0 }, 2010);
     this.shine = paint(plain, SHINE, 3100);

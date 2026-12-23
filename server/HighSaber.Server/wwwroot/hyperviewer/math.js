@@ -69,6 +69,9 @@ export function facing([x, y, z], up = [0, 1, 0]) {
   return [(f[0] + r[2]) / s, (f[1] + u[2]) / s, s / 4, (r[1] - u[0]) / s];
 }
 
+/** The same picture size however far something is. high: from the middle to the top. */
+export const evenly = (high, wide, near, far) => new Float32Array([1 / (high * wide), 0, 0, 0, 0, 1 / high, 0, 0, 0, 0, -2 / (far - near), 0, 0, 0, -(far + near) / (far - near), 1]);
+
 /** Colours in files are as a screen shows them. Drawing needs them as light. */
 export const toLight = v => v <= .04045 ? v / 12.92 : v < 1 ? ((v + .055) / 1.055) ** 2.4 : v ** 2.2;
 export const lightOf = ([r, g, b, a = 1]) => [toLight(r), toLight(g), toLight(b), a];

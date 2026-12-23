@@ -19,8 +19,10 @@ export class WebGl {
     this.canvas = canvas;
     this.gl = gl;
     this.deep = Boolean(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
-    this.packed = { etc2: gl.getExtension('WEBGL_compressed_texture_etc'), bc: gl.getExtension('WEBGL_compressed_texture_s3tc'), bcs: gl.getExtension('WEBGL_compressed_texture_s3tc_srgb') };
+    this.packed = { etc2: gl.getExtension('WEBGL_compressed_texture_etc'), bc: gl.getExtension('WEBGL_compressed_texture_s3tc'), bcs: gl.getExtension('WEBGL_compressed_texture_s3tc_srgb'), astc: gl.getExtension('WEBGL_compressed_texture_astc') };
     this.soft = gl.getExtension('EXT_texture_filter_anisotropic');
+    // Which corner of a triangle speaks for all of it, for flat colours: DirectX takes the first, OpenGL the last
+    this.corner = gl.getExtension('WEBGL_provoking_vertex');
     this.samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
     this.uniforms = gl.createBuffer();
     this.room = 0;
@@ -29,7 +31,7 @@ export class WebGl {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   }
 
-  can(kind) { return kind === 'etc2' ? !!this.packed.etc2 : kind === 'bc' ? !!(this.packed.bc && this.packed.bcs) : false; }
+  can(kind) { return kind === 'etc2' ? !!this.packed.etc2 : kind === 'bc' ? !!(this.packed.bc && this.packed.bcs) : kind.startsWith('astc') ? !!this.packed.astc : false; }
 
   program(source) {
     const { gl } = this, made = describe(source), program = gl.createProgram();
@@ -51,19 +53,20 @@ export class WebGl {
   }
 
   /** levels: bytes for each size, the largest first. For a cube, six lists. */
-  texture({ width, height, format = 'rgba8', srgb = false, levels = null, kind = 'sampler2D', smooth = true, wrap = ['repeat', 'repeat'] }) {
-    const { gl } = this, texture = gl.createTexture(), at = kind === 'samplerCube' ? gl.TEXTURE_CUBE_MAP : kind === 'sampler3D' ? gl.TEXTURE_3D : gl.TEXTURE_2D;
+  texture({ width, height, format = 'rgba8', srgb = false, levels = null, kind = 'sampler2D', smooth = true, wrap = ['repeat', 'repeat'], layers = 1 }) {
+    const { gl } = this, texture = gl.createTexture(), deep = kind === 'sampler3D' || kind === 'sampler2DArray', at = kind === 'samplerCube' ? gl.TEXTURE_CUBE_MAP : kind === 'sampler3D' ? gl.TEXTURE_3D : deep ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D;
     const [inside, outside, type] = {
       rgba8: [srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE], r8: [gl.R8, gl.RED, gl.UNSIGNED_BYTE], rgba16f: [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT],
       etc2: [srgb ? 0x9279 : 0x9278], bc1: [srgb ? 0x8C4D : 0x83F1], bc3: [srgb ? 0x8C4F : 0x83F3],
-    }[format];
+    }[format] ?? [({ astc4: 0x93B0, astc5: 0x93B2, astc6: 0x93B4, astc8: 0x93B7, astc10: 0x93BB, astc12: 0x93BD })[format] + (srgb ? 32 : 0)];
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(at, texture);
     const faces = kind === 'samplerCube' ? levels ?? Array(6).fill([null]) : [levels ?? [null]];
     faces.forEach((list, face) => list.forEach((bytes, level) => {
       if (bytes && format === 'rgba16f') bytes = new Uint16Array(bytes.slice().buffer);
       const w = Math.max(1, width >> level), h = Math.max(1, height >> level), to = kind === 'samplerCube' ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + face : at;
-      if (kind === 'sampler3D') gl.texImage3D(to, level, inside, w, h, 1, 0, outside, type, bytes);
+      if (deep && !outside) gl.compressedTexImage3D(to, level, inside, w, h, layers, 0, bytes);
+      else if (deep) gl.texImage3D(to, level, inside, w, h, kind === 'sampler3D' ? Math.max(1, layers >> level) : layers, 0, outside, type, bytes);
       else if (outside) gl.texImage2D(to, level, inside, w, h, 0, outside, type, bytes);
       else gl.compressedTexImage2D(to, level, inside, w, h, 0, bytes);
     }));
@@ -92,8 +95,8 @@ export class WebGl {
   }
 
   /** Something to draw into, whose picture can then be used as a texture. */
-  target(width, height, { depth = false, many = false } = {}) {
-    const { gl } = this, texture = this.texture({ width, height, format: this.deep ? 'rgba16f' : 'rgba8', srgb: !this.deep, wrap: ['clamp', 'clamp'] });
+  target(width, height, { depth = false, many = false, smooth = true } = {}) {
+    const { gl } = this, texture = this.texture({ width, height, smooth, format: this.deep ? 'rgba16f' : 'rgba8', srgb: !this.deep, wrap: ['clamp', 'clamp'] });
     const flat = gl.createFramebuffer(), samples = many ? this.samples : 0, owned = [];
     gl.bindFramebuffer(gl.FRAMEBUFFER, flat);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.texture, 0);
@@ -229,13 +232,14 @@ export class WebGl {
         gl.viewport(0, 0, target?.width ?? this.canvas.width, target?.height ?? this.canvas.height);
         let what = 0;
         if (step.clear) { gl.colorMask(true, true, true, true); gl.clearColor(...step.clear); what |= gl.COLOR_BUFFER_BIT; }
-        if (step.clearDepth && target?.depth) { gl.depthMask(true); gl.stencilMask(255); gl.clearDepth(1); gl.clearStencil(this.stencilClear ?? 0); what |= gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT; }
+        if (step.clearDepth && target?.depth) { gl.depthMask(true); gl.stencilMask(255); gl.clearDepth(1); gl.clearStencil(step.stencil ?? 0); what |= gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT; }
         if (what) gl.clear(what);
         this.#state = {};
         continue;
       }
       const { program, mesh } = step;
       if (this.#state.program !== program.program) gl.useProgram(this.#state.program = program.program);
+      if (program.flat && this.corner) this.corner.provokingVertexWEBGL(program.direct ? this.corner.FIRST_VERTEX_CONVENTION_WEBGL : this.corner.LAST_VERTEX_CONVENTION_WEBGL);
       this.#set(step.state, step.mirrored);
       gl.bindBufferRange(gl.UNIFORM_BUFFER, 0, this.uniforms, step.at, program.size);
       step.textures.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(t.at, t.texture); });

@@ -33,6 +33,8 @@ export function prepare(source) {
   }));
   if (/^[ \t]*(?:UNITY_BINDING|layout\([^)]*std140)/m.test(parts[0] + parts[1])) throw new Error('This shader draws many copies at once, which isn\'t supported.');
   parts.forEach((part, i) => { if (/\binversesqrt\b/.test(part)) parts[i] = ROOT + part.replace(/\binversesqrt\b/g, 'hyper_root'); });
+  // A pass that only leaves its depth or a mark writes no colour, but something has to be said about it
+  if (!/^[ \t]*(?:layout\([^)]*\)\s*)?out\s/m.test(parts[1])) parts[1] = 'layout(location = 0) out vec4 SV_Target0;\n' + parts[1].replace(/\bvoid\s+main\s*\(\s*(?:void)?\s*\)\s*\{/, '$& SV_Target0 = vec4(0.0);');
   let at = 0;
   for (const u of uniforms.values()) {
     const [align, words] = u.count ? [16, 4] : sizes[u.type];
@@ -46,6 +48,31 @@ export function prepare(source) {
   for (const [, name] of parts[0].matchAll(/^[ \t]*in\s+(?:(?:highp|mediump|lowp)\s+)?\w+\s+(\w+)\s*;/gm)) attributes.push(name);
   for (const [, name] of parts[0].matchAll(/^[ \t]*(?:flat\s+|centroid\s+)?out\s+(?:(?:highp|mediump|lowp)\s+)?\w+\s+(\w+)\s*;/gm)) varyings.push(name);
   return { parts, uniforms, samplers, attributes, varyings, words, block };
+}
+
+/** The same program, but what it draws is how close each point is: 1 right in front, 0 far away. That keeps its precision in half floats. For the depth textures of the camera. */
+export function deepened(source) {
+  const start = source.indexOf('#ifdef FRAGMENT');
+  if (start < 0) return source;
+  let part = source.slice(start);
+  const out = /^[ \t]*(?:layout\([^)]*\)\s*)?out\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)\s*;/m.exec(part)?.[1], own = /\bgl_FragDepth\b/.test(part);
+  const end = part.search(/^#endif\s*(?:#ifdef|$(?![\s\S]))/m), last = end < 0 ? part.lastIndexOf('#endif') : end;
+  part = part.slice(0, last).replace(/\bvoid main\(\s*(?:void)?\s*\)/, `${out ? '' : 'layout(location = 0) out vec4 SV_Target0;\n'}void hyper_look()`)
+    + `\nvoid main() {\n  hyper_look();\n  ${out ?? 'SV_Target0'} = vec4(1.0 - ${own ? 'gl_FragDepth' : 'gl_FragCoord.z'}, 0.0, 0.0, 1.0);\n}\n` + part.slice(last);
+  return source.slice(0, start) + part;
+}
+
+/** Shaders for OpenGL count depth from the camera on, and the textures here the other way round. names: which ones hold depth. */
+export function fromFar(source, names) {
+  for (const name of names) for (let at = 0, found; (found = new RegExp(`\\b(?:texture\\w*|texelFetch)\\(\\s*${name}\\b`).exec(source.slice(at)));) {
+    const start = at + found.index;
+    let end = source.indexOf('(', start) + 1;
+    for (let open = 1; open && end < source.length; end++) open += source[end] === '(' ? 1 : source[end] === ')' ? -1 : 0;
+    const call = `(vec4(1.0) - ${source.slice(start, end)})`;
+    source = source.slice(0, start) + call + source.slice(end);
+    at = start + call.length;
+  }
+  return source;
 }
 
 export function forWebGL({ parts, samplers, block }) {

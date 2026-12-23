@@ -38,19 +38,83 @@ export function slerp(a, b, t) {
   return made.map(v => v / length);
 }
 
+/** Values that come from the game while it is played. read(name, seconds) gives numbers, rotations as [x, y, z, w]. seconds(beat) is when that is. */
+export const live = { time: 0, read: null, seconds: beat => beat };
+
+/** The other way round than turn. */
+function angles([x, y, z, w]) {
+  const h = 180 / PI;
+  return [Math.asin(Math.max(-1, Math.min(1, 2 * (w * x - y * z)))) * h, Math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y)) * h, Math.atan2(2 * (x * y + w * z), 1 - 2 * (x * x + z * z)) * h];
+}
+
+/** One such value: "baseHeadPosition", with ".xz" for some of its numbers, and with ".s5" smoothed. The higher the number, the faster it follows. */
+function base(text) {
+  const [name, ...more] = text.split('.'), part = more.find(m => /^[xyzw]+$/.test(m)), speed = +(more.find(m => /^s\d/.test(m))?.slice(1).replace('_', '.') ?? 0), turns = name.endsWith('Rotation');
+  const picks = part && [...part].map(c => 'xyzw'.indexOf(c)), size = /Color/.test(name) ? 4 : /(Position|Rotation|Scale)$/.test(name) ? 3 : 1;
+  const get = time => {
+    let value = live.read?.(name, time) ?? (turns ? [0, 0, 0, 1] : Array(size).fill(0));
+    if (speed) {
+      // What it was shortly before counts too, less and less. The same moment gives the same, however it was reached
+      const sum = value.map(() => 0), steps = 16;
+      let all = 0;
+      for (let i = 0; i < steps; i++) {
+        const back = i / steps * 4, w = Math.exp(-back), v = i ? live.read?.(name, time - back / speed) ?? value : value, sign = turns && v.reduce((s, n, k) => s + n * value[k], 0) < 0 ? -1 : 1;
+        v.forEach((n, k) => { sum[k] += n * w * sign; });
+        all += w;
+      }
+      value = sum.map(n => n / all);
+      if (turns) { const length = Math.hypot(...value) || 1; value = value.map(n => n / length); }
+    }
+    if (turns) value = angles(value);
+    return picks ? picks.map(i => value[i] ?? 0) : value;
+  };
+  return { size: picks?.length ?? size, get };
+}
+
+const OPS = { opAdd: (a, b) => a + b, opSub: (a, b) => a - b, opMul: (a, b) => a * b, opDiv: (a, b) => b ? a / b : 0, opNone: a => a };
+/** One point: numbers and live values, then its time, easing, and what else is done to the numbers, which can have the same done to it. */
+function reading(row, size) {
+  const parts = [], words = [], steps = [];
+  let have = 0, time, alive = false;
+  for (const v of row) {
+    if (typeof v === 'number') { if (have < size) { parts.push([v]); have++; } else time ??= v; }
+    else if (Array.isArray(v)) { const step = reading(v, size); if (step) { steps.push(step); alive ||= step.alive; } }
+    else if (typeof v === 'string' && v.startsWith('base')) { const b = base(v); parts.push(b.get); have += b.size; alive = true; }
+    else if (typeof v === 'string') words.push(v);
+  }
+  if (have < size) return null;
+  const make = now => {
+    let value = parts.flatMap(p => typeof p === 'function' ? p(now) : p).slice(0, size);
+    for (const step of steps) { const other = step.make(now); value = value.map((v, i) => step.op(v, other[i])); }
+    return value;
+  };
+  return { make, alive, time: time ?? 0, op: OPS[words.find(w => w in OPS)] ?? OPS.opNone, ease: words.find(w => w.startsWith('ease')), smooth: words.includes('splineCatmullRom') };
+}
+
 /** Points of `size` numbers. With turns, the numbers are degrees and come out as a quaternion. */
 export class Points {
   constructor(given, size, turns = false) {
     // One value alone stays the same all the time
-    const rows = Array.isArray(given) ? given.some(Array.isArray) ? given.filter(Array.isArray) : [[...given.slice(0, size), 0]] : [[+given, 0]];
+    const list = Array.isArray(given) ? given : [given], single = !list.some(Array.isArray) || !Array.isArray(list[0]) && list.some(v => typeof v === 'number' || typeof v === 'string' && v.startsWith('base'));
     this.turns = turns;
-    this.points = rows.map(row => {
-      const numbers = row.filter(v => typeof v === 'number'), words = row.filter(v => typeof v === 'string');
-      if (numbers.length < size) throw new Error('This map has an animation that can\'t be read.');
-      const value = numbers.slice(0, size);
-      return { value: turns ? turn(value) : value, time: numbers[size] ?? 0, ease: words.find(w => w.startsWith('ease')), smooth: words.includes('splineCatmullRom') };
+    this.alive = false;
+    this.points = (single ? [list] : list.filter(Array.isArray)).map(row => {
+      const read = reading(row, size);
+      if (!read) throw new Error('This map has an animation that can\'t be read.');
+      const { ease, smooth, time, alive, make } = read, all = now => turns ? turn(make(now)) : make(now);
+      this.alive ||= alive;
+      const point = { time: single ? 0 : time, ease, smooth };
+      return Object.defineProperty(point, 'value', alive ? { get: () => all(live.moment ?? live.time) } : { value: all(0) });
     });
     if (!this.points.length) throw new Error('This map has an animation that can\'t be read.');
+  }
+
+  /** The end as it was at a beat: what takes no time keeps the live values of that moment. */
+  kept(beat) {
+    if (!this.alive) return this.points.at(-1).value;
+    const before = live.moment;
+    live.moment = live.seconds(beat);
+    try { return this.points.at(-1).value; } finally { live.moment = before; }
   }
 
   at(time) {
@@ -86,7 +150,7 @@ export class Tracks {
   #animate = new Map();
   #paths = new Map();
 
-  constructor(events, definitions = {}) {
+  constructor(events, definitions = {}, problems = new Set()) {
     for (const event of [...events].sort((a, b) => a.b - b.b)) {
       const path = event.t === 'AssignPathAnimation';
       if (!path && event.t !== 'AnimateTrack') continue;
@@ -94,8 +158,9 @@ export class Tracks {
       for (const [property, size] of Object.entries(SIZES)) {
         let value = event.d?.[property];
         if (value === undefined) continue;
-        if (typeof value === 'string') value = definitions[value];
-        const points = value == null ? null : new Points(value, size, TURNS.has(property));
+        if (typeof value === 'string') value = definitions[value] ?? (value.startsWith('base') ? [value] : undefined);
+        let points = null;
+        try { points = value == null ? null : new Points(value, size, TURNS.has(property)); } catch (e) { problems.add(e.message); continue; }
         for (const name of [track].flat()) {
           const all = path ? this.#paths : this.#animate, key = `${name}\n${property}`;
           if (!all.has(key)) all.set(key, []);
@@ -109,12 +174,9 @@ export class Tracks {
   value(track, property, beat) {
     const entries = this.#animate.get(`${track}\n${property}`), entry = entries?.[latest(entries, beat)];
     if (!entry?.points) return null;
-    let t = 1;
-    if (entry.duration > 0) {
-      const runs = (beat - entry.start) / entry.duration;
-      t = runs >= entry.repeat + 1 ? 1 : runs % 1;
-    }
-    return entry.points.at(eased(entry.easing, t));
+    if (!(entry.duration > 0)) return entry.points.kept(entry.start);
+    const runs = (beat - entry.start) / entry.duration;
+    return entry.points.at(eased(entry.easing, runs >= entry.repeat + 1 ? 1 : runs % 1));
   }
 
   /** The same for an object that is `life` (0 to 1) through its own path. A new path takes over from the old one bit by bit. */

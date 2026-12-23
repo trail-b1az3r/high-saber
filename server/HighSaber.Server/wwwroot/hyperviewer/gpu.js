@@ -34,7 +34,7 @@ export class Frame {
   clear() { this.steps.length = 0; this.used = 0; this.draws = 0; }
 
   /** From here on, draws go to this target. Without a colour to clear with, it keeps what it has. */
-  pass(target, clear = null, clearDepth = clear !== null) { this.steps.push({ target, clear, clearDepth }); }
+  pass(target, clear = null, clearDepth = clear !== null) { const step = { target, clear, clearDepth, stencil: 0 }; this.target = target; this.steps.push(step); return step; }
 
   /** Copies the picture so far, for what looks through itself. */
   copy(from, to) { this.steps.push({ from, to }); }
@@ -59,7 +59,8 @@ export class Frame {
       if (typeof value === 'number') to[at] = value;
       else for (let i = 0, count = u.count ? u.count * 4 : u.words; i < count && i < value.length; i++) to[at + i] = value[i];
     }
-    const textures = program.samplers.map(s => { const t = look(s.name); return t && typeof t === 'object' && t.kind === s.type ? t : this.gpu.blank(s.type); });
+    // Nothing can be read while it is drawn into, like a mirror inside of its own reflection
+    const textures = program.samplers.map(s => { const t = look(s.name); return t && typeof t === 'object' && t.kind === s.type && t !== this.target?.texture ? t : this.gpu.blank(s.type); });
     this.steps.push({ program, state, mesh, start, count, textures, mirrored, at: this.used });
     this.used += size;
     this.draws++;
@@ -69,7 +70,7 @@ export class Frame {
 /** What both kinds share: the parts of a program that don't depend on who draws. */
 export function describe(source) {
   const made = prepare(source);
-  return { ...made, values: [...made.uniforms].map(([name, u]) => ({ ...u, key: name.startsWith(hidden) ? name.slice(hidden.length) : name })) };
+  return { ...made, source, flat: /^[ \t]*flat\s+(?:in|out)\b/m.test(made.parts[1]), values: [...made.uniforms].map(([name, u]) => ({ ...u, key: name.startsWith(hidden) ? name.slice(hidden.length) : name })) };
 }
 
 /** Picks the newest the browser has. */

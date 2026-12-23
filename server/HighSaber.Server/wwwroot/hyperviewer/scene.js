@@ -31,7 +31,8 @@ export class Material {
     for (const [name, value] of defaults) known.set(name, colors.has(name) ? lightOf(value) : value);
     for (const [name, value] of [...saved.m_Ints ?? [], ...saved.m_Floats]) if (defaults.has(name)) known.set(name, value);
     for (const [name, c] of saved.m_Colors) if (defaults.has(name)) { const value = [c.r, c.g, c.b, c.a]; known.set(name, colors.has(name) ? lightOf(value) : value); }
-    for (const [name, title] of pictures) known.set(name, assets.plain(title));
+    // A picture nobody has set. One of that name for all materials comes before it
+    this.unset = name => pictures.has(name) ? assets.plain(pictures.get(name)) : undefined;
     for (const [name, t] of saved.m_TexEnvs) {
       if (!pictures.has(name)) continue;
       known.set(name + '_ST', [t.m_Scale.x, t.m_Scale.y, t.m_Offset.x, t.m_Offset.y]);
@@ -72,8 +73,14 @@ export class Material {
 export class Assets {
   #made = new Map();
   problems = new Set();
+  /** What cameras in prefabs draw into: the texture's number → target */
+  targets = new Map();
+  depths = [];
 
   constructor(bundle, gpu) { this.bundle = bundle; this.gpu = gpu; }
+
+  /** The textures that cameras in the bundle draw into. */
+  get #filmed() { return this.filmed ??= new Set(this.bundle.of(Kind.Camera).map(c => this.bundle.at(c.m_TargetTexture)?.id).filter(id => id !== undefined)); }
 
   #once(id, make) {
     if (!this.#made.has(id)) {
@@ -88,7 +95,7 @@ export class Assets {
   #from(reference, make) { const asset = this.bundle.at(reference); return asset ? this.#once(asset.id, () => make(asset)) : null; }
 
   shader(reference) {
-    const made = this.#from(reference, asset => new Shader(asset, this.gpu));
+    const made = this.#from(reference, asset => new Shader(asset, this.gpu, this.depths));
     if (!made) throw new Error('A material of this map has no shader that can be used here.');
     return made;
   }
@@ -133,6 +140,11 @@ export class Assets {
 
   /** What a video plays into. Black until it does. */
   #screen(target) {
+    if (this.#filmed.has(target.id)) {
+      const made = this.gpu.target(target.m_Width, target.m_Height, { depth: true, smooth: target.m_TextureSettings?.m_FilterMode !== 0 });
+      this.targets.set(target.id, made);
+      return made.texture;
+    }
     const clip = this.bundle.of(Kind.VideoPlayer).filter(p => this.bundle.at(p.m_TargetTexture)?.id === target.id).map(p => this.bundle.at(p.m_VideoClip)).find(Boolean);
     return this.gpu.texture({ width: clip?.Width || target.m_Width, height: clip?.Height || target.m_Height, srgb: true, target: true, wrap: ['clamp', 'clamp'] });
   }
@@ -151,8 +163,14 @@ export class Assets {
   #prefab(root) {
     const nodes = [], add = (object, parent, path) => {
       const parts = object.m_Component.map(c => this.bundle.at(c.component)).filter(Boolean), find = (...kinds) => parts.find(p => kinds.includes(p.kind));
-      const body = find(Kind.Transform, Kind.RectTransform), index = nodes.length, node = { name: object.m_Name, parent, path, active: Boolean(object.m_IsActive), position: xyz(body.m_LocalPosition), rotation: xyzw(body.m_LocalRotation), scale: xyz(body.m_LocalScale), draws: null, enabled: true };
+      const eye = find(Kind.Camera), onto = eye && this.bundle.at(eye.m_TargetTexture);
+      const body = find(Kind.Transform, Kind.RectTransform), index = nodes.length, node = { name: object.m_Name, parent, path, active: Boolean(object.m_IsActive), position: xyz(body.m_LocalPosition), rotation: xyzw(body.m_LocalRotation), scale: xyz(body.m_LocalScale), draws: null, enabled: true, layer: object.m_Layer };
       nodes.push(node);
+      // Depth alone (a texture without colours) is for shadows, which aren't drawn here
+      if (onto?.kind === Kind.RenderTexture && this.texture(eye.m_TargetTexture) && (onto.m_ColorFormat ?? 1)) {
+        const back = eye.m_BackGroundColor;
+        node.eye = { target: this.targets.get(onto.id), mask: Number(eye.m_CullingMask.m_Bits), angle: eye['field of view'], high: eye.orthographic ? eye['orthographic size'] : null, near: eye['near clip plane'], far: eye['far clip plane'], depth: eye.m_Depth, on: Boolean(eye.m_Enabled), clear: eye.m_ClearFlags <= 2 ? lightOf([back.r, back.g, back.b, back.a]) : null };
+      }
       node.film = this.#film(find(Kind.VideoPlayer));
       const flat = find(Kind.MeshRenderer), picture = find(Kind.SpriteRenderer), animator = find(Kind.Animator);
       const text = flat && parts.find(p => p.kind === Kind.MonoBehaviour && isText(p));
@@ -308,10 +326,27 @@ function shine(gpu) {
   return gpu.texture({ width, height, format: 'rgba16f', wrap: ['clamp', 'clamp'], levels: [new Uint8Array(points.buffer)] });
 }
 
+/** A ball around the eye for the sky to be on, seen from inside. Unity's has no normals, and gives shaders this one instead. */
+function dome() {
+  const across = 32, up = 16, places = [], indices = [];
+  for (let y = 0; y <= up; y++) for (let x = 0; x <= across; x++) { const a = x / across * 2 * Math.PI, b = y / up * Math.PI; places.push(Math.sin(a) * Math.sin(b), -Math.cos(b), Math.cos(a) * Math.sin(b)); }
+  for (let y = 0; y < up; y++) for (let x = 0; x < across; x++) { const i = y * (across + 1) + x, j = i + across + 1; indices.push(i, j, i + 1, i + 1, j, j + 1); }
+  const data = new Float32Array(places);
+  return { attributes: new Map([['in_POSITION0', { size: 3, data }], ['in_NORMAL0', { size: 3, data: data.map((_, i) => +(i % 3 === 2)) }], ['in_TEXCOORD0', { size: 3, data }]]), indices: new Uint32Array(indices) };
+}
+
 /** Draws lists of things the way Unity orders them. */
 export class Painter {
   globals = new Map([['unity_GUIZTestMode', 4], ['unity_StereoEyeIndex', 0], ['unity_FogColor', [0, 0, 0, 0]]]);
   #list = [];
+  /** The tracks that what comes next is on, and a test for them and for the layer: what the camera leaves out isn't added. */
+  tracks = [];
+  problems = new Set();
+  shows = null;
+  mask = null;
+  word = null;
+  #words = new WeakMap();
+  #deep = new WeakMap();
 
   constructor(gpu, frame) {
     this.gpu = gpu;
@@ -322,13 +357,21 @@ export class Painter {
     this.across = new Float32Array([2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1]);
   }
 
-  camera({ position, rotation, view, projection, width, height, near, far }) {
+  /** The kind of fog there is, or null: some shaders have a version for each. */
+  fog(word) { if (this.word !== word) { this.word = word; this.#words = new WeakMap(); } }
+  #on(material) {
+    if (!this.word) return material.on;
+    if (!this.#words.has(material.on)) this.#words.set(material.on, new Set([...material.on, this.word]));
+    return this.#words.get(material.on);
+  }
+
+  camera({ position, rotation, view, projection, width, height, near, far, high = 0 }) {
     const all = times(projection, view), g = this.globals;
     this.all = all;
     this.position = position;
     this.forward = [-view[2], -view[6], -view[10]];
     g.set('unity_MatrixVP', all).set('unity_MatrixV', view).set('glstate_matrix_projection', projection).set('unity_MatrixInvV', inverse(view)).set('_WorldSpaceCameraPos', position)
-      .set('_ProjectionParams', [1, near, far, 1 / far]).set('_ScreenParams', [width, height, 1 + 1 / width, 1 + 1 / height]).set('_ZBufferParams', [1 - far / near, far / near, (1 - far / near) / far, 1 / near]).set('unity_OrthoParams', [0, 0, 0, 0]);
+      .set('_ProjectionParams', [1, near, far, 1 / far]).set('_ScreenParams', [width, height, 1 + 1 / width, 1 + 1 / height]).set('_ZBufferParams', [1 - far / near, far / near, (1 - far / near) / far, 1 / near]).set('unity_OrthoParams', [high * width / height, high, 0, high ? 1 : 0]);
     // The sides of what is seen, for leaving out the rest
     this.sides = [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1]].map(([row, sign]) => { const p = [0, 4, 8, 12].map(c => all[c + 3] + sign * all[c + row]), l = Math.hypot(p[0], p[1], p[2]) || 1; return p.map(v => v / l); });
   }
@@ -360,7 +403,7 @@ export class Painter {
       if (s.test === 3) wanted.add(s.value);
     }
     const missing = [...wanted].find(v => v !== 0 && !written.has(v));
-    this.gpu.stencilClear = missing ?? 0;
+    return missing ?? 0;
   }
 
   /** A particle system's particles, already where they are in the world. */
@@ -372,17 +415,55 @@ export class Painter {
   }
 
   /** material has get(name), state(pass, globals), shader, on and queue. */
-  put(item) { this.#list.push(item); }
+  put(item) {
+    if (this.shows && !this.shows(this.tracks)) return;
+    if (this.mask !== null && !(item.node && this.mask >>> (item.node.layer ?? 0) & 1)) return;
+    this.#list.push(item);
+  }
+
+  /** The sky, behind everything that is solid and before what one can see through. */
+  sky(material, far) {
+    this.dome ??= this.gpu.mesh(dome());
+    const [x, y, z] = this.position, size = far * .7;
+    this.#list.push({ material: { queue: 2500, on: material.on, shader: material.shader, get: name => material.get(name), unset: material.unset, state: (pass, globals) => material.state(pass, globals) }, part: { start: 0, count: this.dome.count }, mesh: this.dome, matrix: new Float32Array([size, 0, 0, 0, 0, size, 0, 0, 0, 0, size, 0, x, y, z, 1]), order: 32767 * 65536, far });
+  }
+
+  /** Whether something that was added, or one of these materials, looks at a texture of this name. */
+  reads(name, materials = []) {
+    const reads = material => material.shader.passes.some(pass => { if (pass.grab) return false; const program = this.#program(material, pass); return program ? (program.names ??= new Set(program.samplers.map(s => s.name))).has(name) : false; });
+    return this.#list.some(item => reads(item.material)) || materials.some(reads);
+  }
+
+  /** Draws how close everything solid is, for the depth texture. all: also what throws no shadow, which Unity leaves out of the one everything reads. */
+  deepen(target, all = false) {
+    this.frame.pass(target, [0, 0, 0, 0]);
+    for (const item of this.#list) {
+      const { material } = item, own = this.#look(item);
+      if (!all && (material.queue > 2500 || !material.shader.casts)) continue;
+      for (const pass of material.shader.passes) {
+        const state = pass.grab ? null : material.state(pass, this.globals);
+        if (!state?.write) continue;
+        if (!this.#deep.has(state)) this.#deep.set(state, { ...state, blend: null, mask: 15, test: 4, stencil: null });
+        const program = this.#program(material, pass, true);
+        if (program) this.frame.draw(program, this.#deep.get(state), item.mesh, item.part.start, item.part.count, own, volume(item.matrix) < 0);
+        break;
+      }
+    }
+  }
+
+  #look(item) {
+    const { material, node } = item, back = () => node ? node.back ??= inverse(item.matrix) : inverse(item.matrix);
+    return name => name === 'unity_ObjectToWorld' ? item.matrix : name === 'unity_WorldToObject' ? back() : item.more?.get(name) ?? item.own?.get(name) ?? material.get(name) ?? this.globals.get(name) ?? material.unset?.(name);
+  }
 
   /** Sends everything that was added. grab(name) copies the picture so far into a texture of that name. */
-  paint(grab) {
+  paint(grab, step = {}) {
     const late = q => q > 2500, list = this.#list;
-    this.#stencil(list);
+    step.stencil = this.#stencil(list);
     list.sort((a, b) => late(a.material.queue) - late(b.material.queue) || a.order - b.order || a.material.queue - b.material.queue || (late(a.material.queue) ? b.far - a.far : a.far - b.far));
     const grabbed = new Set();
     for (const item of list) {
-      const { material, node } = item, back = () => node ? node.back ??= inverse(item.matrix) : inverse(item.matrix);
-      const look = name => name === 'unity_ObjectToWorld' ? item.matrix : name === 'unity_WorldToObject' ? back() : item.more?.get(name) ?? item.own?.get(name) ?? material.get(name) ?? this.globals.get(name);
+      const { material } = item, look = this.#look(item);
       const mirrored = volume(item.matrix) < 0;
       for (const pass of material.shader.passes) {
         if (pass.grab) { if (!grabbed.has(pass.grab)) { grabbed.add(pass.grab); grab(pass.grab); } continue; }
@@ -394,17 +475,21 @@ export class Painter {
   }
 
   /** A material's program for a pass, or null when its shader can't be read: then that material isn't drawn, and the rest is */
-  #program(material, pass) {
-    try { return material.shader.program(pass, material.on); } catch (e) { this.problems.add(e.message); return null; }
+  #program(material, pass, deep = false) {
+    try { return material.shader.program(pass, this.#on(material), deep); } catch (e) { this.problems.add(e.message); return null; }
   }
 
   /** One picture through a material into another. */
   blit(material, source, target, which = null) {
+    const all = material.shader.passes.map((pass, i) => [pass, !pass.grab && (which === null || which === i) ? this.#program(material, pass) : null]).filter(([, program]) => program);
+    // One that can't be drawn leaves the picture as it was
+    if (!all.length) return false;
     const saved = this.globals.get('unity_MatrixVP'), own = new Map([['_MainTex', source.texture], ['_MainTex_TexelSize', [1 / source.width, 1 / source.height, source.width, source.height]], ['unity_ObjectToWorld', IDENTITY], ['unity_WorldToObject', IDENTITY], ['unity_MatrixVP', this.across]]);
-    const look = name => own.get(name) ?? material.get(name) ?? this.globals.get(name);
+    const look = name => own.get(name) ?? material.get(name) ?? this.globals.get(name) ?? material.unset?.(name);
     this.frame.pass(target, [0, 0, 0, 0]);
-    material.shader.passes.forEach((pass, i) => { const program = !pass.grab && (which === null || which === i) ? this.#program(material, pass) : null; if (program) this.frame.draw(program, material.state(pass, this.globals), this.sheet, 0, 6, look); });
+    for (const [pass, program] of all) this.frame.draw(program, material.state(pass, this.globals), this.sheet, 0, 6, look);
     this.globals.set('unity_MatrixVP', saved);
+    return true;
   }
 }
 export { toLight };

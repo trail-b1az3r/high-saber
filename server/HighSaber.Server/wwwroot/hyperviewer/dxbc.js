@@ -19,10 +19,26 @@ function literal(word, kind) {
   return `${v < 0 ? '(' : ''}${/[.e]/.test(text) ? text : text + '.0'}${v < 0 ? ')' : ''}`;
 }
 
+/** What DirectX has and browsers don't. */
+const HELP = {
+  high: `int high(int a, int b) {
+  uint x = uint(a), y = uint(b), xl = x & 65535u, xh = x >> 16u, yl = y & 65535u, yh = y >> 16u, m = xh * yl + ((xl * yl) >> 16u), n = xl * yh + (m & 65535u);
+  return int(xh * yh + (m >> 16u) + (n >> 16u));
+}
+int highSigned(int a, int b) { return high(a, b) - (a < 0 ? b : 0) - (b < 0 ? a : 0); }
+`,
+  bits: `int bitsIn(int v) { int n = 0; for (int i = 0; i < 32; i++) n += (v >> i) & 1; return n; }
+int firstLow(int v) { for (int i = 0; i < 32; i++) if (((v >> i) & 1) != 0) return i; return -1; }
+int firstHigh(int v) { for (int i = 0; i < 32; i++) if (((v >> (31 - i)) & 1) != 0) return i; return -1; }
+int firstSigned(int v) { return firstHigh(v < 0 ? ~v : v); }
+int turnedBits(int v) { int n = 0; for (int i = 0; i < 32; i++) n |= ((v >> i) & 1) << (31 - i); return n; }
+`,
+};
+
 class Stage {
   /** buffers: slot → [{ name, at, rows, columns, count, whole, matrix }], textures: slot → name */
   constructor({ code, buffers, textures }, fragment) {
-    Object.assign(this, { buffers, textures, fragment, uniforms: new Map(), samplers: new Map(), dims: new Map(), body: [], locals: [], temps: 0, globals: new Set(), flat: new Set() });
+    Object.assign(this, { buffers, textures, fragment, uniforms: new Map(), samplers: new Map(), dims: new Map(), body: [], locals: [], temps: 0, helps: new Set(), flat: new Set(), straight: new Set() });
     const view = this.view = new DataView(code.buffer, code.byteOffset, code.byteLength);
     if (view.getUint32(0, true) !== 0x43425844) throw new Error('This isn\'t a DirectX shader.');
     for (let i = 0, count = view.getUint32(28, true); i < count; i++) {
@@ -96,7 +112,7 @@ class Stage {
     const at = () => this.#place(o.index[0]);
     switch (o.type) {
       case TEMP: return `r${o.index[0].base}`;
-      case INPUT: case OUTPUT: if (o.index[0].by) throw new Error('This shader picks its inputs by number, which isn\'t supported.'); return `${o.type === INPUT ? 'v' : 'o'}${o.index[0].base}`;
+      case INPUT: case OUTPUT: if (o.index[0].by) { if (o.type === OUTPUT) throw new Error('This shader picks its outputs by number, which isn\'t supported.'); this.picks = true; return `picked(${at()})`; } return `${o.type === INPUT ? 'v' : 'o'}${o.index[0].base}`;
       case INDEXED: return `x${o.index[0].base}[${this.#place(o.index[1])}]`;
       case TABLE: return `table[${at()}]`;
       default: throw new Error(`This shader uses something that isn't supported (${o.type}).`);
@@ -129,7 +145,7 @@ class Stage {
     const slot = o.index[0].base, kind = this.dims.get(slot), name = this.textures.get(slot);
     if (!name || !kind) throw new Error('This shader reads a kind of picture that isn\'t supported.');
     this.samplers.set(name, `uniform ${kind} ${name};`);
-    return { name, kind, axes: kind === 'sampler2D' ? [0, 1] : [0, 1, 2], flat: kind === 'sampler2D' };
+    return { name, kind, axes: kind === 'sampler2D' ? [0, 1] : [0, 1, 2], flat: kind === 'sampler2D', steep: kind === 'sampler2DArray' ? [0, 1] : null };
   }
 
   #read() {
@@ -156,7 +172,7 @@ class Stage {
       const compare = (kind, name, sign) => each(2, kind, 'i', (a, b, n) => n === 1 ? `(${a} ${sign} ${b} ? -1 : 0)` : `(-${vec('i', n)}(${name}(${a}, ${b})))`);
       const many = (count, axes) => { const d = op(); same(d, 'f', `dot(${this.#see(op(), axes, 'f')}, ${this.#see(op(), axes, 'f')})`); };
       const asked = () => `${this.#see(op(), [0], 'i')} ${when} 0`;
-      const two = (kind, high, low) => { const a = op(), b = op(), s = [op(), op()], see = d => s.map(o => this.#see(o, d.mask, kind)); const lines = []; if (a.type !== NOTHING) lines.push([a, high(...see(a))]); if (b.type !== NOTHING) lines.push([b, low(...see(b))]); this.#both(lines, kind); };
+      const two = (kind, high, low) => { const a = op(), b = op(), s = [op(), op()], see = d => [...s.map(o => this.#see(o, d.mask, kind)), d.mask.length]; const lines = []; if (a.type !== NOTHING) lines.push([a, high(...see(a))]); if (b.type !== NOTHING) lines.push([b, low(...see(b))]); this.#both(lines, kind); };
       const sample = more => {
         const d = op(), place = op(), texture = op(), t = this.#texture(texture); op();
         const uv = this.#see(place, t.axes, 'f'), slide = offset && t.flat && offset.some(Boolean) ? `ivec2(${offset[0]}, ${offset[1]})` : null, extra = more?.(t) ?? [];
@@ -174,8 +190,8 @@ class Stage {
         case 7: line('continue;'); break;
         case 8: line(`if (${asked()}) continue;`); break;
         case 10: line('default:'); break;
-        case 11: case 121: case 122: each(1, 'f', 'f', a => `dFdx(${a})`); break;
-        case 12: case 123: case 124: each(1, 'f', 'f', a => `dFdy(${a})`); break;
+        case 11: case 122: case 123: each(1, 'f', 'f', a => `dFdx(${a})`); break;
+        case 12: case 124: case 125: each(1, 'f', 'f', a => `dFdy(${a})`); break;
         case 13: line(`if (${asked()}) discard;`); break;
         case 14: each(2, 'f', 'f', (a, b) => `${a} / ${b}`); break;
         case 15: many(2, [0, 1]); break;
@@ -197,7 +213,7 @@ class Stage {
         case 35: case 82: each(3, 'i', 'i', (a, b, c) => `${a} * ${b} + ${c}`); break;
         case 36: each(2, 'i', 'i', (a, b) => `max(${a}, ${b})`); break;
         case 37: each(2, 'i', 'i', (a, b) => `min(${a}, ${b})`); break;
-        case 38: case 81: two('i', () => { throw new Error('This shader multiplies in a way that isn\'t supported.'); }, (a, b) => `${a} * ${b}`); break;
+        case 38: case 81: { this.helps.add('high'); two('i', (a, b, n) => this.#every(n, k => `${code === 38 ? 'highSigned' : 'high'}(${this.#axis(a, k, n)}, ${this.#axis(b, k, n)})`), (a, b) => `${a} * ${b}`); break; }
         case 39: compare('i', 'notEqual', '!='); break;
         case 40: each(1, 'i', 'i', a => `(-${a})`); break;
         case 41: shift('i', '<<'); break;
@@ -224,7 +240,7 @@ class Stage {
         case 61: {
           const way = token >> 11 & 3, d = op(), level = this.#see(op(), [0], 'i'), r = op(), t = this.#texture(r);
           // Width, height, depth of a 3D picture (0 for others), and the number of sizes, which WebGL can't tell: 1
-          const axes = d.mask.map(a => r.swizzle[a]), whole = axes.map(a => a < 2 || a === 2 && t.kind === 'sampler3D' ? `textureSize(${t.name}, ${level}).${AXES[a]}` : a === 2 ? '0' : '1');
+          const axes = d.mask.map(a => r.swizzle[a]), whole = axes.map(a => a < 2 || a === 2 && (t.kind === 'sampler3D' || t.kind === 'sampler2DArray') ? `textureSize(${t.name}, ${level}).${AXES[a]}` : a === 2 ? '0' : '1');
           const list = way === 2 ? whole : whole.map((w, i) => way === 1 && axes[i] < 2 ? `1.0 / float(${w})` : `float(${w})`), kind = way === 2 ? 'i' : 'f';
           this.#put(d, kind, list.length === 1 ? list[0] : `${vec(kind, list.length)}(${list.join(', ')})`);
           break;
@@ -240,7 +256,7 @@ class Stage {
         // Compares with a shadow. There are none here
         case 70: case 71: { const d = op(); same(d, 'f', '1.0'); break; }
         case 72: sample(() => [{ lod: this.#see(op(), [0], 'f') }]); break;
-        case 73: sample(t => [this.#see(op(), t.axes, 'f'), this.#see(op(), t.axes, 'f')]); break;
+        case 73: sample(t => [this.#see(op(), t.steep ?? t.axes, 'f'), this.#see(op(), t.steep ?? t.axes, 'f')]); break;
         case 74: sample(() => [{ bias: this.#see(op(), [0], 'f') }]); break;
         case 75: each(1, 'f', 'f', a => `sqrt(${a})`); break;
         case 76: line(`switch (${this.#see(op(), [0], 'i')}) {`); break;
@@ -253,13 +269,40 @@ class Stage {
         case 85: shift('u', '>>'); break;
         case 86: each(1, 'u', 'f', (a, n) => `${vec('f', n)}(${a})`); break;
         case 87: each(2, 'i', 'i', (a, b) => `${a} ^ ${b}`); break;
-        case 88: { const o = op(), kind = { 3: 'sampler2D', 5: 'sampler3D', 6: 'samplerCube' }[token >> 11 & 31]; if (kind) this.dims.set(o.index[0].base, kind); break; }
+        case 88: { const o = op(), kind = { 3: 'sampler2D', 5: 'sampler3D', 6: 'samplerCube', 8: 'sampler2DArray' }[token >> 11 & 31]; if (kind) this.dims.set(o.index[0].base, kind); break; }
         case 89: case 90: case 91: break;
         case 95: case 96: case 97: case 99: case 100: break;
-        case 98: { const o = op(); if ((token >> 11 & 15) === 1) this.flat.add(o.index[0].base); break; }
+        case 98: { const o = op(); const way = token >> 11 & 15; if (way === 1) this.flat.add(o.index[0].base); else if (way === 4 || way === 5 || way === 7) this.straight.add(o.index[0].base); break; }
         case 101: case 102: case 103: break;
         case 104: this.temps = view.getUint32(this.at, true); break;
         case 105: this.locals.push(`ivec4 x${view.getUint32(this.at, true)}[${view.getUint32(this.at + 4, true)}];`); break;
+        // How far a picture would be made smaller here
+        case 108: { const d = op(), place = op(), t = this.#texture(op()); op(); const uv = `${this.#see(place, [0, 1], 'f')} * vec2(textureSize(${t.name}, 0).xy)`; same(d, 'f', `max(0.0, 0.5 * log2(max(dot(dFdx(${uv}), dFdx(${uv})), dot(dFdy(${uv}), dFdy(${uv})))))`); break; }
+        // The four points around a place, in the order DirectX gives them
+        case 109: {
+          const d = op(), place = op(), r = op(), t = this.#texture(r), which = AXES[op().swizzle?.[0] ?? 0], size = `vec2(textureSize(${t.name}, 0).xy)`, uv = this.#see(place, [0, 1], 'f'), far = t.axes.length > 2 ? `, ${this.#see(place, [2], 'f')}` : '';
+          if (t.kind === 'samplerCube' || t.kind === 'sampler3D') throw new Error('This shader gathers from a kind of picture that isn\'t supported.');
+          const spot = ([x, y]) => `textureLod(${t.name}, ${far ? 'vec3(' : ''}(floor(${uv} * ${size} - 0.5) + vec2(${x + (offset?.[0] ?? 0)}.5, ${y + (offset?.[1] ?? 0)}.5)) / ${size}${far ? far + ')' : ''}, 0.0).${which}`;
+          this.#put(d, 'f', `vec4(${[[0, 1], [1, 1], [1, 0], [0, 0]].map(spot).join(', ')}).${pick(d.mask.map(a => r.swizzle[a]))}`, clamped);
+          break;
+        }
+        case 130: case 131: { const d = op(), s = op(), axes = d.mask ?? [0]; this.#put(d, code === 130 ? 'i' : 'f', this.#every(axes.length, k => code === 130 ? `int(packHalf2x16(vec2(${this.#see(s, [axes[k]], 'f')}, 0.0)))` : `unpackHalf2x16(${this.#see(s, [axes[k]], 'u')}).x`, code === 130 ? 'i' : 'f')); break; }
+        case 134: case 135: case 136: case 137: case 141: {
+          const d = op(), s = op(), axes = d.mask ?? [0];
+          this.helps.add('bits');
+          this.#put(d, 'i', this.#every(axes.length, k => `${{ 134: 'bitsIn', 135: 'firstHigh', 136: 'firstLow', 137: 'firstSigned', 141: 'turnedBits' }[code]}(${this.#see(s, [axes[k]], 'i')})`));
+          break;
+        }
+        case 139: each(3, 'i', 'i', (w, o, a, n) => this.#every(n, k => { const [x, y, z] = [w, o, a].map(e => this.#axis(e, k, n)); return `((${x} & 31) == 0 ? 0 : (${z} << max(0, 32 - (${x} & 31) - (${y} & 31))) >> (32 - (${x} & 31)))`; })); break;
+        // Swaps two where asked
+        case 142: {
+          const a = op(), b = op(), t = op(), s = [op(), op()], one = (d, [x, y]) => this.#every(d.mask.length, k => `(${this.#see(t, [d.mask[k]], 'i')} != 0 ? ${this.#see(y, [d.mask[k]], 'i')} : ${this.#see(x, [d.mask[k]], 'i')})`);
+          this.#both([[a, one(a, s)], [b, one(b, [s[1], s[0]])]].filter(([d]) => d.type !== NOTHING), 'i');
+          break;
+        }
+        // Lists that only a program of the game could fill. A map can't, so they are empty
+        case 161: case 162: break;
+        case 165: case 167: { const d = op(); same(d, 'i', '0'); break; }
         case 129: each(1, 'f', 'f', a => `1.0 / ${a}`); break;
         // Groups of bits: how many, from where, out of or into what
         case 138: each(3, 'i', 'i', (w, o, a, n) => `${vec('i', n)}((${vec('u', n)}(${a}) >> ${vec('u', n)}(${o} & 31)) & ((${vec('u', n)}(1) << ${vec('u', n)}(${w} & 31)) - ${vec('u', n)}(1)))`); break;
@@ -270,6 +313,9 @@ class Stage {
     }
     if (body.at(-1) === 'return;') body.pop();
   }
+
+  #axis(e, k, n) { return n === 1 ? e : `(${e}).${AXES[k]}`; }
+  #every(n, make, kind = 'i') { const all = Array.from({ length: n }, (_, k) => make(k)); return n === 1 ? all[0] : `${vec(kind, n)}(${all.join(', ')})`; }
 
   /** Two results of one command: both see what was there before. */
   #both(lines, kind, clamped) {
@@ -285,7 +331,8 @@ class Stage {
   shade() {
     const temps = this.temps ? [`ivec4 ${Array.from({ length: this.temps }, (_, i) => `r${i} = ivec4(0)`).join(', ')};`] : [];
     if (this.table) temps.push(`ivec4 table[${this.table.length / 4}] = ivec4[${this.table.length / 4}](${Array.from({ length: this.table.length / 4 }, (_, i) => `ivec4(${this.table.slice(i * 4, i * 4 + 4).join(', ')})`).join(', ')});`);
-    return `void shade() {\n${[...temps, ...this.locals, ...this.body].join('\n')}\n}\n`;
+    const picks = this.picks ? `ivec4 picked(int i) {\n${this.registers.map(r => `if (i == ${r}) return v${r};`).join('\n')}\nreturn ivec4(0);\n}\n` : '';
+    return `${[...this.helps].map(h => HELP[h]).join('')}${picks}void shade() {\n${[...temps, ...this.locals, ...this.body].join('\n')}\n}\n`;
   }
 }
 
@@ -295,6 +342,8 @@ export function translate(vertex, fragment, attributes) {
   const POSITION = 1, VERTEX = 6, INSTANCE = 8, FRONT = 9;
   const flat = new Set(to.inputs.filter(i => to.flat.has(i.register) || i.whole).map(i => i.name));
   for (const o of from.outputs) if (o.whole) flat.add(o.name);
+  // Evenly across the screen instead of along the surface: times the distance here, and divided by it there
+  const straight = new Set(to.inputs.filter(i => to.straight.has(i.register) && !flat.has(i.name)).map(i => i.name));
 
   for (const i of from.inputs) {
     const put = e => first.push(`v${i.register}.${pick(i.mask)} = ${e}.${pick(i.mask.map((_, k) => k))};`);
@@ -310,7 +359,7 @@ export function translate(vertex, fragment, attributes) {
     else if (!o.system) {
       shared.add(o.name);
       head[0].push(flat.has(o.name) ? `flat out ivec4 vs_${o.name};` : `out vec4 vs_${o.name};`);
-      last.push(`vs_${o.name} = ${flat.has(o.name) ? 'ivec4(0)' : 'vec4(0.0)'};`, `vs_${o.name}.${short} = ${flat.has(o.name) ? '' : 'intBitsToFloat'}(o${o.register}.${mask});`);
+      last.push(`vs_${o.name} = ${flat.has(o.name) ? 'ivec4(0)' : 'vec4(0.0)'};`, `vs_${o.name}.${short} = ${flat.has(o.name) ? '' : 'intBitsToFloat'}(o${o.register}.${mask})${straight.has(o.name) ? ` * intBitsToFloat(o${from.outputs.find(p => p.system === POSITION)?.register ?? o.register}.w)` : ''};`);
     }
   }
   for (const i of to.inputs) {
@@ -319,7 +368,7 @@ export function translate(vertex, fragment, attributes) {
     else if (i.system === FRONT) begin.push(`v${i.register}.${mask} = gl_FrontFacing ? -1 : 0;`);
     else if (shared.has(i.name)) {
       head[1].push(flat.has(i.name) ? `flat in ivec4 vs_${i.name};` : `in vec4 vs_${i.name};`);
-      begin.push(`v${i.register}.${mask} = ${flat.has(i.name) ? '' : 'floatBitsToInt'}(vs_${i.name}.${short});`);
+      begin.push(`v${i.register}.${mask} = ${flat.has(i.name) ? '' : 'floatBitsToInt'}(vs_${i.name}.${short}${straight.has(i.name) ? ' * gl_FragCoord.w' : ''});`);
     } else begin.push(`v${i.register}.${mask} = ${i.mask.length > 1 ? `ivec${i.mask.length}(0)` : '0'};`);
   }
   const target = to.outputs.find(o => /^SV_TARGET0$/.test(o.name));

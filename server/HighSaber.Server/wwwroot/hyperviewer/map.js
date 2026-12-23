@@ -76,18 +76,19 @@ export async function readMap(files, scene, { mode, difficulty }, replay) {
   const add = (kind, o) => { const time = o.time ?? clock.seconds(o.beat); lists.push({ kind, half, njs: usual.njs, tracks: [], moves: {}, fake: false, gravity: true, ...o, time, beat: o.beat ?? clock.beat(time) }); };
   if (special) {
     const definitions = custom.pointDefinitions ?? {};
+    // Files may leave out whatever is 0
     const own = (o, fake) => {
       const c = o.customData ?? {}, njs = c.noteJumpMovementSpeed ?? usual.njs, has = c.noteJumpMovementSpeed !== undefined || c.noteJumpStartBeatOffset !== undefined, [x, y] = c.coordinates ?? [];
-      return { beat: o.b, x: x === undefined || x === null ? o.x : x + 2, y: y ?? row(o.y), color: c.color ?? null, njs, half: has ? jump(njs, c.noteJumpStartBeatOffset ?? usual.offset, bpm) : half, tracks: [c.track ?? []].flat(), moves: look(c, definitions, problems), fake: fake || Boolean(c.fake), idle: Boolean(c.uninteractable) || c.interactable === false,
-        gravity: !c.disableNoteGravity, still: Boolean(c.disableNoteLook), world: typeof c.worldRotation === 'number' ? [0, c.worldRotation, 0] : c.worldRotation, turned: c.localRotation, cut: { x: o.x, y: o.y, c: o.c, d: o.d } };
+      return { beat: o.b ?? 0, x: x === undefined || x === null ? o.x ?? 0 : x + 2, y: y ?? row(o.y ?? 0), color: c.color ?? null, njs, half: has ? jump(njs, c.noteJumpStartBeatOffset ?? usual.offset, bpm) : half, tracks: [c.track ?? []].flat(), moves: look(c, definitions, problems), fake: fake || Boolean(c.fake), idle: Boolean(c.uninteractable) || c.interactable === false,
+        gravity: !c.disableNoteGravity, still: Boolean(c.disableNoteLook), world: typeof c.worldRotation === 'number' ? [0, c.worldRotation, 0] : c.worldRotation, turned: c.localRotation, cut: { x: o.x ?? 0, y: o.y ?? 0, c: o.c ?? 0, d: o.d ?? 0 } };
     };
     const read = (kind, list, fake, more) => { for (const o of list ?? []) add(kind, { ...own(o, fake), ...more(o) }); };
     for (const fake of [false, true]) {
       const from = name => fake ? custom['fake' + name[0].toUpperCase() + name.slice(1)] : raw[name];
       read('note', from('colorNotes'), fake, o => ({ side: o.c ?? 0, way: o.d ?? 0, angle: (o.a ?? 0) + (typeof o.customData?.cutDirection === 'number' ? o.customData.cutDirection : 0) }));
       read('bomb', from('bombNotes'), fake, () => ({}));
-      read('wall', from('obstacles'), fake, o => { const [w, h, l] = o.customData?.size ?? []; return { wide: w ?? o.w ?? 1, high: h ?? o.h ?? 5, long: l, lasts: clock.seconds(o.b + (o.d ?? 0)) - clock.seconds(o.b), free: Boolean(o.customData?.coordinates || o.customData?.size) }; });
-      const chain = o => ({ side: o.c ?? 0, way: o.d ?? 0, angle: 0, links: o.sc ?? 3, squeeze: o.s ?? 1, end: clock.seconds(o.tb), tx: o.customData?.tailCoordinates ? o.customData.tailCoordinates[0] + 2 : o.tx, ty: o.customData?.tailCoordinates?.[1] ?? o.ty });
+      read('wall', from('obstacles'), fake, o => { const [w, h, l] = o.customData?.size ?? []; return { wide: w ?? o.w ?? 1, high: h ?? o.h ?? 5, long: l, lasts: clock.seconds((o.b ?? 0) + (o.d ?? 0)) - clock.seconds(o.b ?? 0), free: Boolean(o.customData?.coordinates || o.customData?.size) }; });
+      const chain = o => ({ side: o.c ?? 0, way: o.d ?? 0, angle: 0, links: o.sc ?? 3, squeeze: o.s ?? 1, end: clock.seconds(o.tb ?? 0), tx: o.customData?.tailCoordinates ? o.customData.tailCoordinates[0] + 2 : o.tx ?? 0, ty: o.customData?.tailCoordinates?.[1] ?? o.ty ?? 0 });
       read('chain', from('burstSliders'), fake, chain);
       read('arc', from('sliders'), fake, o => ({ ...chain(o), tway: o.tc ?? 0, m: o.mu ?? 1, tm: o.tmu ?? 1 }));
     }

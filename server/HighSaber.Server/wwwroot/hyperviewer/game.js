@@ -59,7 +59,9 @@ export class Game {
     this.colors = [own.left ?? SIDES[0], own.right ?? SIDES[1]];
     this.sabers = [sabers?.left, sabers?.right].map((parts, i) => parts?.length ? new Saber(shapes, parts, this.colors[i], sabers.meshes) : null);
     // The player's own notes and bombs, for each hand. What their preset leaves out stays the game's
-    this.dress = this.colors.map(color => Object.fromEntries(Object.entries(sabers?.notes ?? {}).map(([name, parts]) => [name, new Dress(shapes, parts, sabers.meshes, color)]).filter(([, dress]) => !dress.empty)));
+    this.dress = this.colors.map((color, side) => Object.fromEntries(Object.entries((side ? sabers?.rightNotes : null) ?? sabers?.notes ?? {}).map(([name, parts]) => [name, new Dress(shapes, parts, sabers.meshes, color)]).filter(([, dress]) => !dress.empty)));
+    // Notes with a dot can have their own, which can also be the game's
+    this.dotted = [sabers?.notes, sabers?.rightNotes ?? sabers?.notes].map(notes => Boolean(notes?.dotNote));
     this.wall = own.wall ?? [1, .1, .1];
     this.player = replay?.times.length ? new Recorded(replay) : this.#human();
     this.trails = [0, 1].map(() => shapes.band(18));
@@ -237,6 +239,7 @@ export class Game {
     while (low < high) { const m = low + high >> 1; if (starts[m].first < time - this.longest) low = m + 1; else high = m; }
     for (let i = low; i < starts.length && starts[i].first <= time; i++) {
       const o = starts[i];
+      painter.tracks = o.tracks;
       if (o.last < time) { o.things = null; continue; }
       if (time > o.gone) { this.#debris(painter, o, time); continue; }
       const at = this.where(o, time, beat, head);
@@ -262,7 +265,7 @@ export class Game {
       return this.#put(painter, arc?.body ?? shapes.body, arc?.bomb ?? shapes.bomb, matrix, new Map([['_Color', at.color ? [...light.slice(0, 3), 0] : [.018, .018, .022, 0]], ['_CutPlane', NOWHERE], ['_Shine', [2.5, 1, 0, 0]], ['_Cutout', cutout]]));
     }
     if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', at, base)) return;
-    const dress = this.dress[o.side] ?? {}, own = dress[o.kind === 'link' ? 'link' : o.chained ? 'head' : 'note'], sign = o.kind === 'link' ? null : dress[o.way === 8 ? 'dot' : 'arrow'], show = (what, hidden) => what.show((...it) => this.#put(painter, ...it), matrix, this.time, base, hidden);
+    const dress = this.dress[o.side] ?? {}, own = this.#own(o), sign = o.kind === 'link' ? null : dress[o.way === 8 ? 'dot' : 'arrow'], show = (what, hidden) => what.show((...it) => this.#put(painter, ...it), matrix, this.time, base, hidden);
     if (own) show(own, cutout);
     else { const arc = this.#arcNotes(painter); this.#put(painter, arc?.body ?? shapes.body, o.kind === 'link' ? arc?.link ?? shapes.link : o.chained ? arc?.head ?? shapes.head : arc?.note ?? shapes.cube, matrix, new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', NOWHERE], ['_Shine', [1, 1, 0, 0]], ['_Cutout', cutout]])); }
     if (sign) return show(sign, 1 - at.arrow * at.shown);
@@ -271,6 +274,9 @@ export class Game {
     const arc = this.#arcNotes(painter);
     this.#put(painter, shapes.flat, o.kind === 'link' ? shapes.spot : o.way === 8 ? arc?.dot ?? shapes.dot : arc?.arrow ?? shapes.arrow, matrix, new Map([['_Color', [1.2, 1.2, 1.2, .3]], ['_Glow', 1], ['_Cutout', 1 - at.arrow * at.shown]]));
   }
+
+  /** What the player's preset has for the body of a note. */
+  #own(o) { return this.dress[o.side]?.[o.kind === 'link' ? 'link' : o.chained ? 'head' : o.way === 8 && this.dotted[o.side] ? 'dotNote' : 'note']; }
 
   /** The two halves of a note after its cut. */
   #debris(painter, o, time) {
@@ -291,7 +297,7 @@ export class Game {
       const spot = at.position.map((v, i) => v + (normal[i] * half * 1.8 + push[i] + (i === 2 ? 3.5 : 0)) * t - (i === 1 ? 4.5 * t * t : 0)), rotation = spin(turn([t * 160 * half, t * 60, t * 220 * half]), at.rotation);
       const plane = [here[0] * half, here[1] * half, here[2] * half, -reach * half], where = { ...at, position: spot, rotation, shown: Math.max(0, 1 - t / DEBRIS) }, more = [['_CutPlane', plane]];
       if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', where, base, more, 'half' + half)) continue;
-      const own = this.dress[o.side]?.[o.kind === 'link' ? 'link' : o.chained ? 'head' : 'note'];
+      const own = this.#own(o);
       if (own) { own.show((...what) => this.#put(painter, ...what), times(at.parent, place(spot, rotation, at.scale)), time, base, t / DEBRIS, plane); continue; }
       const arc = this.#arcNotes(painter);
       this.#put(painter, arc?.body ?? this.shapes.body, o.kind === 'link' ? arc?.link ?? this.shapes.link : o.chained ? arc?.head ?? this.shapes.head : arc?.note ?? this.shapes.cube, times(at.parent, place(spot, rotation, at.scale)), new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', plane], ['_Shine', [1, 1, 0, 0]], ['_Cutout', t / DEBRIS]]));
@@ -325,6 +331,7 @@ export class Game {
   #sabers(painter, pose, time, beat) {
     const { shapes } = this;
     ['left', 'right'].forEach((name, side) => {
+      painter.tracks = this.events.hand(side, beat);
       const { position, rotation } = pose[name], light = lightOf(this.colors[side]), given = this.assets && this.events.saberFor(side ? 'Right' : 'Left', beat), matrix = place(position, rotation, ONE);
       const nodes = given?.asset ? this.assets.prefab(given.asset) : null;
       if (nodes) {

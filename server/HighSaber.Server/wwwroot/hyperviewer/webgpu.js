@@ -15,7 +15,7 @@ export class WebGpu {
   static async open(canvas) {
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) return null;
-    const features = ['texture-compression-etc2', 'texture-compression-bc'].filter(f => adapter.features.has(f));
+    const features = ['texture-compression-etc2', 'texture-compression-bc', 'texture-compression-astc'].filter(f => adapter.features.has(f));
     const device = await adapter.requestDevice({ requiredFeatures: features, requiredLimits: { maxTextureDimension2D: adapter.limits.maxTextureDimension2D, maxVertexBuffers: Math.min(12, adapter.limits.maxVertexBuffers) } });
     await load({ module_or_path: new URL('./naga/naga_bg.wasm', import.meta.url) });
     const context = canvas.getContext('webgpu');
@@ -51,7 +51,11 @@ export class WebGpu {
     this.#groups.clear();
   }
 
-  can(kind) { return this.device.features.has('texture-compression-' + kind); }
+  can(kind, width, height) {
+    const side = +/^astc(\d+)$/.exec(kind)?.[1];
+    // Here the largest size has to be made of whole blocks
+    return side ? this.device.features.has('texture-compression-astc') && width % side === 0 && height % side === 0 : this.device.features.has('texture-compression-' + kind);
+  }
 
   program(source) {
     const made = describe(source), { device } = this;
@@ -61,7 +65,7 @@ export class WebGpu {
       catch (e) { throw new Error('A shader of this map doesn\'t run here: ' + (e.message ?? e)); }
       return device.createShaderModule({ code });
     });
-    const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, view = { sampler2D: '2d', samplerCube: 'cube', sampler3D: '3d' };
+    const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, view = { sampler2D: '2d', samplerCube: 'cube', sampler3D: '3d', sampler2DArray: '2d-array' };
     const layout = device.createBindGroupLayout({ entries: [
       { binding: 0, visibility: both, buffer: { hasDynamicOffset: true } },
       ...made.samplers.flatMap((s, i) => [{ binding: 1 + i * 2, visibility: both, texture: { viewDimension: view[s.type] } }, { binding: 2 + i * 2, visibility: both, sampler: {} }]),
@@ -78,19 +82,20 @@ export class WebGpu {
     return this.#samplers.get(key);
   }
 
-  texture({ width, height, format = 'rgba8', srgb = false, levels = null, kind = 'sampler2D', smooth = true, wrap = ['repeat', 'repeat'], target = false }) {
-    const { device } = this, end = srgb ? '-srgb' : '';
-    const name = { rgba8: 'rgba8unorm' + end, r8: 'r8unorm', rgba16f: COLOR, etc2: 'etc2-rgba8unorm' + end, bc1: 'bc1-rgba-unorm' + end, bc3: 'bc3-rgba-unorm' + end }[format];
-    const packed = { etc2: 16, bc1: 8, bc3: 16 }[format], each = { rgba8: 4, r8: 1, rgba16f: 8 }[format], cube = kind === 'samplerCube';
+  texture({ width, height, format = 'rgba8', srgb = false, levels = null, kind = 'sampler2D', smooth = true, wrap = ['repeat', 'repeat'], target = false, layers = 1 }) {
+    const { device } = this, end = srgb ? '-srgb' : '', side = +(/^astc(\d+)$/.exec(format)?.[1] ?? 4);
+    const name = { rgba8: 'rgba8unorm' + end, r8: 'r8unorm', rgba16f: COLOR, etc2: 'etc2-rgba8unorm' + end, bc1: 'bc1-rgba-unorm' + end, bc3: 'bc3-rgba-unorm' + end }[format] ?? `astc-${side}x${side}-unorm${end}`;
+    const packed = { etc2: 16, bc1: 8, bc3: 16 }[format] ?? (format.startsWith('astc') ? 16 : 0), each = { rgba8: 4, r8: 1, rgba16f: 8 }[format], cube = kind === 'samplerCube';
     const faces = cube ? levels ?? Array(6).fill([null]) : [levels ?? [null]];
-    const texture = device.createTexture({ size: [width, height, cube ? 6 : 1], dimension: kind === 'sampler3D' ? '3d' : '2d', format: name, mipLevelCount: faces[0].length,
+    const texture = device.createTexture({ size: [width, height, cube ? 6 : layers], dimension: kind === 'sampler3D' ? '3d' : '2d', format: name, mipLevelCount: faces[0].length,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | (target ? GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC : 0) });
     faces.forEach((list, face) => list.forEach((bytes, mipLevel) => {
       if (!bytes) return;
-      const w = Math.max(1, width >> mipLevel), h = Math.max(1, height >> mipLevel), across = packed ? Math.ceil(w / 4) : w, down = packed ? Math.ceil(h / 4) : h;
-      device.queue.writeTexture({ texture, mipLevel, origin: [0, 0, face] }, bytes, { bytesPerRow: across * (packed ?? each), rowsPerImage: down }, packed ? [across * 4, down * 4] : [w, h]);
+      const w = Math.max(1, width >> mipLevel), h = Math.max(1, height >> mipLevel), across = packed ? Math.ceil(w / side) : w, down = packed ? Math.ceil(h / side) : h;
+      const many = kind === 'sampler3D' ? Math.max(1, layers >> mipLevel) : layers;
+      device.queue.writeTexture({ texture, mipLevel, origin: [0, 0, face] }, bytes, { bytesPerRow: across * (packed || each), rowsPerImage: down }, packed ? [across * side, down * side, many] : [w, h, many]);
     }));
-    return { id: ++ids, texture, kind, width, height, sampler: this.#sampler(smooth, wrap), view: texture.createView(cube ? { dimension: 'cube' } : {}), free: () => texture.destroy() };
+    return { id: ++ids, texture, kind, width, height, sampler: this.#sampler(smooth, wrap), view: texture.createView(cube ? { dimension: 'cube' } : kind === 'sampler2DArray' ? { dimension: '2d-array' } : {}), free: () => texture.destroy() };
   }
 
   /** Puts the picture a video has now into a texture. */
@@ -101,8 +106,8 @@ export class WebGpu {
     return this.#blank.get(kind);
   }
 
-  target(width, height, { depth = false, many = false } = {}) {
-    const texture = this.texture({ width, height, format: 'rgba16f', wrap: ['clamp', 'clamp'], target: true }), sampleCount = many ? this.samples : 1, owned = [];
+  target(width, height, { depth = false, many = false, smooth = true } = {}) {
+    const texture = this.texture({ width, height, smooth, format: 'rgba16f', wrap: ['clamp', 'clamp'], target: true }), sampleCount = many ? this.samples : 1, owned = [];
     const store = format => { const made = this.device.createTexture({ size: [width, height], format, sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT }); owned.push(made); return made.createView(); };
     return { width, height, texture, samples: sampleCount, color: many ? store(COLOR) : texture.view, resolve: many ? texture.view : undefined, depth: depth ? store(DEPTH) : null, free: () => { texture.free(); owned.forEach(t => t.destroy()); } };
   }
@@ -118,10 +123,21 @@ export class WebGpu {
   mesh({ attributes, indices }) {
     const { device } = this, store = (data, usage) => { const made = device.createBuffer({ size: Math.max(16, data.byteLength), usage: usage | GPUBufferUsage.COPY_DST }); device.queue.writeBuffer(made, 0, data); return made; };
     const buffers = new Map([...attributes].filter(([name]) => ATTRIBUTES.includes(name)).map(([name, a]) => [name, store(a.data, GPUBufferUsage.VERTEX)])), index = store(indices, GPUBufferUsage.INDEX);
-    return { attributes, buffers, index, count: indices.length, key: [...attributes].map(([name, a]) => ATTRIBUTES.indexOf(name) + ':' + a.size).sort().join(), free: () => { index.destroy(); buffers.forEach(b => b.destroy()); } };
+    return { attributes, buffers, index, indices, count: indices.length, key: [...attributes].map(([name, a]) => ATTRIBUTES.indexOf(name) + ':' + a.size).sort().join(), free() { index.destroy(); this.turned?.destroy(); buffers.forEach(b => b.destroy()); } };
   }
 
-  move(mesh, attributes, indices = null) { for (const [name, a] of attributes) if (mesh.buffers.has(name)) this.device.queue.writeBuffer(mesh.buffers.get(name), 0, a.data); if (indices) this.device.queue.writeBuffer(mesh.index, 0, indices); }
+  move(mesh, attributes, indices = null) { for (const [name, a] of attributes) if (mesh.buffers.has(name)) this.device.queue.writeBuffer(mesh.buffers.get(name), 0, a.data); if (indices) { this.device.queue.writeBuffer(mesh.index, 0, indices); mesh.indices = indices; mesh.turned?.destroy(); mesh.turned = null; } }
+
+  /** Triangles that begin with their last corner. A flat colour is the first corner's here, and shaders made for OpenGL mean the last one's. */
+  #turned(mesh) {
+    if (!mesh.turned) {
+      const list = new Uint32Array(mesh.indices.length);
+      for (let i = 0; i + 2 < list.length; i += 3) { list[i] = mesh.indices[i + 2]; list[i + 1] = mesh.indices[i]; list[i + 2] = mesh.indices[i + 1]; }
+      mesh.turned = this.device.createBuffer({ size: Math.max(16, list.byteLength), usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+      this.device.queue.writeBuffer(mesh.turned, 0, list);
+    }
+    return mesh.turned;
+  }
 
   #pipeline(program, state, mesh, mirrored, target) {
     const key = `${program.id}|${stateKey(state)}|${mesh.key}|${mirrored}|${target ? target.samples + '' + !!target.depth : 'screen'}`;
@@ -179,7 +195,7 @@ export class WebGpu {
         const [r, g, b, a] = step.clear ?? [0, 0, 0, 0], kept = step.clearDepth ? 'clear' : 'load';
         pass = encoder.beginRenderPass({
           colorAttachments: [{ view: target ? target.color : this.context.getCurrentTexture().createView(), resolveTarget: target?.resolve, clearValue: { r, g, b, a }, loadOp: step.clear ? 'clear' : 'load', storeOp: 'store' }],
-          depthStencilAttachment: target?.depth ? { view: target.depth, depthClearValue: 1, depthLoadOp: kept, depthStoreOp: 'store', stencilClearValue: this.stencilClear ?? 0, stencilLoadOp: kept, stencilStoreOp: 'store' } : undefined,
+          depthStencilAttachment: target?.depth ? { view: target.depth, depthClearValue: 1, depthLoadOp: kept, depthStoreOp: 'store', stencilClearValue: step.stencil ?? 0, stencilLoadOp: kept, stencilStoreOp: 'store' } : undefined,
         });
         continue;
       }
@@ -189,7 +205,7 @@ export class WebGpu {
       pass.setBindGroup(0, this.#group(program, step.textures), [step.at]);
       if (last.mesh !== mesh || last.program !== program) {
         program.attributes.forEach((name, i) => { const own = mesh.buffers.get(name); own ? pass.setVertexBuffer(i, own) : pass.setVertexBuffer(i, this.constant, name === 'in_COLOR0' ? 0 : 16, 16); });
-        pass.setIndexBuffer(mesh.index, 'uint32');
+        pass.setIndexBuffer(program.flat && !program.direct ? this.#turned(mesh) : mesh.index, 'uint32');
       }
       last = { pipeline, mesh, program };
       pass.drawIndexed(step.count, 1, step.start);

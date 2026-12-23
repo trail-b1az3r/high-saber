@@ -62,9 +62,11 @@ export class Scenery {
     const { shapes, events } = this, { tracks } = events;
     const put = (material, mesh, matrix, own) => painter.put({ material, mesh, part: { start: 0, count: mesh.count }, matrix, order: 0, far: matrix[14], own: new Map(own) });
     const solid = color => [['_Color', color], ['_CutPlane', NOWHERE], ['_Shine', [.15, .1, 0, 0]], ['_Cutout', 0]];
+    painter.tracks = [];
     for (const { mesh, color } of this.still) put(shapes.body, mesh, IDENTITY, solid(color));
     for (const piece of this.moving) {
       const { position, rotation, scale } = piece;
+      painter.tracks = piece.tracks;
       const matrix = piece.tracks.length ? events.placed(piece.tracks, beat, { position, rotation, scale }) : piece.matrix ??= place(position, rotation, scale), mesh = this.meshes.get(piece.type);
       if (!matrix) continue;
       const own = piece.tint ? tracks.value(piece.tint, 'color', beat) ?? piece.color : piece.color;

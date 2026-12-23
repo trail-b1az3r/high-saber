@@ -1,5 +1,6 @@
 // Turns a Unity texture into something the GPU takes. Phones and headsets take their own packing as it is; for others it is unpacked here.
 
+import { astc } from './astc.js';
 import { uncrunch } from './crunch.js';
 
 const CHANGES = [[2, 8], [5, 17], [9, 29], [13, 42], [18, 60], [24, 80], [33, 106], [47, 183]].map(([a, b]) => [a, b, -a, -b]);
@@ -79,6 +80,8 @@ export function bc(kind, from, width, height) {
 
 // Unity's number → our name, bytes for a block of 4×4 or for one point
 const kinds = { 28: ['bc1', 8, true], 29: ['bc3', 16, true], 1: ['a8', 1], 2: ['argb4', 2], 3: ['rgb8', 3], 4: ['rgba8', 4], 5: ['argb8', 4], 7: ['rgb565', 2], 9: ['r16', 2], 10: ['bc1', 8, true], 12: ['bc3', 16, true], 13: ['rgba4', 2], 14: ['bgra8', 4], 17: ['rgba16f', 8], 24: ['bc6', 16, true], 25: ['bc7', 16, true], 26: ['bc4', 8, true], 27: ['bc5', 16, true], 34: ['etc2rgb', 8, true], 45: ['etc2rgb', 8, true], 47: ['etc2', 16, true], 62: ['rg8', 2], 63: ['r8', 1], 64: ['etc2rgb', 8, true], 65: ['etc2', 16, true] };
+// ASTC has blocks of several sizes, all with 16 bytes
+[4, 5, 6, 8, 10, 12].forEach((side, i) => { kinds[48 + i] = kinds[54 + i] = ['astc' + side, 16, side]; });
 
 function spread(kind, from, width, height) {
   const count = width * height, to = new Uint8Array(count * 4), wide = from.length >= count * 2 ? (i => from[i * 2] | from[i * 2 + 1] << 8) : null;
@@ -100,9 +103,9 @@ function spread(kind, from, width, height) {
 export function readTexture(texture, bundle, gpu) {
   const { m_Width: width, m_Height: height, m_MipCount: mips, m_TextureSettings: look } = texture, found = kinds[texture.m_TextureFormat];
   if (!found) throw new Error(`A picture of this map has a format that isn't supported (${texture.m_TextureFormat}).`);
-  const [kind, size, blocks] = found, bytes = texture.m_StreamData.path ? bundle.stream(texture.m_StreamData) : texture['image data'];
+  const [kind, size, packed] = found, blocks = packed === true ? 4 : packed, bytes = texture.m_StreamData.path ? bundle.stream(texture.m_StreamData) : texture['image data'];
   // Without the right packing here, the smaller sizes aren't worth unpacking too
-  const native = kind === 'etc2' ? gpu.can('etc2') : kind === 'bc1' || kind === 'bc3' ? gpu.can('bc') : ['rgba8', 'r8', 'rgba16f'].includes(kind);
+  const native = kind === 'etc2' ? gpu.can('etc2') : kind === 'bc1' || kind === 'bc3' ? gpu.can('bc') : kind.startsWith('astc') ? gpu.can(kind, width, height) : ['rgba8', 'r8', 'rgba16f'].includes(kind);
   // A cube has six faces of the same size, each with all its sizes
   const cube = texture.kind === 89, faces = cube ? 6 : 1;
   const levels = [], crunched = texture.m_TextureFormat >= 64 ? uncrunch(bytes, kind === 'etc2') : texture.m_TextureFormat === 28 || texture.m_TextureFormat === 29 ? uncrunch(bytes, kind === 'bc3', true) : null;
@@ -110,9 +113,9 @@ export function readTexture(texture, bundle, gpu) {
   const all = Array.from({ length: faces }, (_, face) => {
     const list = [], from = at;
     for (let i = 0; i < mips; i++) {
-      const w = Math.max(1, width >> i), h = Math.max(1, height >> i), length = blocks ? Math.ceil(w / 4) * Math.ceil(h / 4) * size : w * h * size, part = crunched ? (cube ? crunched[i]?.[face] : crunched[i]) : bytes.subarray(at, at += length);
+      const w = Math.max(1, width >> i), h = Math.max(1, height >> i), length = blocks ? Math.ceil(w / blocks) * Math.ceil(h / blocks) * size : w * h * size, part = crunched ? (cube ? crunched[i]?.[face] : crunched[i]) : bytes.subarray(at, at += length);
       if (!part || part.length < length) break;
-      list.push(native ? part : kind === 'etc2' || kind === 'etc2rgb' ? etc2(part, w, h, kind === 'etc2') : kind.startsWith('bc') ? bc(+kind[2], part, w, h) : spread(kind, part, w, h));
+      list.push(native ? part : kind === 'etc2' || kind === 'etc2rgb' ? etc2(part, w, h, kind === 'etc2') : kind.startsWith('astc') ? astc(part, w, h, blocks, blocks) : kind.startsWith('bc') ? bc(+kind[2], part, w, h) : spread(kind, part, w, h));
     }
     // The next face starts after all sizes of this one
     if (!crunched && cube) at = from + (bytes.length / faces);

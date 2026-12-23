@@ -1,5 +1,5 @@
 // A shader of a bundle: its passes, their settings, and the version that fits the keywords that are on.
-import { ATTRIBUTES } from './glsl.js';
+import { ATTRIBUTES, deepened, fromFar } from './glsl.js';
 import { translate } from './dxbc.js';
 import { lz4 } from './unpack.js';
 
@@ -28,8 +28,10 @@ export class Shader {
   #pieces;
   #programs = new Map();
 
-  constructor(asset, gpu) {
+  /** depths: the names of the textures that hold depth. */
+  constructor(asset, gpu, depths = []) {
     this.gpu = gpu;
+    this.depths = depths;
     this.asset = asset;
     const form = asset.m_ParsedForm;
     this.name = form.m_Name;
@@ -49,7 +51,9 @@ export class Shader {
       if (p.m_Type === 0 && !(p.m_Flags & HDR)) this.colors.add(p.m_Name);
     }
 
-    const sub = form.m_SubShaders[0];
+    const sub = form.m_SubShaders[0], casts = p => tagged(p.m_State?.m_Tags, 'LIGHTMODE')?.toUpperCase() === 'SHADOWCASTER';
+    // Only what casts shadows is in the depth texture of the camera, as in Unity. The pass for it can come from the shader it falls back to
+    this.casts = sub.m_Passes.some(casts) || /VertexLit|Diffuse|Specular|Standard|Bumped|Transparent\/Cutout/i.test(form.m_FallbackName ?? '');
     const [, base = 'GEOMETRY', more = '0'] = /^(\w+?)\s*([+-]\s*\d+)?$/.exec((tagged(sub.m_Tags, 'QUEUE') ?? 'Geometry').toUpperCase()) ?? [];
     this.queue = (queues[base] ?? 2000) + +more.replace(/\s/g, '');
     this.passes = sub.m_Passes.filter(p => p.m_Type !== 1).map(p => {
@@ -117,13 +121,17 @@ export class Shader {
   }
 
   /** on: a Set of keywords. The version with the most of them, and with as few others as can be. */
-  program(pass, on) {
-    const known = pass.known ??= new WeakMap();
+  program(pass, on, deep = false) {
+    const known = deep ? pass.deep ??= new WeakMap() : pass.known ??= new WeakMap();
     if (known.has(on)) return known.get(on);
-    const score = v => v.keywords.reduce((sum, k) => sum + (on.has(k) || ALWAYS.has(k) ? 1 : -100), 0), best = pass.parts.map(versions => versions.reduce((a, b) => score(b) > score(a) ? b : a)), key = best.map(v => v.blob).join();
+    const score = v => v.keywords.reduce((sum, k) => sum + (on.has(k) || ALWAYS.has(k) ? 1 : -100), 0), best = pass.parts.map(versions => versions.reduce((a, b) => score(b) > score(a) ? b : a)), key = best.map(v => v.blob).join() + (deep ? ' deep' : '');
     // One that can't be made is left out from then on, and only says so once
     if (!this.#programs.has(key)) {
-      try { this.#programs.set(key, Object.assign(this.gpu.program(this.direct ? translate(...best.map(v => this.#direct(v)), ATTRIBUTES) : new TextDecoder().decode(this.#program(best[0].blob).code)), { direct: this.direct })); }
+      try {
+        const source = this.direct ? translate(...best.map(v => this.#direct(v)), ATTRIBUTES) : fromFar(new TextDecoder().decode(this.#program(best[0].blob).code), this.depths);
+        // Some leave the places to a stage between these two, which isn't there: nothing of theirs can be drawn
+        this.#programs.set(key, /\bgl_Position\b/.test(source) ? Object.assign(this.gpu.program(deep ? deepened(source) : source), { direct: this.direct }) : null);
+      }
       catch (e) { this.#programs.set(key, null); known.set(on, null); throw e; }
     }
     known.set(on, this.#programs.get(key));
