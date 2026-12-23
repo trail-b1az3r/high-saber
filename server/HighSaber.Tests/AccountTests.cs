@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using System.Net;
 using System.Net.Http.Json;
@@ -374,6 +377,43 @@ public sealed class AccountTests : IDisposable
         Assert.Equal("First table", await bench.GetStringAsync("/"));
         Assert.DoesNotContain("First table", await Browser("http://releases.scores.example").GetStringAsync("/"));
         Assert.Equal(HttpStatusCode.OK, (await Browser("http://scores.example").GetAsync("/api/news")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Side_sites_can_have_a_program_of_their_own_and_requests_go_nowhere_else()
+    {
+        var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(o => { o.Listen(System.Net.IPAddress.Loopback, 0); o.Limits.MaxRequestBodySize = null; });
+        await using var program = builder.Build();
+        program.Run(async context =>
+        {
+            using var memory = new MemoryStream();
+            await context.Request.Body.CopyToAsync(memory);
+            context.Response.StatusCode = 201;
+            context.Response.Headers.ContentSecurityPolicy = "default-src 'none'";
+            await context.Response.WriteAsync($"{context.Request.Method} {context.Request.Host} {context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestFeature>()!.RawTarget} {context.Request.Headers["X-Forwarded-Proto"]} {context.Request.Headers.Authorization} {context.Request.ContentType} {memory.Length}");
+        });
+        await program.StartAsync();
+        app.Settings["PublicUrl"] = "https://scores.example";
+        app.Settings["Sites"] = "releases";
+        app.Settings["SiteServer"] = program.Urls.Single();
+        var browser = Browser("http://releases.scores.example");
+        async Task<string> Send(HttpMethod method, string path, HttpContent? content = null)
+        {
+            using var request = new HttpRequestMessage(method, "http://releases.scores.example" + path) { Content = content };
+            request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
+            request.Headers.TryAddWithoutValidation("Authorization", "Key abc");
+            using var answer = await browser.SendAsync(request);
+            Assert.Equal(HttpStatusCode.Created, answer.StatusCode);
+            Assert.Equal("default-src 'none'", answer.Headers.GetValues("Content-Security-Policy").Single());
+            return await answer.Content.ReadAsStringAsync();
+        }
+        Assert.Equal("GET releases.scores.example /api/x%20y?a=1%262 https Key abc  0", await Send(HttpMethod.Get, "/api/x%20y?a=1%262"));
+        Assert.Equal("GET releases.scores.example //other.example/x https Key abc  0", await Send(HttpMethod.Get, "//other.example/x"));
+        Assert.Equal("PUT releases.scores.example /big https Key abc application/pdf 41000000", await Send(HttpMethod.Put, "/big", new ByteArrayContent(new byte[41_000_000]) { Headers = { ContentType = new("application/pdf") } }));
+        Assert.Equal(HttpStatusCode.OK, (await Browser("http://scores.example").GetAsync("/api/news")).StatusCode);
+        await program.StopAsync();
+        Assert.Equal(HttpStatusCode.BadGateway, (await browser.GetAsync("/")).StatusCode);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 
@@ -65,17 +66,21 @@ public sealed class SideSites
         return true;
     }
 
+    /// <summary>The most a visitor may send to these sites. Their program sets its own limits below that.</summary>
+    const long MostBytes = 64 * 1024 * 1024;
     static readonly HashSet<string> Hops = new(StringComparer.OrdinalIgnoreCase) { "Connection", "Keep-Alive", "Transfer-Encoding", "Upgrade", "Proxy-Connection", "TE", "Trailer" };
 
     /// <summary>The request as it came, to the program that answers for these sites, and its answer back.</summary>
     async Task ForwardAsync(HttpContext context)
     {
         var request = context.Request;
-        using var message = new HttpRequestMessage(new HttpMethod(request.Method), new Uri(forward!, request.Path + request.QueryString));
+        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size) size.MaxRequestBodySize = MostBytes;
+        // Put together as text: as a relative address, a path such as //other.example would lead to another server
+        using var message = new HttpRequestMessage(new HttpMethod(request.Method), new Uri(forward!.GetLeftPart(UriPartial.Authority) + request.Path.ToUriComponent() + request.QueryString.ToUriComponent()));
         if (request.ContentLength > 0 || request.Headers.TransferEncoding.Count > 0) message.Content = new StreamContent(request.Body);
         foreach (var (name, values) in request.Headers)
         {
-            if (Hops.Contains(name)) continue;
+            if (Hops.Contains(name) || name.Equals("X-Forwarded-Proto", StringComparison.OrdinalIgnoreCase)) continue;
             if (!message.Headers.TryAddWithoutValidation(name, values.ToArray())) message.Content?.Headers.TryAddWithoutValidation(name, values.ToArray());
         }
         message.Headers.Host = request.Host.Value;
