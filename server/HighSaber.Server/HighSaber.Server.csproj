@@ -17,6 +17,11 @@
     <Content Update="news.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="unranked.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Downloads\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="start.sh" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="HighSaber.Tests" />
   </ItemGroup>
+  <!-- Two servers compare it to see whose version is newer -->
+  <Target Name="WriteBuilt" AfterTargets="Publish">
+    <WriteLinesToFile File="$(PublishDir)built.txt" Lines="$([System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" Overwrite="true" />
+  </Target>
 </Project>

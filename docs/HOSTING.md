@@ -103,6 +103,7 @@ dotnet publish server/HighSaber.Server -c Release -r linux-x64 --self-contained 
 Description=HighSaber
 
 [Service]
+ExecStartPre=-/bin/bash %h/.local/lib/highsaber/start.sh
 ExecStart=%h/.local/lib/highsaber/HighSaber.Server
 WorkingDirectory=%h/.local/lib/highsaber
 EnvironmentFile=-%h/.config/highsaber.env
@@ -112,7 +113,7 @@ Restart=on-failure
 WantedBy=default.target
 ```
 
-Start it with `systemctl --user enable --now highsaber`. `loginctl enable-linger` keeps it running while you're signed out. Settings go in `~/.config/highsaber.env`, one per line, with `__` for `:` (`Coach__Model=ayva`), followed by `systemctl --user restart highsaber`.
+Start it with `systemctl --user enable --now highsaber`. `loginctl enable-linger` keeps it running while you're signed out. Settings go in `~/.config/highsaber.env`, one per line, with `__` for `:` (`Coach__Model=ayva`), followed by `systemctl --user restart highsaber`. For a new version, run `git pull` and `scripts/release.sh`.
 
 ## Rating maps ahead of time
 
@@ -192,8 +193,11 @@ It needs [your own domain](#with-your-own-domain) and a private network between 
 
 - **Don't run `cloudflared` as a service of its own then.** HighSaber opens the tunnel only while it leads, so visitors never reach both.
 - To change its part, HighSaber ends with code 75 and has to be started again: `Restart=on-failure` in the systemd service does that.
-- For the backup to get new versions, its service needs this before `ExecStart`, with the program in `~/.local/lib/highsaber`:
-  `ExecStartPre=/bin/bash -c 'cd %h/.local/lib && [ ! -f highsaber.next.ready ] || { rm -rf highsaber.old; mv highsaber highsaber.old; mv highsaber.next highsaber && rm highsaber.next.ready; }'`
+- **New versions can be released on either server** with `scripts/release.sh` in a checkout there.
+  - Released on the main server, the backup takes it over within a minute or two.
+  - Released on the backup while the main server is off, the main server takes it over when it is next up: it copies the new version, starts again with it, collects the scores, and only then leads again. Until then the backup goes on.
+  - The newer build counts, so neither server goes back to an older one. To go back, release the older checkout again.
+  - Both services need `ExecStartPre=-/bin/bash %h/.local/lib/highsaber/start.sh`, which puts the new version in place. If it doesn't get to run in three starts, the version before comes back and that one isn't tried again.
 - **A page while they change.** Without a server, Cloudflare shows its error 1033. `cloudflare/moving.js` is a small Worker that says "Changing server" and when it will be over instead, but only if the other server was there in the last minutes. Without a second server, or when that one doesn't come, visitors still get Cloudflare's error. Put your domain into `cloudflare/wrangler.toml` and run `npx wrangler deploy` in that folder. Only pages go through it, so the free plan is enough.
 - If the main server dies suddenly, runs of its last minute are added when it is back. Other changes of that minute, such as a new account, are lost if the backup took over.
 - `Relay:AfterSeconds` (60) and `Relay:EverySeconds` (60) change the times.

@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using HighSaber.Server.Data;
 using HighSaber.Server.Relay;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -48,8 +50,8 @@ public sealed class RelayTests : IDisposable
         Settings = { ["Relay:Key"] = Key, ["Relay:Other"] = "http://127.0.0.1:1", ["Relay:WaitSeconds"] = "0", ["Relay:Backup"] = backup.ToString(), ["PublicUrl"] = "http://localhost" },
     };
 
-    static RelayService Service(bool backup, string data, HttpMessageHandler wire, Public open, TimeProvider clock) =>
-        new(new() { Key = Key, Backup = backup, WaitSeconds = 0 }, data, AppContext.BaseDirectory, "https://scores.example", NullLogger.Instance, clock,
+    static RelayService Service(bool backup, string data, HttpMessageHandler wire, Public open, TimeProvider clock, string? program = null) =>
+        new(new() { Key = Key, Backup = backup, WaitSeconds = 0 }, data, program ?? AppContext.BaseDirectory, "https://scores.example", NullLogger.Instance, clock,
             new HttpClient(wire) { BaseAddress = new Uri("http://localhost/") }, new HttpClient(open));
 
     static async Task<long> Send(HttpClient headset, string stamp) =>
@@ -163,6 +165,99 @@ public sealed class RelayTests : IDisposable
         Assert.Equal(meanwhile, await Send(client, "3"));
         // A run that isn't the best one is a BSOR
         Assert.All((long[])[first, meanwhile, third], id => Assert.True(File.Exists(Path.Combine(again.Replays, id + (id == first ? ".bsrp" : ".bsor")))));
+    }
+
+    [Fact]
+    public async Task A_version_released_on_the_backup_comes_to_the_main_server_before_it_leads()
+    {
+        string Program(string where, string text, long built)
+        {
+            string path = Path.Combine(folder, where, "highsaber");
+            Directory.CreateDirectory(path);
+            File.WriteAllText(Path.Combine(path, "HighSaber.Server"), text);
+            File.WriteAllText(Path.Combine(path, "built.txt"), built + "\n");
+            return path;
+        }
+        string Data(string where, RelayState state)
+        {
+            string path = Path.Combine(folder, where, "data");
+            Directory.CreateDirectory(path);
+            File.WriteAllText(Path.Combine(path, "relay.json"), JsonSerializer.Serialize(state));
+            using var database = RelayFiles.Open(Path.Combine(path, "highsaber.db"));
+            using var command = database.CreateCommand();
+            command.CommandText = "CREATE TABLE IF NOT EXISTS scores (id INTEGER PRIMARY KEY, player INTEGER, ending TEXT)";
+            command.ExecuteNonQuery();
+            return path;
+        }
+        var clock = new Clock();
+        var open = new Public();
+        string old = Program("main", "old", 100), mine = Data("main", new(true, 1)), newer = Program("backup", "new", 200);
+        using var backup = Service(true, Data("backup", new(true, 2)), new Public(), open, clock, newer);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        await using var app = builder.Build();
+        app.Run(context => backup.AnswerAsync(context, false));
+        await app.StartAsync();
+        using var line = new Wire(app.GetTestServer().CreateHandler());
+
+        using (var main = Service(false, mine, line, open, clock, old)) Assert.True(await main.CollectAsync(TimeSpan.Zero, default));
+        // The backup still leads, and nothing here has changed yet
+        Assert.True(backup.State.Leads);
+        Assert.DoesNotContain("/api/relay/pause", line.Seen);
+        Assert.Equal("old", File.ReadAllText(Path.Combine(old, "HighSaber.Server")));
+        Start(old);
+        Assert.Equal("new", File.ReadAllText(Path.Combine(old, "HighSaber.Server")));
+
+        using (var main = Service(false, mine, line, open, clock, old))
+        {
+            Assert.False(await main.CollectAsync(TimeSpan.Zero, default));
+            Assert.Equal((true, 3), (main.State.Leads, main.State.Turn));
+            Assert.True(File.Exists(old + ".trying"));
+            main.Works();
+            Assert.False(File.Exists(old + ".trying"));
+            Assert.False(backup.State.Leads);
+
+            // The other way round: what is older on the main server never replaces what is newer on the backup
+            using var there = new RelayService(new() { Key = Key }, mine, Program("older", "older", 50), "https://scores.example", NullLogger.Instance, clock, new HttpClient(line) { BaseAddress = new("http://localhost/") }, new HttpClient(open));
+            var second = WebApplication.CreateSlimBuilder();
+            second.WebHost.UseTestServer();
+            await using var leads = second.Build();
+            leads.Run(context => there.AnswerAsync(context, false));
+            await leads.StartAsync();
+            using var follower = Service(true, Path.Combine(folder, "backup", "data"), leads.GetTestServer().CreateHandler(), open, clock, newer);
+            Assert.False(await follower.FollowAsync(default));
+            Assert.False(File.Exists(newer + ".next.ready"));
+        }
+
+        // A version that never gets to run: three starts, and the one before is back. It isn't tried again, and the main server leads with what it has
+        Program("backup", "broken", 300);
+        using var broken = Service(true, Data("backup", new(true, 4)), new Public(), open, clock, newer);
+        var third = WebApplication.CreateSlimBuilder();
+        third.WebHost.UseTestServer();
+        await using var again = third.Build();
+        again.Run(context => broken.AnswerAsync(context, false));
+        await again.StartAsync();
+        using var wire = new Wire(again.GetTestServer().CreateHandler());
+        using (var main = Service(false, mine, wire, open, clock, old)) Assert.True(await main.CollectAsync(TimeSpan.Zero, default));
+        for (int i = 0; i < 3; i++) { Start(old); Assert.Equal("broken", File.ReadAllText(Path.Combine(old, "HighSaber.Server"))); }
+        Start(old);
+        Assert.Equal("new", File.ReadAllText(Path.Combine(old, "HighSaber.Server")));
+        using (var main = Service(false, mine, wire, open, clock, old))
+        {
+            Assert.False(await main.CollectAsync(TimeSpan.Zero, default));
+            Assert.Equal((true, 5), (main.State.Leads, main.State.Turn));
+        }
+    }
+
+    /// <summary>What the service does before it starts the program.</summary>
+    void Start(string program)
+    {
+        File.Copy(Path.Combine(ProfileTests.Site(), "start.sh"), Path.Combine(program, "start.sh"), true);
+        using var run = System.Diagnostics.Process.Start("bash", [Path.Combine(program, "start.sh")])!;
+        run.WaitForExit();
+        Assert.Equal(0, run.ExitCode);
+        // Not one of the program's own files here
+        File.Delete(Path.Combine(program, "start.sh"));
     }
 
     [Fact]

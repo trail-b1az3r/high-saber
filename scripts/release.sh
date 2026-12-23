@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Builds this checkout and releases it on this server, as the program of the systemd service of this user.
+# With two servers it can run on either one: the other one takes the new version over by itself (docs/HOSTING.md).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+lib=$HOME/.local/lib/highsaber
+rm -f "$lib.next.ready"; rm -rf "$lib.next"
+nice -n 19 dotnet publish server/HighSaber.Server -c Release -r linux-x64 --self-contained -o "$lib.next" -m:2 -p:AllowMissingPrunePackageData=true --nologo -v q
+[ -x "$lib.next/HighSaber.Server" ] && [ -s "$lib.next/built.txt" ]
+if [ ! -d "$lib" ]; then mv "$lib.next" "$lib"; else touch "$lib.next.ready"; fi
+systemctl --user restart highsaber
+echo "Released $(git log -1 --format='%h %s')"

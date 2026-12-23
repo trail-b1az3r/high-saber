@@ -96,7 +96,7 @@ public sealed class ProfileTests
         Assert.Equal(("", 0), store.Players().Where(p => p.Id == 2).Select(p => (p.Country, p.CountryRank)).Single());
     }
 
-    static string Site()
+    internal static string Site()
     {
         for (string at = AppContext.BaseDirectory; ; at = Path.GetDirectoryName(at)!)
             if (Path.Combine(at, "HighSaber.Server") is var site && File.Exists(Path.Combine(site, "HighSaber.Server.csproj"))) return site;

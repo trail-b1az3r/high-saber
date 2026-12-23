@@ -47,6 +47,10 @@ public sealed class RelayFiles(string data, string program) : IDisposable
     public static string Mark(IEnumerable<RelayFile> files) =>
         Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', files.OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => $"{f.Name} {f.Size} {f.Changed}")))));
 
+    /// <summary>When a program was made (Unix seconds, in the file built.txt since version 0.1/2.7). 0 for older ones.</summary>
+    public static long BuiltOf(string program) => File.Exists(Path.Combine(program, "built.txt")) && long.TryParse(File.ReadAllText(Path.Combine(program, "built.txt")).Trim(), out long at) ? at : 0;
+    public long Built { get; } = BuiltOf(program);
+
     public List<RelayFile> List(string area) => List(area, area == Program ? program : data);
 
     /// <summary>Null for anything the other server has no business with.</summary>

@@ -60,7 +60,12 @@ if (builder.Configuration.GetSection("Relay").Get<RelayOptions>() is { Key.Lengt
         return;
     }
     // Right after the PC started, its network may need a moment
-    if (!relayOptions.Backup) await relay.CollectAsync(TimeSpan.FromSeconds(relayOptions.WaitSeconds > 0 && Environment.TickCount64 < 300_000 ? 60 : relayOptions.WaitSeconds), CancellationToken.None);
+    if (!relayOptions.Backup && await relay.CollectAsync(TimeSpan.FromSeconds(relayOptions.WaitSeconds > 0 && Environment.TickCount64 < 300_000 ? 60 : relayOptions.WaitSeconds), CancellationToken.None))
+    {
+        relay.Dispose();
+        Environment.ExitCode = RelayService.Restart;
+        return;
+    }
     if (relayOptions.Backup)
     {
         // Models only run on the main server

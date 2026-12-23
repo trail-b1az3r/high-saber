@@ -2,8 +2,8 @@ using System.Net.Http.Json;
 
 namespace HighSaber.Server.Relay;
 
-/// <summary>Leads: that server answers players. Turn: grows each time the other one starts to lead, so the newer word counts.</summary>
-public sealed record RelayState(bool Leads, long Turn, long LastScore = 0, string Program = "");
+/// <summary>Leads: that server answers players. Turn: grows each time the other one starts to lead, so the newer word counts. Built: when its program was made, to know which one is newer.</summary>
+public sealed record RelayState(bool Leads, long Turn, long LastScore = 0, string Program = "", long Built = 0);
 
 /// <summary>Asks the other server, and copies from it only what is different here.</summary>
 public sealed class RelayClient(HttpClient http)

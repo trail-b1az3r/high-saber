@@ -37,7 +37,7 @@ public sealed class RelayService : IDisposable
     static readonly TimeSpan look = TimeSpan.FromSeconds(10), stale = TimeSpan.FromSeconds(30), pauseLasts = TimeSpan.FromMinutes(3);
 
     readonly RelayOptions options;
-    readonly string data, publicUrl, file;
+    readonly string data, program, publicUrl, file;
     readonly ILogger log;
     readonly TimeProvider time;
     readonly HttpClient open;
@@ -72,7 +72,7 @@ public sealed class RelayService : IDisposable
     public RelayService(RelayOptions options, string data, string program, string publicUrl, ILogger log, TimeProvider time, HttpClient? other = null, HttpClient? open = null)
     {
         if (options.Key.Length < 32) throw new InvalidOperationException("Relay:Key needs at least 32 characters.");
-        (this.options, this.data, this.publicUrl, this.log, this.time) = (options, data, publicUrl, log, time);
+        (this.options, this.data, this.program, this.publicUrl, this.log, this.time) = (options, data, program.TrimEnd('/'), publicUrl, log, time);
         other ??= new HttpClient { BaseAddress = new Uri(options.Other.TrimEnd('/') + "/"), Timeout = TimeSpan.FromMinutes(10) };
         other.DefaultRequestHeaders.Authorization = new("Relay", options.Key);
         this.open = open ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(8) };
@@ -114,16 +114,16 @@ public sealed class RelayService : IDisposable
         switch (path[0], post)
         {
             case ("state", false):
-                await response.WriteAsJsonAsync(State with { Program = RelayFiles.Mark(Files.List(RelayFiles.Program)) });
+                await response.WriteAsJsonAsync(State with { Program = RelayFiles.Mark(Files.List(RelayFiles.Program)), Built = Files.Built });
                 return;
-            // A server that doesn't lead has nothing newer to give
+            // A server that doesn't lead has no newer data to give, but maybe a newer program
             case ("database", false) when State.Leads: await response.WriteAsJsonAsync(Files.Take()); return;
             case ("database", true) when State.Leads && path.Length == 2:
                 if (Files.Read(path[1], await request.ReadFromJsonAsync<int[]>() ?? []) is { } blocks) await response.Body.WriteAsync(blocks);
                 else response.StatusCode = 404;
                 return;
-            case ("files", false) when State.Leads && path.Length == 2 && path[1] is RelayFiles.Data or RelayFiles.Program: await response.WriteAsJsonAsync(Files.List(path[1])); return;
-            case ("file", false) when State.Leads && path.Length == 2:
+            case ("files", false) when path.Length == 2 && (path[1] == RelayFiles.Program || State.Leads && path[1] == RelayFiles.Data): await response.WriteAsJsonAsync(Files.List(path[1])); return;
+            case ("file", false) when path.Length == 2 && (path[1] == RelayFiles.Program || State.Leads):
                 if (Files.PathOf(path[1], request.Query["name"].ToString()) is { } found) await response.SendFileAsync(found, context.RequestAborted);
                 else response.StatusCode = 404;
                 return;
@@ -144,17 +144,44 @@ public sealed class RelayService : IDisposable
         }
     }
 
+    // ---- new versions ----
+
+    /// <summary>The version that was taken over last. If this isn't it, that one didn't start, and it isn't tried again.</summary>
+    string Tried => Path.Combine(data, "relay-tried");
+
+    /// <summary>Gets the other server's program ready beside this one. The service's start (start.sh) puts it in place, so true means: start again.</summary>
+    async Task<bool> UpdateAsync(RelayState there, CancellationToken cancel)
+    {
+        string next = program + ".next", version = $"{there.Built} {there.Program}";
+        if (there.Program == "" || there.Program == RelayFiles.Mark(Files.List(RelayFiles.Program))) return false;
+        if (File.Exists(Tried) && File.ReadAllText(Tried) == version) return false;
+        File.Delete(next + ".ready");
+        await Other.FilesAsync(RelayFiles.Program, next, program, cancel);
+        if (RelayFiles.Mark(RelayFiles.List(RelayFiles.Program, next)) != there.Program) return false;
+        File.WriteAllText(Tried, version);
+        File.WriteAllText(next + ".ready", "");
+        log.LogInformation("Taking over the other server's new version");
+        return true;
+    }
+
+    /// <summary>This version runs, so start.sh doesn't go back to the one before.</summary>
+    public void Works() => File.Delete(program + ".trying");
+
     // ---- the main server ----
 
-    /// <summary>Before the main server opens its database: collects what happened on the backup meanwhile.</summary>
-    public async Task CollectAsync(TimeSpan patience, CancellationToken cancel)
+    /// <summary>Before the main server opens its database: takes over a newer version from the backup, and then collects what happened there meanwhile.
+    /// True: start again with that version. Until then the backup goes on leading.</summary>
+    public async Task<bool> CollectAsync(TimeSpan patience, CancellationToken cancel)
     {
         RelayState? there;
         for (long started = time.GetTimestamp(); (there = await Other.StateAsync(cancel)) == null && time.GetElapsedTime(started) < patience;) await Task.Delay(TimeSpan.FromSeconds(1), cancel);
         lastLook = time.GetUtcNow();
-        if (there == null) { log.LogWarning("The backup server doesn't answer. Going on without it"); return; }
-        if (!there.Leads) return;
-        if (there.Turn <= State.Turn) { await Other.TellAsync("back", State.Turn, cancel); return; }
+        if (there == null) { log.LogWarning("The backup server doesn't answer. Going on without it"); return false; }
+        if (there.Built > Files.Built)
+            try { if (await UpdateAsync(there, cancel)) return true; }
+            catch (Exception e) when (e is HttpRequestException or IOException) { log.LogWarning("The backup's newer version can't be taken over now: {Reason}", e.Message); }
+        if (!there.Leads) return false;
+        if (there.Turn <= State.Turn) { await Other.TellAsync("back", State.Turn, cancel); return false; }
         log.LogInformation("The backup server led meanwhile. Collecting everything from it");
         KeepUnknown(there);
         // Most of it while players still use the backup, and the rest while everything stands still
@@ -176,6 +203,7 @@ public sealed class RelayService : IDisposable
         try { await Other.TellAsync("back", State.Turn, cancel); }
         catch (HttpRequestException e) { log.LogWarning("The backup server doesn't know yet that this one leads again: {Reason}", e.Message); } // LookAsync tells it later
         log.LogInformation("Everything is here. This server leads again");
+        return false;
     }
 
     /// <summary>Scores that came here after the last copy, before this server went away. The backup never saw them, so they are added again later.</summary>
@@ -273,18 +301,6 @@ public sealed class RelayService : IDisposable
         copiedAt = time.GetUtcNow();
     }
 
-    /// <summary>Gets a newer program ready beside this one. The service's start puts it in place.</summary>
-    async Task<bool> UpdateAsync(RelayState there, CancellationToken cancel)
-    {
-        string here = AppContext.BaseDirectory.TrimEnd('/'), next = here + ".next";
-        if (there.Program == "" || there.Program == RelayFiles.Mark(Files.List(RelayFiles.Program))) return false;
-        await Other.FilesAsync(RelayFiles.Program, next, here, cancel);
-        if (RelayFiles.Mark(RelayFiles.List(RelayFiles.Program, next)) != there.Program) return false;
-        File.WriteAllText(next + ".ready", "");
-        log.LogInformation("Taking over the main server's new version");
-        return true;
-    }
-
     /// <summary>One look at the main server. True: start again, with a new part or a new program.</summary>
     public async Task<bool> FollowAsync(CancellationToken cancel)
     {
@@ -295,7 +311,8 @@ public sealed class RelayService : IDisposable
             if (there.Turn > State.Turn) Set(new(false, there.Turn));
             if (time.GetUtcNow() - copiedAt < TimeSpan.FromSeconds(options.EverySeconds)) return false;
             await CopyAsync(cancel);
-            return await UpdateAsync(there, cancel);
+            // A version that was released here first stays, and the main server takes it at its next start
+            return there.Built >= Files.Built && await UpdateAsync(there, cancel);
         }
         // Not answering here may be only this server's network. PublicUrl knows whether players can reach the main one
         if (!await IsGoneAsync(cancel)) { goneSince = default; return false; }
@@ -334,6 +351,7 @@ public sealed class RelayService : IDisposable
             return context.Response.WriteAsync("This is HighSaber's backup server. It is waiting.");
         });
         await app.StartAsync();
+        Works();
         log.LogInformation("Waiting beside the main server at {Address}", options.Other);
         var stopping = app.Lifetime.ApplicationStopping;
         while (!stopping.IsCancellationRequested)
@@ -367,6 +385,7 @@ public sealed class RelayWatch(RelayService relay, ScoreService scores, IHostApp
         var started = new TaskCompletionSource();
         app.ApplicationStarted.Register(started.SetResult);
         await started.Task.WaitAsync(stopping);
+        relay.Works();
         // The other token only comes after open requests ended: a tunnel opened again in between would be cut off, and Cloudflare misses that for a minute
         using var ending = CancellationTokenSource.CreateLinkedTokenSource(stopping, app.ApplicationStopping);
         await Task.WhenAll(TunnelAsync(ending.Token), LookAsync(ending.Token), AnnounceAsync(ending.Token));
