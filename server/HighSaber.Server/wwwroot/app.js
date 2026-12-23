@@ -166,15 +166,18 @@ async function watch(id, query) {
 async function replay(id, query) {
   const { score, replay: there } = await api('/scores/' + id), title = `Replay: ${score.song}`;
   if (!there) throw new Error('This play has no replay.');
-  const settings = { map: new URL(`/api/maps/${encodeURIComponent(score.hash)}/files.zip`, location), bsor: new URL(`/api/scores/${id}/replay.bsor`, location), autoplay: 'true', ...(+query.get('t') > 0 && { time: Math.round(+query.get('t') * 1000) }) };
-  if (!navigator.gpu) return { title, content: message('This browser can\'t run BeatLeader\'s viewer', 'It needs WebGPU, over https. A current Chrome, Edge or Safari has it.', h('a.button.primary', { href: `#/watch/${id}${query.get('t') ? '?t=' + query.get('t') : ''}` }, 'Watch in HyperViewer')) };
-  return { title, wide: true, content: h('div.watch', {}, h('iframe.viewer.whole', { src: 'replayer/index.html?' + new URLSearchParams(settings), title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write' })) };
+  const map = new URL(`/api/maps/${encodeURIComponent(score.hash)}/files.zip`, location), run = new URL(`/api/scores/${id}/replay.bsor`, location), start = +query.get('t') > 0 && { time: Math.round(+query.get('t') * 1000) };
+  // Firefox on Linux is one of the browsers without WebGPU, and some have it but find no graphics card for it. BeatLeader's older viewer does with WebGL
+  const modern = await navigator.gpu?.requestAdapter().catch(() => null);
+  const address = modern ? 'replayer/index.html?' + new URLSearchParams({ map, bsor: run, autoplay: 'true', ...start }) : 'webreplays/index.html?' + new URLSearchParams({ link: run, mapLink: map, cover: score.cover, autoplay: 'true', ...start });
+  return { title, wide: true, content: h('div.watch', {}, h('iframe.viewer.whole', { src: address, title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write' })) };
 }
 
 /** What HighSaber is built from. The licences ask for this, and for a way to the source. */
 function credits() {
   const parts = [
     ['BeatLeader Replayer', 'https://github.com/BeatLeader/BeatLeader-Replayer', 'The BeatLeader viewer for replays. GPL 3.0 or later.', ['replayer/SOURCE.txt', 'Source and changes']],
+    ['BeatSaber Web Replays', 'https://github.com/BeatLeader/BeatSaber-Web-Replays', 'The BeatLeader viewer for browsers without WebGPU. MIT.', ['webreplays/SOURCE.txt', 'Source and changes']],
     ['BeatLeader', 'https://github.com/BeatLeader', 'Ratings, map analyzer, parser, replay format, parts of the mod and several icons. MIT, and GPL 3.0 for the replay icon.'],
     ['game-icons.net', 'https://game-icons.net', 'Icons for some map types. CC BY 3.0.'],
     ['gifenc', 'https://github.com/mattdesl/gifenc', 'Writes the GIFs. MIT.'],

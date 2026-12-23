@@ -44,6 +44,8 @@ From r20 on the mod looks for a newer version when the game starts, at the addre
 
 Replays also open in BeatLeader's web viewer of December 2026, which this server hosts in `wwwroot/replayer`. It needs a browser with WebGPU, and loads the game's models and sounds from BeatLeader. `server/replayer/build.sh` builds it from the commit in `server/replayer/COMMIT`.
 
+Browsers without WebGPU, such as Firefox on Linux, get BeatLeader's older WebGL viewer instead. It is in `wwwroot/webreplays`, and `server/webreplays/build.sh` builds it.
+
 ## HyperViewer
 
 Replays and map previews on the website, drawn with WebGPU, or WebGL 2 where a browser doesn't have it. Nothing to install, and it works in the headset's browser.

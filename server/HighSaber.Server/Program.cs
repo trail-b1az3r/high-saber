@@ -158,6 +158,7 @@ app.Use(async (context, next) =>
     // The viewer is shown inside the watch page, makes sound and pictures out of what it unpacks, and translates shaders with a small WebAssembly program
     if (context.Request.Path.StartsWithSegments("/hyperviewer")) headers.ContentSecurityPolicy = "default-src 'self'; connect-src 'self' blob:; media-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'self'";
     else if (context.Request.Path.StartsWithSegments(ReplayerFiles.Root)) headers.ContentSecurityPolicy = replayer.Policy;
+    else if (context.Request.Path.StartsWithSegments(ReplayerFiles.Old)) headers.ContentSecurityPolicy = replayer.OldPolicy;
     else headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' https://*.beatsaver.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
     headers.XContentTypeOptions = "nosniff";
     // Pages, scripts and answers change with updates and new scores

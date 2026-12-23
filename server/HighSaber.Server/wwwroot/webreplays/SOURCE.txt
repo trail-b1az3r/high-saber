@@ -1,0 +1,83 @@
+BeatSaber Web Replays, the WebGL replay viewer of BeatLeader.
+Licence: MIT, in LICENSE.txt next to this file.
+
+Its source:
+https://github.com/BeatLeader/BeatSaber-Web-Replays/tree/88000b119621f15d0aa5183be1263bbc468b877d
+
+HighSaber's changes to it, as a patch for that commit:
+
+diff --git a/src/components/replay-loader.js b/src/components/replay-loader.js
+index 744cb81..3d5fded 100644
+--- a/src/components/replay-loader.js
++++ b/src/components/replay-loader.js
+@@ -437,10 +437,17 @@ AFRAME.registerComponent('replay-loader', {
+ 	fetchPlayer: function (playerID) {
+ 		const loadId = this.loadId;
+ 		fetch(`${getApiUrl()}/player/${playerID}`).then(res => {
++			if (!res.ok) {
++				return;
++			}
+ 			res.json().then(data => {
+ 				if (loadId !== this.loadId) {
+ 					return;
+ 				}
++				// HighSaber: its players don't all have a profile on BeatLeader
++				if (!data.id || !data.country) {
++					return;
++				}
+ 				this.user = data;
+ 				this.el.sceneEl.emit(
+ 					'userloaded',
+diff --git a/src/components/zip-loader.js b/src/components/zip-loader.js
+index 45ede2d..1984280 100644
+--- a/src/components/zip-loader.js
++++ b/src/components/zip-loader.js
+@@ -271,6 +271,9 @@ AFRAME.registerComponent('zip-loader', {
+ 		(this.objectUrls || []).forEach(url => URL.revokeObjectURL(url));
+ 		this.objectUrls = objectUrls;
+ 
++		// HighSaber: its map files come without their cover
++		event.image = event.image || utils.getUrlParameter('cover');
++
+ 		this.isFetching = '';
+ 		this.el.emit('challengeloadend', event, false);
+ 	},
+diff --git a/src/index.html b/src/index.html
+index 02c2bf8..7bf16d8 100644
+--- a/src/index.html
++++ b/src/index.html
+@@ -66,7 +66,7 @@
+ 		{% endif %}
+ 		<script src="build/build.{{ BUILD_TIMESTAMP }}.js"></script>
+ 		<link rel="stylesheet" href="build/style.{{ BUILD_TIMESTAMP }}.css" />
+-		<link rel="stylesheet" href="https://use.fontawesome.com/releases/v6.4.0/css/all.css" />
++		<link rel="stylesheet" href="assets/fontawesome/css/all.min.css" />
+ 	</head>
+ 	<body id="body" class="showControls">
+ 		<div style="position: fixed; inset: auto 0 0 0; height: 2px; overflow: auto; opacity: 0; pointer-events: none">
+diff --git a/src/templates/settings/playback.html b/src/templates/settings/playback.html
+index cb742ae..772aeae 100644
+--- a/src/templates/settings/playback.html
++++ b/src/templates/settings/playback.html
+@@ -35,7 +35,7 @@
+ 
+ 			<div id="autoplayWarning" style="display: none">
+ 				<span> Please allow autoplay in your browser permissions settings. (refresh page after permissions change to update) </span>
+-				<img id="firefoxAutoplayWarning" src="/assets/img/firefoxautoplay.jpg" style="display: none; height: 90px" />
++				<img id="firefoxAutoplayWarning" src="assets/img/firefoxautoplay.jpg" style="display: none; height: 90px" />
+ 			</div>
+ 
+ 			<div class="toggleButton" style="border-bottom: 1px solid white; margin-bottom: 4px" title="Pause player when tab loses focus">
+diff --git a/src/utils.js b/src/utils.js
+index 0e020ee..a01c52f 100644
+--- a/src/utils.js
++++ b/src/utils.js
+@@ -549,7 +549,7 @@ var cached;
+ async function checkAutoplay() {
+ 	if (cached === undefined) {
+ 		const dummyAudio = document.createElement('audio');
+-		dummyAudio.src = '/assets/sounds/silence.mp3';
++		dummyAudio.src = 'assets/sounds/silence.mp3';
+ 		document.body.appendChild(dummyAudio);
+ 
+ 		try {

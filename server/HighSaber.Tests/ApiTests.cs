@@ -160,6 +160,14 @@ public class ApiTests
         using var packed = new HttpRequestMessage(HttpMethod.Get, "/replayer/" + code) { Headers = { { "Accept-Encoding", "gzip, br" } } };
         Assert.Equal(["br"], (await ann.SendAsync(packed)).Content.Headers.ContentEncoding);
         Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync("/replayer/_app/immutable/../../../appsettings.json")).StatusCode);
+        // The one for browsers without WebGPU, and the button in it that has quotes in its script
+        policy = await Policy("/webreplays/index.html");
+        Assert.Contains("frame-ancestors 'self'", policy);
+        Assert.Contains($"'sha256-{Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData("this.style.setProperty('--value',this.value)"u8))}'", policy);
+        Assert.DoesNotContain("'unsafe-inline'", policy[policy.IndexOf("script-src")..]);
+        page = await ann.GetStringAsync("/webreplays/index.html");
+        foreach (string file in (string[])["build/build", "vendor/aframe"])
+            Assert.True((await ann.GetAsync("/webreplays/" + System.Text.RegularExpressions.Regex.Match(page, file + "[^\"]+js").Value)).IsSuccessStatusCode);
         Assert.Equal("application/wasm", (await ann.GetAsync("/hyperviewer/naga/naga_bg.wasm")).Content.Headers.ContentType!.MediaType);
 
         var unknown = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(Fixtures.Unpublished))));
