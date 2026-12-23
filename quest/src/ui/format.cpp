@@ -46,9 +46,6 @@ namespace HighSaber {
         }
         std::string Pp(double pp) { return fmt::format("<color=#C08BFF>{:.2f}<size=70%>pp</size></color>", pp); }
         std::string StarRating(double stars) { return fmt::format("{:.2f}★", stars); }
-        std::string Triangle(HighSaber::Stars const& s) {
-            return fmt::format("<color=#5FD38A>Pass {:.1f}</color>   <color=#C08BFF>Acc {:.1f}</color>   <color=#FFB454>Tech {:.1f}</color>", s.pass, s.acc, s.tech);
-        }
         std::string Clans(std::vector<HighSaber::ClanTag> const& clans, size_t most) {
             std::string out;
             for (size_t i = 0; i < std::min(most, clans.size()); i++) out += fmt::format("<color={}>{}</color> ", clans[i].color, Plain(clans[i].tag, 4));

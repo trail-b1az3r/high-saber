@@ -23,7 +23,7 @@ For now: **Quest, Beat Saber 1.40.8 and 1.40.6**, with a server on your own PC.
 - **Your own profile**: name, picture, banner, colour, frame and a few words about you. Click your name, then **Edit profile** at the bottom.
 - **Live pp during a run** with [Qounters Qounts](https://github.com/trail-b1az3r/qounters-qounts), beside BeatLeader's and ScoreSaber's.
 - **Leaderboard beside song select**: everyone, friends or clans; all runs, or only those without modifiers or pauses. A click on a score shows its replay, both hands, timing, the average cut for each place and more. The logo turns into a loading circle while a score is sent.
-- **Stars and your best under the play button**, with a button to turn sending scores off.
+- **Stars, what the map asks for and your best under the play button**, with a button to turn sending scores off. Point at the first icon to see what it means and the map's skill triangle: Tech, Acc and Pass.
 - **News in the main menu**, right of BeatLeader's and in its style: events with the covers of their hardest maps, their deadline and a button that puts their playlist on the headset, and below them posts, each with a shape that has one side more than the last.
 
 ## Start

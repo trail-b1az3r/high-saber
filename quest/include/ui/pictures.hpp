@@ -12,8 +12,11 @@ namespace HighSaber::Pictures {
     struct Place {
         UnityW<HMUI::ImageView> image;
         UnityW<TMPro::TextMeshProUGUI> letter;
+        bool round = false;
     };
-    Place Make(UnityEngine::Transform* parent, UnityEngine::Vector2 at, float size);
+    Place Make(UnityEngine::Transform* parent, UnityEngine::Vector2 at, float size, bool round = false);
+    /// One of Draw::Glyph's pictures
+    UnityEngine::Sprite* Glyph(std::string const& name);
     /// Loads it from the server once, then keeps it. Main thread only.
     void Show(Place place, int64_t player, int64_t version, std::string const& name);
     /// Shows a PNG and drops the picture that was there. Empty bytes only do the second.

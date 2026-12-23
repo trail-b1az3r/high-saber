@@ -160,6 +160,61 @@ namespace HighSaber::Draw {
         return canvas.Png();
     }
 
+    std::string PrestigeShape(int prestige) {
+        Canvas canvas(54, 54, 3);
+        Prestige(canvas, prestige, {27, prestige == 1 ? 31.0 : 27.0}, 25, {0.725f, 0.227f, 1}, {1, 1, 1});
+        return canvas.Png();
+    }
+
+    std::string MapTriangle(Stars const& stars) {
+        // BeatLeader's triangle ends at 15 stars too
+        constexpr double most = 15, tip = 100, step = Turn / 3;
+        Canvas canvas(200, 180, 1.6);
+        constexpr Point middle{100, 65};
+        // Tech, accuracy and pass, clockwise from the top left
+        std::array<double, 3> const values{stars.tech, stars.acc, stars.pass};
+        std::array<size_t, 3> const colors{4, 0, 1};
+        auto corner = [&](size_t i, double part) { return At(middle, (static_cast<double>(i) - 0.5) * step, tip * part); };
+        auto all = [&](auto part) { return std::vector<Point>{corner(0, part(0)), corner(1, part(1)), corner(2, part(2))}; };
+        // Small ones stay visible
+        auto reach = [&](size_t i) { return 0.06 + 0.94 * std::clamp(values[i] / most, 0.0, 1.0); };
+        canvas.Fill(all([](size_t) { return 1.0; }), {1, 1, 1, 0.07f});
+        for (double part : {0.5, 1.0}) canvas.Line(all([&](size_t) { return part; }), part < 1 ? 1 : 2, {1, 1, 1, part < 1 ? 0.2f : 0.5f}, true);
+        for (size_t i = 0; i < 3; i++) canvas.Line({middle, corner(i, 1)}, 1, {1, 1, 1, 0.2f});
+        auto shape = all(reach);
+        canvas.Fill(shape, {1, 0.122f, 1, 0.45f});
+        canvas.Line(shape, 2.5, {1, 1, 1}, true);
+        for (size_t i = 0; i < 3; i++) {
+            auto const& c = SkillColors[colors[i]];
+            canvas.Disc(corner(i, reach(i)), 5, {c[0], c[1], c[2]});
+        }
+        return canvas.Png();
+    }
+
+    std::string Glyph(std::string const& name) {
+        Canvas canvas(64, 64, 2);
+        Color const white{1, 1, 1};
+        if (name == "disc") canvas.Disc({32, 32}, 31, white);
+        else if (name == "rim") canvas.Ring({32, 32}, 30, 3, 1, white);
+        else if (name == "clan") {
+            // A flag on its pole
+            canvas.Line({{14, 7}, {14, 57}}, 5, white);
+            canvas.Fill({{16, 9}, {54, 9}, {44, 22}, {54, 35}, {16, 35}}, white);
+        } else if (name == "runs") {
+            // Two sabers crossed
+            for (double side : {-1.0, 1.0}) {
+                canvas.Line({{32 + side * 25, 7}, {32 - side * 11, 43}}, 4, white);
+                canvas.Line({{32 - side * 16, 48}, {32 - side * 24, 56}}, 7, white);
+            }
+        } else if (name == "link") {
+            // A page that opens elsewhere
+            canvas.Line({{28, 14}, {12, 14}, {12, 52}, {50, 52}, {50, 36}}, 6, white);
+            canvas.Line({{28, 36}, {52, 12}}, 6, white);
+            canvas.Line({{37, 10}, {54, 10}, {54, 27}}, 6, white);
+        }
+        return canvas.Png();
+    }
+
     // ---- the accuracy so far, drawn like accuracyGraph in the website's app.js ----
 
     std::optional<Chart> AccuracyChart(PlayedRun const& run) {

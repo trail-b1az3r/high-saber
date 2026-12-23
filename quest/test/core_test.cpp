@@ -312,6 +312,21 @@ int main(int count, char** args) {
     Same("posts are numbered", news.value && std::any_of(news.value->begin(), news.value->end(), [](NewsItem const& n) { return n.number == 1; }) && event->number == 0, true);
     Same("no covers here either", GetEventPicture({address, ""}, "better-tech").status, 404);
     Same("a shape for every post", Draw::PostShape(1).starts_with("\x89PNG") && Draw::PostShape(1) != Draw::PostShape(6) && Draw::PostShape(1000).starts_with("\x89PNG"), true);
+    Stars stars{.pass = 2.1, .acc = 5.3, .tech = 3.2};
+    Same("a triangle for a map", Draw::MapTriangle(stars).starts_with("\x89PNG") && Draw::MapTriangle(stars) != Draw::MapTriangle({}) && Draw::MapTriangle({.pass = 99, .acc = -1, .tech = 1e9}).starts_with("\x89PNG"), true);
+    Same("different glyphs", Draw::Glyph("clan") != Draw::Glyph("runs") && Draw::Glyph("link") != Draw::Glyph("rim") && Draw::PrestigeShape(0) != Draw::PrestigeShape(7), true);
+    for (auto icon : {"rattlesnake", "cobra", "penguin", "seal", "snail", "turtle", "rabbit", "cheetah", "camel", "linear", "bombs", "fitbeat"}) {
+        auto meaning = Meaning({icon, "", ""});
+        Same((std::string("a short meaning for ") + icon).c_str(), !meaning.empty() && std::count(meaning.begin(), meaning.end(), ' ') <= 2, true);
+    }
+    Same("the meaning of a cobra", Meaning({"cobra", "tech", "Tech"}), "Hard tech");
+    Same("a sign of a newer server", Meaning({"owl", "tech", "Night"}), "Night");
+    if (auto to = std::getenv("SHAPES")) {
+        auto keep = [&](std::string const& name, std::string const& png) { std::ofstream(std::string(to) + "/" + name + ".png", std::ios::binary) << png; };
+        for (auto name : {"disc", "rim", "clan", "runs", "link"}) keep(name, Draw::Glyph(name));
+        keep("triangle", Draw::MapTriangle(stars));
+        for (int i : {0, 1, 2, 7}) keep("prestige" + std::to_string(i), Draw::PrestigeShape(i));
+    }
     if (auto to = std::getenv("SHAPES")) for (int i = 1; i <= 12; i++) std::ofstream(std::string(to) + "/" + std::to_string(i) + "s.png", std::ios::binary) << Draw::PostShape(i);
     Same("no maps of it here", GetEventPlaylist({address, ""}, "better-tech").error, "This event has no maps yet.");
     Same("no such event", GetEventPlaylist({address, ""}, "a/b").error, "There is no such event.");

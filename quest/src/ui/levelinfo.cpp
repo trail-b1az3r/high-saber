@@ -30,7 +30,7 @@ namespace HighSaber::LevelInfo {
         if (sends) BSML::Lite::SetButtonText(sends, App::Sends() ? "Send scores: <color=#5FD38A>on</color>" : "Send scores: <color=#FF8B7A>off</color>");
     }
 
-    static void Say(std::string const& text, std::vector<Sign> const& of = {}) {
+    static void Say(std::string const& text, Stars const& of = {}) {
         line->text = text;
         signs.Show(line.unsafePtr(), of, 4.4f);
     }
@@ -48,9 +48,10 @@ namespace HighSaber::LevelInfo {
         auto view = UnityEngine::Object::FindObjectOfType<GlobalNamespace::StandardLevelDetailView*>(true);
         if (!view) return false;
         auto buttons = view->actionButton->transform->parent->GetComponent<UnityEngine::RectTransform*>();
-        line = BSML::Lite::CreateText(buttons->parent, "", TMPro::FontStyles::Normal, 3.2f);
+        line = BSML::Lite::CreateText(buttons->parent, "", TMPro::FontStyles::Italic, 3.6f);
         line->alignment = TMPro::TextAlignmentOptions::Center;
         line->raycastTarget = false;
+        signs.panel.Place(view->transform, true);
         // Only follows the buttons, so no layout may move it
         line->gameObject->AddComponent<UnityEngine::UI::LayoutElement*>()->ignoreLayout = true;
         auto rect = line->rectTransform;
@@ -69,7 +70,7 @@ namespace HighSaber::LevelInfo {
         place->sizeDelta = {38, 6.5f};
         place->anchoredPosition = {0, buttons->anchoredPosition.y - 14};
         BSML::Lite::AddHoverHint(sends, "Whether HighSaber gets your scores and replays. Runs you play while this is off are never sent");
-        event = BSML::Lite::CreateText(buttons->parent, "", TMPro::FontStyles::Normal, 2.8f);
+        event = BSML::Lite::CreateText(buttons->parent, "", TMPro::FontStyles::Italic, 2.8f);
         event->alignment = TMPro::TextAlignmentOptions::Center;
         event->raycastTarget = false;
         event->gameObject->AddComponent<UnityEngine::UI::LayoutElement*>()->ignoreLayout = true;
@@ -105,9 +106,9 @@ namespace HighSaber::LevelInfo {
                     if (tries < 10) Refresh(tries + 1);
                     return;
                 }
-                auto text = board.state == "ranked" ? Format::StarRating(board.stars.stars) + "   <size=85%>" + Format::Triangle(board.stars) + "</size>" : "<color=#B0A8D6>Not ranked</color>";
+                auto text = board.state == "ranked" ? Format::StarRating(board.stars.stars) : "<color=#B0A8D6>Not ranked</color>";
                 if (board.mine) text += fmt::format("   <color=#B0A8D6>Best</color> {} {}", Format::Accuracy(board.mine->accuracy), board.mine->pp > 0 ? Format::Pp(board.mine->pp) : "");
-                Say(text, board.stars.signs);
+                Say(text, board.stars);
             });
         });
     }

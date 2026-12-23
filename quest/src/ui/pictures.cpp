@@ -1,17 +1,22 @@
 #include "ui/pictures.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <unordered_map>
 #include <vector>
 
 #include "TMPro/TextAlignmentOptions.hpp"
+#include "UnityEngine/Color32.hpp"
 #include "UnityEngine/HideFlags.hpp"
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Sprite.hpp"
 #include "UnityEngine/Texture2D.hpp"
+#include "UnityEngine/TextureFormat.hpp"
 #include "app.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/Helpers/utilities.hpp"
+#include "core/draw.hpp"
 #include "main.hpp"
 
 using namespace UnityEngine;
@@ -45,21 +50,56 @@ namespace HighSaber::Pictures {
         return sprite;
     }
 
+    /// The same picture as a circle. The square one when that can't be done
+    static Sprite* Round(Sprite* square) {
+        static std::unordered_map<Sprite*, UnityW<Sprite>> made;
+        auto& kept = made[square];
+        if (kept) return kept.unsafePtr();
+        UnityW<Texture2D> from = square->texture;
+        if (!from || !from->isReadable) return square;
+        int width = from->width, height = from->height, size = std::min(width, height);
+        auto pixels = from->GetPixels32();
+        if (!pixels || static_cast<int>(pixels.size()) != width * height) return square;
+        ArrayW<Color32> round(static_cast<il2cpp_array_size_t>(size * size));
+        int left = (width - size) / 2, low = (height - size) / 2;
+        float middle = size / 2.0f;
+        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
+            auto pixel = pixels[(low + y) * width + left + x];
+            float inside = std::clamp(middle - std::hypot(x + 0.5f - middle, y + 0.5f - middle), 0.0f, 1.0f);
+            pixel.a = static_cast<uint8_t>(pixel.a * inside);
+            round[y * size + x] = pixel;
+        }
+        auto texture = Texture2D::New_ctor(size, size, TextureFormat::RGBA32, false, false);
+        texture->SetPixels32(round);
+        texture->Apply();
+        auto sprite = BSML::Utilities::LoadSpriteFromTexture(texture);
+        if (!sprite) return square;
+        texture->hideFlags = HideFlags::DontUnloadUnusedAsset;
+        sprite->hideFlags = HideFlags::DontUnloadUnusedAsset;
+        kept = sprite;
+        return sprite;
+    }
+
+    Sprite* Glyph(std::string const& name) {
+        auto kept = Kept("glyph " + name);
+        return kept ? kept : Keep("glyph " + name, Draw::Glyph(name));
+    }
+
     static void Fill(Place place, Sprite* sprite) {
         if (!place.image || !place.letter) return;
-        place.image->sprite = sprite ? sprite : BSML::Utilities::ImageResources::GetWhitePixel();
+        place.image->sprite = sprite ? place.round ? Round(sprite) : sprite : place.round ? Glyph("disc") : BSML::Utilities::ImageResources::GetWhitePixel();
         place.image->color = sprite ? Color{1, 1, 1, 1} : Empty;
         place.letter->gameObject->active = !sprite;
     }
 
-    Place Make(Transform* parent, Vector2 at, float size) {
-        auto image = BSML::Lite::CreateImage(parent, BSML::Utilities::ImageResources::GetWhitePixel(), at, {size, size});
+    Place Make(Transform* parent, Vector2 at, float size, bool round) {
+        auto image = BSML::Lite::CreateImage(parent, round ? Glyph("disc") : BSML::Utilities::ImageResources::GetWhitePixel(), at, {size, size});
         image->preserveAspect = true;
         image->raycastTarget = false;
         auto letter = BSML::Lite::CreateText(image->transform, "", TMPro::FontStyles::Normal, size * 0.7f, {0, 0}, {size, size});
         letter->alignment = TMPro::TextAlignmentOptions::Center;
         letter->raycastTarget = false;
-        return {image, letter};
+        return {image, letter, round};
     }
 
     void Show(Place place, int64_t player, int64_t version, std::string const& name) {

@@ -17,8 +17,6 @@ namespace HighSaber {
         std::string Accuracy(double accuracy);
         std::string Pp(double pp);
         std::string StarRating(double stars);
-        /// Pass, accuracy and tech in their colours
-        std::string Triangle(HighSaber::Stars const& stars);
         /// Their tags in their colours, with a space after them. At most `most` of them
         std::string Clans(std::vector<HighSaber::ClanTag> const& clans, size_t most = 3);
         /// "GN +35%   PM +32%"

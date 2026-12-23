@@ -157,6 +157,15 @@ namespace HighSaber {
 
     Answer<Player> GetMe(Server const& server) { return Read<Player>(Http::Get(server.address + "/api/me", server.token), ReadPlayer); }
 
+    std::string Meaning(Sign const& sign) {
+        static constexpr std::array<std::pair<std::string_view, char const*>, 12> known{{
+            {"rattlesnake", "Tech"}, {"cobra", "Hard tech"}, {"penguin", "Easy acc"}, {"seal", "Hard acc"},
+            {"snail", "Low speed"}, {"turtle", "Medium speed"}, {"rabbit", "High speed"}, {"cheetah", "Extreme speed"},
+            {"camel", "Stamina"}, {"linear", "Linear"}, {"bombs", "Bomb avoidance"}, {"fitbeat", "Walls to duck"}}};
+        for (auto const& [icon, meaning] : known) if (icon == sign.icon) return meaning;
+        return sign.name;
+    }
+
     Answer<Profile> GetProfile(Server const& server, int64_t player) {
         return Read<Profile>(Http::Get(server.address + "/api/players/" + std::to_string(player), server.token), [](Json const& v) {
             Profile p{ReadPlayer(v)};

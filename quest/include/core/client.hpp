@@ -45,6 +45,9 @@ namespace HighSaber {
     /// What a map asks for. Icon: the name of a picture in assets, without type_
     struct Sign { std::string icon, kind, name; };
 
+    /// What a sign means, in three words at most
+    std::string Meaning(Sign const& sign);
+
     struct Stars {
         double stars = 0, pass = 0, acc = 0, tech = 0;
         /// tech, speed, acc or stamina. Empty on servers that don't say it

@@ -95,6 +95,19 @@ namespace HighSaber::NewsPanel {
         return Place(box, at, size);
     }
 
+    /// The game sizes a button after its text or its own wish, whatever its rectangle says
+    static void PlaceButton(UI::Button* button, Vector2 at, Vector2 size) {
+        MetaCore::UI::SetLayoutSize(button, size.x, size.y);
+        Place(button, at, size);
+    }
+
+    /// As dark as BeatLeader's boxes, which keep the colour of the original
+    static HMUI::ImageView* Back(RectTransform* box) {
+        auto back = box->gameObject->AddComponent<BSML::Backgroundable*>();
+        back->ApplyBackground("round-rect-panel");
+        return back->background;
+    }
+
     static HMUI::ImageView* Back(RectTransform* box, Color color) {
         auto back = box->gameObject->AddComponent<BSML::Backgroundable*>();
         back->ApplyBackground("round-rect-panel");
@@ -193,7 +206,7 @@ namespace HighSaber::NewsPanel {
         status->text = item.IsEvent() && item.maps == 0 ? "Its maps aren't known yet." : "";
         download->gameObject->active = item.IsEvent();
         download->interactable = item.maps > 0;
-        Place(close, {item.IsEvent() ? 20.f : 0.f, -21}, {20, 8});
+        PlaceButton(close, {item.IsEvent() ? 20.f : 0.f, -21}, {20, 8});
         popup->Show();
     }
 
@@ -207,9 +220,9 @@ namespace HighSaber::NewsPanel {
         about = Text(inside, 3.2f, {0, -1}, {64, 15}, true);
         status = Text(inside, 2.8f, {0, -12.5f}, {64, 7}, true);
         download = BSML::Lite::CreateUIButton(inside, "Download playlist", Download);
-        Place(download, {-12, -21}, {40, 8});
+        PlaceButton(download, {-12, -21}, {40, 8});
         close = BSML::Lite::CreateUIButton(inside, "Close", [] { if (popup) popup->Hide(); });
-        Place(close, {20, -21}, {20, 8});
+        PlaceButton(close, {20, -21}, {20, 8});
     }
 
     // ---- the list ----
@@ -264,14 +277,14 @@ namespace HighSaber::NewsPanel {
         line->color = Grey;
         line->text = Line(item);
         auto button = BSML::Lite::CreateUIButton(row->transform, "Details", show);
-        Place(button, {24.5f, 0}, {13, 8});
+        PlaceButton(button, {24.5f, 0}, {13, 8});
         BSML::Lite::SetButtonTextSize(button, 3);
         if (auto inside = button->GetComponentInChildren<UI::LayoutGroup*>()) inside->padding = RectOffset::New_ctor(0, 0, 0, 0);
     }
 
     /// As BeatLeader's TextNewsPostPanel: a bar with the picture, the title and when it was, and all of the text under it
     static void AddPost(NewsItem const& item) {
-        constexpr float bar = 6, between = 1.5f;
+        constexpr float bar = 6, between = 2;
         auto post = Box(posts, "Post", {0, 0}, {PostWidth, bar});
         auto body = Text(post, 3, {0, 0}, {PostWidth - 2, 10}, true);
         body->enableAutoSizing = false;
@@ -279,8 +292,10 @@ namespace HighSaber::NewsPanel {
         body->alignment = TMPro::TextAlignmentOptions::TopLeft;
         auto words = Format::Plain(item.text, 1500);
         body->text = words;
-        float high = item.text.empty() ? 0 : body->GetPreferredValues(words, PostWidth - 2, 1000).y;
-        float all = bar + between + high;
+        float high = item.text.empty() ? 0 : body->GetPreferredValues(words, PostWidth - 2, 1000).y + 0.5f;
+        float all = bar + (high > 0 ? between + high : 0);
+        // The list puts posts under each other by the size they have, not by the one they ask for
+        Place(post, {0, 0}, {PostWidth, all});
         MetaCore::UI::SetLayoutSize(post, PostWidth, all);
         Place(body, {0, all / 2 - bar - between - high / 2}, {PostWidth - 2, high});
         auto header = Box(post, "Header", {0, (all - bar) / 2}, {PostWidth, bar});
@@ -338,7 +353,7 @@ namespace HighSaber::NewsPanel {
     /// A box with rows to scroll through, and the words that stand there without any
     static std::pair<Transform*, TMPro::TextMeshProUGUI*> List(RectTransform* parent, Vector2 at, Vector2 size, float spacing) {
         auto room = Box(parent, "Room", at, size);
-        Back(room, {0, 0, 0, 0.4f});
+        Back(room);
         auto notice = Text(room, 4, {0, 0}, {size.x - 10, 16}, true);
         auto list = BSML::Lite::CreateScrollView(room)->transform;
         auto scroll = list->GetComponentInParent(csTypeOf(HMUI::ScrollView*), true).cast<HMUI::ScrollView>();
@@ -368,11 +383,11 @@ namespace HighSaber::NewsPanel {
         panel->gameObject->active = false;
         // BeatLeader's boxes: 1 of room around, a skewed header, then the rows
         auto upper = Box(panel, "Events", {0, (Height - EventsHeight) / 2}, {Width, EventsHeight});
-        look = Back(upper, {1, 1, 1, 0.33f});
+        look = Back(upper);
         auto lower = Box(panel, "Posts", {0, (PostsHeight - Height) / 2}, {Width, PostsHeight});
         // Without this, a click between the rows would go to what is behind
         look->raycastTarget = true;
-        Back(lower, {1, 1, 1, 0.33f})->raycastTarget = true;
+        Back(lower)->raycastTarget = true;
         auto header = [](RectTransform* box, float height, char const* says) {
             auto bar = Box(box, "Header", {0, height / 2 - 3.5f}, {Width - 2, 5});
             Skew(Back(bar, {0, 0, 0, 0.5f}));

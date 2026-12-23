@@ -11,18 +11,22 @@
 #include "GlobalNamespace/LoadingControl.hpp"
 #include "GlobalNamespace/MainFlowCoordinator.hpp"
 #include "GlobalNamespace/PlatformLeaderboardViewController.hpp"
+#include "HMUI/HoverHint.hpp"
 #include "HMUI/IconSegmentedControl.hpp"
 #include "HMUI/ImageView.hpp"
 #include "HMUI/Screen.hpp"
 #include "HMUI/TableView.hpp"
 #include "HMUI/ViewController.hpp"
 #include "System/Collections/Generic/List_1.hpp"
+#include "TMPro/FontStyles.hpp"
 #include "TMPro/TextAlignmentOptions.hpp"
+#include "UnityEngine/Application.hpp"
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Time.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/UI/Toggle.hpp"
 #include "app.hpp"
 #include "assets.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
@@ -33,6 +37,7 @@
 #include "main.hpp"
 #include "restart.hpp"
 #include "metacore/shared/events.hpp"
+#include "metacore/shared/ui.hpp"
 #include "ui/details.hpp"
 #include "ui/format.hpp"
 #include "ui/pictures.hpp"
@@ -43,32 +48,47 @@ using namespace UnityEngine;
 
 namespace HighSaber::Leaderboard {
     static constexpr int PageSize = 10;
-    /// The middle of HighSaber's own column. BeatLeader's picture ends at 188 and ScoreSaber's banner before that; the screen ends at 240.
+    /// While HighSaber shows, everything stands where BeatLeader has it: the icons beside the rows, and the logo, the player
+    /// and their picture above the header.
+    static constexpr float Left = 100, Middle = 139, Picture = 180;
+    /// The middle of the column to the right of that, which stays free for HighSaber's button while BeatLeader shows.
+    /// BeatLeader's picture ends at 188 and ScoreSaber's banner before that; the screen ends at 240.
     static constexpr float Right = 215;
-    static Color const Own{0.75f, 0.55f, 1, 0.28f}, Others{0.13f, 0.1f, 0.26f, 0.35f}, Hovered{0.75f, 0.55f, 1, 0.35f}, Clear{1, 1, 1, 0};
+    static constexpr float BarWidth = 39, BarHeight = 3.6f, BarY = 43.5f;
+    static Color const Own{0.7f, 0, 0.7f, 0.3f}, Others{0.07f, 0, 0.14f, 0.05f}, Clear{1, 1, 1, 0};
+    /// The line under a row, and while it is pointed at
+    static Color const Line{0.36f, 0.25f, 0.85f, 0.8f}, HoveredLine{1, 0.6f, 0.2f, 1};
+    /// BeatLeader's colours for the icons at the side
+    static Color const Chosen{0, 0.75f, 1, 1}, Faded{0.8f, 0.8f, 0.8f, 0.45f}, Pointed{1, 1, 1, 1};
 
     static UnityW<PlatformLeaderboardViewController> board;
     static UnityW<GameObject> screen;
+    /// What only shows with HighSaber: around the rows, and in the header
+    static UnityW<RectTransform> around, bar;
     static SignRow signs;
-    static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status, captor, worth;
-    static UnityW<UI::Button> toggle, request, scope, kind;
-    static UnityW<HMUI::ImageView> logo, spinner;
-    static UnityW<BSML::ClickableImage> up, me, down, own;
+    static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status, captor, worth, level, nextLevel;
+    static UnityW<UI::Button> toggle, request;
+    static UnityW<HMUI::ImageView> logo, spinner, prestige, rankIcon, track, progress;
+    static UnityW<BSML::ClickableImage> up, me, down, own, kind, link;
+    static std::array<UnityW<BSML::ClickableImage>, 3> scopes;
+    static UnityW<BSML::ModalView> kinds;
     static Pictures::Place portrait;
     /// What other leaderboard mods put here, hidden while HighSaber shows
     static std::vector<UnityW<GameObject>> hidden;
     static std::vector<UnityW<Behaviour>> hiddenTexts;
 
-    struct Cell { UnityW<HMUI::ImageView> background; Pictures::Place picture; Score score; bool mine; };
+    struct Cell { UnityW<HMUI::ImageView> background, line; Pictures::Place picture; Score score; bool mine; };
     static std::unordered_map<LeaderboardTableCell*, Cell> cells;
     static std::vector<Score> rows;
     static std::optional<Score> mine;
     static std::optional<Player> player;
+    /// Their level and prestige, which take a second question
+    static std::optional<Profile> profile;
     static int page = 1, asked;
     /// The board shows the player's own runs instead of everybody's best
     static bool attempts;
 
-    /// What the two buttons under the request go through. They stay as they are from map to map
+    /// What the icons at the side choose from. They stay as they are from map to map
     struct Choice { char const* value; char const* says; };
     static constexpr std::array<Choice, 3> Scopes{{{"", "Everyone"}, {"friends", "Friends"}, {"clan", "My clans"}}};
     static constexpr std::array<Choice, 4> Kinds{{{"", "All runs"}, {"nomods", "No modifiers"}, {"nopause", "No pauses"}, {"scpm", "Small notes + pro"}}};
@@ -126,9 +146,9 @@ namespace HighSaber::Leaderboard {
     }
     static void Animate() { if (!turning) Spin(); }
 
-    static void SetHeader(std::string const& text, std::vector<Sign> const& of = {}) {
+    static void SetHeader(std::string const& text, Stars const& of = {}) {
         header->text = text;
-        signs.Show(header.unsafePtr(), of, 4.6f);
+        signs.Show(header.unsafePtr(), of, 4.6f, true);
     }
 
     static std::string Unranked(Board const& data) {
@@ -171,19 +191,21 @@ namespace HighSaber::Leaderboard {
         });
     }
 
-    static void ShowChoices(bool shown) {
-        for (auto button : {scope, kind}) if (button) button->gameObject->active = shown;
-        if (!shown || !scope || !kind) return;
-        BSML::Lite::SetButtonText(scope, Scopes[chosenScope].says);
-        BSML::Lite::SetButtonText(kind, Kinds[chosenKind].says);
+    /// Lights up what is chosen at the side
+    static void ShowChoices() {
+        if (!kind || !own) return;
+        for (size_t i = 0; i < scopes.size(); i++) scopes[i]->set_defaultColor(!attempts && i == chosenScope ? Chosen : Faded);
+        me->set_defaultColor(mine && !attempts ? Color{1, 1, 1, 0.8f} : Color{0.8f, 0.8f, 0.8f, 0.2f});
+        kind->set_defaultColor(!attempts && chosenKind ? Chosen : Faded);
+        own->set_defaultColor(attempts ? Chosen : Faded);
+        if (auto hint = kind->GetComponent<HMUI::HoverHint*>()) hint->text = fmt::format("Runs shown: {}", Kinds[chosenKind].says);
     }
     static bool Filtered() { return chosenScope || chosenKind; }
 
     static void ShowRows(bool more) {
         up->gameObject->active = page > 1;
         down->gameObject->active = more;
-        own->gameObject->active = true;
-        own->set_defaultColor(attempts ? Color{0.75f, 0.55f, 1, 1} : Color{1, 1, 1, 0.7f});
+        ShowChoices();
         if (rows.empty()) Say(attempts ? "You haven't played this yet." : Filtered() ? "No scores like that here." : "Nobody has played this yet. Be the first.");
         else {
             board->_loadingControl->Hide();
@@ -199,8 +221,8 @@ namespace HighSaber::Leaderboard {
     static void FillAttempts(Board const& data) {
         SetHeader("Attempts");
         request->gameObject->active = false;
-        me->gameObject->active = false;
-        ShowChoices(false);
+        captor->text = "";
+        worth->text = "";
         page = data.page;
         mine.reset();
         rows = data.scores;
@@ -214,11 +236,18 @@ namespace HighSaber::Leaderboard {
         ShowRows(page * data.pageSize < data.total);
     }
 
+    /// FC or how many mistakes, then the modifiers
+    static std::string Results(Score const& s) {
+        int mistakes = s.misses + s.badCuts + s.bombs;
+        auto marks = Format::Marks(s);
+        if (s.fullCombo || !mistakes) return marks;
+        return fmt::format("<color=#FF8B7A>{}x</color>{}{}", mistakes, marks.empty() ? "" : " ", marks);
+    }
+
     static void Fill(Board const& data, int tries) {
-        if (data.state == "ranked") SetHeader(fmt::format("<size=115%><b>{}</b></size>     {}", Format::StarRating(data.stars.stars), Format::Triangle(data.stars)), data.stars.signs);
+        if (data.state == "ranked") SetHeader("Ranked: " + Format::StarRating(data.stars.stars), data.stars);
         else SetHeader(Unranked(data));
         ShowRequest(data);
-        ShowChoices(true);
         captor->text = data.captor ? fmt::format("<size=80%><color=#B0A8D6>Captured by</color></size>\n{}{}", Format::Clans({data.captor->tag}), Format::Plain(data.captor->name, 22)) : "";
         worth->text = data.state == "ranked" ? Format::Modifiers(data.modifiers) : "";
         page = data.page;
@@ -231,10 +260,12 @@ namespace HighSaber::Leaderboard {
             else rows.push_back(*mine);
         }
         for (auto const& s : rows) {
-            auto text = fmt::format("{}{}<pos=40%>{}   {} <size=80%>{}</size>", s.clans.empty() ? "" : "<size=75%>" + Format::Clans(s.clans, 1) + "</size>", Format::Plain(s.player, s.clans.empty() ? 18 : 14), s.pp > 0 ? Format::Pp(s.pp) : "<color=#B0A8D6>no pp</color>", Format::Accuracy(s.accuracy), Format::Marks(s));
+            // As BeatLeader's FormatPlayerScore
+            size_t clans = std::min<size_t>(3, s.clans.size());
+            auto text = fmt::format("{}{}<pos=40%>{}   {} {} <size=60%>{}</size>", Format::Plain(s.player, 22 - clans * 3), clans ? fmt::format("  <size={}%>{}</size>", 100 - clans * 10, Format::Clans(s.clans, clans)) : "",
+                s.pp > 0 ? Format::Pp(s.pp) : "<color=#B0A8D6>no pp</color>", Format::Accuracy(s.accuracy), Results(s), Format::Ago(s.setAt));
             board->_scores->Add(LeaderboardTableView::ScoreData::New_ctor(s.baseScore, text, s.rank, false));
         }
-        me->gameObject->active = mine.has_value();
         ShowRows(page * data.pageSize < data.total);
         if (data.state == "pending" && tries < 10) {
             int ask = asked;
@@ -281,9 +312,29 @@ namespace HighSaber::Leaderboard {
     static void ShowPlayer() {
         if (!name) return;
         name->text = player ? Format::Plain(player->name, 24) : "";
-        rank->text = player ? fmt::format("<color=#B0A8D6>#</color>{}     {}", player->rank, Format::Pp(player->pp)) : "";
-        portrait.image->gameObject->active = player.has_value();
+        rank->text = player ? fmt::format("#{}     {}", player->rank, Format::Pp(player->pp)) : "";
+        portrait.image->transform->parent->gameObject->active = player.has_value();
         if (player) Pictures::Show(portrait, player->id, player->picture, player->name);
+        bool leveled = player && profile && profile->id == player->id;
+        for (auto text : {level, nextLevel}) text->gameObject->active = leveled;
+        for (auto image : {prestige, track, progress}) image->gameObject->active = leveled;
+        rankIcon->gameObject->active = player.has_value();
+        // Each icon stands in front of its centred text
+        rankIcon->rectTransform->anchoredPosition = {Middle - rank->preferredWidth / 2 - 3, leveled ? 50.0f : 47.0f};
+        rank->rectTransform->anchoredPosition = {Middle, leveled ? 50.0f : 47.0f};
+        name->rectTransform->anchoredPosition = {Middle + (leveled ? 3 : 0), leveled ? 56.0f : 54.0f};
+        if (leveled) {
+            auto shape = "prestige " + std::to_string(profile->prestige);
+            auto kept = Pictures::Kept(shape);
+            prestige->sprite = kept ? kept : Pictures::Keep(shape, Draw::PrestigeShape(profile->prestige));
+            prestige->rectTransform->anchoredPosition = {Middle - std::min(name->preferredWidth, name->rectTransform->rect.width) / 2 - 1, 56};
+            level->text = std::to_string(profile->level);
+            nextLevel->text = std::to_string(profile->level + 1);
+            float share = profile->needed > 0 ? std::clamp(static_cast<float>(profile->into) / profile->needed, 0.0f, 1.0f) : 1;
+            auto full = progress->rectTransform;
+            full->sizeDelta = {BarWidth * share, BarHeight};
+            full->anchoredPosition = {Middle - BarWidth * (1 - share) / 2, BarY};
+        }
         Animate();
         auto const& post = App::PostState();
         using Kind = Uploads::State::Kind;
@@ -299,30 +350,98 @@ namespace HighSaber::Leaderboard {
     static void LoadPlayer() {
         static std::string whose;
         auto server = App::CurrentServer();
-        if (std::exchange(whose, server.token) != server.token) player.reset();
+        if (std::exchange(whose, server.token) != server.token) {
+            player.reset();
+            profile.reset();
+        }
         ShowPlayer();
         if (!server.Linked()) return;
         App::Async<Answer<Player>>([=] { return GetMe(server); }, [token = server.token](Answer<Player>& answer) {
             if (token != App::CurrentServer().token) return;
             if (answer.value) player = answer.value;
             ShowPlayer();
+            if (!player) return;
+            App::Async<Answer<Profile>>([server = App::CurrentServer(), id = player->id] { return GetProfile(server, id); }, [token](Answer<Profile>& answer) {
+                if (token != App::CurrentServer().token || !answer.value) return;
+                profile = answer.value;
+                ShowPlayer();
+            });
         });
     }
 
     static TMPro::TextMeshProUGUI* Label(Transform* parent, float size, Vector2 at, Vector2 room) {
-        auto text = BSML::Lite::CreateText(parent, "", TMPro::FontStyles::Normal, size, at, room);
+        auto text = BSML::Lite::CreateText(parent, "", TMPro::FontStyles::Italic, size, at, room);
         text->alignment = TMPro::TextAlignmentOptions::Center;
         text->richText = true;
         text->raycastTarget = false;
         return text;
     }
 
-    static BSML::ClickableImage* Icon(Sprite* sprite, char const* says, float y, std::function<void()> press) {
-        auto icon = BSML::Lite::CreateClickableImage(screen->transform, sprite, press, {Right - 19, y}, {5, 5});
-        icon->set_defaultColor({1, 1, 1, 0.7f});
-        icon->set_highlightColor({0.75f, 0.55f, 1, 1});
+    static RectTransform* Place(Component* thing, Vector2 at, Vector2 size) {
+        auto rect = thing->GetComponent<RectTransform*>();
+        rect->anchorMin = {0.5f, 0.5f};
+        rect->anchorMax = {0.5f, 0.5f};
+        rect->pivot = {0.5f, 0.5f};
+        rect->sizeDelta = size;
+        rect->anchoredPosition = at;
+        return rect;
+    }
+
+    static BSML::ClickableImage* Icon(Sprite* sprite, char const* says, float y, float size, std::function<void()> press) {
+        auto icon = BSML::Lite::CreateClickableImage(around, sprite, press, {Left, y}, {size, size});
+        icon->preserveAspect = true;
+        icon->set_defaultColor(Faded);
+        icon->set_highlightColor(Pointed);
         BSML::Lite::AddHoverHint(icon, says);
         return icon;
+    }
+
+    static UI::Button* Button(Transform* parent, char const* called, Vector2 at, Vector2 size, std::function<void()> press) {
+        auto button = BSML::Lite::CreateUIButton(parent, "", press);
+        button->name = called;
+        // The game sizes a button after its own wish, whatever its rectangle says
+        MetaCore::UI::SetLayoutSize(button, size.x, size.y);
+        Place(button, at, size);
+        return button;
+    }
+
+    /// Leaves the attempts, or goes through whose scores to show
+    static void Choose(size_t to) {
+        if (!attempts && chosenScope == to) return;
+        attempts = false;
+        chosenScope = to;
+        Turn(1);
+    }
+
+    /// Like BeatLeader's list of contexts
+    static void BuildKinds() {
+        kinds = BSML::Lite::CreateModal(board->transform, {0, 0}, {44, 12 + 9 * static_cast<float>(Kinds.size())}, nullptr, true);
+        float top = (12 + 9 * static_cast<float>(Kinds.size())) / 2;
+        Label(kinds->transform, 4.5f, {0, top - 5}, {40, 6})->text = "Runs to show";
+        for (size_t i = 0; i < Kinds.size(); i++) {
+            auto button = Button(kinds->transform, "HighSaberKind", {0, top - 14 - 9 * static_cast<float>(i)}, {36, 8}, [i] {
+                if (kinds) kinds->Hide();
+                attempts = false;
+                chosenKind = i;
+                Turn(1);
+            });
+            BSML::Lite::SetButtonText(button, Kinds[i].says);
+        }
+    }
+
+    static void OpenWebsite() {
+        if (!board) return;
+        auto key = board->_beatmapKey;
+        auto server = App::CurrentServer();
+        auto hash = MapHash(key);
+        if (server.address.empty() || hash.empty()) return;
+        Application::OpenURL(fmt::format("{}/#/map/{}/{}/{}", server.address, hash, ModeName(key), DifficultyName(key.difficulty)));
+    }
+
+    static RectTransform* Group(Transform* parent, char const* called) {
+        auto group = GameObject::New_ctor(called)->AddComponent<RectTransform*>();
+        group->SetParent(parent, false);
+        return Place(group, {0, 0}, {0, 0});
     }
 
     static void Build() {
@@ -343,90 +462,99 @@ namespace HighSaber::Leaderboard {
         Pictures::Set(spinner, Draw::Spinner());
         turned = 0;
         spinner->gameObject->active = false;
-        portrait = Pictures::Make(screen->transform, {Right - 18.5f, 38.5f}, 9);
-        name = Label(screen->transform, 5, {Right + 5.5f, 41}, {37, 6});
-        // Long names get smaller instead of running over the picture
-        name->enableWordWrapping = false;
-        name->enableAutoSizing = true;
-        name->fontSizeMin = 2.4f;
-        name->fontSizeMax = 5;
-        rank = Label(screen->transform, 3.6f, {Right + 5.5f, 35.5f}, {37, 5});
-        status = Label(screen->transform, 3, {Right, 15}, {46, 11});
-        status->enableWordWrapping = true;
         if (Others_Installed()) {
-            toggle = BSML::Lite::CreateUIButton(screen->transform, "", [] {
+            toggle = Button(screen->transform, "HighSaberToggle", {Right, 27}, {36, 8}, [] {
                 if (!board) return;
                 getConfig().ShowPanel.SetValue(!getConfig().ShowPanel.GetValue());
                 asked++;
                 Clean();
                 board->Refresh(true, true);
             });
-            toggle->name = "HighSaberToggle";
-            auto rect = toggle->GetComponent<RectTransform*>();
-            rect->anchorMin = {0.5f, 0.5f};
-            rect->anchorMax = {0.5f, 0.5f};
-            rect->pivot = {0.5f, 0.5f};
-            rect->sizeDelta = {36, 8};
-            rect->anchoredPosition = {Right, 27};
         }
-        request = BSML::Lite::CreateUIButton(screen->transform, "Request ranking", SendRequest);
-        request->name = "HighSaberRequest";
-        auto place = request->GetComponent<RectTransform*>();
-        place->anchorMin = {0.5f, 0.5f};
-        place->anchorMax = {0.5f, 0.5f};
-        place->pivot = {0.5f, 0.5f};
-        place->sizeDelta = {34, 8};
-        // Beside the arrows
-        place->anchoredPosition = {Right + 4, 2};
-        BSML::Lite::AddHoverHint(request, "Ask for this map to be ranked. Rank admins decide, and approved maps are ranked once a month");
-        request->gameObject->active = false;
-        auto choice = [](float y, char const* hint, std::function<void()> press) {
-            auto button = BSML::Lite::CreateUIButton(screen->transform, "", press);
-            auto at = button->GetComponent<RectTransform*>();
-            at->anchorMin = {0.5f, 0.5f};
-            at->anchorMax = {0.5f, 0.5f};
-            at->pivot = {0.5f, 0.5f};
-            at->sizeDelta = {34, 7};
-            at->anchoredPosition = {Right + 4, y};
-            BSML::Lite::AddHoverHint(button, hint);
-            button->gameObject->active = false;
-            return button;
-        };
-        scope = choice(-7, "Whose scores to show", [] {
-            chosenScope = (chosenScope + 1) % Scopes.size();
-            Turn(1);
-        });
-        kind = choice(-15, "Which runs to show", [] {
-            chosenKind = (chosenKind + 1) % Kinds.size();
-            Turn(1);
-        });
-        captor = Label(screen->transform, 3, {Right + 4, -24}, {36, 8});
-        captor->enableWordWrapping = false;
-        // What each modifier adds to the pp on this map
-        worth = Label(screen->transform, 2.5f, {Right + 4, -33}, {36, 8});
-        worth->enableWordWrapping = true;
-        up = Icon(PNG_SPRITE(up), "Better scores", 2, [] { Turn(page - 1); });
-        me = Icon(board->_aroundPlayerLeaderboardIcon, "Your score", -10, [] { if (mine) Turn((mine->rank - 1) / PageSize + 1); });
-        down = Icon(PNG_SPRITE(down), "More scores", -22, [] { Turn(page + 1); });
-        own = Icon(PNG_SPRITE(attempts), "Attempts: every run of yours on this map, also the failed ones. Only you see those", -34, [] {
+
+        // The player, above the header
+        around = Group(screen->transform, "HighSaberAround");
+        auto rim = BSML::Lite::CreateImage(around, Pictures::Glyph("rim"), {Picture, 51}, {17, 17});
+        rim->color = {0.75f, 0.3f, 1, 1};
+        rim->raycastTarget = false;
+        portrait = Pictures::Make(rim->transform, {0, 0}, 16, true);
+        name = Label(around, 6, {Middle, 56}, {44, 8});
+        // Long names get smaller instead of running over the picture
+        name->enableWordWrapping = false;
+        name->enableAutoSizing = true;
+        name->fontSizeMin = 3;
+        name->fontSizeMax = 6;
+        rank = Label(around, 4, {Middle, 50}, {52, 6});
+        rank->enableWordWrapping = false;
+        rankIcon = BSML::Lite::CreateImage(around, board->_globalLeaderboardIcon, {Middle, 50}, {3.4f, 3.4f});
+        prestige = BSML::Lite::CreateImage(around, nullptr, {Middle, 56}, {5.4f, 5.4f});
+        for (auto image : {rankIcon, prestige}) {
+            image->preserveAspect = true;
+            image->raycastTarget = false;
+        }
+        track = BSML::Lite::CreateImage(around, BSML::Utilities::ImageResources::GetWhitePixel(), {Middle, BarY}, {BarWidth, BarHeight});
+        track->color = {0.2f, 0.2f, 0.22f, 1};
+        track->raycastTarget = false;
+        progress = BSML::Lite::CreateImage(around, BSML::Utilities::ImageResources::GetWhitePixel(), {Middle, BarY}, {0, BarHeight});
+        progress->color = {0.6f, 0.1f, 0.75f, 1};
+        progress->raycastTarget = false;
+        level = Label(around, 3.4f, {Middle - BarWidth / 2 - 5, BarY}, {9, 5});
+        nextLevel = Label(around, 3.4f, {Middle + BarWidth / 2 + 5, BarY}, {9, 5});
+        status = Label(around, 3, {Middle, 63.5f}, {100, 7});
+        status->enableWordWrapping = true;
+
+        // The icons beside the rows
+        RoundBox(around, {Left, 3}, {7, 29});
+        RoundBox(around, {Left, -21}, {7, 7});
+        RoundBox(around, {Left, -29}, {7, 7});
+        up = Icon(PNG_SPRITE(up), "Better scores", 21, 5, [] { Turn(page - 1); });
+        scopes[0] = Icon(board->_globalLeaderboardIcon, "Everyone", 13.5f, 4.6f, [] { Choose(0); });
+        me = Icon(board->_aroundPlayerLeaderboardIcon, "Your score", 6.5f, 4.6f, [] { if (mine && !attempts) Turn((mine->rank - 1) / PageSize + 1); });
+        scopes[1] = Icon(board->_friendsLeaderboardIcon, "Friends", -0.5f, 4.6f, [] { Choose(1); });
+        scopes[2] = Icon(Pictures::Glyph("clan"), "My clans", -7.5f, 4.2f, [] { Choose(2); });
+        down = Icon(PNG_SPRITE(down), "More scores", -14.5f, 5, [] { Turn(page + 1); });
+        kind = Icon(Pictures::Glyph("runs"), "Runs shown: All runs", -21, 4.6f, [] { if (kinds) kinds->Show(); });
+        own = Icon(PNG_SPRITE(attempts), "Attempts: every run of yours on this map, also the failed ones. Only you see those", -29, 4.6f, [] {
             attempts = !attempts;
             Turn(1);
         });
-        for (auto icon : {up, me, down, own}) icon->gameObject->active = false;
-        header = Label(board->transform->Find("HeaderPanel"), 3.6f, {0, 0}, {86, 6});
+        up->gameObject->active = false;
+        down->gameObject->active = false;
+        BuildKinds();
+
+        // What BeatLeader has no place for, under the button that hides HighSaber
+        request = Button(around, "HighSaberRequest", {Right, 17}, {36, 8}, SendRequest);
+        BSML::Lite::AddHoverHint(request, "Ask for this map to be ranked. Rank admins decide, and approved maps are ranked once a month");
+        request->gameObject->active = false;
+        captor = Label(around, 3, {Right, 6}, {44, 8});
+        captor->enableWordWrapping = false;
+        // What each modifier adds to the pp on this map
+        worth = Label(around, 2.5f, {Right, -4}, {40, 8});
+        worth->enableWordWrapping = true;
+
+        bar = Group(board->transform->Find("HeaderPanel"), "HighSaberBar");
+        header = Label(bar, 4, {0, 0}, {80, 7});
         header->name = "HighSaberHeader";
+        header->enableWordWrapping = false;
+        link = BSML::Lite::CreateClickableImage(bar, Pictures::Glyph("link"), OpenWebsite, {38, 0}, {4, 4});
+        link->set_defaultColor(Faded);
+        link->set_highlightColor(Pointed);
+        BSML::Lite::AddHoverHint(link, "Open this map on the website");
+        signs.panel.Place(board->transform, false);
     }
 
     /// Hides or brings back what the game and other mods show in this place
     static void TakeOver(bool ours) {
         // The button to bring HighSaber back stays
         if (screen) screen->active = ours || (toggle && IsCustom());
-        for (auto text : {name, rank, status, captor, worth}) if (text) text->gameObject->active = ours;
-        if (portrait.image) portrait.image->gameObject->active = ours && player;
-        if (!ours) for (auto icon : {up, me, down, own}) if (icon) icon->gameObject->active = false;
-        if (!ours && request) request->gameObject->active = false;
-        if (!ours) ShowChoices(false);
-        if (header) header->gameObject->active = ours;
+        if (around) around->gameObject->active = ours;
+        if (bar) bar->gameObject->active = ours;
+        if (!ours) signs.panel.Close();
+        // In BeatLeader's place, or beside it while BeatLeader is there
+        for (auto image : {logo, spinner}) if (image) {
+            image->rectTransform->anchoredPosition = ours ? Vector2{Left, 50} : Vector2{Right, 52};
+            image->rectTransform->sizeDelta = ours ? Vector2{16, 16} : Vector2{13, 13};
+        }
         if (toggle) BSML::Lite::SetButtonText(toggle, ours ? "Hide HighSaber" : "Show HighSaber");
         if (board->_scopeSegmentedControl) board->_scopeSegmentedControl->gameObject->active = !ours;
         if (!ours) {
@@ -450,12 +578,14 @@ namespace HighSaber::Leaderboard {
         // BeatLeader puts its icons inside of the header's picture
         for (int i = 0; i < panel->childCount; i++) {
             auto part = panel->GetChild(i);
+            if (part.unsafePtr() == static_cast<Transform*>(bar.unsafePtr())) continue;
+            // BeatLeader's switch stands in the header, over whatever is there. HighSaber's own button brings it back
+            if (part->GetComponentInChildren<UI::Toggle*>()) hide(part->gameObject);
             if (!part->GetComponent<HMUI::ImageView*>()) continue;
             for (int j = 0; j < part->childCount; j++) hide(part->GetChild(j)->gameObject);
         }
-        TMPro::TextMeshProUGUI* ownHeader = header;
         for (auto text : panel->GetComponentsInChildren<TMPro::TextMeshProUGUI*>()) {
-            if (text == ownHeader || !text->enabled) continue;
+            if (text->transform->IsChildOf(bar) || !text->enabled) continue;
             text->enabled = false;
             hiddenTexts.emplace_back(text);
         }
@@ -474,15 +604,16 @@ namespace HighSaber::Leaderboard {
         Clean();
         SetHeader("");
         attempts = false;
-        for (auto icon : {up, me, down, own}) icon->gameObject->active = false;
+        mine.reset();
+        for (auto icon : {up, down}) icon->gameObject->active = false;
         request->gameObject->active = false;
-        ShowChoices(false);
+        ShowChoices();
         for (auto text : {captor, worth}) text->text = "";
         Say("Loading");
         // Waits until the player stays on a map
         Load(1, 0.25f);
         // BeatLeader can still finish showing its own a second after it was asked
-        BSML::MainThreadScheduler::ScheduleAfterTime(1.5f, [] { if (board && screen && board->isInViewControllerHierarchy && Shown()) TakeOver(true); });
+        for (float wait : {0.2f, 1.2f, 2.5f}) BSML::MainThreadScheduler::ScheduleAfterTime(wait, [] { if (board && screen && board->isInViewControllerHierarchy && Shown()) TakeOver(true); });
     }
 
     MAKE_HOOK_MATCH(DidActivate, &PlatformLeaderboardViewController::DidActivate, void, PlatformLeaderboardViewController* self, bool first, bool added, bool enabling) {
@@ -497,6 +628,8 @@ namespace HighSaber::Leaderboard {
         DidDeactivate(self, removed, disabling);
         asked++;
         Details::Hide();
+        if (kinds) kinds->Hide();
+        signs.panel.Close();
         if (screen) screen->active = false;
     }
 
@@ -516,25 +649,36 @@ namespace HighSaber::Leaderboard {
         shift(cell->_scoreText, 4, 0, 2);
         cell->_playerNameText->richText = true;
         cell->_playerNameText->enableWordWrapping = false;
-        // The picture stands at the start of the name's own place, and the text begins after it
-        auto picture = Pictures::Make(cell->_playerNameText->transform, {0, 0}, 4.6f);
-        auto place = picture.image->rectTransform;
-        place->anchorMin = {0, 0.5f};
-        place->anchorMax = {0, 0.5f};
-        place->pivot = {0, 0.5f};
-        place->anchoredPosition = {0, 0};
-        cell->_playerNameText->margin = {5.6f, 0, 0, 0};
+        // BeatLeader's places for the picture and the name after it
+        auto called = cell->_playerNameText->rectTransform;
+        called->anchoredPosition = {10.5f, called->anchoredPosition.y};
+        auto picture = Pictures::Make(cell->transform, {-30.5f, 0}, 4.4f);
 
         auto pixel = BSML::Utilities::ImageResources::GetWhitePixel();
-        auto background = BSML::Lite::CreateImage(cell->transform, pixel, {0, 0}, {80, 5.4f});
+        auto background = BSML::Lite::CreateImage(cell->transform, pixel, {0, 0}, {80, 6});
         background->raycastTarget = false;
         background->transform->SetAsFirstSibling();
+        auto line = BSML::Lite::CreateImage(cell->transform, pixel, {0, 0}, {80, 0.25f});
+        line->raycastTarget = false;
+        line->color = Line;
+        // At the bottom, however high the rows are
+        auto under = line->rectTransform;
+        under->anchorMin = {0.5f, 0};
+        under->anchorMax = {0.5f, 0};
+        under->anchoredPosition = {0, 0.15f};
         auto press = BSML::Lite::CreateClickableImage(cell->transform, pixel, [cell] {
             if (auto found = cells.find(cell); found != cells.end() && found->second.score.id && board) Details::Show(board->transform, found->second.score, found->second.mine || attempts);
         }, {0, 0}, {80, 5.4f});
         press->set_defaultColor(Clear);
-        press->set_highlightColor(Hovered);
-        cells[cell] = {background, picture, {}, false};
+        press->set_highlightColor(Clear);
+        auto light = [line = UnityW<HMUI::ImageView>(line)](bool on) mutable {
+            if (!line) return;
+            line->color = on ? HoveredLine : Line;
+            line->rectTransform->sizeDelta = {80, on ? 0.6f : 0.25f};
+        };
+        press->onEnter = [light]() mutable { light(true); };
+        press->onExit = [light]() mutable { light(false); };
+        cells[cell] = {background, line, picture, {}, false};
         return cell;
     }
 
@@ -555,6 +699,9 @@ namespace HighSaber::Leaderboard {
         own.mine = mine && mine->id == own.score.id;
         Pictures::Show(own.picture, own.score.playerId, own.score.picture, own.score.player);
         own.background->color = own.mine ? Own : Others;
+        // A row that was pointed at may come back for another score
+        own.line->color = Line;
+        own.line->rectTransform->sizeDelta = {80, 0.25f};
         return UnityW<HMUI::TableCell>(cell);
     }
 
@@ -580,11 +727,14 @@ namespace HighSaber::Leaderboard {
             asked++;
             board = nullptr;
             screen = nullptr;
-            header = name = rank = status = captor = worth = nullptr;
+            around = bar = nullptr;
+            header = name = rank = status = captor = worth = level = nextLevel = nullptr;
             signs.Forget();
-            toggle = request = scope = kind = nullptr;
-            logo = spinner = nullptr;
-            up = me = down = own = nullptr;
+            toggle = request = nullptr;
+            logo = spinner = prestige = rankIcon = track = progress = nullptr;
+            up = me = down = own = kind = link = nullptr;
+            scopes = {};
+            kinds = nullptr;
             portrait = {};
             hidden.clear();
             hiddenTexts.clear();

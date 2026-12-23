@@ -3,14 +3,23 @@
 #include <algorithm>
 #include <unordered_map>
 
-#include "HMUI/HoverHint.hpp"
+#include "TMPro/FontStyles.hpp"
+#include "TMPro/TextAlignmentOptions.hpp"
+#include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/HideFlags.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Sprite.hpp"
 #include "UnityEngine/Texture2D.hpp"
+#include "UnityEngine/Rect.hpp"
+#include "UnityEngine/UI/LayoutElement.hpp"
+#include "UnityEngine/Vector3.hpp"
 #include "UnityEngine/Vector4.hpp"
 #include "assets.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
+#include "bsml/shared/BSML/Components/Backgroundable.hpp"
+#include "core/draw.hpp"
+#include "main.hpp"
+#include "ui/pictures.hpp"
 
 using namespace UnityEngine;
 
@@ -55,35 +64,154 @@ namespace HighSaber {
         return {0.69f, 0.66f, 0.84f, 1};
     }
 
-    void SignRow::Show(TMPro::TextMeshProUGUI* text, std::vector<Sign> const& signs, float size) {
-        float step = size + 0.6f;
-        std::vector<std::pair<Sign const*, Sprite*>> shown;
-        for (auto const& sign : signs) if (auto picture = Picture(sign.icon); picture && shown.size() < images.size()) shown.emplace_back(&sign, picture);
-        float room = shown.empty() ? 0 : shown.size() * step + 1;
-        text->margin = Vector4{room, 0, 0, 0};
+    static RectTransform* Middle(Component* thing, Vector2 at, Vector2 size) {
+        auto rect = thing->GetComponent<RectTransform*>();
+        rect->anchorMin = {0.5f, 0.5f};
+        rect->anchorMax = {0.5f, 0.5f};
+        rect->pivot = {0.5f, 0.5f};
+        rect->sizeDelta = size;
+        rect->anchoredPosition = at;
+        return rect;
+    }
+
+    HMUI::ImageView* RoundBox(Transform* parent, Vector2 at, Vector2 size) {
+        auto rect = GameObject::New_ctor("HighSaberBox")->AddComponent<RectTransform*>();
+        rect->SetParent(parent, false);
+        Middle(rect, at, size);
+        auto back = rect->gameObject->AddComponent<BSML::Backgroundable*>();
+        back->ApplyBackground("round-rect-panel");
+        back->background->raycastTarget = false;
+        return back->background;
+    }
+
+    // ---- the panel under the pointer ----
+
+    void SignPanel::Place(Transform* to, bool over) {
+        parent = to;
+        above = over;
+    }
+
+    void SignPanel::Build() {
+        auto back = RoundBox(parent, {0, 0}, {44, 44});
+        box = back->rectTransform;
+        box->gameObject->AddComponent<UI::LayoutElement*>()->ignoreLayout = true;
+        triangle = BSML::Lite::CreateImage(box, nullptr, {0, -2}, {30, 27});
+        triangle->raycastTarget = false;
+        // Nothing behind it may shine through. The box's own material is always see-through
+        back->material = triangle->material;
+        back->color = {0.05f, 0.03f, 0.1f, 1};
+        auto text = [&](float size, Vector2 at, Vector2 room) {
+            auto made = BSML::Lite::CreateText(box, "", TMPro::FontStyles::Italic, size, at, room);
+            Middle(made, at, room);
+            made->alignment = TMPro::TextAlignmentOptions::Center;
+            made->enableWordWrapping = false;
+            made->richText = true;
+            made->raycastTarget = false;
+            return made;
+        };
+        title = text(4.4f, {0, 0}, {40, 6});
+        values[0] = text(3.2f, {-13, 13}, {18, 5});
+        values[1] = text(3.2f, {13, 13}, {18, 5});
+        values[2] = text(3.2f, {0, -19}, {30, 5});
+        drawn = {-1, -1, -1};
+    }
+
+    void SignPanel::Open(HMUI::ImageView* at, Sign const& sign, Stars const* stars) {
+        if (!parent) return;
+        if (!box) Build();
+        title->text = Meaning(sign);
+        // Its text is as wide as it needs, so a panel without a triangle is too
+        Vector2 size = stars ? Vector2{44, 46} : Vector2{std::max(16.0f, title->preferredWidth + 6), 8};
+        box->sizeDelta = size;
+        title->rectTransform->anchoredPosition = {0, stars ? 19.0f : 0.0f};
+        triangle->gameObject->active = stars != nullptr;
+        for (auto text : values) text->gameObject->active = stars != nullptr;
+        if (stars) {
+            std::array<double, 3> now{stars->tech, stars->acc, stars->pass};
+            if (now != drawn) {
+                Pictures::Set(triangle, Draw::MapTriangle(*stars));
+                drawn = now;
+            }
+            values[0]->text = fmt::format("<color=#FF5C8A>Tech {:.2f}★</color>", stars->tech);
+            values[1]->text = fmt::format("<color=#FF4DFF>Acc {:.2f}★</color>", stars->acc);
+            values[2]->text = fmt::format("<color=#8CFFFF>Pass {:.2f}★</color>", stars->pass);
+        }
+        box->gameObject->active = true;
+        box->SetAsLastSibling();
+        auto point = parent->InverseTransformPoint(at->transform->position);
+        float away = size.y / 2 + 4.5f;
+        box->localPosition = Vector3{point.x, point.y + (above ? away : -away), 0};
+    }
+
+    void SignPanel::Close() { if (box) box->gameObject->active = false; }
+
+    void SignPanel::Forget() {
+        parent = nullptr;
+        box = nullptr;
+        title = nullptr;
+        triangle = nullptr;
+        values = {};
+    }
+
+    // ---- the pictures ----
+
+    void SignRow::Show(TMPro::TextMeshProUGUI* text, Stars const& of, float size, bool boxes) {
+        // What it was open for may be gone
+        panel.Close();
+        stars = of;
+        float const gap = boxes ? 1 : 0.6f, tall = size + (boxes ? 1.2f : 0), step = tall + gap, sides = boxes ? 1.5f : 0;
+        size_t shown = 0;
+        for (size_t i = 0; i < stars.signs.size() && shown < places.size(); i++) if (Picture(stars.signs[i].icon)) which[shown++] = i;
+        float room = shown ? shown * step + (boxes ? sides : 1 - gap) : 0;
+        text->margin = boxes ? Vector4{0, 0, room, 0} : Vector4{room, 0, 0, 0};
         float wide = std::min(text->preferredWidth, text->rectTransform->rect.width - room);
-        for (size_t i = 0; i < images.size(); i++) {
-            auto& image = images[i];
-            if (i >= shown.size()) {
+        // The text's middle, now that it has made room
+        float middle = (boxes ? -room : room) / 2;
+        if (boxes) {
+            if (!textBox) {
+                textBox = RoundBox(text->transform->parent, {0, 0}, {0, 0});
+                // Behind the text, which has its place already
+                textBox->transform->SetSiblingIndex(text->transform->GetSiblingIndex());
+            }
+            textBox->gameObject->active = text->gameObject->activeSelf && wide > 0.5f;
+            Middle(textBox, {middle, 0}, {wide + sides * 2, tall});
+        }
+        for (size_t i = 0; i < places.size(); i++) {
+            auto& [image, box] = places[i];
+            if (i >= shown) {
                 if (image) image->gameObject->active = false;
+                if (box) box->gameObject->active = false;
                 continue;
             }
-            auto [sign, picture] = shown[i];
+            auto const& sign = stars.signs[which[i]];
+            float x = boxes ? middle + wide / 2 + sides + gap + tall / 2 + i * step : -(wide + room) / 2 + size / 2 + i * step;
             if (!image) {
-                image = BSML::Lite::CreateImage(text->transform, picture, {0, 0}, {size, size});
+                if (boxes) box = RoundBox(text->transform, {0, 0}, {tall, tall});
+                image = BSML::Lite::CreateClickableImage(text->transform, nullptr, nullptr, {0, 0}, {size, size});
                 image->preserveAspect = true;
-                auto rect = image->rectTransform;
-                rect->anchorMin = {0.5f, 0.5f};
-                rect->anchorMax = {0.5f, 0.5f};
-                rect->pivot = {0.5f, 0.5f};
-                rect->sizeDelta = {size, size};
-                BSML::Lite::AddHoverHint(image, "");
+                image->onEnter = [this, i] {
+                    if (!places[i].image || which[i] >= stars.signs.size()) return;
+                    panel.Open(places[i].image, stars.signs[which[i]], which[i] == 0 ? &stars : nullptr);
+                };
+                image->onExit = [this] { panel.Close(); };
             }
             image->gameObject->active = true;
-            image->sprite = picture;
-            image->color = ColorOf(sign->kind);
-            image->rectTransform->anchoredPosition = {-(wide + room) / 2 + size / 2 + i * step, 0};
-            if (auto hint = image->GetComponent<HMUI::HoverHint*>()) hint->text = sign->name;
+            image->sprite = Picture(sign.icon);
+            image->set_defaultColor(ColorOf(sign.kind));
+            image->set_highlightColor({1, 1, 1, 1});
+            image->set_isHighlighted(false);
+            Middle(image, {x, 0}, {size, size});
+            if (box) {
+                box->gameObject->active = true;
+                Middle(box, {x, 0}, {tall, tall});
+            }
         }
+    }
+
+    void SignRow::Forget() {
+        places = {};
+        textBox = nullptr;
+        stars = {};
+        panel.Forget();
     }
 }

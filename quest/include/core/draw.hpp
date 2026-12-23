@@ -51,6 +51,12 @@ namespace HighSaber::Draw {
     std::string PostShape(int number);
     /// Three quarters of a circle that fades out, to be turned while something loads
     std::string Spinner();
+    /// How much of a map is tech (top left), accuracy (top right) and passing (bottom), like BeatLeader's skill triangle
+    std::string MapTriangle(Stars const& stars);
+    /// The shape in the middle of the pentagram, on its own
+    std::string PrestigeShape(int prestige);
+    /// A white picture for a button: clan, runs or link. Also disc and rim, for a round picture
+    std::string Glyph(std::string const& name);
     constexpr int ChartWidth = 700, ChartHeight = 200;
     /// Empty when there is nothing to show
     std::optional<Chart> AccuracyChart(PlayedRun const& run);
