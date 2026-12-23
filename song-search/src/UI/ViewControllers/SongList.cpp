@@ -28,6 +28,7 @@
 #include "GlobalNamespace/SongPreviewPlayer.hpp"
 #include "HighSaber.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
+#include "HMUI/HoverHint.hpp"
 #include "HMUI/InputFieldViewChangeBinder.hpp"
 #include "HMUI/TableView.hpp"
 #include "logging.hpp"
@@ -43,7 +44,11 @@
 #include "UnityEngine/Networking/DownloadHandlerAudioClip.hpp"
 #include "UnityEngine/Networking/UnityWebRequest.hpp"
 #include "UnityEngine/Networking/UnityWebRequestMultimedia.hpp"
+#include "UnityEngine/RectOffset.hpp"
 #include "UnityEngine/Resources.hpp"
+#include "UnityEngine/UI/LayoutElement.hpp"
+#include "UnityEngine/UI/LayoutGroup.hpp"
+#include "TMPro/TextOverflowModes.hpp"
 #include "UnityEngine/WaitForSeconds.hpp"
 #include "Util/BSMLStuff.hpp"
 #include "Util/CurrentTimeMs.hpp"
@@ -85,7 +90,32 @@ void ViewControllers::SongListController::UpdateSearchedSongsList() {
     this->StartCoroutine(custom_types::Helpers::CoroutineHelper::New(limitedUpdateSearchedSongsList->CallNextFrame()));
 }
 
+/// Two of these share a row, so each keeps to its half: the game's wide margins go, and a label that is still too long gets smaller
+static void KeepInside(UnityEngine::UI::Button* button) {
+    if (auto wish = button->GetComponent<UnityEngine::UI::LayoutElement*>()) {
+        wish->set_minWidth(0);
+        wish->set_preferredWidth(17.5f);
+        wish->set_flexibleWidth(0);
+    }
+    if (auto inside = button->get_transform()->Find("Content")) {
+        if (auto group = inside->GetComponent<UnityEngine::UI::LayoutGroup*>()) {
+            group->set_padding(UnityEngine::RectOffset::New_ctor(1, 1, 0, 0));
+        }
+    }
+    if (auto label = button->GetComponentInChildren<TMPro::TextMeshProUGUI*>()) {
+        label->set_enableWordWrapping(false);
+        label->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
+        label->set_fontSizeMin(1.8f);
+        label->set_fontSizeMax(2.8f);
+        label->set_enableAutoSizing(true);
+    }
+}
+
 void ViewControllers::SongListController::PostParse() {
+    for (auto button : {infoButton, requestButton, uploaderButton, artistButton}) {
+        KeepInside(button);
+    }
+
     // Steal search box from the base game
     UnityW<HMUI::InputFieldView> gameSearchBox;
     gameSearchBox = BSML::Helpers::GetDiContainer()->Resolve<LevelSearchViewController*>()->_searchTextInputFieldView;
@@ -592,8 +622,7 @@ void ViewControllers::SongListController::UpdateDetails() {
     // downloadButton.set.text = "Download";
     SetIsDownloaded(downloaded);
     bool ranked = std::all_of(song->begin(), song->end(), [](auto const& diff) { return HighSaber::Stars(&diff).has_value(); });
-    requestButton->set_interactable(!ranked);
-    BSML::Lite::SetButtonText(requestButton, ranked ? "Ranked" : "Request rank");
+    ShowRequest(ranked ? "Ranked" : "Request rank", ranked ? "This map is ranked on HighSaber" : "Ask for this map to be ranked on HighSaber", !ranked);
     selectedSongDiffInfo->set_text(fmt::format("{:.2f} - {:.2f} NPS \n {:.2f} - {:.2f} NJS", minNPS, maxNPS, minNJS, maxNJS));
     selectedSongName->set_text(song->songName());
     selectedSongAuthor->set_text(song->songAuthorName());
@@ -773,17 +802,23 @@ void ViewControllers::SongListController::RequestRanking() {
     if (!currentSong) {
         return;
     }
-    requestButton->set_interactable(false);
-    BSML::Lite::SetButtonText(requestButton, "Requesting…");
+    ShowRequest("Asking…", "", false);
     auto hash = std::string(currentSong->hash());
-    HighSaber::Request(hash, [self = UnityW<ViewControllers::SongListController>(this), hash](std::string says) mutable {
+    HighSaber::Request(hash, [self = UnityW<ViewControllers::SongListController>(this), hash](HighSaber::Asked answer) mutable {
         // Another song may be selected by now
         if (!self || !self->GetCurrentSong() || std::string(self->GetCurrentSong()->hash()) != hash) {
             return;
         }
-        BSML::Lite::SetButtonText(self->requestButton, says);
-        self->requestButton->set_interactable(says.ends_with("again") || says.ends_with("first"));
+        self->ShowRequest(answer.says, answer.why, answer.again);
     });
+}
+
+void ViewControllers::SongListController::ShowRequest(std::string const& says, std::string const& why, bool open) {
+    requestButton->set_interactable(open);
+    BSML::Lite::SetButtonText(requestButton, says);
+    if (auto hint = requestButton->GetComponent<HMUI::HoverHint*>()) {
+        hint->set_text(why);
+    }
 }
 
 // BSML::CustomCellInfo

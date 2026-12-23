@@ -23,6 +23,8 @@ namespace HighSaber {
         std::string Modifiers(std::vector<std::pair<std::string, double>> const& modifiers);
         std::string Number(int value);
         std::string Ago(int64_t unixSeconds);
+        /// Such as June 23, 2027
+        std::string Date(int64_t unixSeconds);
         std::string Clock(double seconds);
         /// What follows the accuracy in a row: FC and modifiers
         std::string Marks(Score const& score);

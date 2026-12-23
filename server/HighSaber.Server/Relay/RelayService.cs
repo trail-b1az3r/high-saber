@@ -49,6 +49,22 @@ public sealed class RelayService : IDisposable
     public RelayState State { get; private set; }
     public RelayOptions Options => options;
     public bool Paused => time.GetUtcNow() < pausedUntil;
+    /// <summary>When the other server last asked something here.</summary>
+    DateTimeOffset otherSeen;
+    bool leaving;
+    /// <summary>For the page that visitors get while neither server is connected (cloudflare/moving.js): whether the other one would take over, and after how long.</summary>
+    public object Moving => new { ready = leaving || time.GetUtcNow() - otherSeen < pauseLasts, seconds = leaving ? handingOver : options.AfterSeconds + 30 };
+    const int handingOver = 30;
+
+    /// <summary>Has that page's program ask again now. Without one, nothing happens.</summary>
+    public async Task AnnounceAsync(CancellationToken cancel)
+    {
+        using var soon = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        soon.CancelAfter(TimeSpan.FromSeconds(4));
+        try { using var _ = await open.GetAsync(publicUrl.TrimEnd('/') + "/moving", HttpCompletionOption.ResponseHeadersRead, soon.Token); }
+        catch (Exception e) when (e is HttpRequestException || e is OperationCanceledException && !cancel.IsCancellationRequested) { }
+    }
+
     /// <summary>Ends the program so that it starts again in its new part.</summary>
     public Action Leave { get; set; } = () => { };
 
@@ -93,6 +109,7 @@ public sealed class RelayService : IDisposable
         var (request, response) = (context.Request, context.Response);
         string[] path = (request.Path.Value ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries)[2..];
         if (forwarded || !Knows(context) || path.Length == 0) { response.StatusCode = 404; return; }
+        otherSeen = time.GetUtcNow();
         bool post = HttpMethods.IsPost(request.Method);
         switch (path[0], post)
         {
@@ -111,7 +128,12 @@ public sealed class RelayService : IDisposable
                 else response.StatusCode = 404;
                 return;
             // The main server is about to lead: nothing may change here any more
-            case ("pause", true) when options.Backup && State.Leads: pausedUntil = time.GetUtcNow() + pauseLasts; log.LogInformation("The main server is back. Handing over"); return;
+            case ("pause", true) when options.Backup && State.Leads:
+                leaving = true;
+                await AnnounceAsync(context.RequestAborted);
+                pausedUntil = time.GetUtcNow() + pauseLasts;
+                log.LogInformation("The main server is back. Handing over");
+                return;
             case ("back", true) when options.Backup && (await request.ReadFromJsonAsync<RelayState>())!.Turn is var turn && turn > State.Turn:
                 bool led = State.Leads;
                 Set(new(false, turn));
@@ -277,7 +299,7 @@ public sealed class RelayService : IDisposable
         }
         // Not answering here may be only this server's network. PublicUrl knows whether players can reach the main one
         if (!await IsGoneAsync(cancel)) { goneSince = default; return false; }
-        if (goneSince == default) goneSince = time.GetUtcNow();
+        if (goneSince == default) { goneSince = time.GetUtcNow(); await AnnounceAsync(cancel); }
         if (time.GetUtcNow() - goneSince < TimeSpan.FromSeconds(options.AfterSeconds)) return false;
         if (!Copied) { log.LogWarning("The main server is gone, but not everything was copied yet"); return false; }
         long last;
@@ -347,7 +369,16 @@ public sealed class RelayWatch(RelayService relay, ScoreService scores, IHostApp
         await started.Task.WaitAsync(stopping);
         // The other token only comes after open requests ended: a tunnel opened again in between would be cut off, and Cloudflare misses that for a minute
         using var ending = CancellationTokenSource.CreateLinkedTokenSource(stopping, app.ApplicationStopping);
-        await Task.WhenAll(TunnelAsync(ending.Token), LookAsync(ending.Token));
+        await Task.WhenAll(TunnelAsync(ending.Token), LookAsync(ending.Token), AnnounceAsync(ending.Token));
+    }
+
+    async Task AnnounceAsync(CancellationToken stopping)
+    {
+        while (relay.Options.Tunnel.Length > 0 && !stopping.IsCancellationRequested)
+        {
+            await Task.Delay(TimeSpan.FromMinutes(1), stopping);
+            if (!relay.Paused) await relay.AnnounceAsync(stopping);
+        }
     }
 
     async Task LookAsync(CancellationToken stopping)

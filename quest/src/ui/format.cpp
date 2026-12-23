@@ -71,6 +71,13 @@ namespace HighSaber {
             if (past < 86400 * 365) return say(past / (86400 * 30), "month");
             return say(past / (86400 * 365), "year");
         }
+        std::string Date(int64_t unixSeconds) {
+            static constexpr std::array<char const*, 12> Months{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
+            std::time_t at = unixSeconds;
+            std::tm day{};
+            localtime_r(&at, &day);
+            return fmt::format("{} {}, {}", Months[static_cast<size_t>(day.tm_mon)], day.tm_mday, day.tm_year + 1900);
+        }
         std::string Clock(double seconds) {
             int whole = std::max(0, static_cast<int>(seconds));
             return fmt::format("{}:{:02}", whole / 60, whole % 60);

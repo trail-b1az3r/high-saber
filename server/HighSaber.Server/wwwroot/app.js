@@ -500,7 +500,7 @@ async function request() {
   await show();
   return { title: 'Requested maps', content: [h('div.bar', {}, h('h1', {}, 'Requested maps'), h('a.button', { href: '#/rules' }, 'Ranking rules')),
     state.player ? h('form.panel.stack.ask', { onsubmit: e => { e.preventDefault(); ask({ link: link.value }, send); } },
-      h('p', {}, 'A link to BeatSaver requests every difficulty of the map, one to a BeatLeader leaderboard only that difficulty. HighSaber checks it against the ranking rules, then a rank admin decides. Approved maps are ranked once a month. On the headset, use Request ranking in the mod.'), h('label', {}, 'Link to the map', link), send, status)
+      h('p', {}, 'A link to BeatSaver requests every difficulty of the map, one to a BeatLeader leaderboard only that difficulty. HighSaber checks it against the ranking rules, then a rank admin decides. Approved maps are ranked once a month. You can ask for a map once you have passed it, and runs that No Fail saved don\'t count. A map that a rank admin declined can be requested again after 6 months. On the headset, use the star next to the leaderboard.'), h('label', {}, 'Link to the map', link), send, status)
       : h('div.line', {}, h('a.button.primary', { href: '#/signin' }, 'Sign in to request a map')), list] };
 }
 

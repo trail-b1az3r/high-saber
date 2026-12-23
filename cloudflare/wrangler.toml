@@ -1,0 +1,19 @@
+# The page that visitors see while HighSaber changes between its two servers. See docs/HOSTING.md
+name = "highsaber-moving"
+main = "moving.js"
+compatibility_date = "2026-12-01"
+
+# Only pages that a browser opens go through it, so the free plan is enough
+routes = [
+  { pattern = "highsaber.ing/", zone_name = "highsaber.ing" },
+  { pattern = "highsaber.ing/watch/*", zone_name = "highsaber.ing" },
+  { pattern = "highsaber.ing/moving", zone_name = "highsaber.ing" },
+]
+
+[[durable_objects.bindings]]
+name = "MOVES"
+class_name = "Moves"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Moves"]

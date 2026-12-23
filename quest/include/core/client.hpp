@@ -75,6 +75,10 @@ namespace HighSaber {
         std::string request;
         int requests = 0;
         bool requested = false;
+        /// When a map that a rank admin declined can be asked for again. 0 for any other
+        int64_t requestAgain = 0;
+        /// The player got to the end of it without No Fail's help. Servers before 0.1.27 don't say
+        bool passed = true;
         int total = 0, page = 1, pageSize = 10;
         std::vector<Score> scores;
         std::optional<Score> mine;

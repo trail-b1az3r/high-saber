@@ -35,7 +35,12 @@ public sealed class RelayTests : IDisposable
     sealed class Public : HttpMessageHandler
     {
         public int Status = 200;
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)Status));
+        public int Announced;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            if (request.RequestUri!.AbsolutePath == "/moving") Announced++;
+            return Task.FromResult(new HttpResponseMessage((HttpStatusCode)Status));
+        }
     }
 
     static App Server(bool backup) => new()
@@ -59,7 +64,10 @@ public sealed class RelayTests : IDisposable
         client.DefaultRequestHeaders.Authorization = new("Relay", Key + "x");
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/relay/database")).StatusCode);
         client.DefaultRequestHeaders.Authorization = new("Relay", Key);
+        async Task<(bool, int)> Moving() { var says = await App.Json(await app.CreateClient().GetAsync("/api/moving")); return ((bool)says["ready"]!, (int)says["seconds"]!); }
+        Assert.Equal((false, 90), await Moving());
         Assert.True((await client.GetFromJsonAsync<RelayState>("/api/relay/state"))!.Leads);
+        Assert.Equal((true, 90), await Moving());
         await File.WriteAllTextAsync(Path.Combine(app.Data, "secret.key"), "x");
         Directory.CreateDirectory(Path.Combine(app.Data, "ayva"));
         await File.WriteAllTextAsync(Path.Combine(app.Data, "ayva", "model"), "x");
@@ -108,6 +116,7 @@ public sealed class RelayTests : IDisposable
             Assert.False(await backup.FollowAsync(default));
             open.Status = 530;
             Assert.False(await backup.FollowAsync(default));
+            Assert.Equal(1, open.Announced);
             clock.Now += TimeSpan.FromSeconds(61);
             Assert.True(await backup.FollowAsync(default));
             Assert.Equal((true, 1, first), (backup.State.Leads, backup.State.Turn, backup.State.LastScore));

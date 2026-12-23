@@ -70,7 +70,7 @@ static void Put(fs::path const& path, std::string const& bytes) {
 }
 
 static void TestUpdate(std::string const& address, fs::path const& folder) {
-    for (auto [newer, older] : {std::pair{"0.0.1-dev.r20", "0.0.1-dev.r19"}, {"0.0.1-dev.r100", "0.0.1-dev.r99"}, {"0.0.1", "0.0.1-dev.r99"}, {"0.0.2-dev.r1", "0.0.1"}, {"1.0.0", "0.9.9"}}) {
+    for (auto [newer, older] : {std::pair{"0.0.1-dev.r20", "0.0.1-dev.r19"}, {"0.0.1-dev.r100", "0.0.1-dev.r99"}, {"0.1.27", "0.0.1-dev.r26"}, {"0.1.100", "0.1.27"}, {"0.2.101", "0.1.100"}, {"0.0.1", "0.0.1-dev.r99"}, {"0.0.2-dev.r1", "0.0.1"}, {"1.0.0", "0.9.9"}}) {
         Same(newer, IsNewer(newer, older), true);
         Same(older, IsNewer(older, newer) || IsNewer(newer, newer), false);
     }
@@ -431,7 +431,7 @@ int main(int count, char** args) {
     Same("a sign of a newer server", Meaning({"owl", "tech", "Night"}), "Night");
     if (auto to = std::getenv("SHAPES")) {
         auto keep = [&](std::string const& name, std::string const& png) { std::ofstream(std::string(to) + "/" + name + ".png", std::ios::binary) << png; };
-        for (auto name : {"disc", "rim", "clan", "runs", "link"}) keep(name, Draw::Glyph(name));
+        for (auto name : {"disc", "rim", "clan", "runs", "link", "ask", "done", "lock", "chains"}) keep(name, Draw::Glyph(name));
         keep("triangle", Draw::MapTriangle(stars));
         for (int i : {0, 1, 2, 7}) keep("prestige" + std::to_string(i), Draw::PrestigeShape(i));
     }

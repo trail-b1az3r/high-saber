@@ -186,6 +186,7 @@ app.UseResponseCompression();
 if (relay != null) app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/api/relay")) { await relay.AnswerAsync(context, IsForwarded(context)); return; }
+    if (context.Request.Path == "/api/moving") { await context.Response.WriteAsJsonAsync(relay.Moving); return; }
     if (!relay.Paused && await relay.StillLeadsAsync(context.RequestAborted)) { await next(); return; }
     context.Response.Headers.RetryAfter = "20";
     await Problem(503, "HighSaber is moving to its other server. Try again in a moment.").ExecuteAsync(context);
@@ -450,7 +451,7 @@ api.MapGet("/me", (HttpContext context, Store store) =>
 
 // ---- reading ----
 
-api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, string? kind, string? scope, HttpContext context, Store store, ScoreService scores, RuleService rules, Clans clans, Events events) =>
+api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, string? kind, string? scope, HttpContext context, Store store, ScoreService scores, RuleService rules, RequestService requests, Clans clans, Events events) =>
 {
     long? player = HeadsetOf(context, store) ?? SignedIn(context, store);
     var map = player is { } looking ? scores.Look(looking, hash, mode, difficulty) : store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty);
@@ -463,7 +464,7 @@ api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode,
     int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
     var looks = store.Looks();
     var mine = all.FirstOrDefault(s => s.PlayerId == player);
-    return Results.Ok(new { map = View(map), @event = plan != null ? new { plan.Id, plan.Name, state = events.StateOf(plan) } : null, looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), clans = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(tags.ContainsKey).ToDictionary(p => p, p => tags[p]), standing = Standing(clans, clans.OnMap(map.Id), 50), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, broken = rules.Broken(map), request = map.State == "ranked" ? null : store.RequestOf(map, player) });
+    return Results.Ok(new { map = View(map), @event = plan != null ? new { plan.Id, plan.Name, state = events.StateOf(plan) } : null, looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), clans = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(tags.ContainsKey).ToDictionary(p => p, p => tags[p]), standing = Standing(clans, clans.OnMap(map.Id), 50), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, broken = rules.Broken(map), request = map.State == "ranked" ? null : requests.StateOf(map, player), passed = player is { } one && store.HasPassed(one, map.Id) });
 });
 // The rest of a map's page. It can take a while for a map nobody has opened yet, so the leaderboard doesn't wait for it
 api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}/sheet", async (string hash, string mode, string difficulty, Store store, MapSheets sheets, CancellationToken cancel) =>
@@ -700,11 +701,11 @@ api.MapGet("/requests", (HttpContext context, Store store, RequestService reques
     object Shown(MapRequest r) => new { r.Song, r.State, r.Count, r.At, r.Difficulties, mine = asked.Contains(r.Song.Hash) };
     return new { next = requests.Next.ToUnixTimeSeconds(), open = store.Requests(null, "open").Select(Shown), approved = store.Requests(null, "approved").Select(Shown), answered = mine.Where(r => r.State is "done" or "declined").Take(50).Select(Shown) };
 });
-api.MapPost("/requests", async (RequestWish wish, HttpContext context, Store store, RequestService requests, CancellationToken cancel) =>
+api.MapPost("/requests", async (RequestWish wish, HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts, CancellationToken cancel) =>
 {
     if ((HeadsetOf(context, store) ?? SignedIn(context, store)) is not { } id) return Problem(401, context.Request.Headers.Authorization.Count > 0 ? "This headset isn't linked." : "Sign in first.");
     if (context.RequestServices.GetRequiredService<PasswordService>().TooOften(id, "requests") is { } often) return Problem(429, often);
-    var (song, count, status, problem) = await requests.AskAsync(id, wish.Link ?? "", wish.Hash, cancel);
+    var (song, count, status, problem) = await requests.AskAsync(id, wish.Link ?? "", wish.Hash, accounts.RolesOf(id, store).Ranker, cancel);
     return problem != null ? Problem(status, problem) : Results.Ok(new { song, count });
 });
 // Hidden: for everyone else these don't exist

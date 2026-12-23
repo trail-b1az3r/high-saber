@@ -9,7 +9,7 @@
 namespace HighSaber {
     struct ModUpdate { std::string version, file; int64_t size = 0; };
 
-    /// "0.0.1-dev.r20" is newer than "0.0.1-dev.r9", and "0.0.1" newer than both
+    /// Versions are major.minor.build, the last one counting every build: "0.1.27" is newer than "0.1.9", and both are newer than the old "0.0.1-dev.r26"
     bool IsNewer(std::string const& version, std::string const& than);
 
     /// The newest mod for a version of the game, such as 1.40.8. 404 when there is none.

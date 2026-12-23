@@ -97,6 +97,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(BetterSongSearch::UI::ViewControllers, SongList
     DECLARE_INSTANCE_METHOD(void, FilterByUploader);
     DECLARE_INSTANCE_METHOD(void, FilterByArtist);
     DECLARE_INSTANCE_METHOD(void, RequestRanking);
+    void ShowRequest(std::string const& says, std::string const& why, bool open);
     DECLARE_INSTANCE_METHOD(void, UpdateSearchedSongsList);
     DECLARE_INSTANCE_METHOD(void, _UpdateSearchedSongsList);
 
@@ -133,6 +134,8 @@ DECLARE_CLASS_CODEGEN_INTERFACES(BetterSongSearch::UI::ViewControllers, SongList
     DECLARE_INSTANCE_FIELD(UnityW<UnityEngine::UI::Button>, playButton);
     DECLARE_INSTANCE_FIELD(UnityW<UnityEngine::UI::Button>, infoButton);
     DECLARE_INSTANCE_FIELD(UnityW<UnityEngine::UI::Button>, requestButton);
+    DECLARE_INSTANCE_FIELD(UnityW<UnityEngine::UI::Button>, uploaderButton);
+    DECLARE_INSTANCE_FIELD(UnityW<UnityEngine::UI::Button>, artistButton);
     BSML_OPTIONS_LIST_OBJECT(sortModeSelections, "Newest", "Oldest", "Latest Ranked", "Most Stars", "Least Stars", "Best rated", "Worst rated");
 
     DECLARE_INSTANCE_FIELD(UnityW<BSML::DropdownListSetting>, sortDropdown);

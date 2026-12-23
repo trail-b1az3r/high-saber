@@ -194,6 +194,7 @@ It needs [your own domain](#with-your-own-domain) and a private network between 
 - To change its part, HighSaber ends with code 75 and has to be started again: `Restart=on-failure` in the systemd service does that.
 - For the backup to get new versions, its service needs this before `ExecStart`, with the program in `~/.local/lib/highsaber`:
   `ExecStartPre=/bin/bash -c 'cd %h/.local/lib && [ ! -f highsaber.next.ready ] || { rm -rf highsaber.old; mv highsaber highsaber.old; mv highsaber.next highsaber && rm highsaber.next.ready; }'`
+- **A page while they change.** Without a server, Cloudflare shows its error 1033. `cloudflare/moving.js` is a small Worker that says "Changing server" and when it will be over instead, but only if the other server was there in the last minutes. Without a second server, or when that one doesn't come, visitors still get Cloudflare's error. Put your domain into `cloudflare/wrangler.toml` and run `npx wrangler deploy` in that folder. Only pages go through it, so the free plan is enough.
 - If the main server dies suddenly, runs of its last minute are added when it is back. Other changes of that minute, such as a new account, are lost if the backup took over.
 - `Relay:AfterSeconds` (60) and `Relay:EverySeconds` (60) change the times.
 - The backup holds everything the main server has, also password hashes. Only use a PC you trust.

@@ -14,6 +14,11 @@ namespace BetterSongSearch::HighSaber {
     bool IsRanked(SongDetailsCache::Song const* song);
     /// Empty when this difficulty isn't ranked
     std::optional<float> Stars(SongDetailsCache::SongDifficulty const* diff);
-    /// Asks for the map to be ranked, as the player the HighSaber mod is linked to. Calls back on the main thread with a few words to show.
-    void Request(std::string hash, std::function<void(std::string)> done);
+    /// What came of a request: one or two words for the button, and the whole of it for pointing at the button
+    struct Asked {
+        std::string says, why;
+        bool again = false;
+    };
+    /// Asks for the map to be ranked, as the player the HighSaber mod is linked to. Calls back on the main thread.
+    void Request(std::string hash, std::function<void(Asked)> done);
 }  // namespace BetterSongSearch::HighSaber

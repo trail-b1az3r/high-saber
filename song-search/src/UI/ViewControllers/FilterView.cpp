@@ -1,4 +1,7 @@
 #include "UI/ViewControllers/FilterView.hpp"
+#include "TMPro/TextOverflowModes.hpp"
+#include "TMPro/TextMeshProUGUI.hpp"
+#include "UnityEngine/RectTransform.hpp"
 
 #include <fmt/chrono.h>
 
@@ -295,6 +298,11 @@ void ViewControllers::FilterViewController::PostParse() {
         return fmt::format("{}{}", hide ? "Hide " : "", names.size() == 1 ? names[0] : fmt::format("{} artists", names.size()));
     };
     songArtistsControl->formatter = songArtistsFormat;
+    // A long name ends in dots before it runs into the label
+    for (auto control : {songArtistsControl, uploadersStringControl}) {
+        control->text->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
+        control->text->get_rectTransform()->set_offsetMin({1, 0});
+    }
     mapStyleDropdown->formatter = Formatters::FormatMapStyle;
 
     ForceFormatValues();

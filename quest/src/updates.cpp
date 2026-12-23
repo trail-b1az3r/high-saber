@@ -21,6 +21,7 @@ namespace HighSaber::Updates {
     static std::atomic<bool> looking;
     static std::string state, ready;
 
+    /// Versions before 0.1.27 were called r26 and such
     static std::string Short(std::string const& version) {
         auto at = version.rfind(".r");
         return at == std::string::npos ? version : version.substr(at + 1);

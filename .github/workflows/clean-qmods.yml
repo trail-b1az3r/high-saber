@@ -26,10 +26,10 @@ jobs:
           API: repos/${{ github.repository }}
         run: |
           set -euo pipefail
-          # Reads lists of {id, name, created_at} and prints those that a newer file replaces. HighSaber-r20-1.40.8.qmod and HighSaber-r21-1.40.8.qmod are the same mod
+          # Reads lists of {id, name, created_at} and prints those that a newer file replaces. HighSaber-0.1.27-1.40.8.qmod and HighSaber-0.1.28-1.40.8.qmod are the same mod
           old() {
             jq -rs 'add // [] | map(select(.name | endswith(".qmod")))
-              | group_by(.name | gsub("-r[0-9]+(?=[-.])"; ""))[] | sort_by(.created_at, .id) | .[:-1][] | "\(.id) \(.name)"'
+              | group_by(.name | gsub("-(r[0-9]+|[0-9]+\\.[0-9]+\\.[0-9]+(?=-))"; ""))[] | sort_by(.created_at, .id) | .[:-1][] | "\(.id) \(.name)"'
           }
           remove() {
             while read -r id name; do

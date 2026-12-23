@@ -211,6 +211,50 @@ namespace HighSaber::Draw {
             canvas.Line({{28, 14}, {12, 14}, {12, 52}, {50, 52}, {50, 36}}, 6, white);
             canvas.Line({{28, 36}, {52, 12}}, 6, white);
             canvas.Line({{37, 10}, {54, 10}, {54, 27}}, 6, white);
+        } else if (name == "ask") {
+            // A star with a plus: this map wants to be ranked
+            std::vector<Point> star;
+            for (int i = 0; i < 10; i++) star.push_back(At({28, 30}, i * Turn / 10, i % 2 ? 11 : 25));
+            canvas.Fill(star, white);
+            canvas.Line(star, 4, white, true);
+            canvas.Line({{50, 41}, {50, 59}}, 5, white);
+            canvas.Line({{41, 50}, {59, 50}}, 5, white);
+        } else if (name == "done") canvas.Line({{10, 34}, {26, 50}, {55, 15}}, 9, white);
+        else if (name == "lock" || name == "chains") {
+            bool const chained = name == "chains";
+            auto lock = [&](double size) {
+                auto at = [&](double x, double y) { return Point{32 + (x - 32) * size, 32 + (y - 32) * size}; };
+                std::vector<Point> bow{at(20, 32)};
+                for (int i = 0; i <= 12; i++) bow.push_back(At(at(32, 20), Turn * (i / 24.0 - 0.25), 12 * size));
+                bow.push_back(at(44, 32));
+                canvas.Line(bow, 6 * size, white);
+                std::vector<Point> const body{at(15, 32), at(49, 32), at(49, 56), at(15, 56)};
+                canvas.Fill(body, white);
+                canvas.Line(body, 5 * size, white, true);
+            };
+            lock(chained ? 0.9 : 1);
+            if (!chained) {
+                Color const hole{0, 0, 0, 1};
+                canvas.Disc({32, 42}, 4, hole);
+                canvas.Line({{32, 43}, {32, 50}}, 4, hole);
+            } else for (double side : {-1.0, 1.0}) {
+                // Two chains over it: links from the front and from their edge in turn, with a dark rim to stand out from the lock
+                double const length = std::hypot(54.0, 40.0), dx = side * 54 / length, dy = 40 / length;
+                auto at = [&](double along, double across) { return Point{32 + dx * along - dy * across, 34 + dy * along + dx * across}; };
+                auto link = [&](double middle, double width, Color color) {
+                    std::vector<Point> ring;
+                    for (int i = 0; i < 24; i++) {
+                        double angle = Turn * i / 24;
+                        ring.push_back(at(middle + (std::sin(angle) > 0 ? 3 : -3) + std::sin(angle) * 4.5, std::cos(angle) * 4.5));
+                    }
+                    canvas.Line(ring, width, color, true);
+                };
+                Color const rim{0.1f, 0.04f, 0.14f}, steel{1, 0.55f, 0.48f};
+                for (double middle : {-24.0, 0.0, 24.0}) link(middle, 7.5, rim);
+                for (double middle : {-12.0, 12.0}) canvas.Line({at(middle - 7, 0), at(middle + 7, 0)}, 7.5, rim);
+                for (double middle : {-24.0, 0.0, 24.0}) link(middle, 3.2, steel);
+                for (double middle : {-12.0, 12.0}) canvas.Line({at(middle - 7, 0), at(middle + 7, 0)}, 3.8, steel);
+            }
         }
         return canvas.Png();
     }

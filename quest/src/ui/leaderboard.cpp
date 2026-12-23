@@ -68,7 +68,11 @@ namespace HighSaber::Leaderboard {
     static UnityW<RectTransform> around, bar;
     static SignRow signs;
     static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status, captor, worth, level, nextLevel;
-    static UnityW<UI::Button> toggle, request;
+    static UnityW<UI::Button> toggle;
+    /// Asks for the map to be ranked, and shows how that stands
+    static UnityW<BSML::ClickableImage> ask;
+    static UnityW<HMUI::ImageView> askBox;
+    static bool askable;
     static UnityW<HMUI::ImageView> logo, spinner, prestige, rankIcon, track, progress;
     static UnityW<BSML::ClickableImage> up, me, down, own, kind, link;
     static std::array<UnityW<BSML::ClickableImage>, 3> scopes;
@@ -156,39 +160,55 @@ namespace HighSaber::Leaderboard {
         if (data.state == "pending") return "Rating this map…";
         if (data.state == "unranked") return "This map can't be ranked";
         if (data.request == "approved") return "Approved: ranked with the next monthly batch";
-        if (data.request == "declined") return "Not ranked: the request was declined";
+        if (data.request == "declined") return data.requestAgain ? "Not ranked: a rank admin declined it" : "Not ranked: it breaks the ranking rules";
         if (data.requests > 0) return fmt::format("Not ranked yet. {} for it", data.requests == 1 ? "1 player asked" : fmt::format("{} players asked", data.requests));
         return "Not ranked yet";
     }
 
+    static void SetRequest(char const* picture, Color color, std::string const& says, bool open) {
+        askable = open;
+        for (auto part : {ask->gameObject, askBox->gameObject}) part->active = true;
+        ask->sprite = Pictures::Glyph(picture);
+        ask->set_defaultColor(color);
+        ask->set_highlightColor(open ? Pointed : color);
+        if (auto hint = ask->GetComponent<HMUI::HoverHint*>()) hint->text = says;
+    }
+
+    static void HideRequest() {
+        askable = false;
+        for (auto part : {ask->gameObject, askBox->gameObject}) part->active = false;
+    }
+
+    /// What the square icon says about ranking this map, like BeatLeader's
     static void ShowRequest(Board const& data) {
-        // Always there, so nobody has to look for it. Maps a rank admin or the owner looks at are rated without a request
-        bool open = data.state == "unrequested" && data.request != "declined" && data.request != "approved" && !data.requested;
-        request->gameObject->active = true;
-        request->interactable = open;
-        BSML::Lite::SetButtonText(request, open ? "Request ranking" : data.state == "ranked" ? "Ranked" : data.state == "pending" ? "Being rated" : data.state == "unranked" ? "Can't be ranked"
-            : data.request == "declined" ? "Declined" : data.request == "approved" ? "Approved" : "Requested");
+        static constexpr char const* How = "Rank admins decide, and approved maps are ranked once a month.";
+        auto asked = data.requests == 1 ? std::string("1 player has asked for it.") : fmt::format("{} players have asked for it.", data.requests);
+        Color const green{0.37f, 0.83f, 0.54f, 0.9f}, red{1, 1, 1, 0.9f};
+        if (data.state == "ranked") SetRequest("done", green, "This map is ranked.", false);
+        else if (data.state == "pending") SetRequest("done", Faded, "This map is being rated right now.", false);
+        else if (data.state == "unranked") SetRequest("lock", Faded, "This map can't be ranked: it breaks the ranking rules.", false);
+        else if (data.request == "declined" && data.requestAgain) SetRequest("chains", red, fmt::format("A rank admin declined this map. It can be requested again from {}.", Format::Date(data.requestAgain)), false);
+        else if (data.request == "declined") SetRequest("lock", Faded, "This map can't be ranked: it breaks the ranking rules.", false);
+        else if (data.request == "approved") SetRequest("done", green, "Approved: this map is ranked with the next monthly batch.", false);
+        else if (data.requested) SetRequest("done", green, fmt::format("You asked for this map to be ranked. {} {}", asked, How), false);
+        else if (!data.passed) SetRequest("lock", Faded, "Pass this map to ask for it to be ranked. A run that No Fail saved doesn't count.", false);
+        else SetRequest("ask", {1, 1, 1, 0.8f}, fmt::format("Ask for this map to be ranked. {}{}", data.requests ? asked + " " : "", How), true);
     }
 
     static void SendRequest() {
-        if (!board || !request) return;
-        request->interactable = false;
-        BSML::Lite::SetButtonText(request, "Requesting…");
-        App::Async<Answer<int>>([server = App::CurrentServer(), hash = MapHash(board->_beatmapKey)] { return RequestRanking(server, hash); }, [ask = asked](Answer<int>& answer) {
-            if (ask != asked || !request || !Shown()) return;
+        if (!board || !ask || !askable) return;
+        SetRequest("ask", Faded, "Asking for it…", false);
+        App::Async<Answer<int>>([server = App::CurrentServer(), hash = MapHash(board->_beatmapKey)] { return RequestRanking(server, hash); }, [then = asked](Answer<int>& answer) {
+            if (then != asked || !ask || !Shown()) return;
+            Board now;
+            now.state = "unrequested";
             if (answer.value) {
-                Board now;
-                now.state = "unrequested";
                 now.request = "open";
                 now.requests = *answer.value;
                 now.requested = true;
                 SetHeader(Unranked(now));
-                ShowRequest(now);
-                return;
-            }
-            BSML::Lite::SetButtonText(request, "Request ranking");
-            request->interactable = true;
-            status->text = "<color=#FF8B7A>" + Format::Plain(answer.error, 120) + "</color>";
+            } else status->text = "<color=#FF8B7A>" + Format::Plain(answer.error, 120) + "</color>";
+            ShowRequest(now);
         });
     }
 
@@ -221,7 +241,7 @@ namespace HighSaber::Leaderboard {
 
     static void FillAttempts(Board const& data) {
         SetHeader("Attempts");
-        request->gameObject->active = false;
+        HideRequest();
         captor->text = "";
         worth->text = "";
         page = data.page;
@@ -519,14 +539,14 @@ namespace HighSaber::Leaderboard {
             attempts = !attempts;
             Turn(1);
         });
+        askBox = RoundBox(around, {Left, 31}, {7, 7});
+        ask = Icon(Pictures::Glyph("ask"), "Ask for this map to be ranked", 31, 5, SendRequest);
+        HideRequest();
         up->gameObject->active = false;
         down->gameObject->active = false;
         BuildKinds();
 
         // What BeatLeader has no place for, under the button that hides HighSaber
-        request = Button(around, "HighSaberRequest", {Right, 17}, {36, 8}, SendRequest);
-        BSML::Lite::AddHoverHint(request, "Ask for this map to be ranked. Rank admins decide, and approved maps are ranked once a month");
-        request->gameObject->active = false;
         captor = Label(around, 3, {Right, 6}, {44, 8});
         captor->enableWordWrapping = false;
         // What each modifier adds to the pp on this map
@@ -607,7 +627,7 @@ namespace HighSaber::Leaderboard {
         attempts = false;
         mine.reset();
         for (auto icon : {up, down}) icon->gameObject->active = false;
-        request->gameObject->active = false;
+        HideRequest();
         ShowChoices();
         for (auto text : {captor, worth}) text->text = "";
         Say("Loading");
@@ -731,7 +751,9 @@ namespace HighSaber::Leaderboard {
             around = bar = nullptr;
             header = name = rank = status = captor = worth = level = nextLevel = nullptr;
             signs.Forget();
-            toggle = request = nullptr;
+            toggle = nullptr;
+            ask = nullptr;
+            askBox = nullptr;
             logo = spinner = prestige = rankIcon = track = progress = nullptr;
             up = me = down = own = kind = link = nullptr;
             scopes = {};

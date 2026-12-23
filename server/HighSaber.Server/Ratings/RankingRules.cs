@@ -24,8 +24,8 @@ public sealed record RuleReport(int Version, List<Finding> Findings)
 }
 
 /// <summary>
-/// HighSaber's rules for ranked maps, as far as a program can judge them: BeatLeader's criteria (beatleader.wiki, December 2026) with the changes that
-/// wwwroot/rules.js explains. The same map always gives the same answer. What takes ears or taste stays with the rank admins.
+/// HighSaber's rules for ranked maps, as far as a program can judge them: based on BeatLeader's criteria (beatleader.wiki, December 2026).
+/// wwwroot/rules.js explains them to players. The same map always gives the same answer. What takes ears or taste stays with the rank admins.
 /// </summary>
 public static class RankingRules
 {

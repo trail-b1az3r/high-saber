@@ -7,7 +7,8 @@ namespace HighSaber.Server.Maps;
 
 /// <summary>State: "open", "approved" (waits for this PC), "declined" or "done".</summary>
 public sealed record MapRequest(SongInfo Song, string State, int Count, long At, long Player, string PlayerName, string? JudgeName, List<RequestedDifficulty> Difficulties);
-public sealed record RequestState(string State, int Count, bool Mine);
+/// <summary>Until: when a map that a person declined can be asked for again, 0 for any other.</summary>
+public sealed record RequestState(string State, int Count, bool Mine, long Until = 0);
 public sealed record RequestedDifficulty(string Mode, string Name, string? State, double Stars, RuleReport? Check = null);
 
 public sealed class MonthlyOptions
@@ -19,7 +20,7 @@ public sealed class MonthlyOptions
 /// <summary>Takes requests to rank a map, and rates the approved ones together, once a month.</summary>
 public sealed class RequestService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchService batches, RuleService rules, MonthlyOptions monthly, ReplayFiles files, TimeProvider time, ILogger<RequestService> log) : BackgroundService
 {
-    public const int MostOpen = 20;
+    public const int MostOpen = 20, MonthsDeclined = 6;
     static readonly TimeSpan Look = TimeSpan.FromSeconds(10), Again = TimeSpan.FromMinutes(5);
     readonly ConcurrentDictionary<long, bool> asking = new();
 
@@ -34,13 +35,28 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
         return new(day, time.LocalTimeZone.GetUtcOffset(day));
     }
 
+    /// <summary>When a map that a person declined can be asked for again. Null when nobody declined it, or that is over.</summary>
+    DateTimeOffset? DeclinedUntil(string hash) =>
+        store.DeclinedAt(hash) is { } at && DateTimeOffset.FromUnixTimeSeconds(at).AddMonths(MonthsDeclined) is var until && until > time.GetUtcNow() ? until : null;
+
+    /// <summary>What to show for a difficulty that isn't ranked. Null when nobody asked for it, also when it was declined long ago.</summary>
+    public RequestState? StateOf(Difficulty map, long? player)
+    {
+        var state = store.RequestOf(map, player);
+        // Also a difficulty nobody asked for waits when the rest of its map was declined
+        if (state is { State: "open" or "approved" or "done" }) return state;
+        if (DeclinedUntil(map.Hash) is { } until) return (state ?? new("declined", 0, false)) with { Until = until.ToUnixTimeSeconds() };
+        return state != null && store.DeclinedAt(map.Hash) != null ? null : state;
+    }
+
     /// <summary>One ranking at a time.</summary>
     bool Ready => batches.State is null or { State: "done" } && ranking.Rerank == null;
 
     /// <summary>
     /// Asks for the map behind a link, or with this hash. Gives the song and how many players want it, or what is wrong.
+    /// Only who has passed one of its difficulties may ask, apart from rank admins.
     /// </summary>
-    public async Task<(SongInfo? Song, int Count, int Status, string? Problem)> AskAsync(long player, string link, string? hash, CancellationToken cancel)
+    public async Task<(SongInfo? Song, int Count, int Status, string? Problem)> AskAsync(long player, string link, string? hash, bool ranker, CancellationToken cancel)
     {
         link = link.Trim();
         hash = hash?.ToLowerInvariant();
@@ -61,8 +77,11 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
             var left = found.Where(m => store.FindDifficulty(m.Song.Hash, m.Mode, m.Difficulty)?.State != "ranked").ToList();
             if (left.Count == 0) return (null, 0, 409, "This map is already ranked.");
             hash = found[0].Song.Hash;
+            if (DeclinedUntil(hash) is { } until) return (null, 0, 409, $"A rank admin declined this map. It can be requested again from {until.UtcDateTime.ToString("MMMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)}.");
+            if (!ranker && !store.HasPassed(player, hash)) return (null, 0, 403, "Pass this map first. A run that No Fail saved doesn't count.");
+            store.ForgetDeclined(hash);
             if (store.AddRequest(player, left)) return (found[0].Song, store.RequestCount(hash), 200, null);
-            return (null, 0, 409, store.WasDeclined(hash) ? "This map was declined." : "You have already requested this map.");
+            return (null, 0, 409, store.WasDeclined(hash) ? "This map breaks the ranking rules." : "You have already requested this map.");
         }
         finally { asking.TryRemove(player, out _); }
     }

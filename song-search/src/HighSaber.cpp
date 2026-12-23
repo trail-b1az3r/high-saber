@@ -170,42 +170,57 @@ namespace BetterSongSearch::HighSaber {
         }).detach();
     }
 
-    static std::string SendRequest(std::string const& hash) {
+    /// What the server says is wrong
+    static std::string ErrorIn(std::string const& answer) {
+        rapidjson::Document read;
+        read.Parse(answer.c_str());
+        if (read.HasParseError() || !read.IsObject()) {
+            return "";
+        }
+        auto found = read.FindMember("error");
+        return found != read.MemberEnd() && found->value.IsString() ? found->value.GetString() : "";
+    }
+
+    static Asked SendRequest(std::string const& hash) {
         auto [address, token] = Linked();
+        Asked const notLinked{"Not linked", "Link this headset to your HighSaber account first, in the HighSaber mod", true};
         if (token.empty()) {
-            return "Link HighSaber first";
+            return notLinked;
         }
         std::string body = "{\"hash\":\"" + hash + "\"}";
         WebUtils::URLOptions options(address + "/api/requests", std::nullopt, 20);
         options.headers = {{"Authorization", "Bearer " + token}, {"Content-Type", "application/json"}};
         auto response = WebUtils::Post<WebUtils::StringResponse>(options, std::span(reinterpret_cast<uint8_t const*>(body.data()), body.size()));
-        auto says = response.responseData.value_or("");
+        auto why = ErrorIn(response.responseData.value_or(""));
+        auto has = [&why](char const* part) { return why.find(part) != std::string::npos; };
         switch (response.httpCode) {
             case 200:
-                return "Requested";
+                return {"Requested", "You asked for this map to be ranked. A rank admin decides"};
             case 401:
-                return "Link HighSaber first";
+                return notLinked;
+            case 403:
+                return {"Not passed", why, true};
             case 404:
-                return "Not on BeatSaver";
+                return {"Not found", why};
             case 409:
-                return says.find("already ranked") != std::string::npos ? "Already ranked" : says.find("declined") != std::string::npos ? "Declined" : "Already requested";
+                return {has("already ranked") ? "Ranked" : has("declined") ? "Declined" : has("breaks") ? "Not allowed" : "Requested", why};
             case 429:
-                return "Too many requests";
+                return {"Not now", why, true};
             default:
                 WARNING("The request was not taken: HTTP {}, curl {}", response.httpCode, response.curlStatus);
-                return "No answer, try again";
+                return {"Try again", "The HighSaber server gave no answer", true};
         }
     }
 
-    void Request(std::string hash, std::function<void(std::string)> done) {
+    void Request(std::string hash, std::function<void(Asked)> done) {
         std::thread([hash = std::move(hash), done = std::move(done)] {
-            std::string says = "No answer, try again";
+            Asked answer{"Try again", "The request could not be sent", true};
             try {
-                says = SendRequest(hash);
+                answer = SendRequest(hash);
             } catch (std::exception const& e) {
                 ERROR("The request could not be sent: {}", e.what());
             }
-            BSML::MainThreadScheduler::Schedule([says, done] { done(says); });
+            BSML::MainThreadScheduler::Schedule([answer, done] { done(answer); });
         }).detach();
     }
 

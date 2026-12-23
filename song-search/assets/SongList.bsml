@@ -37,8 +37,8 @@
 						<button id="requestButton" on-click='RequestRanking' text='Request rank' horizontal-fit='Unconstrained' font-size='2.8' hover-hint='Ask for this map to be ranked on HighSaber'/>
 					</horizontal>
 					<horizontal spacing='1'>
-						<button on-click='FilterByUploader' text='By Uploader' horizontal-fit='Unconstrained' font-size='2.8' hover-hint='Only show maps of this uploader'/>
-						<button on-click='FilterByArtist' text='By Artist' horizontal-fit='Unconstrained' font-size='2.8' hover-hint='Only show songs of this artist'/>
+						<button id="uploaderButton" on-click='FilterByUploader' text='By Uploader' horizontal-fit='Unconstrained' font-size='2.8' hover-hint='Only show maps of this uploader'/>
+						<button id="artistButton" on-click='FilterByArtist' text='By Artist' horizontal-fit='Unconstrained' font-size='2.8' hover-hint='Only show songs of this artist'/>
 					</horizontal>
 				</vertical>
 			<!-- </macro.as-host> -->

@@ -530,6 +530,22 @@ public sealed partial class Store
     /// <summary>How many players asked for the map.</summary>
     public int RequestCount(string hash) => (int)(Number("SELECT COUNT(*) FROM votes WHERE hash = $hash", ("$hash", hash)) ?? 0);
 
+    /// <summary>When a person last declined something of this map, or null. The rules' own answers don't count.</summary>
+    public long? DeclinedAt(string hash) => Number("SELECT MAX(judged) FROM requests WHERE hash = $hash AND state = 'declined' AND judge IS NOT NULL", ("$hash", hash));
+
+    /// <summary>Drops what was declined, so that the map can be asked for like a new one.</summary>
+    public void ForgetDeclined(string hash)
+    {
+        Run("DELETE FROM requests WHERE hash = $hash AND state = 'declined' AND judge IS NOT NULL", ("$hash", hash));
+        Run("DELETE FROM votes WHERE hash = $hash AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.hash = votes.hash)", ("$hash", hash));
+    }
+
+    /// <summary>Whether the player got to the end of this difficulty, without No Fail's help.</summary>
+    public bool HasPassed(long player, long difficulty) => Number("SELECT 1 FROM scores WHERE player = $player AND difficulty = $map AND failed = 0 AND rejected = 0 AND ',' || modifiers || ',' NOT LIKE '%,NF,%' LIMIT 1", ("$player", player), ("$map", difficulty)) != null;
+
+    /// <summary>The same for any difficulty of a map.</summary>
+    public bool HasPassed(long player, string hash) => List("SELECT id FROM difficulties WHERE hash = $hash", r => r.GetInt64(0), ("$hash", hash)).Any(id => HasPassed(player, id));
+
     /// <summary>Whether this difficulty is requested, and by how many. Null when it isn't.</summary>
     public RequestState? RequestOf(Difficulty map, long? player) => List("""
             SELECT state, (SELECT COUNT(*) FROM votes v WHERE v.hash = r.hash), EXISTS (SELECT 1 FROM votes v WHERE v.hash = r.hash AND v.player = $player)

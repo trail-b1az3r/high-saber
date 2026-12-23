@@ -316,9 +316,6 @@ namespace HighSaber::Details {
         gridNote->text = std::string(Dim) + "Best cuts</color>";
         auto figure = [](char const* what, std::string const& value) { return fmt::format("{}{}</color> {}     ", Dim, what, value); };
         std::string text;
-        if (run.fcPp > 0 && !current.fullCombo) text += figure("FC score", Format::Pp(run.fcPp));
-        if (s.fcAccuracy > 0) text += figure("Cut acc", Format::Accuracy(s.fcAccuracy));
-        text += "\n";
         if (run.bonus > 0) text += figure("Modifiers", fmt::format("<color=#5FD38A>+{:.0f}% pp</color>", run.bonus * 100));
         text += figure("115 streak", std::to_string(s.streak));
         if (run.watched > 0) text += figure("Replay watched", run.watched == 1 ? "Once" : fmt::format("{} times", run.watched));

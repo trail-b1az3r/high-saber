@@ -44,7 +44,17 @@ public sealed class RequestTests
             browser.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + app.Services.GetRequiredService<Store>().AddSession(id));
             return browser;
         }
-        return (app, await Player("One", 1), await Player("Two", 2), await Player("Three", 3));
+        var players = (app, await Player("One", 1), await Player("Two", 2), await Player("Three", 3));
+        foreach (long id in new[] { 2, 3 }) Pass(app, id);
+        return players;
+    }
+
+    /// <summary>A run of the map, so that the player may ask for it.</summary>
+    static void Pass(App app, long player, string modifiers = "", bool failed = false)
+    {
+        var store = app.Services.GetRequiredService<Store>();
+        long map = store.AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), false).Id;
+        store.AddScore(new(player, map, Guid.NewGuid().ToString(), 1, 1, 2, .5, 0, new(0, 0, 0, 0, 0, 0), modifiers, failed, 0, 0, 0, 0, 0, 0, false, "", "", failed ? "failed" : ""));
     }
 
     static async Task<HttpStatusCode> Ask(HttpClient who, string link = Link) => (await who.PostAsJsonAsync("/api/requests", new { link })).StatusCode;
@@ -155,6 +165,28 @@ public sealed class RequestTests
     }
 
     [Fact]
+    public async Task What_a_person_declined_can_be_asked_for_again_after_six_months()
+    {
+        var (app, owner, second, _) = await Start(batches: true);
+        using var __ = app;
+        await Ask(second);
+        await Answer(owner, false);
+        var store = app.Services.GetRequiredService<Store>();
+        async Task<JsonNode> Board() => (await App.Json(await second.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert")))!;
+        var request = (await Board())["request"]!;
+        var until = DateTimeOffset.FromUnixTimeSeconds((long)request["until"]!);
+        Assert.Equal("declined", (string?)request["state"]);
+        Assert.InRange(until, DateTimeOffset.UtcNow.AddDays(180), DateTimeOffset.UtcNow.AddDays(185));
+        clock.Ahead = TimeSpan.FromDays(178);
+        Assert.Equal(HttpStatusCode.Conflict, await Ask(second));
+        clock.Ahead = TimeSpan.FromDays(186);
+        Assert.Null((await Board())["request"]);
+        Assert.Equal(HttpStatusCode.OK, await Ask(second));
+        Assert.Equal((1, 0), (await Count(owner, "open"), await Count(owner, "declined")));
+        Assert.Equal((1, true), ((int)(await Board())["request"]!["count"]!, (bool)(await Board())["request"]!["mine"]!));
+    }
+
+    [Fact]
     public async Task Says_why_a_map_cant_be_requested()
     {
         var (app, _, second, _) = await Start();
@@ -246,6 +278,13 @@ public sealed class RequestTests
         store.AddRequest(3, [new(0, new("f".PadLeft(40, '0'), "", "Other", "", "", "", 0, 0), "Standard", "Easy")]);
         // From a headset, by hash, and only once
         using var headset = await app.Headset("Four");
+        async Task<bool> Passed() => (bool)(await App.Json(await headset.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert")))["passed"]!;
+        Pass(app, 4, failed: true);
+        Pass(app, 4, "FS,NF");
+        Assert.False(await Passed());
+        Assert.Equal(HttpStatusCode.Forbidden, (await headset.PostAsJsonAsync("/api/requests", new { hash = Fixtures.Hash })).StatusCode);
+        Pass(app, 4, "FS");
+        Assert.True(await Passed());
         async Task<HttpResponseMessage> Send(string hash) => await headset.PostAsJsonAsync("/api/requests", new { hash });
         var answer = await Send(Fixtures.Hash.ToUpperInvariant());
         Assert.Equal((HttpStatusCode.OK, 2), (answer.StatusCode, (int)(await App.Json(answer))["count"]!));

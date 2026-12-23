@@ -21,6 +21,11 @@ export async function api(path, options) {
   let response;
   try { response = await fetch('/api' + path, options); }
   catch { throw new ApiError('HighSaber isn\'t running, or this device lost the connection to it.', 0); }
+  // Cloudflare's answer when no server is there. Its page for that knows whether the other one takes over
+  if (response.status === 530) {
+    const { moving, seconds } = await fetch('/moving').then(r => r.json()).catch(() => ({}));
+    throw new ApiError(moving ? `HighSaber is changing server. ${seconds > 0 ? `It should be back in about ${seconds} seconds.` : 'It should be back any moment.'}` : 'HighSaber\'s server is offline.', 530);
+  }
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(body?.error ?? `The server answered with error ${response.status}.`, response.status);
   return body;
