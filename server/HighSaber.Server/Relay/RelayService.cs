@@ -345,7 +345,9 @@ public sealed class RelayWatch(RelayService relay, ScoreService scores, IHostApp
         var started = new TaskCompletionSource();
         app.ApplicationStarted.Register(started.SetResult);
         await started.Task.WaitAsync(stopping);
-        await Task.WhenAll(TunnelAsync(stopping), LookAsync(stopping));
+        // The other token only comes after open requests ended: a tunnel opened again in between would be cut off, and Cloudflare misses that for a minute
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(stopping, app.ApplicationStopping);
+        await Task.WhenAll(TunnelAsync(ending.Token), LookAsync(ending.Token));
     }
 
     async Task LookAsync(CancellationToken stopping)
