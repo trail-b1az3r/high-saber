@@ -249,7 +249,7 @@ Oracle Cloud's [Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier
 2. On it, install [Docker](https://docs.docker.com/engine/install/ubuntu/) and [Tailscale](https://tailscale.com/kb/1031/install-linux).
 3. Get the code and start it:
    ```
-   git clone https://github.com/trail-b1az3r/highsaber && cd highsaber
+   git clone https://github.com/trail-b1az3r/high-saber && cd high-saber
    echo "HIGHSABER_ADMIN_KEY=$(openssl rand -hex 16)" > .env
    sudo docker compose up -d --build
    sudo tailscale funnel --bg 7490
