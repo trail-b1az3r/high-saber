@@ -138,6 +138,9 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
 /// <summary>Rates a difficulty: BeatLeader's v4.1 engine, then HighSaber's pattern layer.</summary>
 public sealed class MapRater(ILoggerFactory logs)
 {
+    /// <summary>On a server that must not run models: the engine asks small neural networks for its accuracy and tech ratings.</summary>
+    public bool Off { get; init; }
+
     // The engine reads the map's folder name as the hash
     static readonly string[] Speeds = ["none", "SS", "FS", "SFS"];
 
@@ -159,6 +162,7 @@ public sealed class MapRater(ILoggerFactory logs)
     /// <summary>Null when the folder has no such difficulty or it can't be rated (fewer than 20 notes).</summary>
     public RatedMap? Rate(string folder, string mode, string difficulty)
     {
+        if (Off) throw new MapUnavailableException("Maps are only rated on the main server.");
         var noodle = NoodleNotes.Load(folder, mode, difficulty);
         var map = noodle?.Map ?? new Parse().TryLoadPath(folder, mode, difficulty);
         var set = noodle?.Cut ?? map?.Difficulties.FirstOrDefault(d => d.Characteristic == mode && d.Difficulty == difficulty);

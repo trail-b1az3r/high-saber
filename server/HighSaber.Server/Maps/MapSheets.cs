@@ -91,7 +91,7 @@ public sealed class MapSheets(Store store, IMapSource source, MapRater rater, IL
             if (await source.GetFolderAsync(map.Hash, CancellationToken.None) is { } folder)
             {
                 try { sheet = rater.Rate(folder, map.Mode, map.Name)?.Sheet; }
-                catch (Exception e) { log.LogWarning(e, "{Hash} {Mode} {Difficulty} has no sheet", map.Hash, map.Mode, map.Name); }
+                catch (Exception e) when (e is not MapUnavailableException) { log.LogWarning(e, "{Hash} {Mode} {Difficulty} has no sheet", map.Hash, map.Mode, map.Name); }
             }
             store.SaveSheet(map.Id, sheet);
             return sheet;

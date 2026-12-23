@@ -12,6 +12,7 @@ using HighSaber.Server.Community;
 using HighSaber.Server.Data;
 using HighSaber.Server.Maps;
 using HighSaber.Server.Ratings;
+using HighSaber.Server.Relay;
 using HighSaber.Server.Scores;
 using HighSaber.Server.Viewer;
 using Microsoft.AspNetCore.Http.Features;
@@ -46,6 +47,30 @@ string maps = Path.Combine(data, "maps");
 Directory.CreateDirectory(maps);
 if (string.IsNullOrEmpty(builder.Configuration["urls"])) builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
+// A second server that stands in while this one is away, or that this one stands in for
+RelayService? relay = null;
+if (builder.Configuration.GetSection("Relay").Get<RelayOptions>() is { Key.Length: > 0 } relayOptions)
+{
+    var early = LoggerFactory.Create(l => l.AddSimpleConsole(c => c.SingleLine = true));
+    relay = new RelayService(relayOptions, data, AppContext.BaseDirectory, publicUrl, early.CreateLogger("HighSaber.Relay"), TimeProvider.System);
+    if (relayOptions.Backup && !relay.State.Leads)
+    {
+        await relay.RunFollowerAsync($"http://0.0.0.0:{port}", l => l.AddFilter("Microsoft", LogLevel.Warning));
+        relay.Dispose();
+        return;
+    }
+    // Right after the PC started, its network may need a moment
+    if (!relayOptions.Backup) await relay.CollectAsync(TimeSpan.FromSeconds(relayOptions.WaitSeconds > 0 && Environment.TickCount64 < 300_000 ? 60 : relayOptions.WaitSeconds), CancellationToken.None);
+    if (relayOptions.Backup)
+    {
+        // Models only run on the main server
+        builder.Configuration["Coach:Address"] = builder.Configuration["Coach:Ollama"] = builder.Configuration["Groove:Key"] = builder.Configuration["Batches:Range"] = "";
+        builder.Configuration["Discovery"] = "false";
+    }
+    builder.Services.AddSingleton(relay);
+    builder.Services.AddHostedService<RelayWatch>();
+}
+
 // It says how long each map took
 builder.Logging.AddFilter("RatingAPI", LogLevel.Error);
 
@@ -65,7 +90,7 @@ services.AddHttpClient("beatsaver", c =>
 services.AddHttpClient("ollama", c => c.Timeout = Timeout.InfiniteTimeSpan).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) });
 services.AddSingleton<IMapSource>(s => new BeatSaverSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), maps));
 services.AddSingleton(s => new BundleSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), s.GetRequiredService<ILogger<BundleSource>>()));
-services.AddSingleton<MapRater>();
+services.AddSingleton(s => new MapRater(s.GetRequiredService<ILoggerFactory>()) { Off = relay?.Options.Backup == true });
 services.AddSingleton<MapSheets>();
 services.AddSingleton(builder.Configuration.GetSection("Ranking").Get<RankingOptions>() ?? new());
 services.AddSingleton<RuleService>();
@@ -155,6 +180,13 @@ app.Use(async (context, next) =>
 });
 var replayer = new ReplayerFiles(app.Environment);
 app.UseResponseCompression();
+if (relay != null) app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api/relay")) { await relay.AnswerAsync(context, IsForwarded(context)); return; }
+    if (!relay.Paused && await relay.StillLeadsAsync(context.RequestAborted)) { await next(); return; }
+    context.Response.Headers.RetryAfter = "20";
+    await Problem(503, "HighSaber is moving to its other server. Try again in a moment.").ExecuteAsync(context);
+});
 app.Use(async (context, next) =>
 {
     var headers = context.Response.Headers;

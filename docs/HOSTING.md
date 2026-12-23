@@ -170,6 +170,31 @@ HighSaber's own server runs at `highsaber.ing` this way: everything stays on the
 
 The free plan takes uploads of [up to 100 MB](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/#upload-limits).
 
+## A second server for when the PC is off
+
+Two PCs can share one address. The main one does all the work, and the backup copies its database, replays, maps and program every minute. When Cloudflare has had no server at `PublicUrl` for a minute, the backup takes over. When the main one is back, it first collects everything from the backup and then leads again. During the change, visitors are asked to try again in a moment and headsets send their scores a little later.
+
+**The backup never runs a model.** Ayva only lists what was measured. New maps aren't rated there either, because BeatLeader's rating uses small neural networks: their scores are kept and get their pp once the main server is back.
+
+It needs [your own domain](#with-your-own-domain) and a private network between the two, such as [Tailscale](#tailscale). Set on both:
+
+| Setting | Main server | Backup |
+|---|---|---|
+| `Relay:Key` | a random secret of at least 32 characters | the same |
+| `Relay:Other` | where the backup is, such as `http://100.64.0.2:7490` | where the main server is |
+| `Relay:Backup` | | `true` |
+| `Relay:Tunnel` | `cloudflared tunnel --no-autoupdate run` | the same |
+| `TUNNEL_TOKEN` (environment) | the tunnel's token | the same |
+| `PublicUrl` | the address | the same |
+
+- **Don't run `cloudflared` as a service of its own then.** HighSaber opens the tunnel only while it leads, so visitors never reach both.
+- To change its part, HighSaber ends with code 75 and has to be started again: `Restart=on-failure` in the systemd service does that.
+- For the backup to get new versions, its service needs this before `ExecStart`, with the program in `~/.local/lib/highsaber`:
+  `ExecStartPre=/bin/bash -c 'cd %h/.local/lib && [ ! -f highsaber.next.ready ] || { rm -rf highsaber.old; mv highsaber highsaber.old; mv highsaber.next highsaber && rm highsaber.next.ready; }'`
+- If the main server dies suddenly, runs of its last minute are added when it is back. Other changes of that minute, such as a new account, are lost if the backup took over.
+- `Relay:AfterSeconds` (60) and `Relay:EverySeconds` (60) change the times.
+- The backup holds everything the main server has, also password hashes. Only use a PC you trust.
+
 ## Tailscale
 
 [Tailscale](https://tailscale.com/download) is a private network between your own devices, free for personal use.
