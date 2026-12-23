@@ -50,6 +50,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `BeatLeader:Owner` | 1 | Your player number. You get your own badge and don't count towards the first players |
 | `Batches:Range` | none | BeatLeader's weekly ranked batches to rate ahead of time, such as `1-48`, or `all` ([how](#rating-maps-ahead-of-time)) |
 | `Batches:Links` | none | Links to BeatLeader leaderboards or BeatSaver maps, separated by commas, to rate after `Batches:Range` |
+| `Batches:VivifyAbove` | -1 | Also rates every Vivify map with more upvotes on BeatSaver than this, after everything else. Maps marked as made by AI are left out. `-1`: none. Only works together with `Batches:Range` |
 | `Batches:PauseSeconds` | 60 | The pause after each batch |
 | `Attempts:PerMap` | 50 | How many failed, quit and restarted runs of a player are kept on each difficulty, the newest. 0: all of them. A replay takes about a megabyte |
 | `Storage:PerPlayerMB` | 500 | The most a player's replays may take. The oldest attempts go first, then replays of beaten runs. Best runs and pinned ones stay, and no score is ever lost |

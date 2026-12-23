@@ -11,6 +11,7 @@ public sealed class BatchTests
     {
         public Task<List<BatchMap>> GetAsync(int first, int last, CancellationToken cancel) => Task.FromResult(maps.Where(m => m.Batch >= first && m.Batch <= last).ToList());
         public Task<List<BatchMap>> GetLinkedAsync(string link, CancellationToken cancel) => Task.FromResult(link == "gone" ? [] : new List<BatchMap> { Map(BeatLeaderBatches.Linked, Fixtures.Hash) });
+        public Task<List<BatchMap>> GetVivifyAsync(int upvotes, CancellationToken cancel) => Task.FromResult(new List<BatchMap> { Map(BeatLeaderBatches.Vivify, Fixtures.Hash), maps[0] });
         public Task<List<BatchMap>> GetMapAsync(string hash, CancellationToken cancel) => Task.FromResult(new List<BatchMap>());
     }
 
@@ -62,6 +63,28 @@ public sealed class BatchTests
         Assert.Equal(["Standard", "Legacy"], read.Select(m => m.Mode));
         Assert.Equal(("9203ca23075927e8c9d9e07369dd39cd6b9efee1", "5575d", "Animal"), (read[0].Song.Hash, read[0].Song.Key, read[0].Song.Name));
         Assert.Empty(BeatLeaderBatches.ReadLinked(JsonNode.Parse("""{"id":"1","metadata":{},"versions":[{"state":"Published","hash":"9203ca23075927e8c9d9e07369dd39cd6b9efee1","diffs":[{"characteristic":"Standard","difficulty":"Easy"}]}]}"""), Fixtures.Hash));
+    }
+
+    [Fact]
+    public void Takes_liked_Vivify_maps_that_people_made()
+    {
+        string Entry(int upvotes, string more) => $$"""{"id":"1","metadata":{},"stats":{"upvotes":{{upvotes}}},{{more}}"versions":[{"state":"Published","hash":"{{upvotes:x40}}","diffs":[{"characteristic":"Standard","difficulty":"Easy"},{"characteristic":"Lawless","difficulty":"Expert"}]}]}""";
+        var read = BeatLeaderBatches.ReadVivify(new[] { Entry(35, ""), Entry(36, "\"automapper\":false,\"declaredAi\":\"None\","), Entry(50, "\"automapper\":true,"), Entry(51, "\"declaredAi\":\"SageScore\","), Entry(52, "") }.Select(t => JsonNode.Parse(t)!), 35).ToList();
+        Assert.Equal([36, 36, 52, 52], read.Select(m => Convert.ToInt32(m.Song.Hash, 16)));
+        Assert.All(read, m => Assert.Equal(BeatLeaderBatches.Vivify, m.Batch));
+    }
+
+    [Fact]
+    public async Task Rates_Vivify_maps_last()
+    {
+        using var app = new App { Extra = s => s.Replace(ServiceDescriptor.Singleton<IBatchSource>(new FakeBatches(Map(1, Fixtures.Unpublished)))) };
+        app.Settings["Batches:Range"] = "1-2";
+        app.Settings["Batches:PauseSeconds"] = "0";
+        app.Settings["Batches:VivifyAbove"] = "35";
+        using var browser = app.CreateClient();
+        JsonNode? home = null;
+        for (int i = 0; i < 200 && (string?)home?["batches"]?["state"] != "done"; i++, await Task.Delay(50)) home = await App.Json(await browser.GetAsync("/api/home"));
+        Assert.Equal(("done", 2, 1), ((string?)home!["batches"]!["state"], (int)home["batches"]!["done"]!, (int)home["counts"]!["maps"]!));
     }
 
     [Fact]

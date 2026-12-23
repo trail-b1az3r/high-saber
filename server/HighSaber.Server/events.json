@@ -2,7 +2,7 @@
   {
     "id": "better-tech",
     "name": "better tech",
-    "about": "Seven tech maps. Your best run on each one counts, if you set it during the event.",
+    "about": "Eight tech maps. Your best run on each one counts, if you set it during the event.",
     "starts": "2026-12-31T00:00:00",
     "maps": [
       { "hash": "9a7207e66003f77299d5abd4bdc8c74a21f425bf", "mode": "Standard", "difficulty": "ExpertPlus" },
@@ -11,7 +11,8 @@
       { "hash": "de901537d5e7f238bb64c3f7482b8e467250ef14", "mode": "Standard", "difficulty": "ExpertPlus" },
       { "hash": "a03916fd9766d0c8e484910cdd960bf7104afafa", "mode": "Standard", "difficulty": "ExpertPlus" },
       { "hash": "81c59e214ed72304225b368ebd2f0ee92ae24869", "mode": "Lawless", "difficulty": "Expert" },
-      { "hash": "f1bee161eb371ee9d0a93ea012d31b95ea2e8a5c", "mode": "Standard", "difficulty": "ExpertPlus" }
+      { "hash": "f1bee161eb371ee9d0a93ea012d31b95ea2e8a5c", "mode": "Standard", "difficulty": "ExpertPlus" },
+      { "hash": "3d88740313daf0e8de18c2e637c48042483a8987", "mode": "Standard", "difficulty": "ExpertPlus" }
     ]
   }
 ]

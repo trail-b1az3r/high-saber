@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using HighSaber.Server.Data;
@@ -13,6 +14,8 @@ public sealed class BatchOptions
     public double PauseSeconds { get; set; } = 60;
     /// <summary>Links to BeatLeader leaderboards and BeatSaver maps, separated by commas. They are rated after the range.</summary>
     public string Links { get; set; } = "";
+    /// <summary>Vivify maps with more upvotes on BeatSaver than this are rated after everything else, without those made by AI. Negative: none.</summary>
+    public int VivifyAbove { get; set; } = -1;
 }
 
 public sealed record BatchMap(int Batch, SongInfo Song, string Mode, string Difficulty);
@@ -28,14 +31,18 @@ public interface IBatchSource
     Task<List<BatchMap>> GetLinkedAsync(string link, CancellationToken cancel);
     /// <summary>All difficulties of the map with this hash. Empty when BeatSaver doesn't have it.</summary>
     Task<List<BatchMap>> GetMapAsync(string hash, CancellationToken cancel);
+    /// <summary>All difficulties of BeatSaver's Vivify maps with more upvotes than this, without those made by AI.</summary>
+    Task<List<BatchMap>> GetVivifyAsync(int upvotes, CancellationToken cancel) => Task.FromResult(new List<BatchMap>());
 }
 
 public sealed partial class BeatLeaderBatches(IHttpClientFactory clients) : IBatchSource
 {
     /// <summary>Stands for everything ranked before batch 1 began.</summary>
     public const int Before = 0;
-    /// <summary>Stands for the maps that were asked for by link, which come last.</summary>
-    public const int Linked = int.MaxValue;
+    /// <summary>Stands for the maps that were asked for by link, which come after the batches.</summary>
+    public const int Linked = int.MaxValue - 1;
+    /// <summary>Stands for BeatSaver's Vivify maps, which come last.</summary>
+    public const int Vivify = int.MaxValue;
     const long Week = 7 * 24 * 60 * 60, Known = 1762509600;
     const int KnownBatch = 169, Size = 100, MostPages = 200;
 
@@ -90,6 +97,23 @@ public sealed partial class BeatLeaderBatches(IHttpClientFactory clients) : IBat
 
     public async Task<List<BatchMap>> GetMapAsync(string hash, CancellationToken cancel) =>
         BeatSaverSource.IsHash(hash) ? ReadLinked(await AskAsync("https://api.beatsaver.com/maps/hash/" + hash, cancel), hash) : [];
+
+    public async Task<List<BatchMap>> GetVivifyAsync(int upvotes, CancellationToken cancel)
+    {
+        var found = new List<BatchMap>();
+        for (int page = 0; page < MostPages; page++)
+        {
+            var maps = (await AskAsync($"https://api.beatsaver.com/search/text/{page}?vivify=true&order=Latest&pageSize={Size}", cancel))?["docs"].Items().ToList() ?? [];
+            if (maps.Count == 0) break;
+            found.AddRange(ReadVivify(maps, upvotes));
+        }
+        // A map that was published meanwhile moves the others to the next page
+        return [.. found.Distinct()];
+    }
+
+    internal static IEnumerable<BatchMap> ReadVivify(IEnumerable<JsonNode> maps, int upvotes) => maps
+        .Where(m => (m["stats"]?["upvotes"]).Num() > upvotes && m["automapper"]?.GetValueKind() != JsonValueKind.True && (m["declaredAi"].Text() ?? "None") == "None")
+        .SelectMany(m => ReadLinked(m)).Select(m => m with { Batch = Vivify });
 
     async Task<JsonNode?> AskAsync(string address, CancellationToken cancel)
     {
@@ -174,6 +198,7 @@ public sealed class BatchService(Store store, IBatchSource source, IMapSource ma
             if (linked.Count == 0) log.LogWarning("There is no map behind {Link}", link);
             all.AddRange(linked);
         }
+        if (options.VivifyAbove >= 0) all.AddRange((await source.GetVivifyAsync(options.VivifyAbove, cancel)).ExceptBy(all.Select(m => (m.Song.Hash, m.Mode, m.Difficulty)), m => (m.Song.Hash, m.Mode, m.Difficulty)));
         State = new("running", first, first, last, 0, all.Count);
         foreach (var batch in all.GroupBy(m => m.Batch).OrderBy(g => g.Key))
         {
@@ -201,7 +226,7 @@ public sealed class BatchService(Store store, IBatchSource source, IMapSource ma
                 if (silent >= GiveUpAfter) return false;
             }
             if (rated + unranked == 0) continue;
-            log.LogInformation("{Batch} of {Last}: {Rated} rated, {Unranked} can't be rated, {Done} of {Total} done", batch.Key == BeatLeaderBatches.Linked ? "Links" : "Batch " + batch.Key, last, rated, unranked, done, all.Count);
+            log.LogInformation("{Batch} of {Last}: {Rated} rated, {Unranked} can't be rated, {Done} of {Total} done", batch.Key switch { BeatLeaderBatches.Linked => "Links", BeatLeaderBatches.Vivify => "Vivify maps", var number => "Batch " + number }, last, rated, unranked, done, all.Count);
             if (batch.Key < last) await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, options.PauseSeconds)), cancel);
         }
         if (pending > 0) return false;
