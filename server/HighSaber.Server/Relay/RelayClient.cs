@@ -58,16 +58,26 @@ public sealed class RelayClient(HttpClient http)
         return there.Id;
     }
 
-    /// <summary>Makes a folder the same as the other server's. With a finished folder, what is the same there is copied instead of downloaded. Returns how many files came.</summary>
-    public async Task<int> FilesAsync(string area, string root, string? finished, CancellationToken cancel)
+    /// <summary>Makes a folder the same as the other server's. With a finished folder, what is the same there is copied instead of downloaded.
+    /// Maps come last, for as long as mapsFor says: there are gigabytes of them, and BeatSaver has most of them as well. False when some are still missing.</summary>
+    public async Task<bool> FilesAsync(string area, string root, string? finished, CancellationToken cancel, TimeSpan? mapsFor = null)
     {
         var there = await http.GetFromJsonAsync<List<RelayFile>>("api/relay/files/" + area, cancel) ?? throw new HttpRequestException("No files.");
         Directory.CreateDirectory(root);
         var here = RelayFiles.List(area, root).ToDictionary(f => f.Name);
         var before = finished == null ? [] : RelayFiles.List(area, finished).ToDictionary(f => f.Name);
-        int came = 0;
-        foreach (var file in there)
+        static bool IsMap(string name) => name.StartsWith(RelayFiles.Maps + "/", StringComparison.Ordinal);
+        bool maps = area == RelayFiles.Data, all = true;
+        long mapsBegan = 0;
+        foreach (var file in there.OrderBy(f => maps && IsMap(f.Name)))
         {
+            if (maps && IsMap(file.Name))
+            {
+                // Either server may have downloaded the same map itself
+                if (here.TryGetValue(file.Name, out var same) && same.Size == file.Size) continue;
+                if (mapsBegan == 0) mapsBegan = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (System.Diagnostics.Stopwatch.GetElapsedTime(mapsBegan) > mapsFor) { all = false; break; }
+            }
             if (here.TryGetValue(file.Name, out var mine) && (mine.Size, mine.Changed) == (file.Size, file.Changed)) continue;
             string path = RelayFiles.Within(root, file.Name) ?? throw new HttpRequestException("A file has a wrong name."), part = path + ".tmp";
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -81,14 +91,13 @@ public sealed class RelayClient(HttpClient http)
                 await answer.Content.CopyToAsync(to, cancel);
                 // Changed meanwhile: the next round gets it
                 if (to.Length != file.Size) { to.Close(); File.Delete(part); continue; }
-                came++;
             }
             File.SetLastWriteTimeUtc(part, new DateTime(file.Changed, DateTimeKind.Utc));
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(part, UnixFileMode.UserRead | UnixFileMode.UserWrite | (file.Runs ? UnixFileMode.UserExecute : 0));
             File.Move(part, path, true);
         }
         var names = there.Select(f => f.Name).ToHashSet();
-        foreach (string gone in here.Keys.Where(n => !names.Contains(n) && (area == RelayFiles.Program || !n.StartsWith(RelayFiles.Maps + "/") && n.Contains('/')))) File.Delete(Path.Combine(root, gone));
-        return came;
+        foreach (string gone in here.Keys.Where(n => !names.Contains(n) && (area == RelayFiles.Program || !IsMap(n) && n.Contains('/')))) File.Delete(Path.Combine(root, gone));
+        return all;
     }
 }

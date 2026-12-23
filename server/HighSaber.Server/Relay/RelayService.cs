@@ -226,6 +226,9 @@ public sealed class RelayService : IDisposable
 
     // ---- the backup ----
 
+    /// <summary>So that a look at the main server never waits long for them.</summary>
+    static readonly TimeSpan mapsAtOnce = TimeSpan.FromSeconds(45);
+    bool allMaps;
     string? copied;
     DateTimeOffset copiedAt, goneSince;
 
@@ -234,7 +237,7 @@ public sealed class RelayService : IDisposable
     {
         string? id = await Other.DatabaseAsync(Database, Next, copied, cancel);
         // Files after the database: a score never comes without its replay
-        await Other.FilesAsync(RelayFiles.Data, data, null, cancel);
+        bool all = await Other.FilesAsync(RelayFiles.Data, data, null, cancel, mapsAtOnce);
         if (id != null)
         {
             File.Delete(Database + "-wal");
@@ -242,8 +245,9 @@ public sealed class RelayService : IDisposable
             File.Move(Next, Database, true);
             copied = id;
         }
-        if (!Copied) { File.WriteAllText(CopiedMark, ""); log.LogInformation("Everything is copied. This server can stand in from now on"); }
-        Copied = true;
+        if (!Copied) { File.WriteAllText(CopiedMark, ""); log.LogInformation("The scores and replays are copied. This server can stand in from now on"); }
+        if (all && !allMaps) log.LogInformation("All maps are here too");
+        (Copied, allMaps) = (true, all);
         copiedAt = time.GetUtcNow();
     }
 
