@@ -41,7 +41,7 @@ await Parallel.ForEachAsync(Enumerable.Range(0, wanted), new ParallelOptions { M
 
 foreach (var (name, theirs, ours, _, _) in rows.OrderBy(r => r.Theirs))
 {
-    Console.WriteLine($"{theirs,6:0.00} v4.1 {ours.BaseStars,6:0.00} PPv0.1 {ours.Stars,6:0.00}  [{string.Join(' ', ours.Patterns.Values.Select(v => v.ToString("0.00")))}]  {name}");
+    Console.WriteLine($"{theirs,6:0.00} v4.1 {ours.BaseStars,6:0.00} PPv1 {ours.Stars,6:0.00}  [{string.Join(' ', ours.Patterns.Values.Select(v => v.ToString("0.00")))}]  {name}");
 }
 double Percentile(IEnumerable<double> values, double p)
 {
@@ -56,7 +56,7 @@ for (int i = 0; i < PatternProfile.Names.Length; i++)
     Console.WriteLine($"{PatternProfile.Names[i],-11} median {Percentile(values, 0.5):0.000}  spread {(Percentile(values, 0.84) - Percentile(values, 0.16)) / 2:0.000}");
 }
 var moves = rows.Select(r => r.Ours.Stars / r.Ours.BaseStars - 1).ToList();
-Console.WriteLine($"PPv0.1 moves stars by {moves.Min():+0.0%;-0.0%} to {moves.Max():+0.0%;-0.0%}, median {Percentile(moves, 0.5):+0.0%;-0.0%}");
+Console.WriteLine($"PPv1 moves stars by {moves.Min():+0.0%;-0.0%} to {moves.Max():+0.0%;-0.0%}, median {Percentile(moves, 0.5):+0.0%;-0.0%}");
 
 // Stamina and length, the split behind the skill star (Skills.Typical), and how far StaminaAnalyzer.Guess is off
 void Print(string name, IEnumerable<double> values)

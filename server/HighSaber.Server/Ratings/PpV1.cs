@@ -42,7 +42,7 @@ public sealed record ScorePp(double Total, double Pass, double Acc, double Tech,
 }
 
 /// <summary>
-/// HighSaber PPv0.1: BeatLeader's v4.1 ratings moved a little by the map's patterns, then v4.1's own star and pp formula.
+/// HighSaber PPv1: BeatLeader's v4.1 ratings moved a little by the map's patterns, then v4.1's own star and pp formula.
 /// Stamina and song length then add pp of their own. They never take any away, and they don't change the stars.
 /// </summary>
 public static class PpV1
@@ -50,10 +50,10 @@ public static class PpV1
     /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
     public const int MeasureVersion = 4;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
-    public const int FormulaVersion = 4;
+    public const int FormulaVersion = 5;
     public const double Highest = 15;
     /// <summary>What a map with the highest stamina or length rating adds to the pp of a score.</summary>
-    public const double StaminaBonus = 0.12, LengthBonus = 0.08;
+    public const double StaminaBonus = 0.115, LengthBonus = 0.08;
     /// <summary>What is left of the pp when No Fail saved the run.</summary>
     public const double NoFailShare = 0.1;
     public const double PassLimit = 0.08, TechLimit = 0.08, AccLimit = 0.05;
@@ -86,20 +86,13 @@ public static class PpV1
         return new(Sum(PassWeights, PassLimit), Sum(TechWeights, TechLimit), Sum(AccWeights, AccLimit));
     }
 
-    /// <summary>Ten swings per second, kept up, is the most.</summary>
-    public static double StaminaRating(double sustained) => Math.Clamp(sustained * 1.5, 0, Highest);
+    /// <summary>
+    /// 5 swings per second, kept up: 7.5, 10: 11.3, 15: 13.1. PPv0.1 stopped at 10, so the hardest 6% of the maps were all the same,
+    /// and fast maps gained more over the others of their stars than they do now.
+    /// </summary>
+    public static double StaminaRating(double sustained) => Highest * (1 - Math.Exp(-Math.Max(0, sustained) / 7.2));
     /// <summary>2 minutes: 5.9, 3 minutes: 7.9, 5 minutes: 10.7. Each further minute adds less, so marathons aren't farmed.</summary>
     public static double LengthRating(double seconds) => Highest * (1 - Math.Exp(-Math.Max(0, seconds) / 240));
-
-    /// <summary>
-    /// What a map asks for most. Every map needs accuracy, so what counts is how much passing and tech there is beside it. The limits were
-    /// tuned on half of BeatLeader's 3,987 ranked maps, which people labelled by hand. On the other half it gives one of their labels for 74%.
-    /// </summary>
-    public static string TypeOf(SpeedRating rating)
-    {
-        double acc = Math.Max(rating.Acc, 0.01), pass = rating.Pass / acc, tech = rating.Tech / acc;
-        return tech > 0.6 && tech > pass * 0.6 ? "tech" : pass < 0.42 ? "acc" : "speed";
-    }
 
     public static double TimescaleOf(string speed) => speed switch { "SS" => 0.85, "FS" => 1.2, "SF" => 1.5, _ => 1 };
 

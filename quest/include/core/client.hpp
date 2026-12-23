@@ -42,10 +42,15 @@ namespace HighSaber {
         std::vector<ClanTag> clans;
     };
 
+    /// What a map asks for. Icon: the name of a picture in assets, without type_
+    struct Sign { std::string icon, kind, name; };
+
     struct Stars {
         double stars = 0, pass = 0, acc = 0, tech = 0;
-        /// tech, speed or acc. Empty on servers that don't say it
+        /// tech, speed, acc or stamina. Empty on servers that don't say it
         std::string type;
+        /// The type first, then what else is special about the map
+        std::vector<Sign> signs;
     };
 
     /// The clan with the most pp on a map
@@ -71,6 +76,8 @@ namespace HighSaber {
         std::vector<Score> scores;
         std::optional<Score> mine;
         std::optional<Captor> captor;
+        /// The name of the event this map is in. Empty when it is in none that is on or about to begin
+        std::string event;
         /// How much more pp a modifier gives on this map: 0.35 is 35% more
         std::vector<std::pair<std::string, double>> modifiers;
     };

@@ -44,8 +44,10 @@ export const difficultyName = d => d === 'ExpertPlus' ? 'Expert+' : d;
 export const difficultyTag = (difficulty, mode) =>
   h('span.tag.diff', { vars: { '--diff': colors[difficulty] ?? '' } }, difficultyName(difficulty) + (mode && mode !== 'Standard' ? ' ' + mode : ''));
 export const starsTag = (stars, state) => h('span.tag' + (state === 'ranked' ? '.stars' : '.dim'), {}, state === 'ranked' ? stars.toFixed(2) + '★' : state === 'pending' ? 'Rating…' : 'Unranked');
-/** What a ranked map asks for most. */
-export const typeTag = type => type && h('span.tag.' + type, { title: { tech: 'Mostly unusual angles and patterns', speed: 'Mostly fast swings', acc: 'Mostly about clean, precise cuts' }[type] }, { tech: 'Tech', speed: 'Speed', acc: 'Acc' }[type]);
+const typeAbout = { rattlesnake: 'Unusual angles and patterns', cobra: 'Unusual angles and patterns, and hard ones', penguin: 'Clean, precise cuts, at an easy level', seal: 'Clean, precise cuts', snail: 'Regular patterns at a low speed', turtle: 'Regular patterns at a moderate speed', rabbit: 'Fast swings', cheetah: 'Very fast swings', camel: 'Fast and long: made to tire you out', linear: 'Straight up and down, with few turns', bombs: 'Bombs that force resets', fitbeat: 'Walls to duck under' };
+const typeIcon = sign => h('i.sign', { vars: { '--sign': `url(/types/${sign.icon}.png)` } });
+/** What a ranked map asks for most, then what else is special about it. */
+export const typeTag = map => map.signs?.map(sign => sign.kind === 'extra' ? h('span.tag.sort.extra', { title: `${sign.name}: ${typeAbout[sign.icon]}`, role: 'img', 'aria-label': sign.name }, typeIcon(sign)) : h('span.tag.sort.' + sign.kind, { title: typeAbout[sign.icon] }, typeIcon(sign), sign.name));
 // Warmer to cooler, like BeatLeader's accuracy colours
 export const accuracyColor = a => a >= .98 ? '#d9a6ff' : a >= .95 ? '#ff8296' : a >= .9 ? '#ffb454' : a >= .85 ? '#7ddf9c' : '#8fc7ff';
 export const gradeColors = { SSS: '#d9a6ff', 'SS+': '#ff8296', SS: '#ffb454', 'S+': '#7ddf9c', S: '#8fc7ff', A: '#b9a6cc' };
@@ -94,7 +96,7 @@ export const rank = r => h('span.rank' + (['', '.first', '.second', '.third'][r]
 /** Sends JSON. */
 export const send = (path, method, body) => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-export const mapCard = ({ map: m, players }) => h('li.card', {}, cover(m.song.cover), h('div.tags', {}, starsTag(m.stars, m.state), typeTag(m.type), difficultyTag(m.difficulty, m.mode)),
+export const mapCard = ({ map: m, players }) => h('li.card', {}, cover(m.song.cover), h('div.tags', {}, starsTag(m.stars, m.state), typeTag(m), difficultyTag(m.difficulty, m.mode)),
   h('div.about', {}, h('a.title', { href: mapLink(m) }, m.song.name || m.hash), h('span', {}, m.song.author), h('span.dim', {}, m.song.mapper && 'Mapper: ' + m.song.mapper)),
   h('div.foot', {}, players != null && h('span', {}, players === 0 ? 'Not played yet' : players === 1 ? '1 player' : players + ' players'), m.song.duration > 0 && h('span', {}, clock(m.song.duration))));
 

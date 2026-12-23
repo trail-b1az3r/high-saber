@@ -314,7 +314,7 @@ api.MapGet("/me", (HttpContext context, Store store) =>
 
 // ---- reading ----
 
-api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, string? kind, string? scope, HttpContext context, Store store, ScoreService scores, RuleService rules, Clans clans) =>
+api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, string? kind, string? scope, HttpContext context, Store store, ScoreService scores, RuleService rules, Clans clans, Events events) =>
 {
     long? player = HeadsetOf(context, store) ?? SignedIn(context, store);
     var map = player is { } looking ? scores.Look(looking, hash, mode, difficulty) : store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty);
@@ -326,7 +326,7 @@ api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode,
     int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
     var looks = store.Looks();
     var mine = all.FirstOrDefault(s => s.PlayerId == player);
-    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), clans = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(tags.ContainsKey).ToDictionary(p => p, p => tags[p]), standing = Standing(clans, clans.OnMap(map.Id), 50), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, broken = rules.Broken(map), request = map.State == "ranked" ? null : store.RequestOf(map, player) });
+    return Results.Ok(new { map = View(map), @event = events.With(map) is { } plan ? new { plan.Id, plan.Name, state = events.StateOf(plan) } : null, looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), clans = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(tags.ContainsKey).ToDictionary(p => p, p => tags[p]), standing = Standing(clans, clans.OnMap(map.Id), 50), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, broken = rules.Broken(map), request = map.State == "ranked" ? null : store.RequestOf(map, player) });
 });
 // The rest of a map's page. It can take a while for a map nobody has opened yet, so the leaderboard doesn't wait for it
 api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}/sheet", async (string hash, string mode, string difficulty, Store store, MapSheets sheets, CancellationToken cancel) =>
@@ -858,7 +858,7 @@ static object? Around(ScoreRow score, Store store)
 // Without the pp curves, which only the server uses
 static object View(Difficulty d) => new
 {
-    d.Hash, d.Mode, difficulty = d.Name, d.State, d.MaxScore, d.Notes, d.Njs, d.Stars, d.Type, d.Song,
+    d.Hash, d.Mode, difficulty = d.Name, d.State, d.MaxScore, d.Notes, d.Njs, d.Stars, d.Type, d.Signs, d.Song,
     ratings = d.Ratings.ToDictionary(r => r.Key, r => r.Value with { Curve = [] }),
     // What each harder modifier adds to the pp here
     modifiers = d.State == "ranked" && d.Ratings.TryGetValue("none", out var plain) ? ModifierBonus.Names.ToDictionary(m => m, m => ModifierBonus.Of(m, plain)) : null,

@@ -190,6 +190,9 @@ public sealed class CommunityTests
             Assert.Equal(counted, found["ranking"]!.AsArray().Count);
             if (counted > 0) Assert.Equal((double)score["pp"]!, (double)found["ranking"]![0]!["pp"]!, 3);
             Assert.Equal(HttpStatusCode.NotFound, (await headset.GetAsync("/api/events/other")).StatusCode);
+            // The leaderboard of its map names it, for as long as it isn't over
+            var board = await App.Json(await headset.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert"));
+            Assert.Equal(state == "over" ? null : "test", (string?)board["event"]?["id"]);
         }
         finally { File.Delete(file); }
     }

@@ -9,6 +9,8 @@
 | `quest/src/ui/leaderboard.cpp` | Layout and table handling follow `src/UI/LeaderboardUI.cpp` of beatleader-qmod | MIT, below |
 | `quest/src/ui/details.cpp` | What the second page shows follows `src/UI/ScoreDetails` of beatleader-qmod | MIT, below |
 | `quest/src/ui/news.cpp` | Layout and behaviour follow `src/UI/MainMenu` of beatleader-qmod | MIT, below |
+| `type_*.png` in `quest/assets` and the same in `wwwroot/types`: seal, cobra, rabbit, cheetah, fitbeat, linear, bombs | BeatLeader's map type icons | © BeatLeader |
+| The others there: rattlesnake, snail, turtle, penguin, camel | [game-icons.net](https://game-icons.net), white on transparent | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | `song-search/` | A fork of [BetterSongSearchQuest](https://github.com/bsq-ports/BetterSongSearchQuest) 2.2.13 for Beat Saber 1.40.8 | MIT, `song-search/LICENSE` |
 | `server/HighSaber.Server/wwwroot/vendor/saira*.woff2` | [Saira](https://github.com/Omnibus-Type/Saira) | SIL OFL 1.1, `saira-LICENSE` |
 

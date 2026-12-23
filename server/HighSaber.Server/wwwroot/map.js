@@ -22,7 +22,7 @@ function notRequested(m, request) {
 
 /** Every run of the one who looks, under the leaderboard. Loads more on request. */
 function ownRuns(m) {
-  const list = h('ul.rows'), more = h('button', { onclick: () => load() }, 'Show more'), box = h('section.stack.attempts', { hidden: true }, h('h2', {}, 'Your attempts'), list, more);
+  const list = h('ul.rows'), more = h('button', { onclick: () => load() }, 'Show more'), box = h('section.stack.attempts', { hidden: true }, h('h2', {}, 'Attempts'), list, more);
   let at = 0;
   const load = async () => {
     more.disabled = true;
@@ -55,7 +55,7 @@ export async function map(hash, mode, difficulty, query) {
   const song = [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', ');
   return { title: m.song.name, content: [
     h('section.hero.maphero', {}, glow(m.song.cover), cover(m.song.cover), h('div.what', {}, h('h1', {}, m.song.name || m.hash), h('p.dim', {}, song),
-      h('div.line', {}, starsTag(m.stars, m.state), typeTag(m.type), difficultyTag(m.difficulty, m.mode)),
+      h('div.line', {}, starsTag(m.stars, m.state), typeTag(m), difficultyTag(m.difficulty, m.mode), board.event && h('a.tag.event', { href: '#/event/' + board.event.id }, 'Event map: ' + board.event.name)),
       h('div.line', {}, h('a.button.primary', { href: `#/look/${m.hash}/${encodeURIComponent(m.mode)}/${m.difficulty}` }, 'Preview map'),
         /^[0-9a-f]{1,8}$/i.test(m.song.key) && h('a.button', { href: 'https://beatsaver.com/maps/' + m.song.key, target: '_blank', rel: 'noreferrer' }, 'Open on BeatSaver'), ranked && addToPlaylist(m)))),
     h('div.levels', { role: 'group', 'aria-label': 'Difficulties' }, board.others.map(o => h('a', { href: mapLink({ ...m, ...o }), 'aria-current': o.mode === m.mode && o.difficulty === m.difficulty && 'true', vars: { '--diff': colors[o.difficulty] ?? 'var(--dim)' } }, difficultyName(o.difficulty) + (o.mode === 'Standard' ? '' : ' ' + o.mode), h('span', {}, o.state === 'ranked' ? o.stars.toFixed(2) + '★' : 'Unranked')))),
@@ -74,8 +74,8 @@ export async function map(hash, mode, difficulty, query) {
         graphs, ranked && worth(m, path)),
       h('aside', {}, h('section.panel.song', {}, none && triangle(none), h('dl.figures', {}, m.song.duration > 0 && figure('Length', clock(m.song.duration)), m.song.bpm > 0 && figure('BPM', Math.round(m.song.bpm)), m.notes > 0 && figure('Notes', whole(m.notes)), m.njs > 0 && figure('Jump speed', m.njs)), facts),
         view !== 'clans' && standing(board.standing && { ...board.standing, clans: board.standing.clans.slice(0, 5) }),
-        m.modifiers && h('section.panel', {}, h('h2', {}, 'Modifiers here'), h('dl.figures', {}, Object.entries(m.modifiers).map(([key, v]) => figure(modifierNames[key], '+' + (v * 100).toFixed(1) + '%'))), h('p.dim', {}, 'Extra PP, worked out from how fast, dense and varied this map is. With several, the largest counts in full, the next half and so on.')),
-        none && h('section.panel', {}, h('h2', {}, 'How PPv0.1 rates it'),
+        m.modifiers && h('section.panel', {}, h('h2', {}, 'Modifiers'), h('dl.figures', {}, Object.entries(m.modifiers).map(([key, v]) => figure(modifierNames[key], '+' + (v * 100).toFixed(1) + '%'))), h('p.dim', {}, 'Extra PP, worked out from how fast, dense and varied this map is. With several, the largest counts in full, the next half and so on.')),
+        none && h('section.panel', {}, h('h2', {}, 'How PPv1 rates it'),
           h('dl.figures', {}, figure('BeatLeader v4.1', none.baseStars.toFixed(2) + '★'), figure('With patterns and objects', none.stars.toFixed(2) + '★'),
             none.stamina > 0 && figure('Stamina', none.stamina.toFixed(2)), none.length > 0 && figure('Song length', none.length.toFixed(2)),
             [['SS', 'Slower'], ['FS', 'Faster'], ['SF', 'Super fast']].filter(([key]) => m.ratings[key]).map(([key, name]) => figure(name, m.ratings[key].stars.toFixed(2) + '★'))),

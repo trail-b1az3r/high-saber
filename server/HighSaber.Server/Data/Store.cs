@@ -32,8 +32,9 @@ public sealed record OtherDifficulty(string Mode, string Difficulty, double Star
 public sealed record Difficulty(long Id, string Hash, string Mode, string Name, string State, int MaxScore, int Notes, double Njs,
     double Stars, Dictionary<string, SpeedRating> Ratings, long CheckedAt, SongInfo Song)
 {
-    /// <summary>"tech", "speed" or "acc". Null while it isn't ranked.</summary>
-    public string? Type => State == "ranked" && Ratings.TryGetValue("none", out var rating) ? PpV1.TypeOf(rating) : null;
+    /// <summary>"tech", "speed", "acc" or "stamina". Null while it isn't ranked.</summary>
+    public string? Type => State == "ranked" && Ratings.TryGetValue("none", out var rating) ? MapTypes.Of(rating) : null;
+    public List<MapSign> Signs => State == "ranked" && Ratings.TryGetValue("none", out var rating) ? MapTypes.Signs(rating) : [];
 }
 
 public sealed record NewScore(long PlayerId, long DifficultyId, string Fingerprint, long SetAt, int BaseScore, int ReplayMaxScore,

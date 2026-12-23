@@ -25,20 +25,20 @@ export async function score(id) {
   const pages = more.around;
   return { title: `${s.playerName} on ${s.song}`, content: [
     h('section.hero.playhero', {}, glow(s.cover), cover(s.cover), h('div.what', {}, h('h1', {}, h('a', { href: mapLink(s) }, s.song || s.hash)),
-      h('div.line', {}, difficultyTag(s.difficulty, s.mode), starsTag(s.stars, s.state), typeTag(m.type), s.modifiers && h('span.tag', {}, s.modifiers.replaceAll(',', ' '))),
+      h('div.line', {}, difficultyTag(s.difficulty, s.mode), starsTag(s.stars, s.state), typeTag(m), s.modifiers && h('span.tag', {}, s.modifiers.replaceAll(',', ' '))),
       h('div.line.who', {}, avatar(s.playerId, s.playerName, pages?.looks[s.playerId]), h('a', { href: '#/player/' + s.playerId }, s.playerName), clanTags(more.clans), h('span.dim', {}, ago(s.setAt))),
       gear && h('p.dim', {}, gear)),
       dial(s), h('div.worth', {}, s.failed ? h('strong', {}, ended(s)) : s.pp > 0 ? h('strong.much', {}, pp(s.pp)) : h('strong', {}, 'No PP'), !s.failed && h('span', {}, `#${whole(s.rank)}${pages ? ` of ${whole(pages.total)}` : ''}`), h('span.dim', {}, whole(s.baseScore) + ' points'))),
     replay && h('div.line', {}, h('a.button.primary', { href: '#/watch/' + s.id }, 'Watch replay'), bsrp && h('a.button', { href: `/api/scores/${s.id}/replay.bsrp`, download: true }, 'Save BSRP'), h('a.button', { href: `/api/scores/${s.id}/replay.bsor`, download: true }, 'Save BSOR'), own && !s.failed && toggle(more.pinned, 'Pin to profile', 'Unpin', `/scores/${s.id}/pin`)),
     replay && more.removal != null && removal(s.id, more.removal),
     h('div.two.play', {},
-      h('section.panel', {}, h('h2', {}, 'The run'), counts(s, hits),
+      h('section.panel', {}, h('h2', {}, 'General'), counts(s, hits),
         h('dl.figures', {}, figure('Bombs hit', whole(s.bombs)), figure('Walls hit', whole(s.walls)), figure('Max combo', whole(s.maxCombo)), figure('Pauses', whole(s.pauses)),
-          more.metrics?.fcAccuracy > 0 && figure('Without mistakes', percent(more.metrics.fcAccuracy)), more.fcPp > s.pp + .005 && figure('PP without mistakes', pp(more.fcPp)), more.metrics?.streak > 0 && figure('115 streak', whole(more.metrics.streak)),
+          more.metrics?.fcAccuracy > 0 && figure('FC score', percent(more.metrics.fcAccuracy)), more.fcPp > s.pp + .005 && figure('FC PP', pp(more.fcPp)), more.metrics?.streak > 0 && figure('115 streak', whole(more.metrics.streak)),
           win?.jumpDistance > 0 && figure('Jump distance', win.jumpDistance.toFixed(2) + ' m'), win?.averageHeight > 0 && figure('Player height', win.averageHeight.toFixed(2) + ' m'), more.watched > 0 && figure('Replay watched', more.watched === 1 ? 'Once' : whole(more.watched) + ' times')),
         s.pp > 0 && parts(s), notes(s, more, replay)),
       accuracy && h('section.panel', {}, h('h2', {}, 'Each hand'), hands(hits, accuracy))),
-    graph && h('section.panel', {}, h('h2', {}, 'Accuracy through the song'), accuracyGraph(graph, wrong),
+    graph && h('section.panel', {}, h('h2', {}, 'Acc over time'), accuracyGraph(graph, wrong),
       wrong.length > 0 && h('div.legend', {}, [['miss', 'Missed'], ['bad', 'Bad cut'], ['bomb', 'Bomb']].filter(([k]) => wrong.some(w => w.kind === k)).map(([k, name]) => h('span', {}, h('i', { style: { background: kindColor[k] } }), name))),
       replay && wrong.length > 0 && h('div.moments', {}, h('span.dim', {}, 'Watch from'), moments(wrong).map(w => h('a.chip', { href: `#/watch/${s.id}?t=${Math.max(0, Math.floor(w.time - 3))}`, title: kindName[w.kind] }, h('i', { style: { background: kindColor[w.kind] } }), clock(w.time))))),
     sheet && h('div.two.play', {}, places(sheet), ...centres(sheet)),
@@ -100,7 +100,7 @@ function places({ counts, averages, middle, outer, crossed }) {
   const seen = averages.filter(v => v > 0);
   if (!seen.length) return null;
   const low = Math.min(...seen, 108), group = (name, about, sides) => sides.some(c => c.count > 0) && h('tr', {}, h('th', { scope: 'row', title: about }, name), sides.flatMap(c => c.count ? [h('td', {}, c.average.toFixed(2)), h('td.dim', {}, c.timeDependence.toFixed(3))] : [h('td', {}, '–'), h('td.dim', {}, '–')]));
-  return h('section.panel', {}, h('h2', {}, 'Where you cut best'), h('div.cuts', { role: 'img', 'aria-label': 'Average cut by place. ' + [2, 1, 0].map(row => ['Bottom', 'Middle', 'Top'][row] + ' row: ' + [0, 1, 2, 3].map(c => averages[row * 4 + c] ? `${averages[row * 4 + c].toFixed(1)} over ${counts[row * 4 + c]} notes` : 'no notes').join(', ')).join('. ') },
+  return h('section.panel', {}, h('h2', {}, 'Best cuts'), h('div.cuts', { role: 'img', 'aria-label': 'Average cut by place. ' + [2, 1, 0].map(row => ['Bottom', 'Middle', 'Top'][row] + ' row: ' + [0, 1, 2, 3].map(c => averages[row * 4 + c] ? `${averages[row * 4 + c].toFixed(1)} over ${counts[row * 4 + c]} notes` : 'no notes').join(', ')).join('. ') },
     [2, 1, 0].flatMap(row => [0, 1, 2, 3].map(c => { const i = row * 4 + c, v = averages[i], share = (v - low) / (115 - low); return h('span', { style: v > 0 ? { background: `color-mix(in oklab, var(--raised), #b93aff ${Math.round(10 + share * 65)}%)` } : {} }, v > 0 ? [v.toFixed(2), h('small', {}, whole(counts[i]) + (counts[i] === 1 ? ' note' : ' notes'))] : '–'); }))),
     h('div.scroll', {}, h('table.hands.lanes', {}, h('thead', {}, h('tr', {}, h('td'), h('th.l', { scope: 'col' }, 'Left'), h('th.dim', { scope: 'col', title: 'Time dependence' }, 'TD'), h('th.r', { scope: 'col' }, 'Right'), h('th.dim', { scope: 'col', title: 'Time dependence' }, 'TD'))), h('tbody', {},
       group('Middle lanes', 'The two lanes in front of you', middle), group('Outer lanes', 'The lanes on the far left and far right', outer), group('Crossovers', 'Notes on the other hand\'s side', crossed)))),
@@ -116,9 +116,9 @@ function centres({ points }) {
   const line = key => sides.map(([name, color, k]) => ({ name, color, values: points[k].map((p, i) => [i, p.count ? p[key] : null]).filter(([, v]) => v != null) })).filter(s => s.values.length > 1);
   const x = { format: v => Math.round(v) + (Math.round(v) === 1 ? ' point' : ' points'), tick: v => String(Math.round(v)), steps: [1, 2, 3, 5] };
   const dependence = line('timeDependence'), timing = line('timing');
-  return [h('section.panel', {}, h('h2', {}, 'Points for the centre'), bars({ groups, series: sides.map(([name, color, k]) => ({ name, color, values: groups.map((_, i) => share(k, i)) })), format: v => +(v * 100).toFixed(1) + '%', label: 'Share of cuts for each number of points for the centre, from 0 to 15', read: say }), h('p.dim', {}, 'Share of each hand\'s cuts that got so many of the 15 points for hitting the centre.')),
-    dependence.length > 0 && h('section.panel', {}, h('h2', {}, 'Time dependence by points'), lines({ series: dependence, x, y: { from: 0, format: v => v.toFixed(2) }, height: 170, label: 'Time dependence for each number of points' })),
-    timing.length > 0 && h('section.panel', {}, h('h2', {}, 'Off the beat by points'), lines({ series: timing, x, y: { from: 0, format: v => (v * 1000).toFixed(0) + ' ms' }, height: 170, label: 'Average timing for each number of points' }))];
+  return [h('section.panel', {}, h('h2', {}, 'Center cut score'), bars({ groups, series: sides.map(([name, color, k]) => ({ name, color, values: groups.map((_, i) => share(k, i)) })), format: v => +(v * 100).toFixed(1) + '%', label: 'Share of cuts for each number of points for the centre, from 0 to 15', read: say }), h('p.dim', {}, 'Share of each hand\'s cuts that got so many of the 15 points for hitting the centre.')),
+    dependence.length > 0 && h('section.panel', {}, h('h2', {}, 'Time dependence'), lines({ series: dependence, x, y: { from: 0, format: v => v.toFixed(2) }, height: 170, label: 'Time dependence for each number of points' })),
+    timing.length > 0 && h('section.panel', {}, h('h2', {}, 'Vs beat'), lines({ series: timing, x, y: { from: 0, format: v => (v * 1000).toFixed(0) + ' ms' }, height: 170, label: 'Average timing for each number of points' }))];
 }
 
 const kindName = { miss: 'Missed', bad: 'Bad cut', bomb: 'Bomb' };

@@ -7,7 +7,7 @@ A Beat Saber leaderboard where every map counts for PP, and where a player can f
 - Quest mod for Beat Saber 1.40.8: leaderboard panel with profile pictures, a window per score (the player's pentagram, accuracy over the song, average cut per hand), replay recording, score upload, "Watch" and "Coach" buttons.
 - One local .NET program that serves the API, the website, map rating and the coach. Works without an account or cloud service.
 - Every map published on BeatSaver is rated and ranked the first time someone plays it.
-- **PPv0.1**: BeatLeader v4.1 pp and star code, with extra pattern awareness.
+- **PPv1**: BeatLeader v4.1 pp and star code, with extra pattern awareness.
 - **BSRP** (Beat Saber Replay Plus): replay file that also carries what is needed to show lighting.
 - Website replays in ArcViewer (the author's build, downloaded by the server): notes, walls, sabers, v2/v3/v4 lights, Chroma colours.
 
@@ -29,7 +29,7 @@ ArcViewer has no light groups, so the server plays each group on lights of the B
 2. TypeScript API + .NET rating service. Easier to move to Workers later, but two runtimes to install now.
 3. Port the engine to TypeScript. Risks stars drifting from BeatLeader's.
 
-## PPv0.1
+## PPv1
 `rating = BeatLeader v4.1 rating x (1 + pattern adjustment)`, then BeatLeader's own `PpCalculator` for stars and pp.
 Pattern shares are measured on the engine's own swings, for things v4.1 does not score directly:
 
@@ -46,9 +46,24 @@ Limits: pass and tech +/-8%, acc +/-5%. Weights are hand-set, not trained on sco
 
 **Stamina and song length** (formula 2) add pp on top of the v4.1 parts. They never take any away and don't change the stars.
 
-- Stamina, 0 to 15: 1.5 × the map's swings per second at its most tiring moment. Each swing tires, and a minute's rest takes about two thirds of it away. It adds up to 12% of the score's pp.
+- Stamina, 0 to 15: `15 × (1 − e^(−swings / 7.2))`, from the map's swings per second at its most tiring moment. Each swing tires, and a minute's rest takes about two thirds of it away. It adds up to 11.5% of the score's pp.
 - Song length, 0 to 15: `15 × (1 − e^(−seconds / 240))`, from the first swing to the last. It adds up to 8%. Each further minute adds less, so marathons aren't farmed.
-- The bonus sizes are set by hand. On 48 ranked maps at 95%, stamina is 5.3% of the pp and song length 3.7% (median).
+- The bonus sizes are set by hand.
+- PPv0.1 cut stamina off at 10 swings per second, so the hardest 6% of all maps counted the same, and gave 12%. PPv1 is that formula with the smoother stamina: speed maps gained 5.5% more than acc maps on average and now gain 4%, and maps of the same stars are closer together. Pass, acc, tech and stars didn't change.
+
+**Map types** (`MapTypes`): a map has one of four, worked out from its ratings, and up to three more signs.
+
+| Type | When | Icon |
+|---|---|---|
+| Stamina | at least 8 swings per second kept up, and at least 4 minutes | camel |
+| Tech | tech above 0.6 × acc and above 0.6 × pass | rattlesnake, king cobra from 10.36 tech |
+| Acc | pass below 0.42 × acc | penguin, seal from 6.24 acc |
+| Speed | everything else | snail, turtle from 6.85 pass, rabbit from 8.35, cheetah from 9.35 |
+| also Linear | repetition from 0.08, crossover up to 0.02, tech below 0.6 × acc, pass from 0.4 × acc | line |
+| also Bomb avoidance | at least 19 bomb resets | bomb |
+| also Fitbeat | at least 3 walls to duck under | weightlifter |
+
+The rating limits were given in BeatLeader's stars (9.75 tech, 6.25 acc, 6.75 and 8.24 pass, and 9.25 where BeatLeader calls half of its maps fast) and converted with a line through the maps near each limit that both sites have rated.
 
 **Noodle Extensions maps** are cleaned first (`NoodleNotes`), because the engine knows neither decoration nor positions off the grid. It only runs on difficulties that require Noodle Extensions; all others are rated exactly as BeatLeader does.
 
@@ -109,4 +124,4 @@ Page layout, SQL schema, coach wording. Default model `qwen3:4b` through Ollama;
 - **Website**: top bar with search, table-like ranking, map cards with filters beside them, player banner with statistics. Colours come from the user's logo; its white background became transparent, the drawing is unchanged.
 - **Batches**: BeatLeader's site works its batch number out from the date a map was ranked; `BeatLeaderBatches.BatchOf` does the same.
 - **Logs**: one file a day in the data folder.
-- Measured PPv0.1: stars differ from BeatLeader's by 0.09 (median) and 0.50 (worst); pp is 1.5% to 8% higher on six real replays.
+- Measured PPv1: stars differ from BeatLeader's by 0.09 (median) and 0.50 (worst); pp is 1.5% to 8% higher on six real replays.

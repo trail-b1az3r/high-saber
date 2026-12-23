@@ -36,6 +36,7 @@
 #include "ui/details.hpp"
 #include "ui/format.hpp"
 #include "ui/pictures.hpp"
+#include "ui/signs.hpp"
 
 using namespace GlobalNamespace;
 using namespace UnityEngine;
@@ -48,6 +49,7 @@ namespace HighSaber::Leaderboard {
 
     static UnityW<PlatformLeaderboardViewController> board;
     static UnityW<GameObject> screen;
+    static SignRow signs;
     static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status, captor, worth;
     static UnityW<UI::Button> toggle, request, scope, kind;
     static UnityW<HMUI::ImageView> logo, spinner;
@@ -124,6 +126,11 @@ namespace HighSaber::Leaderboard {
     }
     static void Animate() { if (!turning) Spin(); }
 
+    static void SetHeader(std::string const& text, std::vector<Sign> const& of = {}) {
+        header->text = text;
+        signs.Show(header.unsafePtr(), of, 4.6f);
+    }
+
     static std::string Unranked(Board const& data) {
         if (data.state == "pending") return "Rating this map…";
         if (data.state == "unranked") return "This map can't be ranked";
@@ -154,7 +161,7 @@ namespace HighSaber::Leaderboard {
                 now.request = "open";
                 now.requests = *answer.value;
                 now.requested = true;
-                header->text = Unranked(now);
+                SetHeader(Unranked(now));
                 ShowRequest(now);
                 return;
             }
@@ -190,7 +197,7 @@ namespace HighSaber::Leaderboard {
     }
 
     static void FillAttempts(Board const& data) {
-        header->text = "Your attempts";
+        SetHeader("Attempts");
         request->gameObject->active = false;
         me->gameObject->active = false;
         ShowChoices(false);
@@ -208,8 +215,8 @@ namespace HighSaber::Leaderboard {
     }
 
     static void Fill(Board const& data, int tries) {
-        if (data.state == "ranked") header->text = fmt::format("<size=115%><b>{}</b></size>     {}", Format::StarRating(data.stars.stars), Format::MapType(data.stars) + Format::Triangle(data.stars));
-        else header->text = Unranked(data);
+        if (data.state == "ranked") SetHeader(fmt::format("<size=115%><b>{}</b></size>     {}", Format::StarRating(data.stars.stars), Format::Triangle(data.stars)), data.stars.signs);
+        else SetHeader(Unranked(data));
         ShowRequest(data);
         ShowChoices(true);
         captor->text = data.captor ? fmt::format("<size=80%><color=#B0A8D6>Captured by</color></size>\n{}{}", Format::Clans({data.captor->tag}), Format::Plain(data.captor->name, 22)) : "";
@@ -247,7 +254,7 @@ namespace HighSaber::Leaderboard {
         last = here;
         auto server = App::CurrentServer();
         if (!server.Linked()) {
-            header->text = "HighSaber";
+            SetHeader("HighSaber");
             Say("To see and post scores, go back to the main menu, press HighSaber on the left, and link this headset.");
             return;
         }
@@ -258,7 +265,7 @@ namespace HighSaber::Leaderboard {
                 if (answer.value && attempts) FillAttempts(*answer.value);
                 else if (answer.value) Fill(*answer.value, tries);
                 else {
-                    header->text = "HighSaber";
+                    SetHeader("HighSaber");
                     Say(answer.status == 401 ? "This headset is no longer linked." : answer.error);
                 }
             });
@@ -401,7 +408,7 @@ namespace HighSaber::Leaderboard {
         up = Icon(PNG_SPRITE(up), "Better scores", 2, [] { Turn(page - 1); });
         me = Icon(board->_aroundPlayerLeaderboardIcon, "Your score", -10, [] { if (mine) Turn((mine->rank - 1) / PageSize + 1); });
         down = Icon(PNG_SPRITE(down), "More scores", -22, [] { Turn(page + 1); });
-        own = Icon(PNG_SPRITE(attempts), "Your attempts on this map, also the failed ones. Only you see those", -34, [] {
+        own = Icon(PNG_SPRITE(attempts), "Attempts: every run of yours on this map, also the failed ones. Only you see those", -34, [] {
             attempts = !attempts;
             Turn(1);
         });
@@ -465,7 +472,7 @@ namespace HighSaber::Leaderboard {
         TakeOver(ours);
         if (!ours) return;
         Clean();
-        header->text = "";
+        SetHeader("");
         attempts = false;
         for (auto icon : {up, me, down, own}) icon->gameObject->active = false;
         request->gameObject->active = false;
@@ -574,6 +581,7 @@ namespace HighSaber::Leaderboard {
             board = nullptr;
             screen = nullptr;
             header = name = rank = status = captor = worth = nullptr;
+            signs.Forget();
             toggle = request = scope = kind = nullptr;
             logo = spinner = nullptr;
             up = me = down = own = nullptr;

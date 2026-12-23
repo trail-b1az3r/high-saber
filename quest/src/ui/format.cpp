@@ -46,13 +46,6 @@ namespace HighSaber {
         }
         std::string Pp(double pp) { return fmt::format("<color=#C08BFF>{:.2f}<size=70%>pp</size></color>", pp); }
         std::string StarRating(double stars) { return fmt::format("{:.2f}★", stars); }
-        std::string MapType(HighSaber::Stars const& s) {
-            // The website's colours
-            if (s.type == "tech") return "<color=#FF5C8A><b>Tech map</b></color>   ";
-            if (s.type == "speed") return "<color=#8CFFFF><b>Speed map</b></color>   ";
-            if (s.type == "acc") return "<color=#FF4DFF><b>Acc map</b></color>   ";
-            return "";
-        }
         std::string Triangle(HighSaber::Stars const& s) {
             return fmt::format("<color=#5FD38A>Pass {:.1f}</color>   <color=#C08BFF>Acc {:.1f}</color>   <color=#FFB454>Tech {:.1f}</color>", s.pass, s.acc, s.tech);
         }

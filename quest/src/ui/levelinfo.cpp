@@ -15,15 +15,32 @@
 #include "metacore/shared/events.hpp"
 #include "metacore/shared/songs.hpp"
 #include "ui/format.hpp"
+#include "ui/signs.hpp"
 
 /// Under the play button in song select: the map's stars and your best run, and whether scores are sent
 namespace HighSaber::LevelInfo {
     static UnityW<HMUI::CurvedTextMeshPro> line;
+    /// Beside the button, when the map is in an event
+    static UnityW<HMUI::CurvedTextMeshPro> event;
+    static SignRow signs;
     static UnityW<UnityEngine::UI::Button> sends;
     static int asked;
 
     static void ShowSends() {
         if (sends) BSML::Lite::SetButtonText(sends, App::Sends() ? "Send scores: <color=#5FD38A>on</color>" : "Send scores: <color=#FF8B7A>off</color>");
+    }
+
+    static void Say(std::string const& text, std::vector<Sign> const& of = {}) {
+        line->text = text;
+        signs.Show(line.unsafePtr(), of, 4.4f);
+    }
+
+    /// The button moves over for the name of the event
+    static void ShowEvent(std::string const& name) {
+        if (!event || !sends) return;
+        event->text = name.empty() ? "" : "<color=#8CFFFF><b>Event map</b></color>\n<size=85%>" + Format::Plain(name, 28) + "</size>";
+        auto place = sends->GetComponent<UnityEngine::RectTransform*>();
+        place->anchoredPosition = {name.empty() ? 0.0f : -20.0f, place->anchoredPosition.y};
     }
 
     static bool Build() {
@@ -52,6 +69,16 @@ namespace HighSaber::LevelInfo {
         place->sizeDelta = {38, 6.5f};
         place->anchoredPosition = {0, buttons->anchoredPosition.y - 14};
         BSML::Lite::AddHoverHint(sends, "Whether HighSaber gets your scores and replays. Runs you play while this is off are never sent");
+        event = BSML::Lite::CreateText(buttons->parent, "", TMPro::FontStyles::Normal, 2.8f);
+        event->alignment = TMPro::TextAlignmentOptions::Center;
+        event->raycastTarget = false;
+        event->gameObject->AddComponent<UnityEngine::UI::LayoutElement*>()->ignoreLayout = true;
+        auto beside = event->rectTransform;
+        beside->anchorMin = buttons->anchorMin;
+        beside->anchorMax = buttons->anchorMax;
+        beside->pivot = {0.5f, 0.5f};
+        beside->sizeDelta = {38, 7};
+        beside->anchoredPosition = {20, buttons->anchoredPosition.y - 14};
         ShowSends();
         return true;
     }
@@ -59,7 +86,10 @@ namespace HighSaber::LevelInfo {
     static void Refresh(int tries = 0) {
         int ask = ++asked;
         if (!Build()) return;
-        if (tries == 0) line->text = "";
+        if (tries == 0) {
+            Say("");
+            ShowEvent("");
+        }
         auto key = MetaCore::Songs::GetSelectedKey(false);
         auto server = App::CurrentServer();
         if (!key.IsValid() || MapHash(key).empty() || !server.Linked()) return;
@@ -69,14 +99,15 @@ namespace HighSaber::LevelInfo {
             App::Async<Answer<Board>>([=] { return GetBoard(server, hash, mode, difficulty, 1, 1); }, [=](Answer<Board>& answer) {
                 if (ask != asked || !line || !answer.value) return;
                 auto const& board = *answer.value;
+                ShowEvent(board.event);
                 if (board.state == "pending") {
-                    line->text = "<color=#B0A8D6>Rating this map…</color>";
+                    Say("<color=#B0A8D6>Rating this map…</color>");
                     if (tries < 10) Refresh(tries + 1);
                     return;
                 }
-                auto text = board.state == "ranked" ? Format::StarRating(board.stars.stars) + "   <size=85%>" + Format::MapType(board.stars) + Format::Triangle(board.stars) + "</size>" : "<color=#B0A8D6>Not ranked</color>";
+                auto text = board.state == "ranked" ? Format::StarRating(board.stars.stars) + "   <size=85%>" + Format::Triangle(board.stars) + "</size>" : "<color=#B0A8D6>Not ranked</color>";
                 if (board.mine) text += fmt::format("   <color=#B0A8D6>Best</color> {} {}", Format::Accuracy(board.mine->accuracy), board.mine->pp > 0 ? Format::Pp(board.mine->pp) : "");
-                line->text = text;
+                Say(text, board.stars.signs);
             });
         });
     }
@@ -84,8 +115,13 @@ namespace HighSaber::LevelInfo {
     void Install() {
         using namespace MetaCore::Events;
         AddCallback(MapSelected, [] { Refresh(); });
-        AddCallback(MapDeselected, [] { asked++; if (line) line->text = ""; });
-        Restart::OnRestart([] { asked++; line = nullptr; sends = nullptr; });
+        AddCallback(MapDeselected, [] {
+            asked++;
+            if (!line) return;
+            Say("");
+            ShowEvent("");
+        });
+        Restart::OnRestart([] { asked++; line = event = nullptr; sends = nullptr; signs.Forget(); });
         App::OnChange(ShowSends);
         App::OnChange([] { if (App::PostState().kind == Uploads::State::Sent && line) Refresh(); });
     }

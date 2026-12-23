@@ -175,6 +175,12 @@ button.chip[aria-pressed="true"] { background: var(--magenta); color: #1d0320; }
 .tag.tech { color: var(--tech); }
 .tag.speed { color: var(--pass); }
 .tag.acc { color: var(--acc); }
+.tag.stamina { color: var(--stamina); }
+.tag.event { color: var(--ground); background: var(--cyan); }
+.row:hover .tag.event:not(.diff) { background: var(--cyan); }
+.tag.sort { display: inline-flex; align-items: center; gap: 6px; }
+.tag.sort.extra { padding: 1px 6px; color: var(--dim); }
+.sign { width: 20px; height: 20px; background: currentColor; mask: var(--sign) center / contain no-repeat; }
 .tag.diff { background: var(--diff, var(--raised)); color: #160f2e; }
 .wrong { color: var(--bad); }
 

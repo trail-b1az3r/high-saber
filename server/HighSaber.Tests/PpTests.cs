@@ -63,7 +63,7 @@ public class PpTests
     [InlineData(10.9, 5.1, 12.8, "speed")]
     [InlineData(0, 0, 0, "acc")]
     public void A_map_is_tech_speed_or_acc(double pass, double tech, double acc, string type) =>
-        Assert.Equal(type, PpV1.TypeOf(new() { Pass = pass, Tech = tech, Acc = acc }));
+        Assert.Equal(type, MapTypes.Of(new() { Pass = pass, Tech = tech, Acc = acc }));
 
     [Theory]
     [InlineData(5, 20, 0)]
@@ -82,5 +82,40 @@ public class PpTests
         Assert.Equal(percent, PausePenalty.Percent(replay));
         Assert.Equal((100 - percent) * 9000, PausePenalty.Apply(900000, percent));
         Assert.Equal(1_287_000_000, PausePenalty.Apply(1_300_000_000, 1));
+    }
+
+    [Theory]
+    [InlineData(6, 10.35, 9, "rattlesnake")]
+    [InlineData(6, 10.36, 9, "cobra")]
+    [InlineData(1, 1, 6.23, "penguin")]
+    [InlineData(1, 1, 6.24, "seal")]
+    [InlineData(6.84, 3, 9, "snail")]
+    [InlineData(6.85, 3, 9, "turtle")]
+    [InlineData(8.35, 3, 9, "rabbit")]
+    [InlineData(9.35, 3, 9, "cheetah")]
+    public void Each_type_has_an_icon_for_how_hard_it_is(double pass, double tech, double acc, string icon)
+    {
+        var rating = new SpeedRating { Pass = pass, Tech = tech, Acc = acc };
+        Assert.Equal(icon, Assert.Single(MapTypes.Signs(rating)).Icon);
+        // Long and tiring wins over all of them
+        Assert.Equal("camel", MapTypes.Signs(rating with { Sustained = 8, Seconds = 240 })[0].Icon);
+        Assert.Equal(icon, MapTypes.Signs(rating with { Sustained = 8, Seconds = 239 })[0].Icon);
+    }
+
+    [Fact]
+    public void Other_signs_come_after_the_type()
+    {
+        var rating = new SpeedRating { Pass = 7, Tech = 3, Acc = 9, Patterns = new(0, 0, 0, 0, 0.08), Objects = new() { BottomResets = 10, TopResets = 9, Ducks = 3 } };
+        Assert.Equal(["turtle", "linear", "bombs", "fitbeat"], MapTypes.Signs(rating).Select(s => s.Icon));
+        Assert.Equal(["turtle"], MapTypes.Signs(rating with { Patterns = new(0, 0, 0, 0, 0.07), Objects = new() { BottomResets = 18, Ducks = 2 } }).Select(s => s.Icon));
+    }
+
+    [Fact]
+    public void Stamina_keeps_growing_but_ever_slower()
+    {
+        double[] at = [.. new double[] { 0, 5, 10, 15, 20 }.Select(PpV1.StaminaRating)];
+        Assert.Equal(0, at[0]);
+        for (int i = 1; i < at.Length; i++) Assert.InRange(at[i], at[i - 1] + 0.1, PpV1.Highest);
+        for (int i = 2; i < at.Length; i++) Assert.True(at[i] - at[i - 1] < at[i - 1] - at[i - 2]);
     }
 }

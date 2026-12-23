@@ -233,7 +233,9 @@ namespace HighSaber {
             auto& map = Child(v, "map");
             auto& rating = Child(Child(map, "ratings"), "none");
             b.state = Text(map, "state");
-            b.stars = {Number(rating, "stars"), Number(rating, "pass"), Number(rating, "acc"), Number(rating, "tech"), Text(map, "type")};
+            b.stars = {Number(rating, "stars"), Number(rating, "pass"), Number(rating, "acc"), Number(rating, "tech"), Text(map, "type"), {}};
+            if (auto& signs = Child(map, "signs"); signs.IsArray()) for (auto& s : signs.GetArray()) b.stars.signs.push_back({Text(s, "icon"), Text(s, "kind"), Text(s, "name")});
+            b.event = Text(Child(v, "event"), "name");
             auto& request = Child(v, "request");
             b.request = Text(request, "state"); b.requests = Int(request, "count"); b.requested = Flag(request, "mine");
             b.total = Int(v, "total"); b.page = Int(v, "page"); b.pageSize = std::max(1, Int(v, "pageSize"));
