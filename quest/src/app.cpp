@@ -50,6 +50,8 @@ namespace HighSaber::App {
         auto certificates = Folder() + "/certificates.pem";
         CollectCertificates(certificates);
         Http::Init(certificates);
+        // The key stays: it is the same server
+        if (getConfig().Address.GetValue().starts_with(FormerAddress)) getConfig().Address.SetValue(DefaultAddress);
         server = {getConfig().Address.GetValue(), getConfig().Token.GetValue()};
         serverFound = getConfig().Found.GetValue();
         uploads = new Uploads(Folder() + "/scores", [] {

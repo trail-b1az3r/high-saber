@@ -40,6 +40,8 @@ if (adminKey.Length is > 0 and < 16) throw new InvalidOperationException("AdminK
 // Where others reach this server, for signing in through a tunnel or proxy
 string publicUrl = builder.Configuration["PublicUrl"] ?? "";
 if (publicUrl.Length > 0 && !(Uri.TryCreate(publicUrl, UriKind.Absolute, out var known) && known.Scheme is "https" or "http")) throw new InvalidOperationException("PublicUrl must look like https://example.com.");
+// The name this server had before. Pages opened there lead to PublicUrl, while headsets are still answered.
+string movedFrom = builder.Configuration["MovedFrom"] ?? "";
 string maps = Path.Combine(data, "maps");
 Directory.CreateDirectory(maps);
 if (string.IsNullOrEmpty(builder.Configuration["urls"])) builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
@@ -167,6 +169,8 @@ app.Use(async (context, next) =>
     try { await next(); }
     catch (RejectedException e) when (!context.Response.HasStarted) { await Problem(400, e.Message).ExecuteAsync(context); }
 });
+var sideSites = new SideSites(builder.Configuration["Sites"] ?? "", publicUrl, data);
+app.Use(async (context, next) => { if (!await sideSites.SendAsync(context)) await next(); });
 app.Use(async (context, next) =>
 {
     var store = context.RequestServices.GetRequiredService<Store>();
@@ -180,6 +184,13 @@ app.Use(async (context, next) =>
     await next();
 });
 app.Use(async (context, next) => { if (!await replayer.SendAsync(context)) await next(); });
+app.Use(async (context, next) =>
+{
+    // Browsers keep what follows the #, so links to a player or a map still lead there
+    if (movedFrom.Length > 0 && publicUrl.Length > 0 && context.Request.Path.Value is "/" or "/index.html" && context.Request.Host.Host.Equals(movedFrom, StringComparison.OrdinalIgnoreCase)
+        && !publicUrl.Contains("//" + movedFrom, StringComparison.OrdinalIgnoreCase)) context.Response.Redirect(publicUrl.TrimEnd('/') + "/");
+    else await next();
+});
 app.UseDefaultFiles();
 // The replayer's headset is a model in plain text
 app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = new FileExtensionContentTypeProvider { Mappings = { [".obj"] = "text/plain" } } });

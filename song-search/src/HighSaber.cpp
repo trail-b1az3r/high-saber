@@ -26,7 +26,9 @@ namespace BetterSongSearch::HighSaber {
     };
     using List = std::unordered_map<std::string, std::vector<Ranked>>;
 
-    static constexpr char const* DefaultAddress = "https://pep-wobbly-vivacious.ngrok-free.dev";
+    static constexpr char const* DefaultAddress = "https://highsaber.ing";
+    /// Where the same server was before
+    static constexpr char const* FormerAddress = "https://pep-wobbly-vivacious.ngrok-free.dev";
     static constexpr auto Again = std::chrono::minutes(5);
 
     static std::shared_mutex mutex;
@@ -120,7 +122,7 @@ namespace BetterSongSearch::HighSaber {
         while (address.ends_with('/')) {
             address.pop_back();
         }
-        return {address.empty() ? DefaultAddress : address, token};
+        return {address.empty() || address == FormerAddress ? DefaultAddress : address, token};
     }
 
     /// Searches again when the player is looking at the maps of the list that just changed

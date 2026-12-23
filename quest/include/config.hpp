@@ -2,7 +2,9 @@
 #include "config-utils/shared/config-utils.hpp"
 
 /// Where the mod links to unless the player types something else. Empty: it looks for a PC on the Wi-Fi.
-inline constexpr char const* DefaultAddress = "https://pep-wobbly-vivacious.ngrok-free.dev";
+inline constexpr char const* DefaultAddress = "https://highsaber.ing";
+/// Where the same server was before. Headsets linked there move over by themselves.
+inline constexpr char const* FormerAddress = "https://pep-wobbly-vivacious.ngrok-free.dev";
 
 /// Instead of a preset's name. Empty: what the saber mod's settings say
 inline constexpr char const* SabersOff = "-";

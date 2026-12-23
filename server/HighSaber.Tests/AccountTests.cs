@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
@@ -356,6 +357,32 @@ public sealed class AccountTests : IDisposable
         var response = await Browser("http://scores.example").GetAsync("/auth/steam/start");
         Assert.Equal("https://scores.example", Query(response.Headers.Location!)["openid.realm"]);
         Assert.Contains("secure", response.Headers.GetValues("Set-Cookie").Single());
+    }
+
+    [Fact]
+    public async Task Side_sites_show_their_own_files_and_nothing_of_HighSaber()
+    {
+        app.Settings["PublicUrl"] = "https://scores.example";
+        app.Settings["Sites"] = "benchmark, releases";
+        var bench = Browser("http://benchmark.scores.example");
+        Assert.Contains("Nothing is here yet.", await bench.GetStringAsync("/"));
+        foreach (string hidden in (string[])["/api/news", "/app.js", "/../highsaber.db", "/%2e%2e/%2e%2e/highsaber.db"]) Assert.Equal(HttpStatusCode.NotFound, (await bench.GetAsync(hidden)).StatusCode);
+        string folder = Path.Combine(app.Services.GetRequiredService<IConfiguration>()["DataFolder"]!, "sites", "benchmark");
+        await File.WriteAllTextAsync(Path.Combine(folder, "index.html"), "First table");
+        Assert.Equal("First table", await bench.GetStringAsync("/"));
+        Assert.DoesNotContain("First table", await Browser("http://releases.scores.example").GetStringAsync("/"));
+        Assert.Equal(HttpStatusCode.OK, (await Browser("http://scores.example").GetAsync("/api/news")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Pages_at_the_former_address_lead_to_the_new_one_and_headsets_are_still_answered()
+    {
+        app.Settings["PublicUrl"] = "https://scores.example/";
+        app.Settings["MovedFrom"] = "old.example";
+        var old = Browser("http://old.example");
+        Assert.Equal("https://scores.example/", (await old.GetAsync("/")).Headers.Location!.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await old.GetAsync("/api/news")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Browser("http://scores.example").GetAsync("/")).StatusCode);
     }
 
     [Fact]

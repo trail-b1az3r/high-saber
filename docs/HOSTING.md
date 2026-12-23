@@ -33,6 +33,8 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `DataFolder` | `HighSaber` in your user's application data | Scores, replays and maps. Back this up. |
 | `AdminKey` | none | At least 16 characters. Lets you link headsets from another device than the server. |
 | `PublicUrl` | none | The address others use, such as `https://my-name.ngrok-free.app`. Signing in through a public address needs it. |
+| `Sites` | none | Names under `PublicUrl`'s for small sites of their own, such as `benchmark,releases`. Each shows the files in `sites/<name>` of the data folder, starting with `index.html`. |
+| `MovedFrom` | none | The name the server had before, such as `my-name.ngrok-free.app`. Pages opened there lead to `PublicUrl`; headsets are still answered. |
 | `Launched` | 2026-12-23 | `true`, `false`, or the day from which it is true, such as `2026-12-23`. Maps are then only ranked through requests, also for the owner and rank admins. |
 | `Downloads` | 2026-12-24 | `true`, `false`, or the day from which everyone can download the mod from the website. Before that only the owner and admins can. The files are those in the `Downloads` folder beside the server. |
 | `NewAccounts:FreeAbovePp` | 1700 | Accounts with only a password have the limits below, and no replays are kept, until they have more pp than this or connect Steam or BeatLeader |
@@ -157,6 +159,16 @@ A tunnel program on the PC connects outwards and gives you an https address. Eve
 | `ngrok http 7490` | always the same | free account; 1 GB and 20,000 requests a month, a warning page before the site ([limits](https://ngrok.com/docs/pricing-limits/free-plan-limits)) |
 
 Visitors have to sign in before Ayva's model works for them. Set `PublicUrl` to the address, or nobody can sign in through it. That makes a fixed address the better one for sign-in. Replays cost the most traffic: the viewer itself is about 3 MB, but each map a visitor watches is downloaded once, usually 5 to 15 MB and more for Vivify maps.
+
+## With your own domain
+
+HighSaber's own server runs at `highsaber.ing` this way: everything stays on the PC, and a [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/) brings visitors to it without an open port. It needs a domain in a Cloudflare account; the free plan is enough.
+
+1. Create a tunnel with the public hostname `highsaber.ing` and the service `http://localhost:7490`. Cloudflare adds the DNS record.
+2. Run `cloudflared tunnel run` on the PC with the tunnel's token in `TUNNEL_TOKEN`. Keep the token to yourself.
+3. Set `PublicUrl` to `https://highsaber.ing` and restart HighSaber. For BeatLeader sign-in, also change the redirect URL of your app there.
+
+The free plan takes uploads of [up to 100 MB](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/#upload-limits).
 
 ## Tailscale
 
