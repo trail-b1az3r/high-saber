@@ -169,6 +169,13 @@ app.Use(async (context, next) =>
     try { await next(); }
     catch (RejectedException e) when (!context.Response.HasStarted) { await Problem(400, e.Message).ExecuteAsync(context); }
 });
+app.Use(async (context, next) =>
+{
+    // The tunnel also takes visitors who came without https
+    if (Uri.TryCreate(publicUrl, UriKind.Absolute, out var ours) && ours.Scheme == "https" && context.Request.Headers["X-Forwarded-Proto"] == "http" && HttpMethods.IsGet(context.Request.Method)
+        && ("." + context.Request.Host.Host).EndsWith("." + ours.Host, StringComparison.OrdinalIgnoreCase)) context.Response.Redirect($"https://{context.Request.Host}{context.Request.PathBase}{context.Request.Path}{context.Request.QueryString}", permanent: true);
+    else await next();
+});
 var sideSites = new SideSites(builder.Configuration["Sites"] ?? "", publicUrl, data);
 app.Use(async (context, next) => { if (!await sideSites.SendAsync(context)) await next(); });
 app.Use(async (context, next) =>

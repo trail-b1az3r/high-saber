@@ -382,7 +382,10 @@ public sealed class AccountTests : IDisposable
         var old = Browser("http://old.example");
         Assert.Equal("https://scores.example/", (await old.GetAsync("/")).Headers.Location!.ToString());
         Assert.Equal(HttpStatusCode.OK, (await old.GetAsync("/api/news")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Browser("http://scores.example").GetAsync("/")).StatusCode);
+        var there = Browser("http://scores.example");
+        Assert.Equal(HttpStatusCode.OK, (await there.GetAsync("/")).StatusCode);
+        there.DefaultRequestHeaders.Add("X-Forwarded-Proto", "http");
+        Assert.Equal("https://scores.example/api/news?a=1", (await there.GetAsync("/api/news?a=1")).Headers.Location!.ToString());
     }
 
     [Fact]
