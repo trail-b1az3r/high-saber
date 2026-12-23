@@ -7,7 +7,7 @@ using HighSaber.Server.Maps;
 
 namespace HighSaber.Server.Accounts;
 
-public sealed record BeatLeaderPlayer(string Id, string Name, bool Banned, string Avatar = "", long BioAt = 0);
+public sealed record BeatLeaderPlayer(string Id, string Name, bool Banned, string Avatar = "", long BioAt = 0, string Country = "");
 
 /// <summary>One play as BeatLeader lists it. Its pp isn't here: HighSaber works out its own.</summary>
 public sealed record BeatLeaderPlay(string Id, SongInfo Song, string Mode, string Difficulty, long SetAt, int BaseScore, int MaxScore, string Modifiers,
@@ -49,7 +49,7 @@ public sealed class BeatLeaderApi(IHttpClientFactory clients) : IPlayerSource
         string address = "https://api.beatleader.com/player/" + Uri.EscapeDataString(id);
         if (await GetAsync(address + "/exists", cancel) == null || await GetAsync(address + "?stats=false", cancel) is not { } text) return null;
         var player = JsonNode.Parse(text);
-        return player?["id"].Text() is { Length: > 0 } main ? new(main, player["name"].Text() ?? "", player["banned"]?.GetValue<bool>() == true, player["avatar"].Text() ?? "", (long)player["richBioTimeset"].Num()) : null;
+        return player?["id"].Text() is { Length: > 0 } main ? new(main, player["name"].Text() ?? "", player["banned"]?.GetValue<bool>() == true, player["avatar"].Text() ?? "", (long)player["richBioTimeset"].Num(), Countries.Clean(player["country"].Text())) : null;
     }
 
     public async Task<List<BeatLeaderPlay>> GetPlaysAsync(string id, int page, int count, CancellationToken cancel)

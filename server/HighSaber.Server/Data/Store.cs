@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using HighSaber.Server.Accounts;
 using HighSaber.Server.Community;
 using HighSaber.Server.Maps;
 using HighSaber.Server.Ratings;
@@ -10,7 +11,7 @@ using Microsoft.Data.Sqlite;
 namespace HighSaber.Server.Data;
 
 /// <summary>Ranked: maps that earned pp. Accuracy: average over those.</summary>
-public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays, int Ranked = 0, double Accuracy = 0, double TopPp = 0, Look? Look = null, Badge? Badge = null, Roles? Roles = null, List<ClanTag>? Clans = null);
+public sealed record Player(long Id, string Name, double Pp, int Rank, int Plays, int Ranked = 0, double Accuracy = 0, double TopPp = 0, Look? Look = null, Badge? Badge = null, Roles? Roles = null, List<ClanTag>? Clans = null, string Country = "", int CountryRank = 0);
 
 /// <summary>Admin: may use the tools of this server. Ranker: decides which requested maps get ranked.</summary>
 public sealed record Roles(bool Admin, bool Ranker);
@@ -123,6 +124,10 @@ public sealed partial class Store
         AddColumn("imported", "improved INTEGER NOT NULL DEFAULT -1");
         // The pp formula the stored stars and pp come from
         AddColumn("difficulties", "formula INTEGER NOT NULL DEFAULT 0");
+        // An ISO code or "". Its origin is 0: still open, 1: came from BeatLeader, 2: chosen here
+        AddColumn("players", "country TEXT NOT NULL DEFAULT ''");
+        AddColumn("players", "countryFrom INTEGER NOT NULL DEFAULT 0");
+        Run("CREATE TABLE IF NOT EXISTS bios (player INTEGER PRIMARY KEY REFERENCES players(id), html TEXT NOT NULL, css TEXT NOT NULL, js TEXT NOT NULL, at INTEGER NOT NULL)");
         MakeClanTables();
         MakeRunTables();
     }
@@ -268,7 +273,20 @@ public sealed partial class Store
 
     public bool IsOpen(long player, string part) => List($"SELECT 1 FROM carried WHERE player = $id AND {Part(part)} != 0 UNION ALL SELECT 1 FROM looks WHERE player = $id AND {Part(part)} NOT IN ('', 0)", r => r.GetInt32(0), ("$id", player)).Count == 0;
 
-    public List<long> NotCarried() => List("SELECT DISTINCT player FROM accounts WHERE player NOT IN (SELECT player FROM carried) ORDER BY player", r => r.GetInt64(0));
+    public List<long> NotCarried() => List("SELECT DISTINCT player FROM accounts WHERE player NOT IN (SELECT player FROM carried) OR player IN (SELECT id FROM players WHERE countryFrom = 0) ORDER BY player", r => r.GetInt64(0));
+
+    /// <summary>Brings a country over, unless the player chose one here.</summary>
+    public void CarryCountry(long player, string country) => Run("UPDATE players SET country = CASE WHEN $country = '' THEN country ELSE $country END, countryFrom = 1 WHERE id = $id AND countryFrom < 2", ("$id", player), ("$country", country));
+    public void SetCountry(long player, string country) => Run("UPDATE players SET country = $country, countryFrom = 2 WHERE id = $id AND country != $country", ("$id", player), ("$country", country));
+
+    // ---- bios ----
+
+    public void SetBio(long player, BioPage? page) => Run(page == null ? "DELETE FROM bios WHERE player = $id" :
+        "INSERT INTO bios (player, html, css, js, at) VALUES ($id, $html, $css, $js, $now) ON CONFLICT (player) DO UPDATE SET html = $html, css = $css, js = $js, at = MAX(at + 1, $now)",
+        ("$id", player), ("$html", page?.Html ?? ""), ("$css", page?.Css ?? ""), ("$js", page?.Js ?? ""), ("$now", Now));
+    public BioPage? BioOf(long player) => List("SELECT html, css, js FROM bios WHERE player = $id", r => new BioPage(r.GetString(0), r.GetString(1), r.GetString(2)), ("$id", player)).FirstOrDefault();
+    /// <summary>Counts up with each change. Null when there is none, or the player may not have one any more.</summary>
+    long? BioAt(long player, double pp) => Number("SELECT at FROM bios WHERE player = $id", ("$id", player)) is { } at && MayHaveBio(pp, player, AllRoles()) ? at : null;
 
     // ---- accounts with a password ----
 
@@ -410,6 +428,8 @@ public sealed partial class Store
     /// <summary>The pp from which a player can have a banner of their own. Admins always can.</summary>
     public const double BannerFrom = 8005;
     bool MayHaveBanner(double pp, long player, Dictionary<long, Roles> roles) => pp >= BannerFrom || BadgeOf(player)?.Kind == "owner" || roles.GetValueOrDefault(player)?.Admin == true;
+    bool MayHaveBio(double pp, long player, Dictionary<long, Roles> roles) => pp > Bios.Above || BadgeOf(player) != null || roles.GetValueOrDefault(player) is { Admin: true } or { Ranker: true };
+    public bool MayHaveBio(long player) => MayHaveBio(PpOf(player), player, AllRoles());
     public bool MayHaveBanner(long player) => MayHaveBanner(PpOf(player), player, AllRoles());
 
     public List<Player> Players()
@@ -421,9 +441,11 @@ public sealed partial class Store
         var clans = ClanTags();
         // Earned with pp, or by helping
         Look? Shown(long id, double pp) => looks.GetValueOrDefault(id) is { } look ? look with { Banner = MayHaveBanner(pp, id, roles) ? look.Banner : 0 } : null;
-        return List($"SELECT id, name FROM players WHERE id NOT IN {Hidden}", r => (Id: r.GetInt64(0), Name: r.GetString(1)))
-            .Select(p => (p.Id, p.Name, Pp: PpV1.PlayerTotal(pps[p.Id].Select(s => s.Pp)), Ranked: pps[p.Id].Where(s => s.Pp > 0).ToList())).OrderByDescending(p => p.Pp).ThenBy(p => p.Id)
-            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max(), Shown(p.Id, p.Pp), BadgeOf(p.Id), roles.GetValueOrDefault(p.Id), clans.GetValueOrDefault(p.Id))).ToList();
+        var places = new Dictionary<string, int>();
+        int PlaceIn(string country) => country == "" ? 0 : places[country] = places.GetValueOrDefault(country) + 1;
+        return List($"SELECT id, name, country FROM players WHERE id NOT IN {Hidden}", r => (Id: r.GetInt64(0), Name: r.GetString(1), Country: r.GetString(2)))
+            .Select(p => (p.Id, p.Name, p.Country, Pp: PpV1.PlayerTotal(pps[p.Id].Select(s => s.Pp)), Ranked: pps[p.Id].Where(s => s.Pp > 0).ToList())).OrderByDescending(p => p.Pp).ThenBy(p => p.Id)
+            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max(), Shown(p.Id, p.Pp), BadgeOf(p.Id), roles.GetValueOrDefault(p.Id), clans.GetValueOrDefault(p.Id), p.Country, PlaceIn(p.Country))).ToList();
     }
 
     // ---- bans and blocks ----
@@ -656,7 +678,7 @@ public sealed partial class Store
         int Between(double from, double below) => best.Count(b => b.Accuracy >= from && b.Accuracy < below);
         return new
         {
-            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, p.Clans, awards, numbers = Numbers(p, history), pinned = Pinned(p.Id), fullCombos = best.Count(b => b.Clean),
+            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, p.Clans, p.Country, p.CountryRank, bio = BioAt(p.Id, p.Pp), moved = MovedBy(p.Id), awards, numbers = Numbers(p, history), pinned = Pinned(p.Id), fullCombos = best.Count(b => b.Clean),
             skills = Skills.Of(best.Select(b => b.Parts)),
             level = Levels.Of(List("SELECT baseScore, failed FROM scores WHERE player = $id AND rejected = 0 AND ending IN ('', 'failed')", r => Levels.Xp(r.GetInt32(0), r.GetBoolean(1)), ("$id", p.Id)).Sum()),
             grades = new[] { new { name = "SSS", count = Between(.98, 2) }, new { name = "SS+", count = Between(.95, .98) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },

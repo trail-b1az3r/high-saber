@@ -81,6 +81,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         var before = store.BestOf(player, map.Id);
         if (store.AddScore(made) is not { } id) return Known(store.FindFingerprint(fingerprint)!.Value, player);
         store.SaveMetrics(id, MetricsOf(statistic));
+        store.SaveEffort(id, Movement.Of(replay));
         try
         {
             // The recording proved the score. Of a new account, nothing more is kept

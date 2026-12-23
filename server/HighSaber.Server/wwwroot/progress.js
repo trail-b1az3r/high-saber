@@ -41,7 +41,7 @@ export function skillStar(skills, level) {
     }));
 }
 
-export const levelText = level => h('p.dim', {}, `${level.prestige > 0 ? `Prestige ${level.prestige}. ` : ''}${whole(level.needed - level.into)} XP to level ${level.level === 50 && level.prestige < 10 ? `1 of prestige ${level.prestige + 1}` : level.level + 1}. An arm that reaches half way is typical.`);
+export const levelText = level => h('p.dim', {}, `${level.prestige > 0 ? `Prestige ${level.prestige}. ` : ''}${whole(level.needed - level.into)} XP to level ${level.level === 50 && level.prestige < 10 ? `1 of prestige ${level.prestige + 1}` : level.level + 1}.`);
 
 const kindsOfScores = [['ranked', 'New ranked scores', '#ff2fe6'], ['rankedImproved', 'Improved ranked', '#ffb02e'], ['blRanked', 'New BL ranked', '#12a150'], ['blRankedImproved', 'Improved BL ranked', '#a8ef6b'], ['unranked', 'New unranked scores', '#6f7fb0'], ['unrankedImproved', 'Improved unranked', '#b9c4e8']];
 const dayText = (day, options = { day: 'numeric', month: 'short' }) => new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' }).format(day * 86400000);

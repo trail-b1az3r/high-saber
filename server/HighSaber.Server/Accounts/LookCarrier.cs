@@ -6,7 +6,7 @@ using HighSaber.Server.Data;
 namespace HighSaber.Server.Accounts;
 
 /// <summary>
-/// Brings the text about a player and their picture over from BeatLeader after they sign in. What somebody chose or removed here stays that way.
+/// Brings the text about a player, their country and their picture over from BeatLeader after they sign in. What somebody chose or removed here stays that way.
 /// Pictures are only for the first players, so that they don't fill the disk.
 /// </summary>
 public sealed class LookCarrier(Store store, IPlayerSource source, Profiles profiles, BeatLeaderOptions options, ILogger<LookCarrier> log) : BackgroundService
@@ -39,6 +39,7 @@ public sealed class LookCarrier(Store store, IPlayerSource source, Profiles prof
                 picture = profiles.CarryPicture(player, file);
         }
         store.Settle(player, Profiles.Bio, 0);
+        store.CarryCountry(player, found is { Banned: false } ? found.Country : "");
         log.LogInformation("Profile of player {Player} from BeatLeader: text {Bio}, picture {Picture}", player, bio ? "brought over" : "left", picture ? "brought over" : "left");
     }
 

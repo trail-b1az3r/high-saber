@@ -26,7 +26,7 @@ sealed class FakePlayers : IPlayerSource
     public static BeatLeaderPlay Play(string id, int score, string modifiers = "", string hash = Fixtures.Hash) => new(id, new(hash, "1a", "Test", "Someone", "Mapper", "", 120, 60),
         "Standard", "Expert", 1_700_000_000, score, 176_755, modifiers, 1, 2, 0, 0, 0, 90, false, "https://cdn.replays.beatleader.com/" + id + ".bsor");
 
-    public Task<BeatLeaderPlayer?> GetPlayerAsync(string id, CancellationToken cancel) => Offline ? throw new HttpRequestException("offline") : Task.FromResult<BeatLeaderPlayer?>(id is SteamId or Id ? new(Id, "Ann", Banned, Avatar, Bio == "" ? 0 : 5) : id.StartsWith("7656119800000001") ? new(id, "Bob" + id[^1], false, Avatar) : null);
+    public Task<BeatLeaderPlayer?> GetPlayerAsync(string id, CancellationToken cancel) => Offline ? throw new HttpRequestException("offline") : Task.FromResult<BeatLeaderPlayer?>(id is SteamId or Id ? new(Id, "Ann", Banned, Avatar, Bio == "" ? 0 : 5, "DE") : id.StartsWith("7656119800000001") ? new(id, "Bob" + id[^1], false, Avatar) : null);
     public Task<List<BeatLeaderPlay>> GetPlaysAsync(string id, int page, int count, CancellationToken cancel) => Task.FromResult(Plays.Skip((page - 1) * count).Take(count).ToList());
     public Task<bool> IsImprovementAsync(string score, CancellationToken cancel) => Task.FromResult(score == "1");
     public Task<string?> GetSteamNameAsync(string id, CancellationToken cancel) => Task.FromResult<string?>("Ann");
@@ -156,6 +156,8 @@ public sealed class AccountTests : IDisposable
         await Finish(browser, await SteamAnswer(browser));
         var look = await Look(browser, l => (long?)l?["picture"] > 0);
         Assert.Equal("Hi, I'm Ann Tech & speed", (string?)look!["bio"]);
+        // Their country as well
+        Assert.Equal("DE", app.Services.GetRequiredService<HighSaber.Server.Data.Store>().Players().First(p => p.Look?.Bio == "Hi, I'm Ann Tech & speed").Country);
         long id = (long)(await App.Json(await browser.GetAsync("/api/account")))["player"]!["id"]!;
         var picture = await browser.GetAsync($"/api/players/{id}/picture");
         Assert.Equal("image/png", picture.Content.Headers.ContentType!.MediaType);

@@ -60,6 +60,12 @@ Replays and map previews on the website, drawn with WebGPU, or WebGL 2 where a b
 
 Shaders are translated for WebGPU by [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) (MIT or Apache 2.0), included as a WebAssembly file. Windows textures are unpacked by [bcdec](https://github.com/iOrange/bcdec) (MIT or Unlicense) where the graphics card can't.
 
+## Profiles
+
+- **Summary and bio.** The summary is the short text below a name. The bio is a page in HTML, CSS and a little JavaScript, for the first players, admins and players above 9999pp (`Accounts/Bio.cs`). It is shown in a sandboxed frame without access to the site, other addresses, storage, forms or windows. Only the script part runs, and pictures come from a fixed list of hosts. Admins can remove a bio on the player's page.
+- **Countries** come from BeatLeader until a player chooses one. `#/players?country=DE` is the ranking of a country. The flags are from [country-flag-icons](https://gitlab.com/catamphetamine/country-flag-icons) (MIT).
+- **Movement** (`Scores/Movement.cs`) is the way both hands went in a replay. Plays without one, and maps, are estimated with 4 m a second and 0.46 m a note, fitted to 12 replays. Energy is for 70 kg: 2 kcal a minute and 0.85 kcal per 60 m, so about 6 kcal a minute on easy maps and 9 on hard ones.
+
 ## Stars and pp
 
 | | |

@@ -158,7 +158,7 @@ button.chip[aria-pressed="true"] { background: var(--magenta); color: #1d0320; }
 .avatar b { font-weight: inherit; }
 .avatar img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: cover; border-radius: 5px; }
 .avatar.glow { inset: auto; z-index: auto; filter: none; box-shadow: 0 0 10px var(--shade); }
-.avatar.bare, .hero .avatar.bare { border-width: 0; }
+.avatar.bare { border-width: 0 !important; }
 .avatar.bare img { border-radius: inherit; }
 .discord { display: inline-flex; align-items: center; gap: 10px; margin: 6px 0; padding: 5px 12px 5px 5px; border-radius: 6px; background: var(--raised, #26242b); color: inherit; text-decoration: none; }
 .discord:hover strong { text-decoration: underline; }
@@ -584,3 +584,23 @@ body:has(.viewer) .foot-of-page { display: none; }
 .row.credit strong a:hover { text-decoration: underline; }
 @media (max-width: 760px) { .foot-of-page span { margin-left: 0; } }
 .kept { min-height: 1.5em; margin: 0; }
+
+/* Countries */
+.flag { width: 21px; height: 14px; flex: none; border-radius: 2px; }
+.tabs .flag { margin-right: 7px; vertical-align: -1px; }
+.title .flag { margin-right: 7px; vertical-align: -1px; }
+.countrybar { justify-content: space-between; }
+.biopart, .biobox { width: 100%; }
+.inland { display: inline-flex; align-items: center; gap: 7px; font-size: 22px; font-weight: 650; color: var(--text); }
+.stats > .figures.moved { grid-template-columns: repeat(3, auto); justify-content: start; gap: 14px 30px; }
+
+/* Bios */
+.biobox { display: grid; gap: 8px; }
+.bioframe { display: block; width: 100%; height: 160px; border: 0; border-radius: 6px; background: var(--panel); color-scheme: dark; }
+.leaving { margin: 0; color: var(--dim); overflow-wrap: anywhere; }
+.source { width: 100%; font: 14px/1.5 ui-monospace, Consolas, monospace; tab-size: 2; resize: vertical; }
+.pick[aria-selected="true"] { background: var(--magenta); color: #1d0320; }
+details ul { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 6px; max-width: 75ch; }
+@media (max-width: 700px) {
+  .stats > .figures.moved { gap: 14px 18px; flex-basis: 100%; }
+}

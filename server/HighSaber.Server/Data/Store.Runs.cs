@@ -21,6 +21,7 @@ public sealed partial class Store
         Run("""
             CREATE TABLE IF NOT EXISTS metrics (
                 score INTEGER PRIMARY KEY REFERENCES scores(id) ON DELETE CASCADE, leftCut REAL NOT NULL, rightCut REAL NOT NULL, leftTiming REAL NOT NULL, rightTiming REAL NOT NULL, streak INTEGER NOT NULL, fcAccuracy REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS effort (score INTEGER PRIMARY KEY REFERENCES scores(id) ON DELETE CASCADE, metres REAL NOT NULL, seconds REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS watched (score INTEGER PRIMARY KEY REFERENCES scores(id) ON DELETE CASCADE, times INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS pins (score INTEGER PRIMARY KEY REFERENCES scores(id) ON DELETE CASCADE, at INTEGER NOT NULL);
             -- Replays a rank admin wants gone. They go when the next monthly batch begins
@@ -39,6 +40,25 @@ public sealed partial class Store
 
     public RunMetrics? MetricsOf(long score) => List("SELECT leftCut, rightCut, leftTiming, rightTiming, streak, fcAccuracy FROM metrics WHERE score = $id",
         r => new RunMetrics(r.GetDouble(0), r.GetDouble(1), r.GetDouble(2), r.GetDouble(3), r.GetInt32(4), r.GetDouble(5)), ("$id", score)).FirstOrDefault();
+
+    public void SaveEffort(long score, Movement e) => Run("INSERT OR REPLACE INTO effort (score, metres, seconds) SELECT id, $metres, $seconds FROM scores WHERE id = $id", ("$id", score), ("$metres", e.Metres), ("$seconds", e.Seconds));
+    public List<long> Unmeasured() => List("SELECT id FROM scores WHERE id NOT IN (SELECT score FROM effort) ORDER BY id", r => r.GetInt64(0));
+
+    /// <summary>How far the player's hands moved in all runs HighSaber knows, and what that burned. Clears without a replay count as what their map takes; Measured is how many had one.</summary>
+    object MovedBy(long player)
+    {
+        double metres = 0, seconds = 0;
+        int runs = 0, measured = 0;
+        foreach (var (effort, known) in List("""
+            SELECT e.metres, e.seconds, d.notes, d.song ->> 'Duration', s.modifiers, s.failed FROM scores s JOIN difficulties d ON d.id = s.difficulty LEFT JOIN effort e ON e.score = s.id WHERE s.player = $id AND s.rejected = 0
+            """, r => r.IsDBNull(0) ? (r.GetBoolean(5) || r.IsDBNull(3) ? null : Movement.Expected(r.GetInt32(2), r.GetDouble(3) / Movement.SpeedOf(r.GetString(4))), false) : (new Movement(r.GetDouble(0), r.GetDouble(1)), true), ("$id", player)))
+        {
+            if (effort == null) continue;
+            metres += effort.Metres; seconds += effort.Seconds; runs++;
+            if (known) measured++;
+        }
+        return new { metres, seconds, kcal = Movement.KcalOf(metres, seconds), moon = metres / Movement.MoonAndBack, runs, measured };
+    }
 
     public void CountWatch(long score) => Run("INSERT INTO watched (score, times) SELECT id, 1 FROM scores WHERE id = $id ON CONFLICT (score) DO UPDATE SET times = times + 1", ("$id", score));
     public int TimesWatched(long score) => (int)(Number("SELECT times FROM watched WHERE score = $id", ("$id", score)) ?? 0);

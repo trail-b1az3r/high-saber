@@ -120,6 +120,8 @@ services.AddSingleton<LookCarrier>();
 services.AddHostedService(s => s.GetRequiredService<LookCarrier>());
 services.AddHostedService<ReplayPacker>();
 services.AddHostedService<ImprovementFinder>();
+services.AddHostedService<MovementFinder>();
+services.AddSingleton<Bios>();
 if (builder.Configuration.GetValue("Discovery", true)) services.AddHostedService(s => new Discovery(port, port, s.GetRequiredService<ILogger<Discovery>>()));
 services.AddResponseCompression(o => { o.EnableForHttps = true; o.MimeTypes = [.. ResponseCompressionDefaults.MimeTypes, ReplayType]; });
 services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
@@ -221,7 +223,7 @@ api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService import
     var newAccounts = context.RequestServices.GetRequiredService<NewAccountOptions>();
     var roles = accounts.RolesOf(id, store);
     return Results.Ok(new { player, roles, launched = accounts.Launched, password = store.HasPassword(id), limitedUntil = context.RequestServices.GetRequiredService<PasswordService>().IsLimited(id) ? newAccounts.FreeAbovePp : (double?)null, blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id),
-        storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id) });
+        storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, mayHaveBio = store.MayHaveBio(id), bioAbove = Bios.Above, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id) });
 });
 // An account of HighSaber's own, without Steam or BeatLeader
 api.MapPost("/account/signup", async (Credentials wish, HttpContext context, PasswordService passwords, Store store) =>
@@ -266,6 +268,36 @@ api.MapGet("/players/{id:long}/{kind:regex(^(picture|banner)$)}", (long id, stri
     // Its address has a new number each time it changes
     context.Response.Headers.CacheControl = "public, max-age=31536000";
     return Results.File(file, Profiles.TypeOf(file));
+});
+// ---- bios ----
+
+api.MapGet("/account/bio", (HttpContext context, Store store) => SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : Results.Ok(store.BioOf(id) ?? new("", "", "")));
+IResult SaveBio(BioPage page, HttpContext context, Store store, Bios bios, bool draft)
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    var (status, problem) = bios.Save(id, page, draft);
+    return problem != null ? Problem(status, problem) : Results.Ok(new { });
+}
+api.MapPut("/account/bio", (BioPage page, HttpContext context, Store store, Bios bios) => SaveBio(page, context, store, bios, false));
+api.MapPut("/account/bio/draft", (BioPage page, HttpContext context, Store store, Bios bios) => SaveBio(page, context, store, bios, true));
+IResult ShowBio(HttpContext context, BioPage? page, string elsewhere)
+{
+    if (page == null) return Problem(404, "There is no bio.");
+    // Nobody can send a link to the bare page and have it pass for one of HighSaber's
+    // Browsers leave the header out on plain http, and the policy below still holds there
+    if (context.Request.Headers["Sec-Fetch-Dest"] is { Count: 1 } kind && kind != "iframe") return Results.Redirect(elsewhere);
+    string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+    context.Response.Headers.ContentSecurityPolicy = Bios.Policy(nonce);
+    context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), fullscreen=(), payment=(), usb=(), display-capture=()";
+    return Results.Content(Bios.Document(page, nonce), "text/html; charset=utf-8");
+}
+api.MapGet("/account/bio/draft", (HttpContext context, Store store, Bios bios) => SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : ShowBio(context, bios.Draft(id), "/#/account"));
+api.MapDelete("/players/{id:long}/bio", (long id, HttpContext context, Store store, BeatLeaderOptions accounts) =>
+{
+    if (SignedIn(context, store) is not { } me || me != id) return Judge(context, store, accounts, id, "removed the bio of", _ => store.SetBio(id, null));
+    store.SetBio(id, null);
+    return Results.Ok(new { });
 });
 // Only ever the secret of whoever is signed in
 api.MapGet("/account/secret", (HttpContext context, SecretService secrets, Store store) => SecretFor(context, store, secrets.Of));
@@ -381,6 +413,7 @@ var players = api.MapGroup("/players/{id:long}");
 players.AddEndpointFilter(async (call, next) =>
     long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id) && IsBlocked(call.HttpContext, id) ? Problem(403, "This player has blocked you.") : await next(call));
 players.MapGet("", (long id, Store store, Events events) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player, events.AwardsOf(id))) : Problem(404, "There is no such player."));
+players.MapGet("/bio", (long id, HttpContext context, Store store) => ShowBio(context, store.MayHaveBio(id) && store.BanOf(id) == null ? store.BioOf(id) : null, "/#/player/" + id));
 players.MapGet("/history", (long id, Store store) => store.History(id));
 players.MapGet("/skills", (long id, Store store) => store.SkillMonths(id));
 players.MapGet("/attempts", (long id, int? page, HttpContext context, Store store) =>
@@ -886,6 +919,8 @@ static object? Around(ScoreRow score, Store store)
 static object View(Difficulty d) => new
 {
     d.Hash, d.Mode, difficulty = d.Name, d.State, d.MaxScore, d.Notes, d.Njs, d.Stars, d.Type, d.Signs, d.Song,
+    // What one play takes a player of 70 kg, roughly
+    effort = Movement.Expected(d) is { } effort ? new { effort.Kcal, effort.Metres } : null,
     ratings = d.Ratings.ToDictionary(r => r.Key, r => r.Value with { Curve = [] }),
     // What each harder modifier adds to the pp here
     modifiers = d.State == "ranked" && d.Ratings.TryGetValue("none", out var plain) ? ModifierBonus.Names.ToDictionary(m => m, m => ModifierBonus.Of(m, plain)) : null,

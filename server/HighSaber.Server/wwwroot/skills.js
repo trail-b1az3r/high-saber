@@ -3,6 +3,8 @@ import { h, whole, pp } from './ui.js';
 import { kinds, skillStar, levelText } from './progress.js';
 
 const PerPrestige = 50, MostPrestige = 10;
+/** How long a month lasts while it plays, in milliseconds. */
+const PerMonth = 900;
 const monthName = (month, options = { month: 'long', year: 'numeric' }) => new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'));
 const mix = (a, b, t) => a + (b - a) * t;
 const ease = t => 1 - (1 - t) ** 3;
@@ -10,9 +12,11 @@ const placeOf = l => l.prestige * PerPrestige + l.level - 1 + l.into / l.needed;
 
 /** What the star shows on the way from one month to another. */
 export function between(a, b, t) {
+  if (t <= 0) return a;
   if (t >= 1) return b;
-  const at = mix(placeOf(a.level), placeOf(b.level), t), prestige = Math.min(MostPrestige, Math.floor(at / PerPrestige)), level = Math.floor(at - prestige * PerPrestige);
-  return { month: t < .5 ? a.month : b.month, pp: mix(a.pp, b.pp, t), level: { prestige, level: level + 1, into: at - prestige * PerPrestige - level, needed: 1 },
+  // The ring goes straight to where it ends. Once around for each level in between would only flicker
+  const at = Math.floor(mix(placeOf(a.level), placeOf(b.level), t)), prestige = Math.min(MostPrestige, Math.floor(at / PerPrestige));
+  return { month: t < .5 ? a.month : b.month, pp: mix(a.pp, b.pp, t), level: { prestige, level: at - prestige * PerPrestige + 1, into: mix(a.level.into / a.level.needed, b.level.into / b.level.needed, t), needed: 1 },
     skills: Object.fromEntries(kinds.map(([key]) => [key, { pp: mix(a.skills[key].pp, b.skills[key].pp, t), share: mix(a.skills[key].share, b.skills[key].share, t) }])) };
 }
 
@@ -87,26 +91,35 @@ export function skillsPanel(who, months) {
   const star = h('div.star', {}, skillStar(who.skills, who.level)), xp = h('div', {}, levelText(who.level));
   if (last < 1) return [star, xp];
   const still = matchMedia('(prefers-reduced-motion: reduce)'), title = h('strong'), text = h('span.dim'), most = Math.max(1, ...all.map(m => m.fresh + m.improved)), place = i => `calc(9px + (100% - 18px) * ${i / last})`;
-  let shown = all[last], frame = 0, playing = 0;
   const bars = all.map((m, i) => h('i', { style: { left: place(i), height: m.fresh + m.improved > 0 ? 3 + 25 * Math.sqrt((m.fresh + m.improved) / most) + 'px' : 0 } }));
   const label = i => i === last ? 'Today' : monthName(all[i].month);
-  const slider = h('input.months', { type: 'range', min: 0, max: last, step: 1, value: last, 'aria-label': 'Month', oninput: () => { stop(); to(+slider.value); } });
-  function to(i) {
-    const from = shown, start = performance.now();
-    slider.value = i; slider.setAttribute('aria-valuetext', label(i));
-    title.textContent = label(i); text.textContent = changeText(all[i], all[i - 1]); xp.replaceChildren(levelText(all[i].level));
-    bars.forEach((b, n) => b.classList.toggle('on', n === i));
-    cancelAnimationFrame(frame);
-    const draw = now => {
-      const t = still.matches ? 1 : Math.max(0, Math.min(1, (now - start) / 400));
-      shown = between(from, all[i], ease(t));
-      star.replaceChildren(skillStar(shown.skills, shown.level));
-      if (t < 1) frame = requestAnimationFrame(draw);
-    };
-    draw(still.matches ? start + 400 : start);
+  // Places are months with everything in between. The star follows the slider, and both rest on whole months
+  let at = last, goal = last, told = -1, frame = 0, before = 0, held = false, playing = false;
+  const slider = h('input.months', { type: 'range', min: 0, max: last, step: 'any', value: last, 'aria-label': 'Month',
+    oninput: () => { stop(); held = true; follow(+slider.value); },
+    onchange: () => { held = false; at = +slider.value; follow(Math.round(at)); },
+    onkeydown: e => { const to = { ArrowLeft: goal - 1, ArrowDown: goal - 1, ArrowRight: goal + 1, ArrowUp: goal + 1, PageDown: goal - 12, PageUp: goal + 12, Home: 0, End: last }[e.key]; if (to === undefined) return; e.preventDefault(); stop(); held = false; follow(Math.max(0, Math.min(last, Math.round(to)))); } });
+  function show() {
+    const from = Math.min(last - 1, Math.floor(at)), month = Math.round(at), shown = between(all[from], all[from + 1], at - from);
+    star.replaceChildren(skillStar(shown.skills, shown.level));
+    if (!held) slider.value = at;
+    if (month === told) return;
+    told = month; slider.setAttribute('aria-valuetext', label(month));
+    title.textContent = label(month); text.textContent = changeText(all[month], all[month - 1]); xp.replaceChildren(levelText(all[month].level));
+    bars.forEach((b, n) => b.classList.toggle('on', n === month));
   }
-  const play = h('button', { type: 'button', onclick: () => { if (playing) return stop(); if (+slider.value === last) to(0); play.textContent = 'Pause'; playing = setInterval(() => star.isConnected && +slider.value < last ? to(+slider.value + 1) : stop(), 650); } }, 'Play');
-  function stop() { clearInterval(playing); playing = 0; play.textContent = 'Play'; }
+  function step(now) {
+    const passed = Math.min(100, now - before); before = now; frame = 0;
+    if (!star.isConnected) return stop();
+    if (playing) { goal = at = Math.min(last, at + passed / PerMonth); if (at === last) stop(); }
+    else { at += (goal - at) * (1 - Math.exp(-passed / 60)); if (still.matches || Math.abs(goal - at) < .003) at = goal; }
+    show();
+    if (playing || at !== goal) frame = requestAnimationFrame(step);
+  }
+  function run() { if (!frame) { before = performance.now(); frame = requestAnimationFrame(step); } }
+  function follow(to) { goal = to; run(); }
+  const play = h('button', { type: 'button', onclick: () => { if (playing) { stop(); return follow(Math.round(at)); } if (at >= last - .01) at = 0; held = false; playing = true; play.textContent = 'Pause'; run(); } }, 'Play');
+  function stop() { playing = false; play.textContent = 'Play'; }
   const hidden = h('div.offstage', { 'aria-hidden': 'true' }), note = h('span.dim', { role: 'status' });
   const save = h('button', { type: 'button', onclick: async () => {
     save.disabled = true; stop();
@@ -119,10 +132,10 @@ export function skillsPanel(who, months) {
     } catch (error) { note.textContent = 'The GIF couldn\'t be made: ' + error.message; }
     hidden.replaceChildren(); save.disabled = false;
   } }, 'Save as GIF');
-  to(last);
+  show();
   // Years below the slider, as many as fit
   const years = all.flatMap((m, i) => i === 0 || m.month.endsWith('-01') ? [[i, m.month.slice(0, 4)]] : []), every = Math.ceil(years.length / 6);
   return [star, h('div.timeline', {}, h('p.when', { 'aria-live': 'off' }, title, text),
-    h('div.scrub', {}, h('div.bars', { 'aria-hidden': 'true' }, bars), slider, h('div.years', { 'aria-hidden': 'true' }, years.filter(([i], n) => n % every === 0 && i / last < .94).map(([i, year]) => h('span', { style: { left: place(i) } }, year)))),
+    h('div.scrub', {}, h('div.bars', { 'aria-hidden': 'true' }, bars), slider, h('div.years', { 'aria-hidden': 'true' }, years.filter(([i], n) => n % every === 0 && i / last < .94 && !(n === 0 && years.length > 1 && years[1][0] / last < .14)).map(([i, year]) => h('span', { style: { left: place(i) } }, year)))),
     h('div.line', {}, play, save, note), hidden), xp];
 }

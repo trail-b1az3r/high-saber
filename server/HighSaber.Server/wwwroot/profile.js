@@ -4,6 +4,8 @@ import { kinds, ppGraph, rankGraph } from './progress.js';
 import { skillsPanel } from './skills.js';
 import { awards } from './community.js';
 import { clanTags, inviteButton } from './clans.js';
+import { countryName, distance, energy, flag, moonText } from './places.js';
+import { bioPanel } from './bio.js';
 
 export const bytes = n => n < 1048576 ? Math.max(n > 0 ? 1 : 0, Math.round(n / 1024)) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB' : (n / 1073741824).toFixed(1) + ' GB';
 const figure = (name, value, title) => value == null || value === false ? null : h('div', { title }, h('dt', {}, name), h('dd', {}, value));
@@ -32,6 +34,13 @@ function numbers(who) {
     group('Time', figure('First play', day(n.firstPlay)), figure('Last play', n.lastPlay && ago(n.lastPlay)), figure('Headset', n.headset || null)));
 }
 
+/** How far their hands moved, measured from replays and estimated for the plays without one. */
+function moved(m) {
+  if (!m.runs) return null;
+  const how = `Both hands together, over ${whole(m.runs)} plays. ${m.measured === m.runs ? 'Measured from their replays' : `Measured from ${whole(m.measured)} replays, estimated for the others`}.`, way = distance(m.metres);
+  return h('dl.figures.moved', {}, figure('Moon and back', moonText(m.moon), how + ' The whole trip is about 768,800 km.'), figure(way.name, way.text, how), figure('Energy burned', energy(m.kcal), how + ' A rough estimate for somebody of 70 kg.'));
+}
+
 function friendButton(who, friends) {
   let on = friends?.includes(who.id);
   const button = h('button', { 'aria-pressed': String(!!on), onclick: async () => {
@@ -53,10 +62,11 @@ export async function profile(id, query, { playRow, tabs, blockButton, rolesForm
       h('div.hero', {}, who.look?.banner ? h('img.banner', { src: imageOf(who.id, who.look, 'banner'), alt: '' }) : glow(scores[0]?.cover), avatar(who.id, who.name, who.look),
         h('div.what', {}, h('div.line', {}, h('h1', {}, who.name), clanTags(who.clans)), who.look?.bio && h('p.bio', {}, who.look.bio),
           h('div.line', {}, who.badge && h('span.tag.badged', {}, badge(who.badge, true), who.badge.text), who.roles?.admin && h('span.tag', {}, 'Admin'), who.roles?.ranker && h('span.tag', {}, 'Rank admin'), own && h('a.button', { href: '#/account' }, 'Edit profile'), other && friendButton(who, me.friends), invite, other && blockButton(who, me.blocked)))),
-      h('div.stats', {}, h('p.standingbig', {}, h('strong', {}, '#' + whole(who.rank)), h('span.big', {}, pp(who.pp))), who.ranked > 0 && grades(who))),
+      h('div.stats', {}, h('p.standingbig', {}, h('strong', {}, '#' + whole(who.rank)), who.country && h('a.inland', { href: '#/players?country=' + who.country, title: 'Rank in ' + countryName(who.country) }, flag(who.country), '#' + whole(who.countryRank)), h('span.big', {}, pp(who.pp))), moved(who.moved), who.ranked > 0 && grades(who))),
     own && storageBar(me.storage),
     awards(who.awards),
     who.pinned.length > 0 && h('section.main', {}, h('h2', {}, 'Pinned'), h('ul.rows', {}, who.pinned.map(s => playRow(s)))),
+    bioPanel(who, me.roles?.admin && !own),
     who.plays > 0 && h('div.two.progress', {}, h('section.panel', {}, h('h2', {}, 'Skills'), skillsPanel(who, months)),
       history.length > 0 && h('section.panel', {}, h('h2', {}, 'PP and scores'), ppGraph(history), rankGraph(history))),
     who.plays > 0 && numbers(who),

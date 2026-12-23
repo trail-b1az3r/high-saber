@@ -115,7 +115,7 @@ public sealed class ImportService(Store store, IPlayerSource source, IMapSource 
             if (files.Has(score)) return;
             if (await source.GetReplayAsync(address, cancel) is { } bsor)
             {
-                ReplayReader.Read(bsor);
+                store.SaveEffort(score, Movement.Of(ReplayReader.Read(bsor).Replay));
                 files.Save(score, new BsrpFile { [BsrpFile.Bsor] = bsor });
             }
             else store.ForgetReplay(score);

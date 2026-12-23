@@ -4,6 +4,7 @@ import { clanTags, standing } from './clans.js';
 import { addToPlaylist } from './community.js';
 import { brokenRules } from './rules.js';
 import { lines, dots } from './charts.js';
+import { kcalText, kjText } from './places.js';
 
 const modifierNames = { GN: 'Ghost notes', PM: 'Pro mode', DA: 'Disappearing arrows', SC: 'Small notes', SA: 'Strict angles' };
 const seconds = [5, 10, 15, 20, 30, 60, 120, 300, 600, 1200];
@@ -72,7 +73,7 @@ export async function map(hash, mode, difficulty, query) {
           board.total === 0 && !kind && !scope && message('Nobody has cleared this yet', ranked ? 'Its stars are ready. The first clear takes rank 1.' : 'The first clear shows up here.'),
           pages(at, board.pageSize, board.total, p => { location.hash = link({ page: p }); }), ownRuns(m)],
         graphs, ranked && worth(m, path)),
-      h('aside', {}, h('section.panel.song', {}, none && triangle(none), h('dl.figures', {}, m.song.duration > 0 && figure('Length', clock(m.song.duration)), m.song.bpm > 0 && figure('BPM', Math.round(m.song.bpm)), m.notes > 0 && figure('Notes', whole(m.notes)), m.njs > 0 && figure('Jump speed', m.njs)), facts),
+      h('aside', {}, h('section.panel.song', {}, none && triangle(none), h('dl.figures', {}, m.song.duration > 0 && figure('Length', clock(m.song.duration)), m.song.bpm > 0 && figure('BPM', Math.round(m.song.bpm)), m.notes > 0 && figure('Notes', whole(m.notes)), m.njs > 0 && figure('Jump speed', m.njs), m.effort && estimate('Calories', kcalText(m.effort.kcal)), m.effort && estimate('Energy', kjText(m.effort.kcal))), facts),
         view !== 'clans' && standing(board.standing && { ...board.standing, clans: board.standing.clans.slice(0, 5) }),
         m.modifiers && h('section.panel', {}, h('h2', {}, 'Modifiers'), h('dl.figures', {}, Object.entries(m.modifiers).map(([key, v]) => figure(modifierNames[key], '+' + (v * 100).toFixed(1) + '%'))), h('p.dim', {}, 'Extra PP, worked out from how fast, dense and varied this map is. With several, the largest counts in full, the next half and so on.')),
         none && h('section.panel', {}, h('h2', {}, 'How PPv1 rates it'),
@@ -82,6 +83,7 @@ export async function map(hash, mode, difficulty, query) {
           h('p.dim', {}, patternText(none)), objectText(none.objects) && h('p.dim', {}, objectText(none.objects)))))] };
 }
 
+const estimate = (name, value) => h('div', { title: 'What one play burns, roughly, for somebody of 70 kg' }, h('dt', {}, name), h('dd', {}, value));
 const extras = { 'Noodle Extensions': 'Noodle', 'Mapping Extensions': 'Mapping Extensions' };
 
 /** What only the map's files say. Comes later than the leaderboard when nobody has opened the map before. */

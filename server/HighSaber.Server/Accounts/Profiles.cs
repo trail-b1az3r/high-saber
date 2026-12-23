@@ -6,14 +6,14 @@ using HighSaber.Server.Data;
 namespace HighSaber.Server.Accounts;
 
 /// <summary>What a player sends to change how they look. A null leaves that part as it is.</summary>
-public sealed record ProfileChange(string? Name = null, string? Bio = null, string? Color = null, string? Frame = null);
+public sealed record ProfileChange(string? Name = null, string? Bio = null, string? Color = null, string? Frame = null, string? Country = null);
 
 /// <summary>Lets players change their name, bio, colour, picture and banner. Pictures are files in the data folder.</summary>
 public sealed partial class Profiles(Store store, string folder, ILogger<Profiles> log)
 {
     public const int MostBytes = 1024 * 1024, LongestName = 36, LongestBio = 500;
     public const string Picture = "picture", Banner = "banner", Bio = "bio";
-    static readonly string[] Frames = ["plain", "glow", "cut"];
+    static readonly string[] Frames = ["plain", "glow", "cut", "none"];
     static readonly Dictionary<string, (int Width, int Height)> Largest = new() { [Picture] = (512, 512), [Banner] = (1600, 500) };
 
     [GeneratedRegex("^#[0-9a-f]{6}$")] private static partial Regex Color();
@@ -30,11 +30,13 @@ public sealed partial class Profiles(Store store, string folder, ILogger<Profile
     {
         string? name = change.Name?.Trim(), bio = change.Bio == null ? null : string.Join(' ', change.Bio.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), color = change.Color?.ToLowerInvariant();
         if (name != null && (name.Length is 0 or > LongestName || !IsPlain(name))) return $"Choose a name of 1 to {LongestName} characters.";
-        if (bio?.Length > LongestBio || bio != null && !IsPlain(bio.Replace("\u200d", ""))) return $"Keep the text about you to {LongestBio} characters.";
+        if (bio?.Length > LongestBio || bio != null && !IsPlain(bio.Replace("\u200d", ""))) return $"Keep the summary to {LongestBio} characters.";
         if (color is { Length: > 0 } && !Color().IsMatch(color)) return "Choose a colour such as #ff1fff.";
         if (change.Frame is { Length: > 0 } && !Frames.Contains(change.Frame)) return "This frame doesn't exist.";
+        if (change.Country is { Length: > 0 } && Countries.Clean(change.Country) == "") return "This country doesn't exist.";
         if (name != null && !store.Rename(player, name)) return "Someone else already has this name.";
         store.SetLook(player, bio, color, change.Frame);
+        if (change.Country != null) store.SetCountry(player, Countries.Clean(change.Country));
         if (bio != null) store.Settle(player, Bio, Chosen);
         log.LogInformation("Player {Player} changed their profile", player);
         return null;

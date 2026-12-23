@@ -5,6 +5,8 @@ import { eventBand, events, event, playlists, playlist, getMod, passwordForms, c
 import { rules, checked } from './rules.js';
 import { map } from './map.js';
 import { score } from './play.js';
+import { countries, countryName, flag, setCountry } from './places.js';
+import { bioForm } from './bio.js';
 
 const page = document.getElementById('page'), find = document.getElementById('find');
 let leave = null, visit = 0;
@@ -50,6 +52,7 @@ find.addEventListener('submit', e => { e.preventDefault(); go('/maps', { search:
 /** Who is signed in. Also keeps the name in the top bar right. */
 async function whoAmI() {
   const state = await api('/account'), me = document.getElementById('me');
+  setCountry(state.player?.country);
   me.textContent = state.player?.name ?? 'Sign in';
   me.href = state.player ? '#/player/' + state.player.id : '#/signin';
   mark();
@@ -118,11 +121,17 @@ async function maps(query) {
 
 async function players(query) {
   const all = await api('/players'), by = { pp: p => p.pp, accuracy: p => p.accuracy, best: p => p.topPp, plays: p => p.plays }, sort = by[query.get('sort')] ? query.get('sort') : 'pp';
-  const sorted = [...all].sort((a, b) => by[sort](b) - by[sort](a) || a.rank - b.rank);
-  const head = (key, name, extra) => h('a.right' + (extra ? '.extra' : ''), { href: '#/players?sort=' + key, 'aria-current': key === sort && 'true' }, name);
-  return { title: 'Ranking', content: [h('div.bar', {}, h('h1', {}, 'Ranking'), h('span.dim', {}, all.length === 1 ? '1 player' : whole(all.length) + ' players')),
+  const counts = new Map(); all.forEach(p => p.country && counts.set(p.country, (counts.get(p.country) ?? 0) + 1));
+  const land = counts.has(query.get('country')) ? query.get('country') : '', mine = (await whoAmI()).player?.country, shown = land ? all.filter(p => p.country === land) : all;
+  const at = (sort, country) => '#/players?' + new URLSearchParams({ ...sort !== 'pp' && { sort }, ...country && { country } });
+  const near = [...new Set([mine, land].filter(code => counts.has(code)))], others = [...counts].map(([code, count]) => [code, countryName(code), count]).sort((a, b) => b[2] - a[2] || a[1].localeCompare(b[1]));
+  const sorted = [...shown].sort((a, b) => by[sort](b) - by[sort](a) || a.rank - b.rank);
+  const head = (key, name, extra) => h('a.right' + (extra ? '.extra' : ''), { href: at(key, land), 'aria-current': key === sort && 'true' }, name);
+  return { title: 'Ranking', content: [h('div.bar', {}, h('h1', {}, 'Ranking'), h('span.dim', {}, shown.length === 1 ? '1 player' : whole(shown.length) + ' players')),
+    others.length > 0 && h('div.bar.countrybar', {}, h('nav.tabs', { 'aria-label': 'Where from' }, [['', 'World'], ...near.map(code => [code, countryName(code)])].map(([code, name]) => h('a', { href: at(sort, code), 'aria-current': code === land && 'true' }, flag(code, true), name))),
+      h('label.line', {}, 'Country', h('select', { onchange: e => { location.hash = at(sort, e.target.value); } }, h('option', { value: '' }, 'All of them'), others.map(([code, name, count]) => h('option', { value: code, selected: code === land }, `${name} (${whole(count)})`))))),
     all.length ? h('div.table', {}, h('div.row.player.head', {}, h('span', {}, 'Rank'), h('span'), h('span', {}, 'Player'), head('plays', 'Plays', true), h('span.right.extra', {}, 'Ranked maps'), head('accuracy', 'Average accuracy', true), head('best', 'Best play', true), head('pp', 'PP')),
-      h('ul.rows', {}, sorted.map(p => h('li.row.player', {}, rank(p.rank), avatar(p.id, p.name, p.look), h('div.title', {}, h('a', { href: '#/player/' + p.id }, p.name), badge(p.badge), clanTags(p.clans)),
+      h('ul.rows', {}, sorted.map(p => h('li.row.player', {}, rank(land ? p.countryRank : p.rank), avatar(p.id, p.name, p.look), h('div.title', {}, flag(p.country), h('a', { href: '#/player/' + p.id }, p.name), badge(p.badge), clanTags(p.clans)),
         h('span.right.extra', {}, whole(p.plays)), h('span.right.extra', {}, whole(p.ranked)), h('span.right.extra', {}, p.ranked ? percent(p.accuracy) : '–'), h('span.right.extra', {}, p.ranked ? pp(p.topPp) : '–'), h('span.tag.pp', {}, pp(p.pp))))))
     : message('No players yet', 'Sign in or link a headset to be the first.', h('a.button.primary', { href: '#/link' }, 'Link headset'))] };
 }
@@ -222,11 +231,12 @@ async function shrink(file, width, height) {
   return { shown: canvas.toDataURL('image/jpeg', .88), file: await new Promise(done => canvas.toBlob(done, 'image/jpeg', .88)) };
 }
 
-const frames = [['plain', 'Plain'], ['glow', 'Glow'], ['cut', 'Cut']];
+const frames = [['plain', 'Plain'], ['glow', 'Glow'], ['cut', 'Cut'], ['none', 'None']];
 
 function profileForm(me, state) {
   const look = { color: '', frame: 'plain', ...me.look, frame: me.look?.frame || 'plain' }, chosen = {}, status = h('p', { role: 'status' }), preview = h('div.hero.preview', { 'aria-hidden': 'true' });
   const name = h('input', { name: 'name', required: true, maxlength: 36, autocomplete: 'nickname', value: me.name }), bio = h('textarea', { name: 'bio', maxlength: 500, rows: 3 }, me.look?.bio ?? '');
+  const land = h('select', { name: 'country' }, h('option', { value: '' }, 'Not shown'), countries.map(([code, text]) => h('option', { value: code, selected: code === me.country }, text)));
   const own = h('input', { type: 'color', 'aria-label': 'Your own colour', value: shadeOf(me.id, look), oninput: e => { look.color = e.target.value; show(); } });
   const image = kind => chosen[kind] === null ? null : chosen[kind]?.shown ?? imageOf(me.id, me.look, kind);
   const pick = (key, value, label, props = {}, text = label) => h('button.pick' + (key === 'color' ? '.swatch' : ''), { type: 'button', 'data-key': key, 'data-value': value, 'aria-label': label, onclick: () => { look[key] = value; show(); }, ...props }, text);
@@ -253,7 +263,7 @@ function profileForm(me, state) {
   const form = h('form.edit', { oninput: () => show(), onsubmit: async e => {
     e.preventDefault(); save.disabled = true; status.className = ''; status.textContent = '';
     try {
-      const saved = await api('/account/profile', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.value, bio: bio.value, color: look.color, frame: look.frame }) });
+      const saved = await api('/account/profile', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.value, bio: bio.value, color: look.color, frame: look.frame, country: land.value }) });
       for (const [kind, one] of Object.entries(chosen)) {
         await api('/account/' + kind, one ? { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: one.file } : { method: 'DELETE' });
         if (one === null) me.look = { ...me.look, [kind]: 0 };
@@ -263,7 +273,7 @@ function profileForm(me, state) {
       status.textContent = 'Profile saved.';
     } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
     save.disabled = false;
-  } }, h('label', {}, 'Name', name), h('label', {}, 'About you', bio), h('fieldset', {}, h('legend', {}, 'Colour'), colors), h('fieldset', {}, h('legend', {}, 'Frame'), framePicks), uploads.map(u => u.row), !state.mayHaveBanner && h('p.dim', {}, `Your own banner unlocks at ${whole(state.bannerFrom)}pp.`), h('div.line', {}, save, status));
+  } }, h('label', {}, 'Name', name), h('label', {}, 'Summary', bio), h('label', {}, 'Country', land), h('fieldset', {}, h('legend', {}, 'Colour'), colors), h('fieldset', {}, h('legend', {}, 'Frame'), framePicks), uploads.map(u => u.row), !state.mayHaveBanner && h('p.dim', {}, `Your own banner unlocks at ${whole(state.bannerFrom)}pp.`), h('div.line', {}, save, status));
   show();
   return h('section.panel', {}, h('h2', {}, 'Your profile'), h('div.two', {}, form, h('div.stack', {}, h('span.dim', {}, 'How others see you'), preview)));
 }
@@ -310,6 +320,7 @@ async function account() {
     h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your profile'), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
     state.limitedUntil && h('section.panel.stack', {}, h('h2', {}, 'New account'), h('p', {}, `Until you pass ${whole(state.limitedUntil)}pp, you can send fewer scores per hour and your replays aren't kept. Scores and PP count as for everyone. Connecting Steam or BeatLeader lifts this right away.`)),
     profileForm(me, state),
+    await bioForm(me, state),
     h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), connected.steam || connected.beatLeader ? [status, bar, update] : h('p', {}, 'Connect Steam or BeatLeader to bring your plays over.')),
       h('section.panel.stack', {}, h('h2', {}, 'Ways to sign in'), providerNames.filter(([key]) => providers[key] || connected[key]).map(([key, name, path]) => h('div.line', {}, h('span', {}, name), connected[key] ? h('span.tag', {}, 'Connected') : h('a.button', { href: `/auth/${path}/start` }, 'Connect'))),
         state.password && changePassword(), h('a.button', { href: '#/link' }, 'Link a headset'))),
