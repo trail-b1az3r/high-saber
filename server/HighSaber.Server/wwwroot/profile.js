@@ -1,5 +1,5 @@
 // A player's page: who they are, every number HighSaber has about them, and their scores.
-import { h, api, whole, percent, pp, ago, glow, avatar, badge, imageOf, shadeOf, message, go, playlistRow } from './ui.js';
+import { h, api, whole, percent, pp, ago, glow, avatar, badge, imageOf, shadeOf, message, go, playlistRow, gradeColors } from './ui.js';
 import { kinds, skillStar, levelText, ppGraph, rankGraph } from './progress.js';
 import { awards } from './community.js';
 import { clanTags } from './clans.js';
@@ -9,7 +9,6 @@ const figure = (name, value, title) => value == null || value === false ? null :
 const short = v => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
 const ms = v => v == null ? null : (v * 1000).toFixed(0) + ' ms', acc = v => v == null ? null : percent(v), place = v => v == null ? null : '#' + v.toFixed(v < 10 ? 1 : 0);
 const day = at => at && new Date(at * 1000).toLocaleDateString('en', { dateStyle: 'medium' });
-const gradeColors = { SSS: '#d9a6ff', 'SS+': '#ff8296', SS: '#ffb454', 'S+': '#7ddf9c', S: '#8fc7ff', A: '#b9a6cc' };
 
 /** How many ranked maps reached each grade. */
 const grades = who => h('ul.grades', { 'aria-label': 'Grades on ranked maps' }, who.grades.map(g => h('li', { vars: { '--grade': gradeColors[g.name] ?? 'var(--dim)' } }, h('b', {}, g.name), h('span', {}, whole(g.count)))));

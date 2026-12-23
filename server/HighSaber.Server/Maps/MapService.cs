@@ -16,7 +16,7 @@ namespace HighSaber.Server.Maps;
 
 public sealed record SongInfo(string Hash, string Key, string Name, string Author, string Mapper, string Cover, double Bpm, double Duration);
 
-public sealed record RatedMap(int MaxScore, int Notes, double Njs, Dictionary<string, SpeedRating> Ratings);
+public sealed record RatedMap(int MaxScore, int Notes, double Njs, Dictionary<string, SpeedRating> Ratings, MapSheet? Sheet = null);
 
 /// <summary>The map could not be fetched now (offline, rate limited). Worth another try later.</summary>
 public sealed class MapUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
@@ -168,6 +168,7 @@ public sealed class MapRater(ILoggerFactory logs)
             .AddInMemoryCollection(new Dictionary<string, string?> { ["MapsPath"] = Path.GetDirectoryName(Path.GetFullPath(folder)) }).Build();
         using var engine = new RatingsController(configuration, logs.CreateLogger<RatingsController>());
         var scored = noodle?.Scored ?? set;
+        var whole = (Walls: scored.Data.Walls, Arcs: scored.Data.Arcs);
         int maxScore = scored.MaxScore();
         // The engine gets the walls that matter, and no arcs: ObjectAnalyzer says what a note on one is worth
         List<Wall> walls = set.Data.Walls;
@@ -191,6 +192,10 @@ public sealed class MapRater(ILoggerFactory logs)
                     ObjectAnalyzer.Measure(set.Data, walls, arcs, swings, timescale));
             }
         }
-        return new(maxScore, scored.Data.Notes.Count, scored.BeatMap._noteJumpMovementSpeed, ratings);
+        // The page of the map counts everything in it
+        scored.Data.Walls = whole.Walls;
+        scored.Data.Arcs = whole.Arcs;
+        return new(maxScore, scored.Data.Notes.Count, scored.BeatMap._noteJumpMovementSpeed, ratings,
+            MapSheet.Make(scored, results.GetValueOrDefault("none"), map.Info._beatsPerMinute, NoodleNotes.EntryOf(folder, mode, difficulty)));
     }
 }

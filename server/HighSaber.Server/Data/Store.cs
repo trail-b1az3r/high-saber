@@ -109,6 +109,7 @@ public sealed partial class Store
             CREATE TABLE IF NOT EXISTS endedEvents (event TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS eventPlaces (
                 event TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id), pp REAL NOT NULL, cleared INTEGER NOT NULL, accuracy REAL NOT NULL, PRIMARY KEY (event, player));
+            CREATE TABLE IF NOT EXISTS sheets (difficulty INTEGER PRIMARY KEY REFERENCES difficulties(id), version INTEGER NOT NULL, sheet TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS votes (hash TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id), PRIMARY KEY (hash, player));
             """);
         AddColumn("scores", "staminaPp REAL NOT NULL DEFAULT 0");
@@ -570,7 +571,9 @@ public sealed partial class Store
 
     public void SetSong(long id, SongInfo song) => Run("UPDATE difficulties SET song = $song, songName = $songName WHERE id = $id", ("$song", JsonSerializer.Serialize(song)), ("$songName", song.Name), ("$id", id));
 
-    public void SetRating(long id, string state, SongInfo song, RatedMap? map) =>
+    public void SetRating(long id, string state, SongInfo song, RatedMap? map)
+    {
+        if (map?.Sheet is { } sheet) SaveSheet(id, sheet);
         Run("""
             UPDATE difficulties SET state = $state, version = $version, formula = $formula, checked = $now, maxScore = $max, notes = $notes, njs = $njs,
                 stars = $stars, ratings = $ratings, song = $song, songName = $songName WHERE id = $id
@@ -578,6 +581,17 @@ public sealed partial class Store
             ("$state", state), ("$version", PpV1.MeasureVersion), ("$formula", PpV1.FormulaVersion), ("$now", Now), ("$max", map?.MaxScore ?? 0), ("$notes", map?.Notes ?? 0), ("$njs", map?.Njs ?? 0),
             ("$stars", map?.Ratings.GetValueOrDefault("none")?.Stars ?? 0), ("$ratings", JsonSerializer.Serialize(map?.Ratings ?? [])),
             ("$song", JsonSerializer.Serialize(song)), ("$songName", song.Name), ("$id", id));
+    }
+
+    /// <summary>Null for a map that has no sheet, so that nobody looks for it again.</summary>
+    public void SaveSheet(long id, MapSheet? sheet) => Run("INSERT OR REPLACE INTO sheets (difficulty, version, sheet) VALUES ($id, $version, $sheet)", ("$id", id), ("$version", MapSheet.Version), ("$sheet", JsonSerializer.Serialize(sheet)));
+
+    /// <summary>Null when nobody has looked yet.</summary>
+    public (MapSheet? Sheet, bool Known)? SheetOf(long id) =>
+        List("SELECT sheet FROM sheets WHERE difficulty = $id AND version = $version", r => ((MapSheet?, bool)?)(JsonSerializer.Deserialize<MapSheet?>(r.GetString(0)), true), ("$id", id), ("$version", MapSheet.Version)).FirstOrDefault();
+
+    /// <summary>What a run was played with, once its replay says it.</summary>
+    public void SetGear(long id, string hmd, string controller) => Run("UPDATE scores SET hmd = $hmd, controller = $controller WHERE id = $id AND hmd = '' AND controller = ''", ("$hmd", hmd), ("$controller", controller), ("$id", id));
 
     /// <summary>Difficulties to rate again: BeatSaver was out of reach, or what is measured changed.</summary>
     public List<Difficulty> Unfinished() =>

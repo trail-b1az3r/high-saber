@@ -39,7 +39,7 @@ export const ago = seconds => {
 };
 
 // The game's difficulty colours
-const colors = { Easy: '#5fd38a', Normal: '#6fc3ff', Hard: '#ff9d57', Expert: '#ff7684', ExpertPlus: '#c9a0ff' };
+export const colors = { Easy: '#5fd38a', Normal: '#6fc3ff', Hard: '#ff9d57', Expert: '#ff7684', ExpertPlus: '#c9a0ff' };
 export const difficultyName = d => d === 'ExpertPlus' ? 'Expert+' : d;
 export const difficultyTag = (difficulty, mode) =>
   h('span.tag.diff', { vars: { '--diff': colors[difficulty] ?? '' } }, difficultyName(difficulty) + (mode && mode !== 'Standard' ? ' ' + mode : ''));
@@ -48,6 +48,9 @@ export const starsTag = (stars, state) => h('span.tag' + (state === 'ranked' ? '
 export const typeTag = type => type && h('span.tag.' + type, { title: { tech: 'Mostly unusual angles and patterns', speed: 'Mostly fast swings', acc: 'Mostly about clean, precise cuts' }[type] }, { tech: 'Tech', speed: 'Speed', acc: 'Acc' }[type]);
 // Warmer to cooler, like BeatLeader's accuracy colours
 export const accuracyColor = a => a >= .98 ? '#d9a6ff' : a >= .95 ? '#ff8296' : a >= .9 ? '#ffb454' : a >= .85 ? '#7ddf9c' : '#8fc7ff';
+export const gradeColors = { SSS: '#d9a6ff', 'SS+': '#ff8296', SS: '#ffb454', 'S+': '#7ddf9c', S: '#8fc7ff', A: '#b9a6cc' };
+export const grades = [['SSS', .98], ['SS+', .95], ['SS', .9], ['S+', .85], ['S', .8], ['A', 0]];
+export const gradeOf = a => grades.find(([, from]) => a >= from)[0];
 export const accuracyTag = a => h('span.tag', { style: { color: accuracyColor(a) } }, percent(a));
 export const cover = url => /^https:\/\/([\w-]+\.)*beatsaver\.com\//.test(url ?? '') ? h('img.cover', { src: url, alt: '', loading: 'lazy' }) : h('img.cover.none', { src: 'logo.webp', alt: '' });
 export const glow = url => /^https:\/\/([\w-]+\.)*beatsaver\.com\/[\w./-]+$/.test(url ?? '') ? h('div.glow', { style: { backgroundImage: `url("${url}")` } }) : null;
@@ -96,3 +99,12 @@ export const mapCard = ({ map: m, players }) => h('li.card', {}, cover(m.song.co
   h('div.foot', {}, players != null && h('span', {}, players === 0 ? 'Not played yet' : players === 1 ? '1 player' : players + ' players'), m.song.duration > 0 && h('span', {}, clock(m.song.duration))));
 
 export const playlistRow = (l, by) => h('li.row.listed', {}, cover(l.cover), h('div', {}, h('div.title', {}, h('a', { href: '#/playlist/' + l.id }, l.name)), h('div.sub', {}, [by && 'By ' + l.playerName, l.about].filter(Boolean).join(', '))), h('span.right.dim', {}, l.maps === 1 ? '1 map' : l.maps + ' maps'));
+
+export const tabs = (options, chosen, href) => h('div.tabs', {}, options.map(([key, name]) => h('a', { href: href(key), 'aria-current': key === chosen && 'true' }, name)));
+
+const endings = { failed: 'Failed', quit: 'Quit', restart: 'Restarted' };
+export const ended = s => (endings[s.ending] ?? 'Failed') + (s.reached > 0 ? ` at ${Math.round(s.reached * 100)}%` : '');
+
+export const result = s => s.failed ? h('span.tag.wrong', { title: 'How much of the map was played' }, ended(s)) : s.state === 'ranked' ? h('span.tag.pp', {}, pp(s.pp)) : h('span.tag.dim', {}, s.state === 'pending' ? 'Rating…' : 'Unranked');
+
+export const figure = (name, value) => h('div', {}, h('dt', {}, name), h('dd', {}, value));

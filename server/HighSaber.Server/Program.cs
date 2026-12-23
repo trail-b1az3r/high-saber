@@ -64,6 +64,7 @@ services.AddHttpClient("ollama", c => c.Timeout = Timeout.InfiniteTimeSpan).Conf
 services.AddSingleton<IMapSource>(s => new BeatSaverSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), maps));
 services.AddSingleton(s => new BundleSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), s.GetRequiredService<ILogger<BundleSource>>()));
 services.AddSingleton<MapRater>();
+services.AddSingleton<MapSheets>();
 services.AddSingleton(builder.Configuration.GetSection("Ranking").Get<RankingOptions>() ?? new());
 services.AddSingleton<RuleService>();
 services.AddSingleton<RankingService>();
@@ -325,8 +326,31 @@ api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode,
     int size = Math.Clamp(count ?? PageSize, 1, 50), at = Page(page);
     var looks = store.Looks();
     var mine = all.FirstOrDefault(s => s.PlayerId == player);
-    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), clans = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(tags.ContainsKey).ToDictionary(p => p, p => tags[p]), standing = Standing(clans, clans.OnMap(map.Id), 5), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, broken = rules.Broken(map), request = map.State == "ranked" ? null : store.RequestOf(map, player) });
+    return Results.Ok(new { map = View(map), looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), clans = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(tags.ContainsKey).ToDictionary(p => p, p => tags[p]), standing = Standing(clans, clans.OnMap(map.Id), 50), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, broken = rules.Broken(map), request = map.State == "ranked" ? null : store.RequestOf(map, player) });
 });
+// The rest of a map's page. It can take a while for a map nobody has opened yet, so the leaderboard doesn't wait for it
+api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}/sheet", async (string hash, string mode, string difficulty, Store store, MapSheets sheets, CancellationToken cancel) =>
+{
+    if (store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty) is not { } map) return Problem(404, "Nobody has played this yet.");
+    try
+    {
+        if (await sheets.GetAsync(map, cancel) is not { } sheet) return Problem(404, "The map's files can't be read.");
+        return Results.Ok(new { sheet, at96 = map.State == "ranked" ? PpV1.Score(.96, "", map.Ratings) : null });
+    }
+    catch (MapUnavailableException) { return Problem(503, "BeatSaver can't be reached right now."); }
+});
+// What every accuracy from 60% on is worth, in steps of half a percent
+api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}/curve", (string hash, string mode, string difficulty, string? modifiers, Store store) =>
+{
+    if (modifiers?.Length > 100) return Problem(400, "These modifiers don't exist.");
+    if (store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty) is not { State: "ranked" } map) return Problem(404, "This map isn't ranked.");
+    string clean = ScoreService.CleanModifiers(modifiers ?? "");
+    return Results.Ok(new { modifiers = clean, from = .6, step = .005, pp = Enumerable.Range(0, 81).Select(i => Math.Round(PpV1.Score(.6 + i * .005, clean, map.Ratings).Total, 2)) });
+});
+// Everybody's best run as one point
+api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}/graph", (string hash, string mode, string difficulty, Store store) =>
+    store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty) is { } map
+        ? Results.Ok(store.Leaderboard(map.Id).Take(500).Select(s => new { s.Id, player = s.PlayerName, s.Rank, s.Accuracy, s.Pp, s.SetAt })) : Problem(404, "Nobody has played this yet."));
 // For the pp shown during a run
 api.MapGet("/pp/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, string? modifiers, HttpContext context, Store store, ScoreService scores) =>
 {
@@ -662,16 +686,23 @@ run.MapGet("", (long id, HttpContext context, Store store, ReplayFiles files, Be
         // What the run was worth without its mistakes
         fcPp = metrics is { FcAccuracy: > 0 } && score.Pp > 0 && map.State == "ranked" ? PpV1.Score(metrics.FcAccuracy, score.Modifiers, map.Ratings).Total : (double?)null,
         bonus = map.State == "ranked" ? PpV1.BonusOf(score.Modifiers, map.Ratings) : 0,
+        headset = Gear.Headset(score.Hmd), controllers = Gear.Controllers(score.Controller), around = Around(score, store),
         removal = ranker ? store.WillBeRemoved(id) : (bool?)null, clans = store.ClanTags().GetValueOrDefault(score.PlayerId),
         friend = me is { } viewer && viewer != score.PlayerId ? store.FriendsOf(viewer).Contains(score.PlayerId) : (bool?)null,
     };
     if (files.Load(id)?[BsrpFile.Bsor] is not { } bsor) return Results.Ok(new { score, replay = false, map = View(map), more = More(store.MetricsOf(id)) });
     var (replay, statistic) = ReplayReader.Read(bsor);
+    // BeatLeader lists plays without what they were played with
+    if (score.Hmd == "" && score.Controller == "" && replay.info is { } info && (info.hmd + info.controller).Length > 0)
+    {
+        score = score with { Hmd = ScoreService.Shorten(info.hmd), Controller = ScoreService.Shorten(info.controller) };
+        store.SetGear(id, score.Hmd, score.Controller);
+    }
     var metrics = store.MetricsOf(id);
     if (metrics == null) store.SaveMetrics(id, metrics = ScoreService.MetricsOf(statistic));
     return Results.Ok(new
     {
-        score, replay = true, bsrp = !files.IsPlain(id), more = More(metrics), win = statistic.winTracker, map = View(map), graph = statistic.scoreGraphTracker.graph, hits = statistic.hitTracker, accuracy = statistic.accuracyTracker,
+        score, replay = true, bsrp = !files.IsPlain(id), more = More(metrics), win = statistic.winTracker, map = View(map), graph = statistic.scoreGraphTracker.graph, hits = statistic.hitTracker, accuracy = statistic.accuracyTracker, sheet = RunSheet.Of(replay),
         mistakes = replay.notes.Where(n => n.eventType != ReplayDecoder.NoteEventType.good).Select(n => new { time = n.eventTime, kind = n.eventType.ToString() }),
     });
 });
@@ -810,6 +841,19 @@ static bool HasKey(string? given, string key) => key.Length > 0
 static bool IsForwarded(HttpContext context) => context.Request.Headers.Keys.Any(h => h.StartsWith("X-Forwarded", StringComparison.OrdinalIgnoreCase) || h.StartsWith("Cf-", StringComparison.OrdinalIgnoreCase) || h.Equals("Forwarded", StringComparison.OrdinalIgnoreCase));
 static bool IsThisPc(HttpContext context) =>
     !IsForwarded(context) && (context.Connection.RemoteIpAddress is null || IPAddress.IsLoopback(context.Connection.RemoteIpAddress)) && context.Request.Host.Host is "localhost" or "127.0.0.1" or "[::1]";
+
+// The places around a score on its leaderboard
+static object? Around(ScoreRow score, Store store)
+{
+    if (score.Failed) return null;
+    var all = store.Leaderboard(score.DifficultyId);
+    int at = all.FindIndex(s => s.PlayerId == score.PlayerId);
+    if (at < 0) return null;
+    var some = all.Skip(Math.Max(0, at - 4)).Take(9).ToList();
+    var looks = store.Looks();
+    var tags = store.ClanTags();
+    return new { total = all.Count, page = at / PageSize + 1, scores = some, looks = some.Where(s => looks.ContainsKey(s.PlayerId)).ToDictionary(s => s.PlayerId, s => looks[s.PlayerId]), clans = some.Where(s => tags.ContainsKey(s.PlayerId)).ToDictionary(s => s.PlayerId, s => tags[s.PlayerId]) };
+}
 
 // Without the pp curves, which only the server uses
 static object View(Difficulty d) => new

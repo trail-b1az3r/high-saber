@@ -192,5 +192,5 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
 
     internal static bool IsName(string value, int longest) => value.Length > 0 && value.Length <= longest && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or ' ');
 
-    static string Shorten(string? value) => string.IsNullOrWhiteSpace(value) ? "" : value.Length > 200 ? value[..200] : value;
+    internal static string Shorten(string? value) => string.IsNullOrWhiteSpace(value) ? "" : value.Length > 200 ? value[..200] : value;
 }

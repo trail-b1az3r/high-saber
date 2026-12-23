@@ -65,6 +65,14 @@ public static class NoodleNotes
         return new(whole.Item1, whole.Item2, cut.Item2, placed);
     }
 
+    /// <summary>What Info.dat says about a difficulty.</summary>
+    public static JsonNode? EntryOf(string folder, string mode, string difficulty)
+    {
+        string path = Path.Combine(folder, "Info.dat");
+        if (!File.Exists(path)) path = Path.Combine(folder, "info.dat");
+        try { return File.Exists(path) ? Entry(JsonNode.Parse(File.ReadAllText(path)), mode, difficulty) : null; } catch (JsonException) { return null; }
+    }
+
     static JsonNode? Entry(JsonNode? info, string mode, string difficulty) => info?["_difficultyBeatmapSets"] != null
         ? info["_difficultyBeatmapSets"].Items().Where(s => s["_beatmapCharacteristicName"].Text() == mode).SelectMany(s => s["_difficultyBeatmaps"].Items()).FirstOrDefault(d => d["_difficulty"].Text() == difficulty)
         : info?["difficultyBeatmaps"].Items().FirstOrDefault(d => d["characteristic"].Text() == mode && d["difficulty"].Text() == difficulty);
