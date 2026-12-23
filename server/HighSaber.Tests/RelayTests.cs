@@ -88,6 +88,7 @@ public sealed class RelayTests : IDisposable
         using var main = Server(backup: false);
         var headset = await main.Headset("Ann");
         long first = await Send(headset, "1");
+        await Task.Delay(1500); // The replay is packed in the background
 
         using var wire = new Wire(main.Server.CreateHandler());
         string copy = Path.Combine(folder, "backup");
@@ -101,7 +102,6 @@ public sealed class RelayTests : IDisposable
 
             // Without anything new only questions go over the wire
             clock.Now += TimeSpan.FromMinutes(2);
-            await Task.Delay(1500); // The replay is packed in the background
             await backup.FollowAsync(default);
             clock.Now += TimeSpan.FromMinutes(2);
             wire.Seen.Clear();

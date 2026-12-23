@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 const from = name => import(`../HighSaber.Server/wwwroot/hyperviewer/${name}.js`);
 const { chosen, fromGroups } = await from('groups'), { match, mirror, pointsOf, scoreboard } = await from('play'), { Points, Tracks } = await from('values'), { Clock } = await from('events');
 
+// Other numbers for the player of previews can be tried with HABITS=file
+if (process.env.HABITS) (await from('human')).learn(JSON.parse(await (await import('node:fs/promises')).readFile(process.env.HABITS, 'utf8')));
+
 const near = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-6, `${a} is not ${b}`));
 const good = (id, time, cut = {}) => ({ id, time, spawn: time, event: 'good', cut: { before: 1, after: 1, distance: 0, ...cut } });
 

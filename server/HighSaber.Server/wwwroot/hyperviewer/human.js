@@ -7,19 +7,36 @@ const add = (a, b, k = 1) => a.map((v, i) => v + b[i] * k), mix = (a, b, t) => a
 /** Between -1 and 1, and always the same for the same numbers: the same map is played the same way every time. */
 const chance = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
 
-// Seconds and radians of a swing with all the time it wants
-const QUICK = .105, BEFORE = 1.91, AFTER = 1.91, FASTEST = 55.3, WIDEST = 2.75;
+/**
+ * How this player moves, measured in real replays: seconds, radians and meters of swings, how much they differ (…By), where hands and head are.
+ * leans and rolls are for each way to cut, for a right hand, every 45 degrees from a cut to the right, over up:
+ * how far the cut leans to the left of where the arrow points, and how the wrist is rolled.
+ */
+export const habits = {
+  quick: .105, quickBy: .225, shareAgain: .15, before: 1.91, beforeBy: .114, fastest: 55.3, after: 1.91,
+  afterBy: .208, bow: .441, bowBy: 1.21, gripX: .251, followX: .311, gripY: 1.2, followY: .193,
+  gripZ: .449, arm: .421, backZ: .0562, onZ: .0823, armFast: 11.9, lead: .0185, loose: .0768,
+  looseFrom: .784, loosest: .486, rollBy: .431, leanBy: .344, bend: 1.45, driftAcross: 6.95, drift: -.894,
+  leanTo: .238, turnAt: .455, turnFast: 2.58, swayX: .00336, swayX2: .00907, swayY: .00236, swayY2: .00394,
+  leans: [.18, .15, -.22, -.16, .5, .098, -.044, .086], rolls: [.12, .57, .97, 1.3, -.014, .51, 1.1, 1.8],
+};
+/** Takes over newer numbers, such as those of /api/habits. Whatever isn't a number for one of the habits is left out. */
+export function learn(newer) {
+  for (const [name, old] of Object.entries(habits)) {
+    const value = newer?.[name];
+    if (Array.isArray(old) ? Array.isArray(value) && value.length === old.length && value.every(Number.isFinite) : Number.isFinite(value)) habits[name] = value;
+  }
+}
+
+const WIDEST = 2.75;
 // From one swing straight into the next below this. Above the other, there is time to let go a little, but never to go back to the middle
-const FLOW = .36, REST = .75, LEAD = .0185;
+const FLOW = .36, REST = .75;
 const EYES = 1.7, STEP = .05, ROOM = .24, FAR = .95, CLOSE = .28;
 
-// What an arm does with each way to cut, measured in real replays. For a right hand, every 45 degrees from a cut to the right, over up:
-// how far the cut leans to the left of where the arrow points, and how the wrist is rolled
-const LEANS = [.18, .15, -.22, -.16, .5, .098, -.044, .086], ROLLS = [.12, .57, .97, 1.3, -.014, .51, 1.1, 1.8];
 const ofWay = (list, [x, y], out) => { const at = (Math.atan2(y, x * out) / (Math.PI / 4) + 8) % 8, i = Math.floor(at); return out * (list[i % 8] + (list[(i + 1) % 8] - list[i % 8]) * (at - i)); };
 
 /** How much an arm lets go in a break of this many seconds, as real players do: a tenth in one second, a third in five. */
-const letGo = gap => clamp(.0768 * Math.log2(gap / .784), 0, .486);
+const letGo = gap => clamp(habits.loose * Math.log2(gap / habits.looseFrom), 0, habits.loosest);
 
 /** A line through keys { time, at, speed, pull } without a kink: place, speed and acceleration all go on smoothly. */
 class Line {
@@ -80,7 +97,7 @@ class Body {
       while (to < notes.length && notes[to].time < time + .7) { sumX += notes[to].spot[0]; sumY += notes[to].spot[1]; to++; }
       while (from < to && notes[from].time < time - .1) { sumX -= notes[from].spot[0]; sumY -= notes[from].spot[1]; from++; }
       const n = to - from, busy = Math.min(1, n / 3);
-      x[i] = n ? sumX / n * .238 * busy : 0;
+      x[i] = n ? sumX / n * habits.leanTo * busy : 0;
       y[i] = (n ? clamp((sumY / n - 1.3) * .08, -.05, .03) : 0) - .025 * busy;
     }
     // Eyes are on what comes next, wherever that is on its way
@@ -155,7 +172,7 @@ class Body {
   }
   at(time) {
     const x = this.#read(this.x, time), y = this.#read(this.y, time), wave = (speed, late) => Math.sin(time * speed + late);
-    const position = [x + .00336 * wave(1.31, 0) + .00907 * wave(2.93, 1), EYES + y + .00236 * wave(1.77, 2) + .00394 * wave(4.1, 0), -.45 * Math.max(0, -y - .1) + .01 * wave(.97, 4)];
+    const position = [x + habits.swayX * wave(1.31, 0) + habits.swayX2 * wave(2.93, 1), EYES + y + habits.swayY * wave(1.77, 2) + habits.swayY2 * wave(4.1, 0), -.45 * Math.max(0, -y - .1) + .01 * wave(.97, 4)];
     const yaw = this.#read(this.yaw, time) + .012 * wave(1.13, 3), pitch = .03 + this.#read(this.pitch, time) + clamp(y, -.65, 0) * .12 + .01 * wave(1.61, 1), roll = -clamp(x, -.9, .9) * .16 + .006 * wave(1.03, 5);
     return { position, rotation: spin(spin(yawed(yaw), [Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2)]), [0, 0, Math.sin(roll / 2), Math.cos(roll / 2)]) };
   }
@@ -182,8 +199,8 @@ function swingsOf(notes, bombs) {
 }
 
 // Where the hand is when it winds up for a cut, and when it has followed through
-const armBack = s => [s.grip[0] - s.way[0] * s.arm, s.grip[1] - s.way[1] * s.arm, s.grip[2] - .0562],
-  armOn = s => [s.grip[0] + s.way[0] * s.arm, s.grip[1] + s.way[1] * s.arm, s.grip[2] - .0823];
+const armBack = s => [s.grip[0] - s.way[0] * s.arm, s.grip[1] - s.way[1] * s.arm, s.grip[2] - habits.backZ],
+  armOn = s => [s.grip[0] + s.way[0] * s.arm, s.grip[1] + s.way[1] * s.arm, s.grip[2] - habits.onZ];
 
 class Hand {
   constructor(notes, side, body, bombs) {
@@ -259,10 +276,10 @@ class Hand {
     swings.forEach((s, i) => { s.way = s.wanted; s.again = i > 0 && dot(swings[i - 1].way, s.way) > .3; });
     swings.forEach((s, i) => {
       const before = swings[i - 1], after = swings[i + 1], gapIn = before ? s.time - before.time : 9, gapOut = after ? after.time - s.time : 9;
-      s.roll = ofWay(ROLLS, s.way, out) + .431 * chance(i, side + 10);
-      const tilt = s.spots.length > 1 ? 0 : ofWay(LEANS, s.way, out) + .344 * chance(i, side + 1), [x, y] = s.way;
+      s.roll = ofWay(habits.rolls, s.way, out) + habits.rollBy * chance(i, side + 10);
+      const tilt = s.spots.length > 1 ? 0 : ofWay(habits.leans, s.way, out) + habits.leanBy * chance(i, side + 1), [x, y] = s.way;
       s.way = [x * Math.cos(tilt) - y * Math.sin(tilt), x * Math.sin(tilt) + y * Math.cos(tilt)];
-      const room = (gap, again) => Math.min(QUICK * (1 + .225 * chance(i, side + 2)), gap * (again ? .15 : .5));
+      const room = (gap, again) => Math.min(habits.quick * (1 + habits.quickBy * chance(i, side + 2)), gap * (again ? habits.shareAgain : .5));
       s.in = room(gapIn, s.again);
       s.out = room(gapOut, after?.again);
       const held = (i ? before.away : first).at(-1), soon = s.away[0];
@@ -271,21 +288,21 @@ class Hand {
       if (soon) soon.early = Math.min(soon.early, (soon.from - s.time) * .1);
       if (soon) s.out = Math.max(.035, Math.min(s.out, (soon.from - soon.early - s.time) * .45));
       // A quarter of a wave each way, never faster than an arm can
-      s.back = Math.min(BEFORE * (1 + .114 * chance(i, side + 3)), FASTEST * s.in / (Math.PI / 2));
-      s.on = Math.min(AFTER * (1 + .208 * chance(i, side + 4)) * (soon ? clamp((soon.from - s.time) / .35, .45) : 1), FASTEST * s.out / (Math.PI / 2));
+      s.back = Math.min(habits.before * (1 + habits.beforeBy * chance(i, side + 3)), habits.fastest * s.in / (Math.PI / 2));
+      s.on = Math.min(habits.after * (1 + habits.afterBy * chance(i, side + 4)) * (soon ? clamp((soon.from - s.time) / .35, .45) : 1), habits.fastest * s.out / (Math.PI / 2));
       s.fast = Math.min((s.back / s.in + s.on / s.out) / 2 * Math.PI / 2, 2 * s.back / s.in, 2 * s.on / s.out);
       // No arm swings in a plane: the path bows to one side, and there and back make a loop
       s.across = [-s.way[1], s.way[0]];
-      s.bow = (out * .441 + 1.21 * chance(i, side + 11)) * Math.min(1, s.in / QUICK, s.out / QUICK);
+      s.bow = (out * habits.bow + habits.bowBy * chance(i, side + 11)) * Math.min(1, s.in / habits.quick, s.out / habits.quick);
       s.spot = [0, 1, 2].map(k => s.spots.reduce((sum, p) => sum + p[k], 0) / s.spots.length);
       const reach = [clamp(s.spot[0], -1.2, 1.2), clamp(s.spot[1], .4, 2.2)];
-      s.grip = [out * .251 + (reach[0] - out * .3) * .311, 1.2 + (reach[1] - 1.25) * .193, .449];
-      s.arm = .421 * Math.min(1, (s.back + s.on) / 3);
+      s.grip = [out * habits.gripX + (reach[0] - out * .3) * habits.followX, habits.gripY + (reach[1] - 1.25) * habits.followY, habits.gripZ];
+      s.arm = habits.arm * Math.min(1, (s.back + s.on) / 3);
     });
 
     // Then the arm, which goes first, and the saber after it, which has to meet the note from wherever the arm is
     const each = (list, atHit, atBack, atOn, speedAt, still, swerve, pullAt, driftAt) => swings.forEach((s, i) => {
-      const next = swings[i + 1], hit = atHit(s), shift = list === arm ? -LEAD : 0, wave = (from, to, T) => add(to, from, -1).map(v => v * (Math.PI / 2 / T) ** 2 * .8);
+      const next = swings[i + 1], hit = atHit(s), shift = list === arm ? -habits.lead : 0, wave = (from, to, T) => add(to, from, -1).map(v => v * (Math.PI / 2 / T) ** 2 * .8);
       const put = (time, at, speed, pull) => key(list, time + shift, at, speed, pull);
       const past = (these, until) => { for (const a of these) { if (a.from - a.early > (list.at(-1)?.time ?? -9) + .02 && a.from - a.early < until) put(a.from - a.early, list === arm ? a.arm : a.turn, still, still); if (a.to + a.early + .04 < until - .08) put(a.to + a.early + .04, list === arm ? a.arm : a.turn, still, still); } };
       if (i === 0 && first.length) { hold(list, first[0].from - .5, i, shift); past(first, s.time - s.in - .02); put(s.time - s.in, atBack(s), still, still); }
@@ -296,8 +313,8 @@ class Hand {
       if (s.away.length) { put(s.time + s.out, end, still, wave(end, hit, s.out)); past(s.away, next.time - next.in - .02); put(next.time - next.in, start, still, wave(start, ahead, next.in)); return; }
       if (gap <= FLOW && !next.again) {
         // One movement turns into the next
-        const turn = mix(end, start, .455), T = gap / 2;
-        put(s.time + T, turn, add(start, end, -1).map(v => v / gap * 2.58), mix(wave(turn, hit, T), wave(turn, ahead, T), .5));
+        const turn = mix(end, start, habits.turnAt), T = gap / 2;
+        put(s.time + T, turn, add(start, end, -1).map(v => v / gap * habits.turnFast), mix(wave(turn, hit, T), wave(turn, ahead, T), .5));
         return;
       }
       const open = gap - s.out - next.in, begin = s.time + s.out;
@@ -311,7 +328,7 @@ class Hand {
       put(next.time - next.in, start, driftAt(next, 1), wave(start, ahead, next.in));
     });
 
-    each(arm, s => s.grip, armBack, armOn, s => [...s.way.map(v => v * s.arm * 11.9), 0], still3, (from, to, part, gap, i) => { const at = mix(from, to, part), much = Math.sin(part * Math.PI); return [at[0] + out * .06 * much, at[1] - .05 * much * letGo(gap), at[2] + (.03 * chance(i, side) - .04) * much]; }, () => still3, () => still3);
+    each(arm, s => s.grip, armBack, armOn, s => [...s.way.map(v => v * s.arm * habits.armFast), 0], still3, (from, to, part, gap, i) => { const at = mix(from, to, part), much = Math.sin(part * Math.PI); return [at[0] + out * .06 * much, at[1] - .05 * much * letGo(gap), at[2] + (.03 * chance(i, side) - .04) * much]; }, () => still3, () => still3);
     this.arm = new Line(arm.length ? arm : [{ time: 0, at: rest(0).arm }]);
     for (const s of swings) {
       const grip = this.#grip(s.time), z = body.at(s.time).position[2], off = s.spots.length > 1 ? 0 : .05 * chance(s.time, side);
@@ -327,7 +344,7 @@ class Hand {
       const angle = a + by * part + .16 * chance(i, side + 13) * Math.sin(part * Math.PI), round = [Math.cos(angle) * far * loose, Math.sin(angle) * far * loose];
       // Close to straight ahead there is no outside
       return mix(mix(from, to, part), round, clamp((Math.min(Math.hypot(...from), Math.hypot(...to)) - .3) / .5));
-    }, s => s.across.map(v => v * s.bow * 1.45 / (s.in * s.out)), (s, way) => add(s.across.map(v => v * -way * s.bow * 6.95), s.way, way * -.894));
+    }, s => s.across.map(v => v * s.bow * habits.bend / (s.in * s.out)), (s, way) => add(s.across.map(v => v * -way * s.bow * habits.driftAcross), s.way, way * habits.drift));
     const rolls = [];
     for (const s of swings) key(rolls, s.time, [s.roll], [0], [0]);
     this.rolls = new Line(rolls.length ? rolls : [{ time: 0, at: [-out] }]);

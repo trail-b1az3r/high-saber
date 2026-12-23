@@ -327,6 +327,16 @@ public sealed class CommunityTests
         Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync("/api/mod?game=1.29.1")).StatusCode);
     }
 
+    [Fact]
+    public async Task Newer_habits_of_the_preview_player_are_handed_out()
+    {
+        using var app = new App();
+        var client = app.CreateClient();
+        Assert.Equal("{}", await client.GetStringAsync("/api/habits"));
+        File.WriteAllText(Path.Combine(app.Data, "habits.json"), "{\"quick\":0.1}");
+        Assert.Equal("{\"quick\":0.1}", await client.GetStringAsync("/api/habits"));
+    }
+
     sealed class Covers : HttpMessageHandler
     {
         public int Asked;

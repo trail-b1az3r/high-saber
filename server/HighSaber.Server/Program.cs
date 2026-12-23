@@ -872,6 +872,8 @@ api.MapGet("/maps/{hash}/files.zip", async (string hash, HttpContext context, IM
     context.Response.Headers.CacheControl = await bundles.AddAsync(folder, cancel) ? "private, max-age=31536000, immutable" : "no-store";
     return Results.File(MapPackage.Pack(folder), "application/zip");
 });
+// Newer numbers for how the player of previews moves, if there are any. human.js has its own
+api.MapGet("/habits", () => Path.Combine(data, "habits.json") is var habits && File.Exists(habits) ? Results.File(habits, "application/json") : Results.Json(new { }));
 api.MapGet("/maps/{hash}/{mode}/{difficulty}/scene", async (string hash, string mode, string difficulty, IMapSource source, Store store, CancellationToken cancel) =>
 {
     if (store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty) == null) return Problem(404, "The map isn't available.");

@@ -4,6 +4,7 @@ import { Bases } from './bases.js';
 import { Events } from './events.js';
 import { Game } from './game.js';
 import { openGpu } from './gpu.js';
+import { learn } from './human.js';
 import { Lights } from './lights.js';
 import { mapFiles } from './load.js';
 import { readMap } from './map.js';
@@ -55,6 +56,7 @@ async function gather() {
     try { return readReplay(await (await fetch(url)).arrayBuffer()); } finally { URL.revokeObjectURL(url); }
   };
   // The server has to have the map first
+  if (!id) learn(await ask('/habits').catch(() => null));
   const scene = await ask(id ? `/scores/${id}/scene` : where), megabytes = v => (v / 1048576).toFixed(1);
   const [files, replay] = await Promise.all([mapFiles(what.hash, (got, size) => { $('progress').value = size ? got / size : 0; say(`Downloading the map, ${megabytes(got)}${size ? ' of ' + megabytes(size) : ''} MB`); }), id ? recording() : null]);
   return { what, score, scene, files, replay };

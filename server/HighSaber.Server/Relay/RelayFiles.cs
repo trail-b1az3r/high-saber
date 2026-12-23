@@ -13,7 +13,7 @@ public sealed class RelayFiles(string data, string program) : IDisposable
     public const string Program = "program", Data = "data";
     /// <summary>Maps that BeatSaver no longer has are kept, so nothing in there is ever deleted.</summary>
     public const string Maps = "maps";
-    static readonly string[] folders = [Maps, "replays", "pictures", "events", "sabers", "sites", "music", "clips"], single = ["secret.key", "links.json"];
+    static readonly string[] folders = [Maps, "replays", "pictures", "events", "sabers", "sites", "music", "clips"], single = ["secret.key", "links.json", "habits.json"];
     static readonly EnumerationOptions all = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
 
     readonly Lock taking = new();
