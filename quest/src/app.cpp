@@ -134,11 +134,12 @@ namespace HighSaber::App {
             if (std::any_of(folders.begin(), folders.end(), [&](auto& other) { std::error_code e; return std::filesystem::equivalent(other, folder, e); })) continue;
             folders.push_back(folder);
             settings.push_back(mods.parent_path() / "Configs" / (std::string(name) + ".json"));
-            for (auto& entry : std::filesystem::directory_iterator(folder, error)) if (entry.path().extension() == ".json") settings.push_back(entry.path());
         }
-        Sabers sabers{FindSaberPresets(folders), ""};
+        for (auto& file : FindSaberSettings(folders)) settings.push_back(file);
+        Sabers sabers{FindSaberPresets(folders)};
         if (setting == SabersOff) return sabers;
-        auto choice = ChosenSabers(settings, sabers.presets);
+        sabers.settings = settings.size();
+        auto& choice = sabers.choice = ChosenSabers(settings, sabers.presets);
         if (!setting.empty()) choice.left = choice.right = setting;
         sabers.section = SaberSection(choice, sabers.presets);
         logger.info("Sabers for the replay: \"{}\" and \"{}\", notes \"{}\", bombs \"{}\", of {} presets, {} bytes", choice.left, choice.right, choice.notes, choice.bombs, sabers.presets.size(), sabers.section.size());

@@ -16,7 +16,7 @@ public sealed class AttemptOptions
 }
 
 /// <summary>Checks an uploaded recording, scores it and stores it.</summary>
-public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, Accounts.PasswordService passwords, AttemptOptions attempts, StorageService storage, ILogger<ScoreService> log)
+public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, Accounts.PasswordService passwords, AttemptOptions attempts, StorageService storage, SaberFiles presets, ILogger<ScoreService> log)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
@@ -143,7 +143,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             if (!await AddSceneAsync(file, store.GetDifficulty(score.DifficultyId)!, cancel)) return null;
             if (!files.IsPlain(score.Id)) files.Save(score.Id, file);
         }
-        return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!, PlayedColors(file), SaberLook.Read(file[BsrpFile.Sabers]));
+        return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!, PlayedColors(file), SaberLook.Read(presets.SectionOf(file[BsrpFile.Sabers], score.PlayerId)));
     }
 
     async Task<bool> AddSceneAsync(BsrpFile file, Difficulty map, CancellationToken cancel)

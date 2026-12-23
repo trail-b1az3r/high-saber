@@ -212,13 +212,15 @@ namespace HighSaber {
         return buffer.GetString();
     }
 
-    static std::string Details(ReplayInfo const& info) {
+    static std::string Details(ReplayInfo const& info, App::Sabers const& sabers) {
         rapidjson::StringBuffer buffer;
         rapidjson::Writer writer(buffer);
         writer.StartObject();
         writer.Key("mod"); writer.String("HighSaber " VERSION);
         writer.Key("game"); writer.String(info.gameVersion.c_str());
         writer.Key("score"); writer.Int(info.score);
+        // Why a replay has no sabers
+        if (!sabers.presets.empty() && sabers.section.empty()) { writer.Key("sabers"); writer.String(fmt::format("none of {} presets named in {} files", sabers.presets.size(), sabers.settings).c_str()); }
         writer.EndObject();
         return buffer.GetString();
     }
@@ -276,8 +278,9 @@ namespace HighSaber {
         // Packing a megabyte takes a moment: not on the game's thread
         std::thread([replay = std::make_shared<Replay>(std::move(done->replay)), look, ending, wanted = getConfig().Sabers.GetValue()] {
             if (!ending.empty()) return App::PostAttempt(EncodeBsor(*replay), ending);
-            std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(replay->info)}, {"BSOR", EncodeBsor(*replay)}, {"ENVR", look}};
-            if (auto sabers = App::FindSabers(wanted).section; !sabers.empty()) sections.emplace_back("REES", std::move(sabers));
+            auto sabers = App::FindSabers(wanted);
+            std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(replay->info, sabers)}, {"BSOR", EncodeBsor(*replay)}, {"ENVR", look}};
+            if (!sabers.section.empty()) sections.emplace_back("REES", std::move(sabers.section));
             App::Post(WriteBsrp(sections));
         }).detach();
     }

@@ -11,7 +11,10 @@ namespace HighSaber {
     /// Every .reesaber in these folders, and .json files in a folder called Presets
     std::vector<SaberPreset> FindSaberPresets(std::vector<std::filesystem::path> const& folders);
 
-    /// Which presets a saber mod's settings name. Settings aren't documented, so this looks for the names themselves:
+    /// Files in the folders of a saber mod that can be its settings
+    std::vector<std::filesystem::path> FindSaberSettings(std::vector<std::filesystem::path> const& folders);
+
+    /// Which presets a saber mod's settings name. With a single preset for sabers, that one when they name none. Settings aren't documented, so this looks for the names themselves:
     /// under a key with "left" or "right" they are for that hand, otherwise for both.
     /// Presets of notes and bombs say so themselves.
     SaberChoice ChosenSabers(std::vector<std::filesystem::path> const& settings, std::vector<SaberPreset> const& presets);

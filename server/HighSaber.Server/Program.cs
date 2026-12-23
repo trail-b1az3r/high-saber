@@ -117,6 +117,7 @@ services.AddSingleton<IDiscord, Discord>();
 services.AddSingleton<SignIn>();
 services.AddSingleton<AccountService>();
 services.AddSingleton<ImportService>();
+services.AddSingleton(s => new SaberFiles(Path.Combine(data, "sabers"), s.GetRequiredService<ILogger<SaberFiles>>()));
 services.AddSingleton(s => new Profiles(s.GetRequiredService<Store>(), Path.Combine(data, "pictures"), s.GetRequiredService<ILogger<Profiles>>()));
 services.AddHostedService(s => s.GetRequiredService<ImportService>());
 services.AddSingleton<LookCarrier>();
@@ -265,6 +266,21 @@ api.MapDelete("/account/{kind:regex(^(picture|banner)$)}", (string kind, HttpCon
     if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
     profiles.RemoveImage(id, kind);
     return Results.Ok(new { });
+});
+// The ReeSabers presets that replays without their own are shown with
+api.MapGet("/account/reesabers", (HttpContext context, SaberFiles sabers, Store store) => SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : Results.Ok(sabers.Of(id)));
+api.MapPut("/account/reesabers", async (string? name, HttpContext context, SaberFiles sabers, Store store, PasswordService passwords, CancellationToken cancel) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    if (passwords.IsLimited(id)) return Problem(403, "Your account can't add files yet.");
+    if (await ReadAsync(context, SaberFiles.MostBytes, cancel) is not { } file) return Problem(413, "This preset is over 8 MB.");
+    return sabers.Save(id, name ?? "", file) is { } wrong ? Problem(400, wrong) : Results.Ok(sabers.Of(id));
+});
+api.MapDelete("/account/reesabers/{kind}", (string kind, HttpContext context, SaberFiles sabers, Store store) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    sabers.Remove(id, kind);
+    return Results.Ok(sabers.Of(id));
 });
 api.MapGet("/players/{id:long}/{kind:regex(^(picture|banner)$)}", (long id, string kind, HttpContext context, Profiles profiles) =>
 {
@@ -867,6 +883,12 @@ run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, HttpCon
     if (kind == "bsor" && context.Request.GetTypedHeaders().Range?.Ranges.FirstOrDefault()?.From is null or 0) Watched(id, score.PlayerId, context, store);
     return Results.File(kind == "bsor" ? file[BsrpFile.Bsor]! : file.Write(), kind == "bsor" ? ReplayType : "application/octet-stream", $"highsaber-{score.Id}.{kind}", enableRangeProcessing: true);
 });
+// For BeatLeader's viewer, which draws them itself
+run.MapGet("/reesabers", (long id, Store store, ReplayFiles files, SaberFiles sabers) => store.PlayerOfScore(id) is not { } owner || files.Load(id) is not { } file ? Problem(404, "There is no such replay.")
+    : Results.Ok(sabers.For(file[BsrpFile.Sabers], owner).Select(p => new { p.Name, p.Hands, file = $"/api/scores/{id}/reesabers/{p.Part}.reesaber" })));
+run.MapGet("/reesabers/{part}.reesaber", (long id, string part, Store store, ReplayFiles files, SaberFiles sabers) =>
+    store.PlayerOfScore(id) is not { } owner || files.Load(id) is not { } file || sabers.Pack(file[BsrpFile.Sabers], owner, part) is not { } preset ? Problem(404, "There is no such preset.")
+    : Results.File(preset, "application/octet-stream", $"highsaber-{id}-{part}.reesaber"));
 // For the website, which unpacks it: this PC only sends what is on its disk
 run.MapGet("/replay.packed", (long id, HttpContext context, Store store, ReplayFiles files) =>
 {

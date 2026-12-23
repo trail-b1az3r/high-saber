@@ -352,6 +352,15 @@ int main(int count, char** args) {
     choice = ChosenSabers({mod / "config.json"}, presets);
     Same("one for both", SaberSection(choice, presets), R"({"left":{"name":"Other","preset":{"Roots":[]}}})");
     Same("nothing chosen", SaberSection(ChosenSabers({}, presets), presets) + SaberSection({"Broken", "Gone"}, presets), "");
+    write(mod / "config.json", R"({"Version":2,"Equipped":{"LeftSabers":[{"Enabled":false,"File":"Other.reesaber"},{"File":"Presets/Plain One.json"}],"RightSabers":[{"File":"Presets/More/Other.reesaber"}]}})");
+    choice = ChosenSabers({mod / "config.json"}, presets);
+    Same("newer settings with lists", choice.left + "|" + choice.right, "Plain One|Other");
+    fs::create_directories(mod / "Settings" / "Deep");
+    write(mod / "Settings" / "Deep" / "active.cfg", "{}");
+    std::string settings;
+    for (auto& file : FindSaberSettings({mod, folder / "nowhere"})) settings += file.filename().string() + " ";
+    Same("settings anywhere but among the presets", settings, "active.cfg config.json notes.json ");
+    Same("a single preset needs no choice", ChosenSabers({}, {presets[2]}).left, presets[2].name);
     write(mod / "Presets" / "Blocks.reesaber", StoredZip({{"preset.json", R"({"Roots":[{"Type":7,"Modules":[{"Config":{"MeshSettings":{"modelId":"a.obj"}}},{"Config":{"MeshSettings":{"modelId":"gone.obj"}}}]}]})"}, {"geometry/a.obj", "v 1"}}));
     write(mod / "Presets" / "Spikes.json", R"({"Roots":[{"Type":12,"Modules":[]}]})");
     write(mod / "config.json", R"({"CurrentPreset":"Other","Objects":{"Block":"Blocks","BombPreset":"Spikes"}})");

@@ -169,7 +169,7 @@ async function replay(id, query) {
   const map = new URL(`/api/maps/${encodeURIComponent(score.hash)}/files.zip`, location), run = new URL(`/api/scores/${id}/replay.bsor`, location), start = +query.get('t') > 0 && { time: Math.round(+query.get('t') * 1000) };
   // Firefox on Linux is one of the browsers without WebGPU, and some have it but find no graphics card for it. BeatLeader's older viewer does with WebGL
   const modern = await navigator.gpu?.requestAdapter().catch(() => null);
-  const address = modern ? 'replayer/index.html?' + new URLSearchParams({ map, bsor: run, autoplay: 'true', ...start }) : 'webreplays/index.html?' + new URLSearchParams({ link: run, mapLink: map, cover: score.cover, autoplay: 'true', ...start });
+  const address = modern ? 'replayer/index.html?' + new URLSearchParams({ map, bsor: run, sabers: `/api/scores/${id}/reesabers`, autoplay: 'true', ...start }) : 'webreplays/index.html?' + new URLSearchParams({ link: run, mapLink: map, cover: score.cover, autoplay: 'true', ...start });
   return { title, wide: true, content: h('div.watch', {}, h('iframe.viewer.whole', { src: address, title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write' })) };
 }
 
@@ -287,10 +287,30 @@ function profileForm(me, state) {
   return h('section.panel', {}, h('h2', {}, 'Your profile'), h('div.two', {}, form, h('div.stack', {}, h('span.dim', {}, 'How others see you'), preview)));
 }
 
+/** Presets for replays that were recorded without any. The server tells what a file is for. */
+async function sabersForm() {
+  const rows = h('div.edit', {}), status = h('p', { role: 'status' }), input = h('input', { type: 'file', accept: '.reesaber,.json', multiple: true, hidden: true }), choose = h('button', { type: 'button', onclick: () => input.click() }, 'Add a preset');
+  const show = mine => rows.replaceChildren(...[['sabers', 'Sabers'], ['notes', 'Notes'], ['bombs', 'Bombs']].map(([kind, label]) => h('div.line', {}, h('span.what', {}, label), h('span' + (mine[kind] ? '' : '.dim'), {}, mine[kind] ?? 'None'),
+    mine[kind] && h('button', { type: 'button', 'aria-label': `Remove ${mine[kind]}`, onclick: () => work(() => api('/account/reesabers/' + kind, { method: 'DELETE' }), 'Preset removed.') }, 'Remove'))));
+  const work = async (does, done) => {
+    choose.disabled = true; status.className = ''; status.textContent = '';
+    try { show(await does()); status.textContent = done; } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+    choose.disabled = false;
+  };
+  input.addEventListener('change', () => {
+    const files = [...input.files];
+    input.value = '';
+    if (files.length) work(async () => { let mine; for (const file of files) mine = await api('/account/reesabers?name=' + encodeURIComponent(file.name), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file }); return mine; }, 'Your replays show it now.');
+  });
+  show(await api('/account/reesabers'));
+  return h('section.panel', {}, h('h2', {}, 'ReeSabers in your replays'), h('p.dim', {}, 'Replays show the preset that your headset recorded. Those recorded without one show the files you add here: .reesaber or .json, up to 8 MB each.'), rows, h('div.line', {}, choose, input, status));
+}
+
 async function account() {
   const state = await whoAmI();
   if (!state.player) { location.replace('#/signin'); return { content: null }; }
   const bans = state.roles.admin ? await api('/bans') : [];
+  const sabers = await sabersForm();
   const { player: me, providers, connected } = state, status = h('p', { role: 'status' }), bar = h('progress', { 'aria-label': 'Plays brought over' }), update = h('button', {}, 'Update plays');
   let timer, gone = false;
   const show = run => {
@@ -328,7 +348,7 @@ async function account() {
   return { title: 'Your account', leave: () => { gone = true; clearTimeout(timer); }, content: [
     h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your profile'), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
     state.limitedUntil && h('section.panel.stack', {}, h('h2', {}, 'New account'), h('p', {}, `Until you pass ${whole(state.limitedUntil)}pp, you can send fewer scores per hour and your replays aren't kept. Scores and PP count as for everyone. Connecting Steam or BeatLeader lifts this right away.`)),
-    profileForm(me, state),
+    profileForm(me, state), sabers,
     await bioForm(me, state),
     h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), connected.steam || connected.beatLeader ? [status, bar, update] : h('p', {}, 'Connect Steam or BeatLeader to bring your plays over.')),
       h('section.panel.stack', {}, h('h2', {}, 'Ways to sign in'), providerNames.filter(([key]) => providers[key] || connected[key]).map(([key, name, path]) => h('div.line', {}, h('span', {}, name), connected[key] ? h('span.tag', {}, 'Connected') : h('a.button', { href: `/auth/${path}/start` }, 'Connect'))),

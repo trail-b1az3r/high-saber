@@ -21,6 +21,117 @@ index 416cf1a..1815259 100644
  const PROXIED_HOSTS =
    /(^|\.)(beatleader\.(com|xyz|net|pro)|beatsaver\.com|totalbs\.dev)$/;
  
+diff --git a/site/src/app/reesabers/reesabers.svelte.ts b/site/src/app/reesabers/reesabers.svelte.ts
+index f1acd44..a0444ee 100644
+--- a/site/src/app/reesabers/reesabers.svelte.ts
++++ b/site/src/app/reesabers/reesabers.svelte.ts
+@@ -175,7 +175,8 @@ export class ReeSabers {
+     this.loaded = new Promise((resolve) => (this.#loadedNow = resolve));
+     this.adapter = new Adapter(player, {
+       onFailure: (e) => this.moduleFailed(e),
+-      localBytes: (file) => localBytes(this, file),
++      localBytes: async (file) =>
++        this.#replayFiles.get(file.id) ?? localBytes(this, file),
+     });
+     settings.onChange((_, key) => {
+       if (
+@@ -192,9 +193,79 @@ export class ReeSabers {
+       if (this.user) this.loadProfile();
+     });
+     if (this.wanted()) this.load();
++    const own = params.get("sabers");
++    if (own) this.#recorded(own);
+     this.scheduleApply();
+   }
+ 
++  // HighSaber: the presets the replay was recorded with, from the page that opened the viewer
++  #fromReplay: Promise<boolean> | null = null;
++
++  #recorded(address: string) {
++    const url = new URL(address, location.href);
++    const pending: PlayerSetup = {
++      playerId: "replay",
++      name: "the player",
++      loading: true,
++    };
++    this.playerSetup = pending;
++    this.#fromReplay = this.#readRecorded(url)
++      .catch((e) => (console.warn("reesabers", e), null))
++      .then((setup) => {
++        if (this.playerSetup === pending)
++          this.playerSetup = setup
++            ? { playerId: "replay", name: "the player", setup, shown: true }
++            : null;
++        this.scheduleApply();
++        return !!setup;
++      });
++  }
++
++  async #readRecorded(url: URL): Promise<Setup | null> {
++    if (url.origin !== location.origin) return null;
++    const response = await fetch(url);
++    if (!response.ok) return null;
++    const given: { name: string; hands: string[]; file: string }[] =
++      await response.json();
++    if (!given.length) return null;
++    await this.load();
++    const rs = this.rs!;
++    const setup = rs.normalizeSetup(null);
++    for (const one of given) {
++      const file = await fetch(new URL(one.file, url));
++      if (!file.ok) continue;
++      const bytes = await file.arrayBuffer();
++      const read = rs.readLocal(
++        new Uint8Array(bytes),
++        `${one.name}.reesaber`,
++        null,
++      );
++      if (!read.record) {
++        console.warn("reesabers", read.error);
++        continue;
++      }
++      const added = rs.addLocal(
++        rs.normalizeSetup(null),
++        read.record,
++        "player",
++        null,
++      );
++      if ("error" in added) continue;
++      this.presets.set(read.record.id, { ...read.record, cover: null });
++      this.adapter.keepFile(read.record.id, Promise.resolve(bytes));
++      this.#replayFiles.set(read.record.id, bytes);
++      for (const [list, groups] of Object.entries(added.setup.equipped)) {
++        const hand = { leftSabers: "left", rightSabers: "right" }[list];
++        if (groups.length && (!hand || one.hands.includes(hand)))
++          setup.equipped[list] = groups;
++      }
++    }
++    return rs.isEmpty(setup) ? null : setup;
++  }
++
++  #keepsOwn = false;
++  readonly #replayFiles = new Map<number, ArrayBuffer>();
++
+   wanted(): boolean {
+     return (
+       !!(this.params.get("reesetup") || this.params.get("reesaber")) ||
+@@ -327,6 +398,16 @@ export class ReeSabers {
+ 
+   // The replay player's setup: one request per replay load; a 404 is no setup.
+   replayPlayer(player: { id?: number | string; name?: string } | null) {
++    if (this.#fromReplay) {
++      // HighSaber: what the replay brought wins over what the player chose on BeatLeader
++      this.#fromReplay.then((found) => {
++        this.#fromReplay = null;
++        if (!found) this.replayPlayer(player);
++        else this.#keepsOwn = true;
++      });
++      return;
++    }
++    if (this.#keepsOwn) return;
+     const id = player && player.id ? String(player.id) : null;
+     if (!id) {
+       this.playerSetup = null;
 
 How it is built from that:
 

@@ -227,18 +227,19 @@ namespace HighSaber::LinkMenu {
             });
             BSML::Lite::AddHoverHint(itself, "New versions of HighSaber are installed while you play, and start with the next start of the game");
             // Only for who has a saber mod with presets
-            App::Async<App::Sabers>([] { return App::FindSabers(SabersOff); }, [column = UnityW<UnityEngine::UI::VerticalLayoutGroup>(column)](App::Sabers& sabers) {
+            App::Async<App::Sabers>([] { return App::FindSabers(""); }, [column = UnityW<UnityEngine::UI::VerticalLayoutGroup>(column)](App::Sabers& sabers) {
                 if (!column || sabers.presets.empty()) return;
                 static std::vector<std::string> names;
-                names = {"Automatic", "Off"};
+                auto& found = sabers.choice.left.empty() ? sabers.choice.right : sabers.choice.left;
+                names = {found.empty() ? "Automatic (none found)" : "Automatic (" + found + ")", "Off"};
                 for (auto& preset : sabers.presets) if (names.back() != preset.name) names.push_back(preset.name);
                 std::vector<std::string_view> values(names.begin(), names.end());
                 auto now = getConfig().Sabers.GetValue();
-                auto dropdown = BSML::Lite::CreateDropdown(column, "ReeSabers preset in replays", now.empty() ? "Automatic" : now == SabersOff ? "Off" : now, std::span<std::string_view>(values), [](StringW value) {
+                auto dropdown = BSML::Lite::CreateDropdown(column, "ReeSabers preset in replays", now.empty() ? names.front() : now == SabersOff ? "Off" : now, std::span<std::string_view>(values), [](StringW value) {
                     auto chosen = static_cast<std::string>(value);
-                    getConfig().Sabers.SetValue(chosen == "Automatic" ? "" : chosen == "Off" ? SabersOff : chosen);
+                    getConfig().Sabers.SetValue(chosen == names.front() ? "" : chosen == "Off" ? SabersOff : chosen);
                 });
-                BSML::Lite::AddHoverHint(dropdown, "Automatic takes the one your saber mod uses. Your next replays show it on the website");
+                BSML::Lite::AddHoverHint(dropdown, found.empty() ? "HighSaber can't tell which preset you use. Choose it here, and your next replays show it on the website" : "Automatic takes the one your saber mod uses. Your next replays show it on the website");
             });
             // Keys are 6.5 wide: eleven and eight of them around the middle
             MakeKeyboard(self->transform, AddressKeys, 14.25f, typing, keyboard, [](std::string value) { typed = std::move(value); ShowAddress(); });

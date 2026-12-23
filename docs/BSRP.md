@@ -39,7 +39,7 @@ Method 3 is for `BSOR`. Take the recording as little endian u32 numbers and leav
 | Id | Written by | Content |
 |---|---|---|
 | `BSOR` | mod, required | The complete recording in BeatLeader's [BSOR format](https://github.com/BeatLeader/BS-Open-Replay) |
-| `INFO` | mod | JSON `{mod, game, score}`. `score` is what the game showed, without modifiers. |
+| `INFO` | mod | JSON `{mod, game, score}`. `score` is what the game showed, without modifiers. `sabers` is only there when the player has ReeSabers presets and the mod couldn't tell which one is in use. |
 | `ENVR` | mod | JSON `{environment, colors, mods}`: what the player saw |
 | `REES` | mod | JSON `{left, right, notes, bombs}`: the player's ReeSabers presets. Only there when they use one. |
 | `LGHT` | server | JSON: the map's lights |
@@ -61,7 +61,9 @@ Each hand is `{name, preset}`, or `null` for the game's own saber. Without `righ
 
 `models`, next to `preset`, has the models that the preset uses: `modelId` to the file in base64, `.obj` or `.glb`. Up to 1 MiB each and 2 MiB in a recording; the others and all pictures are left out.
 
-The preset comes from a player: treat it like any other upload. HighSaber's server reads the parts it can draw and only gives those to the viewer (`Scores/SaberLook.cs`): `reezonate.blur-saber`, `reezonate.simple-trail`, `reezonate.empty` with its turning, `reezonate.clone`, `reezonate.vanilla-saber` and `reezonate.custom-model`. It doesn't draw ribbons, sparks, pictures and what reacts to speed or cuts. Of models it reads corners and faces (`Scores/SaberModels.cs`), up to 30,000 corners in a recording, and never passes the files on.
+The preset comes from a player: treat it like any other upload. HighSaber's server reads the parts it can draw and only gives those to the viewer (`Scores/SaberLook.cs`): `reezonate.blur-saber`, `reezonate.simple-trail`, `reezonate.empty` with its turning, `reezonate.clone`, `reezonate.vanilla-saber` and `reezonate.custom-model`. It doesn't draw ribbons, sparks, pictures and what reacts to speed or cuts. Of models it reads corners and faces (`Scores/SaberModels.cs`), up to 30,000 corners in a recording.
+
+BeatLeader's viewer draws presets itself, so it gets the files: `GET /api/scores/{id}/reesabers` lists them as `[{name, hands, file}]`, and `file` is a `.reesaber` packed from the recording (`Scores/SaberFiles.cs`). Its module reads them in WebAssembly. Players can also keep presets on their profile. Replays without `REES` show those, and one with the same name as the recorded preset is preferred, as it still has its pictures.
 
 A part that forces colour mode 3, or is plain red, takes the colour of the player's saber. Notes take the colour of their hand unless a part forces another one.
 

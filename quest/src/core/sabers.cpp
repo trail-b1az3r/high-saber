@@ -83,27 +83,47 @@ namespace HighSaber {
         return kind;
     }
 
+    /// "under" are the keys that lead to the value
     static void Search(rapidjson::Value const& value, std::string const& under, int depth, std::vector<SaberPreset> const& presets, SaberChoice& choice, std::string& both) {
-        if (!value.IsObject() || depth > 8) return;
-        for (auto& [key, inside] : value.GetObject()) {
+        if (depth > 12) return;
+        // One that is there but off
+        if (value.IsObject()) for (auto word : {"Enabled", "enabled"}) if (auto on = value.FindMember(word); on != value.MemberEnd() && on->value.IsFalse()) return;
+        // Newer versions keep a list of presets for each hand
+        if (value.IsArray()) for (auto& inside : value.GetArray()) Search(inside, under, depth + 1, presets, choice, both);
+        if (value.IsObject()) for (auto& [key, inside] : value.GetObject()) {
             auto name = under + "/" + Lower(key.GetString());
             // ReeSabers can also dress menus and places
             bool other = false;
-            for (auto word : {"menu", "pointer", "wall", "environment"}) other |= name.find(word) != std::string::npos;
-            if (other) continue;
-            Search(inside, name, depth + 1, presets, choice, both);
-            if (!inside.IsString()) continue;
-            auto preset = Named(inside.GetString(), presets);
-            if (!preset) continue;
-            auto kind = KindOf(*preset);
-            if (kind.notes && choice.notes.empty()) choice.notes = preset->name;
-            if (kind.bombs && choice.bombs.empty()) choice.bombs = preset->name;
-            bool aside = (kind.notes || kind.bombs) && !kind.sabers;
-            for (auto word : {"note", "bomb", "arrow"}) aside |= name.find(word) != std::string::npos;
-            if (aside) continue;
-            auto& hand = name.find("left") != std::string::npos ? choice.left : name.find("right") != std::string::npos ? choice.right : both;
-            if (hand.empty()) hand = preset->name;
+            for (auto word : {"menu", "pointer", "wall", "environment", "recent", "favorite", "favourite"}) other |= name.find(word) != std::string::npos;
+            if (!other) Search(inside, name, depth + 1, presets, choice, both);
         }
+        if (!value.IsString()) return;
+        auto preset = Named(value.GetString(), presets);
+        if (!preset) return;
+        auto kind = KindOf(*preset);
+        if (kind.notes && choice.notes.empty()) choice.notes = preset->name;
+        if (kind.bombs && choice.bombs.empty()) choice.bombs = preset->name;
+        bool aside = (kind.notes || kind.bombs) && !kind.sabers;
+        for (auto word : {"note", "bomb", "arrow"}) aside |= under.find(word) != std::string::npos;
+        if (aside) return;
+        auto& hand = under.find("left") != std::string::npos ? choice.left : under.find("right") != std::string::npos ? choice.right : both;
+        if (hand.empty()) hand = preset->name;
+    }
+
+    std::vector<fs::path> FindSaberSettings(std::vector<fs::path> const& folders) {
+        std::vector<fs::path> found;
+        for (auto& folder : folders) {
+            std::error_code error;
+            fs::recursive_directory_iterator at(folder, fs::directory_options::skip_permission_denied, error), end;
+            for (; !error && at != end && found.size() < 50; at.increment(error)) {
+                std::error_code wrong;
+                auto name = Lower(at->path().filename().string()), kind = Lower(at->path().extension().string());
+                if (at->is_directory(wrong)) { if (at.depth() >= 3 || name.find("preset") != std::string::npos) at.disable_recursion_pending(); }
+                else if (kind == ".json" || kind == ".cfg" || kind == ".config" || kind == ".dat" || kind == ".txt" || kind.empty()) found.push_back(at->path());
+            }
+        }
+        std::sort(found.begin(), found.end());
+        return found;
     }
 
     SaberChoice ChosenSabers(std::vector<fs::path> const& settings, std::vector<SaberPreset> const& presets) {
@@ -114,6 +134,15 @@ namespace HighSaber {
             auto text = ReadFile(path, MaxJson);
             document.Parse<rapidjson::kParseIterativeFlag>(text.data(), text.size());
             if (!document.HasParseError()) Search(document, "", 0, presets, choice, both);
+        }
+        // With a single preset there is nothing to choose
+        if (choice.left.empty() && choice.right.empty() && both.empty()) {
+            int count = 0;
+            for (auto& preset : presets) {
+                auto kind = KindOf(preset);
+                if ((kind.sabers || (!kind.notes && !kind.bombs)) && !ReadSaberPreset(preset.file).empty() && ++count == 1) both = preset.name;
+            }
+            if (count != 1) both.clear();
         }
         if (choice.left.empty()) choice.left = both;
         if (choice.right.empty()) choice.right = both;
