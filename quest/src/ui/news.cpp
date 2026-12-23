@@ -46,6 +46,7 @@
 #include "restart.hpp"
 #include "ui/format.hpp"
 #include "ui/pictures.hpp"
+#include "ui/reach.hpp"
 #include "ui/windows.hpp"
 #include "updates.hpp"
 
@@ -76,6 +77,8 @@ namespace HighSaber::NewsPanel {
     static std::string failure;
     static int64_t loaded;
     static bool loading;
+    /// What stands there has to be written again, once it can be seen
+    static bool stale;
     /// The one in the popup
     static NewsItem open;
     /// Tells the menu being open now from the times before
@@ -324,7 +327,15 @@ namespace HighSaber::NewsPanel {
 
     static void Fill() {
         if (!panel) return;
-        for (auto list : {events, posts}) for (int i = list->childCount - 1; i >= 0; i--) Object::Destroy(list->GetChild(i)->gameObject);
+        // Hidden texts don't know how high they are, and each post would only get room for one line
+        stale = !panel->gameObject->activeInHierarchy;
+        if (stale) return;
+        for (auto list : {events, posts}) for (int i = list->childCount - 1; i >= 0; i--) {
+            auto old = list->GetChild(i);
+            // It is only gone at the end of the frame, and would take up room until then
+            old->gameObject->active = false;
+            Object::Destroy(old->gameObject);
+        }
         bool anyEvent = false, anyPost = false;
         for (auto const& item : news) {
             (item.IsEvent() ? anyEvent : anyPost) = true;
@@ -421,7 +432,9 @@ namespace HighSaber::NewsPanel {
 
         logo = PNG_SPRITE(logo);
         BuildPopup();
-        Fill();
+        Reach::Add(panel);
+        Reach::Add(popup->transform);
+        stale = true;
     }
 
     // ---- its place ----
@@ -488,6 +501,7 @@ namespace HighSaber::NewsPanel {
         panel->gameObject->active = true;
         // In front of the invisible sheets other mods may have laid over this screen since
         panel->SetAsLastSibling();
+        if (stale) Fill();
     }
 
     /// BeatLeader builds its panels later and swaps them during its events, so this looks again as long as the menu is open

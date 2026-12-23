@@ -1,0 +1,94 @@
+#include "ui/reach.hpp"
+
+#include <vector>
+
+#include "GlobalNamespace/VRController.hpp"
+#include "HMUI/CurvedCanvasSettings.hpp"
+#include "System/Collections/Generic/List_1.hpp"
+#include "UnityEngine/Canvas.hpp"
+#include "UnityEngine/EventSystems/BaseRaycaster.hpp"
+#include "UnityEngine/EventSystems/EventSystem.hpp"
+#include "UnityEngine/EventSystems/PointerEventData.hpp"
+#include "UnityEngine/EventSystems/RaycastResult.hpp"
+#include "UnityEngine/GameObject.hpp"
+#include "UnityEngine/Rect.hpp"
+#include "UnityEngine/RectTransform.hpp"
+#include "UnityEngine/UI/Graphic.hpp"
+#include "UnityEngine/UI/RectMask2D.hpp"
+#include "UnityEngine/Vector3.hpp"
+#include "VRUIControls/VRInputModule.hpp"
+#include "VRUIControls/VRPointer.hpp"
+#include "core/curve.hpp"
+#include "main.hpp"
+#include "restart.hpp"
+
+using namespace UnityEngine;
+
+namespace HighSaber::Reach {
+    static std::vector<UnityW<Transform>> roots;
+
+    static bool Within(RectTransform* shape, Vector3 at) {
+        auto own = shape->InverseTransformPoint(at);
+        auto rect = shape->rect;
+        return own.x >= rect.xMin && own.x <= rect.xMax && own.y >= rect.yMin && own.y <= rect.yMax;
+    }
+
+    /// The topmost thing under `root` at a place of the flat screen
+    static UI::Graphic* Topmost(Transform* root, Vector3 at) {
+        auto all = root->GetComponentsInChildren<UI::Graphic*>();
+        // They come in the order they are drawn in
+        for (int i = static_cast<int>(all.size()) - 1; i >= 0; i--) {
+            auto graphic = all[i];
+            if (!graphic || !graphic->enabled || !graphic->raycastTarget || !Within(graphic->rectTransform, at)) continue;
+            // A row that is scrolled out of its list isn't there. Masks above the root are the game's, and those don't count
+            bool shown = true;
+            for (auto up = graphic->transform->parent; up && up.unsafePtr() != root && shown; up = up->parent)
+                if (auto mask = up->GetComponent<UI::RectMask2D*>()) shown = Within(mask->rectTransform, at);
+            if (shown) return graphic;
+        }
+        return nullptr;
+    }
+
+    static void Look(EventSystems::EventSystem* system, EventSystems::PointerEventData* data, System::Collections::Generic::List_1<EventSystems::RaycastResult>* found) {
+        auto input = il2cpp_utils::try_cast<VRUIControls::VRInputModule>(system->m_CurrentInputModule.unsafePtr()).value_or(nullptr);
+        if (!input || !input->_vrPointer) return;
+        auto hand = input->_vrPointer->_lastSelectedVrController;
+        if (!hand || !hand->viewAnchorTransform) return;
+        auto from = hand->viewAnchorTransform->position, along = hand->viewAnchorTransform->forward;
+        for (size_t i = roots.size(); i-- > 0;) {
+            auto root = roots[i];
+            if (!root || !root->gameObject->activeInHierarchy) continue;
+            auto canvas = root->GetComponentInParent<Canvas*>();
+            auto by = root->GetComponentInParent<EventSystems::BaseRaycaster*>();
+            if (!canvas || !by || !by->isActiveAndEnabled) continue;
+            auto bent = root->GetComponentInParent<HMUI::CurvedCanvasSettings*>();
+            float radius = bent ? bent->radius : 0;
+            auto screen = canvas->rootCanvas->transform;
+            auto a = screen->InverseTransformPoint(from), b = screen->InverseTransformVector(along);
+            auto touch = Curve::Meet({a.x, a.y, a.z}, {b.x, b.y, b.z}, radius);
+            if (!touch) continue;
+            auto graphic = Topmost(root.unsafePtr(), screen->TransformPoint({touch->x, touch->y, 0}));
+            if (!graphic) continue;
+            auto [x, y, z] = Curve::Bend(touch->x, touch->y, radius);
+            // The direction is one unit long, so the times are the distance
+            found->Add(EventSystems::RaycastResult(graphic->gameObject, by, touch->times, 0, graphic->depth, 0, 0, canvas->cachedSortingLayerValue, canvas->sortingOrder,
+                screen->TransformPoint({x, y, z}), {0, 0, 0}, {touch->x, touch->y}, 0));
+            return;
+        }
+    }
+
+    MAKE_HOOK_MATCH(Looks, &EventSystems::EventSystem::RaycastAll, void, EventSystems::EventSystem* self, EventSystems::PointerEventData* data, System::Collections::Generic::List_1<EventSystems::RaycastResult>* found) {
+        Looks(self, data, found);
+        if (found && found->Count == 0 && !roots.empty()) Look(self, data, found);
+    }
+
+    void Add(Transform* root) {
+        std::erase_if(roots, [](UnityW<Transform>& old) { return !old; });
+        roots.emplace_back(root);
+    }
+
+    void Install() {
+        INSTALL_HOOK(logger, Looks);
+        Restart::OnRestart([] { roots.clear(); });
+    }
+}

@@ -7,6 +7,7 @@
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/UI/Button.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
+#include "UnityEngine/UI/MaskableGraphic.hpp"
 #include "app.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -15,6 +16,7 @@
 #include "metacore/shared/events.hpp"
 #include "metacore/shared/songs.hpp"
 #include "ui/format.hpp"
+#include "ui/reach.hpp"
 #include "ui/signs.hpp"
 
 /// Under the play button in song select: the map's stars and your best run, and whether scores are sent
@@ -30,9 +32,17 @@ namespace HighSaber::LevelInfo {
         if (sends) BSML::Lite::SetButtonText(sends, App::Sends() ? "Send scores: <color=#5FD38A>on</color>" : "Send scores: <color=#FF8B7A>off</color>");
     }
 
+    /// The game cuts off everything a little below its buttons, and this stands there
+    static void Uncut(UnityEngine::Component* thing) {
+        if (thing) for (auto graphic : thing->GetComponentsInChildren<UnityEngine::UI::MaskableGraphic*>(true)) graphic->maskable = false;
+    }
+
     static void Say(std::string const& text, Stars const& of = {}) {
         line->text = text;
         signs.Show(line.unsafePtr(), of, 4.4f);
+        // Letters the font doesn't have are parts of their own, which only come when the text is made
+        line->ForceMeshUpdate(false, false);
+        Uncut(line.unsafePtr());
     }
 
     /// The button moves over for the name of the event
@@ -81,6 +91,10 @@ namespace HighSaber::LevelInfo {
         beside->sizeDelta = {38, 7};
         beside->anchoredPosition = {20, buttons->anchoredPosition.y - 14};
         ShowSends();
+        Uncut(sends.unsafePtr());
+        Uncut(event.unsafePtr());
+        Reach::Add(line->transform);
+        Reach::Add(sends->transform);
         return true;
     }
 

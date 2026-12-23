@@ -11,6 +11,7 @@
 #include "core/client.hpp"
 #include "core/draw.hpp"
 #include "core/http.hpp"
+#include "core/curve.hpp"
 #include "core/news.hpp"
 #include "core/replay.hpp"
 #include "core/sabers.hpp"
@@ -213,6 +214,21 @@ static void NewsTexts() {
 
 /// The panel is 74 wide and 82 high, as in ui/news.cpp
 static void NewsPlace() {
+    {
+        // From inside of the curve, at places all around it: what is pointed at there and back
+        bool all = true;
+        for (float x : {-150.f, -40.f, 0.f, 97.f, 122.f, 169.f}) for (float y : {-40.f, 25.f}) {
+            std::array<float, 3> from{12, -20, -130};
+            auto at = Curve::Bend(x, y, 140);
+            float along[3] = {at[0] - from[0], at[1] - from[1], at[2] - from[2]};
+            auto touch = Curve::Meet(from, {along[0] / 100, along[1] / 100, along[2] / 100}, 140);
+            all = all && touch && std::abs(touch->x - x) < 0.01f && std::abs(touch->y - y) < 0.01f && std::abs(touch->times - 100) < 0.01f;
+        }
+        Same("the pointer meets a bent screen", all, true);
+        auto flat = Curve::Meet({1, 2, -10}, {0.5f, 0, 1}, 0);
+        Same("and a flat one", flat && flat->x == 6 && flat->y == 2, true);
+        Same("not behind the player", Curve::Meet({0, 0, -10}, {0, 0, -1}, 0).has_value(), false);
+    }
     Same("alone in the middle", News::LeftEdge({}, {}, 74, 41, 3), -37.f);
     // BeatLeader's two columns
     std::vector<News::Area> beatLeader{{-54, 18, -41, 41}, {21, 94, -41, 10}, {21, 93.5f, -9, 41}};

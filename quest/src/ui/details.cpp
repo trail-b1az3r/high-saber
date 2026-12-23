@@ -5,7 +5,9 @@
 #include <fstream>
 
 #include "TMPro/TextAlignmentOptions.hpp"
+#include "HMUI/EventSystemListener.hpp"
 #include "HMUI/ImageView.hpp"
+#include "System/Action_1.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/TextAnchor.hpp"
@@ -17,6 +19,7 @@
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/Helpers/utilities.hpp"
 #include "core/draw.hpp"
+#include "custom-types/shared/delegate.hpp"
 #include "main.hpp"
 #include "metacore/shared/ui.hpp"
 #include "ui/format.hpp"
@@ -27,7 +30,7 @@ using namespace UnityEngine;
 
 namespace HighSaber::Details {
     static UnityW<BSML::ModalView> details, coach;
-    static UnityW<TMPro::TextMeshProUGUI> title, standing, when, level, result, points, chartNote, hands, counts, hint, coachTitle, coachText;
+    static UnityW<TMPro::TextMeshProUGUI> title, standing, when, level, result, accuracy, worth, points, chartNote, hands, counts, hint, coachTitle, coachText;
     static std::array<UnityW<TMPro::TextMeshProUGUI>, 5> skills;
     static std::array<UnityW<TMPro::TextMeshProUGUI>, 3> heights, times;
     static UnityW<HMUI::ImageView> star, chart;
@@ -41,6 +44,8 @@ namespace HighSaber::Details {
     static UnityW<TMPro::TextMeshProUGUI> gridNote, figures;
     static bool inStats, isFriend;
     static Score current;
+    /// What this run would have got without mistakes, 0 until it is known
+    static double fcAccuracy, fcPp;
     static Coaching coaching;
     static size_t page;
     /// Tells answers for a window closed meanwhile apart
@@ -179,13 +184,36 @@ namespace HighSaber::Details {
         level->fontSizeMax = 3;
     }
 
+    static bool Clean() { return current.fullCombo || current.failed; }
+
+    static void ShowAccuracy(bool clean) {
+        if (accuracy) accuracy->text = clean && fcAccuracy > 0 && !Clean() ? std::string("<size=60%>") + Dim + "FC</color></size> " + Format::Accuracy(fcAccuracy) : Format::Accuracy(current.accuracy);
+    }
+
+    static void ShowWorth(bool clean) {
+        if (worth) worth->text = clean && fcPp > 0 && !Clean() ? std::string("<size=60%>") + Dim + "FC</color></size> " + Format::Pp(fcPp) : Format::Pp(current.pp);
+    }
+
+    /// Shows something else while it is pointed at
+    static void Swaps(TMPro::TextMeshProUGUI* text, std::function<void()> on, std::function<void()> off) {
+        using Data = EventSystems::PointerEventData*;
+        text->raycastTarget = true;
+        auto pointer = text->gameObject->AddComponent<HMUI::EventSystemListener*>();
+        pointer->add_pointerDidEnterEvent(custom_types::MakeDelegate<System::Action_1<Data>*>(std::function<void(Data)>([on](Data) { on(); })));
+        pointer->add_pointerDidExitEvent(custom_types::MakeDelegate<System::Action_1<Data>*>(std::function<void(Data)>([off](Data) { off(); })));
+    }
+
     static void BuildStats();
     static void ShowPageOf(bool stats);
     static void AskFriend();
 
     static void BuildRun() {
         using Side = TMPro::TextAlignmentOptions;
-        result = Label(4.6f, {This, 35}, {Wide, 6});
+        result = Label(4.6f, {This - 23, 35}, {24, 6});
+        accuracy = Label(4.6f, {This, 35}, {20, 6});
+        worth = Label(4.6f, {This + 23, 35}, {24, 6});
+        Swaps(accuracy, [] { ShowAccuracy(true); }, [] { ShowAccuracy(false); });
+        Swaps(worth, [] { ShowWorth(true); }, [] { ShowWorth(false); });
         when = Label(2.8f, {This, 30}, {Wide, 4});
         points = Label(3, {This, 24}, {Wide, 8});
         chartNote = Label(2.6f, {This + 4, 17.5f}, {Wide - 8, 4}, Side::Left);
@@ -270,12 +298,12 @@ namespace HighSaber::Details {
         line(0, "", "<color=#FF5C8A><b>Left</b></color>", "<color=#7FD4FF><b>Right</b></color>");
         line(1, "Average cut", fmt::format("{:.2f}", run.left), fmt::format("{:.2f}", run.right));
         line(2, "Before, centre, after", "<size=80%>" + parts(s.left.cut) + "</size>", "<size=80%>" + parts(s.right.cut) + "</size>");
-        line(3, "Swing before the cut", share(s.left.before), share(s.right.before));
-        line(4, "Swing after the cut", share(s.left.after), share(s.right.after));
+        line(3, "Swing before", share(s.left.before), share(s.right.before));
+        line(4, "Swing after", share(s.left.after), share(s.right.after));
         line(5, "Time dependence", fmt::format("{:.3f}", s.left.timeDependence), fmt::format("{:.3f}", s.right.timeDependence));
-        line(6, "Off the beat", fmt::format("{:.0f} ms", s.left.timing * 1000), fmt::format("{:.0f} ms", s.right.timing * 1000));
-        line(7, "Misses", std::to_string(s.left.misses), std::to_string(s.right.misses));
-        line(8, "Bad cuts, bombs", fmt::format("{}, {}", s.left.badCuts, s.left.bombs), fmt::format("{}, {}", s.right.badCuts, s.right.bombs));
+        line(6, "Timing", fmt::format("{:.0f} ms", s.left.timing * 1000), fmt::format("{:.0f} ms", s.right.timing * 1000));
+        line(7, "Missed", std::to_string(s.left.misses), std::to_string(s.right.misses));
+        line(8, "Bad cuts, bombs hit", fmt::format("{}, {}", s.left.badCuts, s.left.bombs), fmt::format("{}, {}", s.right.badCuts, s.right.bombs));
         double low = 108;
         for (double v : s.grid) if (v > 0) low = std::min(low, v);
         for (size_t i = 0; i < cells.size(); i++) {
@@ -285,18 +313,19 @@ namespace HighSaber::Details {
             cells[i]->color = Color{0.16f + t * 0.4f, 0.11f + t * 0.06f, 0.24f + t * 0.6f, 1};
             cellTexts[i]->text = v > 0 ? fmt::format("{:.1f}", v) : std::string(Dim) + "–</color>";
         }
-        gridNote->text = std::string(Dim) + "Average cut\nfor each place</color>";
+        gridNote->text = std::string(Dim) + "Best cuts</color>";
         auto figure = [](char const* what, std::string const& value) { return fmt::format("{}{}</color> {}     ", Dim, what, value); };
         std::string text;
-        if (run.fcPp > 0 && !current.fullCombo) text += figure("With a full combo", Format::Pp(run.fcPp));
-        if (s.fcAccuracy > 0) text += figure("Accuracy of the cuts", Format::Accuracy(s.fcAccuracy));
+        if (run.fcPp > 0 && !current.fullCombo) text += figure("FC score", Format::Pp(run.fcPp));
+        if (s.fcAccuracy > 0) text += figure("Cut acc", Format::Accuracy(s.fcAccuracy));
         text += "\n";
         if (run.bonus > 0) text += figure("Modifiers", fmt::format("<color=#5FD38A>+{:.0f}% pp</color>", run.bonus * 100));
-        text += figure("115s in a row", std::to_string(s.streak)) + figure("Watched", fmt::format("{}×", run.watched));
+        text += figure("115 streak", std::to_string(s.streak));
+        if (run.watched > 0) text += figure("Replay watched", run.watched == 1 ? "Once" : fmt::format("{} times", run.watched));
         if (s.pausedSeconds > 0) text += figure("Paused", Format::Clock(s.pausedSeconds));
         text += "\n";
-        if (s.jumpDistance > 0) text += figure("Jump distance", fmt::format("{:.1f} m", s.jumpDistance));
-        if (s.height > 0) text += figure("Height", fmt::format("{:.2f} m", s.height));
+        if (s.jumpDistance > 0) text += figure("Jump distance", fmt::format("{:.2f} m", s.jumpDistance));
+        if (s.height > 0) text += figure("Player height", fmt::format("{:.2f} m", s.height));
         text += figure("Head", fmt::format("{:+.2f}, {:.2f}, {:+.2f} m", s.head[0], s.head[1], s.head[2]));
         figures->text = text;
     }
@@ -334,6 +363,8 @@ namespace HighSaber::Details {
         friendButton->gameObject->active = run.isFriend.has_value();
         isFriend = run.isFriend.value_or(false);
         ShowFriend();
+        fcPp = run.fcPp;
+        fcAccuracy = run.stats ? run.stats->fcAccuracy : 0;
         ShowStats(run);
         if (!run.replay) {
             watchable = false;
@@ -341,7 +372,7 @@ namespace HighSaber::Details {
             chartNote->text = std::string(Dim) + "This score has no replay, so there is no accuracy over the song.</color>";
             return;
         }
-        chartNote->text = std::string(Dim) + "Accuracy over the song</color>";
+        chartNote->text = std::string(Dim) + "Acc over time</color>";
         auto average = [](double cut) { return cut > 0 ? fmt::format("{:.2f}", cut) : std::string("no cuts"); };
         hands->text = fmt::format("<color=#FF5C8A>Left hand</color> {}    <color=#7FD4FF>Right hand</color> {}   <size=75%>{}out of 115</color></size>", average(run.left), average(run.right), Dim);
         if (!drawn) return;
@@ -416,13 +447,16 @@ namespace HighSaber::Details {
         if (!score.failed && !score.clans.empty()) title->text = title->text + "   <size=70%>" + Format::Clans(score.clans) + "</size>";
         Pictures::Show(portrait, score.playerId, score.picture, score.player);
         when->text = fmt::format("{}{}", Format::Ago(score.setAt), score.headset.empty() ? "" : "   <color=#B0A8D6>on</color>   " + Format::Plain(score.headset, 30));
-        result->text = fmt::format("{}      {}      {}", Format::Number(score.baseScore), Format::Accuracy(score.accuracy), Format::Pp(score.pp));
+        result->text = Format::Number(score.baseScore);
+        fcAccuracy = fcPp = 0;
+        ShowAccuracy(false);
+        ShowWorth(false);
         // The website's colours. The second line only when the server knows these two
         points->text = score.pp <= 0 ? "" : fmt::format("<color=#8CFFFF>Pass {:.1f}pp</color>    <color=#FF4DFF>Acc {:.1f}pp</color>    <color=#FF5C8A>Tech {:.1f}pp</color>", score.passPp, score.accPp, score.techPp)
             + (score.staminaPp > 0 || score.lengthPp > 0 ? fmt::format("\n<color=#FFB454>Stamina {:.1f}pp</color>    <color=#6FE39A>Song length {:.1f}pp</color>", score.staminaPp, score.lengthPp) : "");
         auto count = [](int value, char const* name) { return value ? fmt::format("<color=#B0A8D6>{}</color> <color=#FF8B7A>{}</color>    ", name, value) : std::string(); };
-        auto mistakes = score.fullCombo ? "<color=#5FD38A>Full combo</color>" : count(score.misses, "Misses") + count(score.badCuts, "Bad cuts") + count(score.bombs, "Bombs") + count(score.walls, "Walls");
-        counts->text = fmt::format("{}\n<color=#B0A8D6>Best combo</color> {}    <color=#B0A8D6>Pauses</color> {}{}{}", mistakes, score.maxCombo, score.pauses,
+        auto mistakes = score.fullCombo ? "<color=#5FD38A>Full combo</color>" : count(score.misses, "Missed") + count(score.badCuts, "Bad cuts") + count(score.bombs, "Bombs hit") + count(score.walls, "Walls hit");
+        counts->text = fmt::format("{}\n<color=#B0A8D6>Max combo</color> {}    <color=#B0A8D6>Pauses</color> {}{}{}", mistakes, score.maxCombo, score.pauses,
             score.pausePenalty > 0 ? fmt::format(" <color=#FF8B7A>(-{}% score)</color>", score.pausePenalty) : "",
             score.modifiers.empty() ? "" : "    <color=#B0A8D6>Modifiers</color> " + Format::Plain(score.modifiers));
         bool const replays = watchable = App::HasReplay(), coachable = mine && App::CanCoach();

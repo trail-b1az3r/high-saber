@@ -12,6 +12,7 @@
 #include "ui/levelinfo.hpp"
 #include "ui/linkmenu.hpp"
 #include "ui/news.hpp"
+#include "ui/reach.hpp"
 #include "updates.hpp"
 
 modloader::ModInfo modInfo = {MOD_ID, VERSION, 0};
@@ -35,5 +36,6 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     HighSaber::Leaderboard::Install();
     HighSaber::LevelInfo::Install();
     HighSaber::NewsPanel::Install();
+    HighSaber::Reach::Install();
     HighSaber::Updates::Look();
 }
