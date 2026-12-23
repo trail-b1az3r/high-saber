@@ -39,7 +39,9 @@ To play away from home, host it for others, or run Ayva on another PC, see [Host
 
 ## Updates of the mod
 
-From r20 on the mod looks for a newer version when the game starts, at the address in `quest/include/config.hpp` and only over https. It puts the new library in place for the next start, and into the mod manager's own copy. If a new version doesn't reach the main menu twice, the one before it comes back. A version that needs newer other mods has to be installed by hand. Players can turn this off in the mod's page. The server offers what is in `server/HighSaber.Server/Downloads`.
+Versions are `major.minor/patch.build`, such as 0.1/2.7. Files, tags and mod managers can't hold the slash, so there it is `0.1.27`. Versions before it were called r20 to r26.
+
+The mod looks for a newer version when the game starts, at the address in `quest/include/config.hpp` and only over https. It puts the new library in place for the next start, and into the mod manager's own copy. If a new version doesn't reach the main menu twice, the one before it comes back. A version that needs newer other mods has to be installed by hand. Players can turn this off in the mod's page. The server offers what is in `server/HighSaber.Server/Downloads`.
 
 ## BeatLeader's viewer
 
@@ -57,7 +59,7 @@ Replays and map previews on the website, drawn with WebGPU, or WebGL 2 where a b
 - Hit scores and counters (score, accuracy, pp, combo and more) can be turned on and off below the picture, and there is a button for full screen.
 - **ReeSabers**: a replay is shown with the sabers, notes and bombs its player used, models included. The mod records their presets (r17 and newer for notes and bombs). Trails look like in their preset, with their pictures. Ribbons, sparks and pictures on blades and models aren't drawn.
 - **Chroma**: light colours, gradients, lights by their number, ring and laser settings, and the scenery that maps build from plain shapes, with its materials, tracks and lights. What a map does with the game's own scenery (moving or copying it) isn't shown, as the game's models aren't here; a map that takes most of it away gets an empty stage.
-- Other maps get a stage with their lights. Light groups of v3 and v4 maps are played on that stage with their timing, colours and brightness; how single lights turn and move isn't shown.
+- Other maps are shown in [ArcViewer](https://github.com/AllPoland/ArcViewer)'s copies of the game's environments (thirteen of them; the others get the first one), with its notes and walls. Light groups of v3 and v4 maps are played there with their timing, colours and brightness; how single lights turn and move isn't shown.
 - Not shown: a map's own saber trails with special shapes, and extra cameras.
 - **Calm lights** leaves out flashing lights and effects over the whole picture. The scenery of a Vivify map can still flash.
 

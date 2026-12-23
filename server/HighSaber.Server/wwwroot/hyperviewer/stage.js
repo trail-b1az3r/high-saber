@@ -190,14 +190,16 @@ export class Stage {
 
   /**
    * eye: { position, rotation, angle }. fill(painter) adds what there is. probe: a reflection probe, or null.
+   * place: the environment around, or null.
    * blits: effects in their order, with what they read and write. screens, cameras, look, sky: what Events.update gives.
    */
-  draw(eye, seconds, delta, clear, fill, { blits = [], probe = null, screens = [], cameras = [], look = {}, sky = null, things = [] } = {}) {
+  draw(eye, seconds, delta, clear, fill, { blits = [], probe = null, screens = [], cameras = [], look = {}, sky = null, things = [], place = null } = {}) {
     const { gpu, frame, painter } = this, { width, height } = gpu.canvas;
     this.fit();
     this.angle = eye.angle;
     frame.clear();
     this.#screens(screens);
+    place?.fog(this, eye);
     this.#eyes(things, seconds, delta, fill);
     this.#reflect(probe, seconds, delta, clear, fill);
     painter.camera({ position: eye.position, view: viewFrom(eye.position, eye.rotation), projection: lens(eye.angle, width / height, this.near, this.far), width, height, near: this.near, far: this.far });

@@ -8,4 +8,10 @@ What was changed for HyperViewer:
   ChainLink.fbx and Bomb.obj: corners, normals and triangles, placed as in the FBX files, turned from Blender's axes to
   Unity's, and scaled to HyperViewer's size of a note. The chain pieces are turned upside down to match HyperViewer.
 - reflection.png is Assets/Textures/CubeMaps/Reflections/notecubemap.png in grey and at 256 by 256 pixels.
-- The look of Assets/Shaders/Objects/NoteShader.shadergraph is written again by hand in shapes.js (ARC).
+- The look of Assets/Shaders/Objects/NoteShader.shadergraph is written again by hand in shapes.js (ARC), and that of
+  WallShader and WallEdgeShader too (GLASSY, EDGES).
+- environments/ holds the scenes of Assets/_Scenes/Environments and the models, materials and pictures they use, turned
+  into JSON and WebP by server/arcviewer/environments.py. The logos in the Monstercat and Linkin Park scenes are left out.
+- environment.js plays them. Its rules for rings, lasers, lights, fog and glow follow RingManager, LightEvents,
+  TunnelLaserController, Bloomfog and the shaders in Assets/Shaders/Environment, written again by hand in JavaScript and
+  GLSL. What ArcViewer leaves to chance is the same each time here, and the player's platform is that of its Previewer scene.

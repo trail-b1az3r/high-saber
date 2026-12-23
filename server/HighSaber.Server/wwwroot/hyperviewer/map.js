@@ -110,5 +110,6 @@ export async function readMap(files, scene, { mode, difficulty }, replay) {
   for (const lane of lanes.values()) lane.sort((a, b) => a.y - b.y).forEach((o, i) => { o.from = Math.min(i, o.y); });
 
   const bundle = [...files.keys()].filter(f => f.endsWith('.vivify')).sort((a, b) => b.includes('2021') - a.includes('2021'))[0];
-  return { info, entry, bpm, clock, custom, objects: lists, lights, special: Boolean(special), problems, bundle: bundle ? files.get(bundle) : null, bare: isBare((Array.isArray(custom.environment) ? custom.environment : []).filter(Boolean)), song: files.get((info._songFilename ?? info.audio?.songFilename ?? '').toLowerCase()) };
+  const environment = info.environmentNames?.[entry.environmentNameIdx ?? 0] ?? info._environmentNames?.[entry._environmentNameIdx ?? 0] ?? info._environmentName;
+  return { info, entry, environment, bpm, clock, custom, objects: lists, lights, special: Boolean(special), problems, bundle: bundle ? files.get(bundle) : null, bare: isBare((Array.isArray(custom.environment) ? custom.environment : []).filter(Boolean)), song: files.get((info._songFilename ?? info.audio?.songFilename ?? '').toLowerCase()) };
 }

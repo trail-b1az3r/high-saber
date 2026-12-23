@@ -21,6 +21,7 @@ import { Stage } from './stage.js';
 import { Bundle } from './unity.js';
 import { live, slerp } from './values.js';
 import { Films } from './film.js';
+import { loadEnvironment } from './arcviewer/environment.js';
 import { openReplay } from '../replay.js';
 
 // Filming: the server steps through the replay a picture at a time, for a video
@@ -66,7 +67,7 @@ async function build({ what, scene, files, replay }, renderer) {
   say('Reading the map…');
   await breathe();
   const gpu = await openGpu($('canvas'), renderer), stage = new Stage(gpu), shapes = new Shapes(gpu), map = await readMap(files, scene, { mode: what.mode, difficulty: what.difficulty }, replay);
-  // ArcViewer's notes for realistic pictures. Without them, its own
+  // ArcViewer's notes and walls. Without them, its own
   await shapes.arcviewer().catch(e => console.warn('ArcViewer\'s notes aren\'t here:', e));
   map.lights.colors = { ...map.lights.colors, ...scene.played };
   let assets = null;
@@ -77,7 +78,10 @@ async function build({ what, scene, files, replay }, renderer) {
   }
   // Without its bundle, the map's prefabs and effects have nothing to show
   const custom = assets ? map.custom : { ...map.custom, customEvents: map.custom.customEvents?.filter(e => ['AnimateTrack', 'AssignPathAnimation', 'AssignTrackParent', 'AssignPlayerToTrack'].includes(e.t)) };
-  const bases = new Bases(map.clock, map.lights.colors, replay), events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers, tricks: scene.tricks }), lights = new Lights(shapes, map.lights, scene.played, map.bpm), scenery = new Scenery(shapes, custom, events, lights);
+  const bases = new Bases(map.clock, map.lights.colors, replay), events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers, tricks: scene.tricks }), lights = new Lights(map.lights, scene.played, map.bpm), scenery = new Scenery(shapes, custom, events, lights);
+  // A map that brings its own scenery, or takes the game's away, stands alone
+  const alone = map.bare || Boolean(assets) && !events.empty;
+  const place = alone ? null : await loadEnvironment(gpu, shapes, map.environment, lights).catch(e => { console.warn('ArcViewer\'s environment isn\'t here:', e); return null; });
   if (assets) {
     const { wanted } = events;
     assets.depths.push(...events.depths);
@@ -90,7 +94,7 @@ async function build({ what, scene, files, replay }, renderer) {
   stage.glow = assets && !events.empty ? 0 : .8;
   stage.ownGlow = stage.glow;
   stage.deep = Boolean(events?.deep);
-  return { gpu, stage, bases, films: new Films(gpu), shapes, map, assets, events, game, lights, scenery, own: Boolean(assets) && !events.empty, canvas: gpu.canvas };
+  return { gpu, stage, bases, films: new Films(gpu), shapes, map, assets, events, game, lights, scenery, place, own: Boolean(assets) && !events.empty, canvas: gpu.canvas };
 }
 
 let detail = 1, realistic = false;
@@ -218,7 +222,7 @@ async function start() {
   let before = 0, last = -1, slow = 0, seen = 0, busy = false;
   const draw = now => {
     if (busy) return;
-    const { stage, events, lights, own, canvas, assets, gpu } = shown, time = filming ? filmTime : sound.time, delta = Math.min(.1, Math.max(0, time - (last < 0 ? time : last)));
+    const { stage, events, canvas, assets, gpu } = shown, time = filming ? filmTime : sound.time, delta = Math.min(.1, Math.max(0, time - (last < 0 ? time : last)));
     if (gpu.problem && gpu.name === 'WebGPU') return again();
     last = time;
     size(canvas);
@@ -234,13 +238,14 @@ async function start() {
       // The first reflection probe that is shown, where it is now
       let probe = null;
       for (const thing of things) { const node = thing.nodes?.find(n => n.probe && n.seen); if (node) { const m = node.matrix, o = node.probe.offset; probe = { ...node.probe, id: thing, position: [m[12] + o[0], m[13] + o[1], m[14] + o[2]] }; break; } }
-      stage.draw(eye, time, delta, own || map.bare ? [0, 0, 0, 0] : [.0025, .0015, .005, 0], painter => {
+      shown.place?.at(time, calm);
+      stage.draw(eye, time, delta, [0, 0, 0, 0], painter => {
         for (const thing of things) { painter.tracks = thing.tracks; painter.add(thing); }
         painter.tracks = [];
-        if (!own && !map.bare) shown.lights.add(painter, time, calm);
+        shown.place?.add(painter);
         if (!shown.scenery.empty) shown.scenery.add(painter, time, beat, calm, shown.lights);
         shown.game.add(painter, time, beat, calm);
-      }, { ...more, blits: effects, probe, things });
+      }, { ...more, blits: effects, probe, things, place: shown.place });
     };
     // Effects can show a moment from before again. That one is drawn first, also after a jump
     for (const beat of events.missed(map.clock.beat(time))) picture(map.clock.seconds(beat), beat, 0, false);

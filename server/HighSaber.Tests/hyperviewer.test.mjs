@@ -234,22 +234,49 @@ test('an animation can swap sprites', async () => {
   assert.deepEqual([.2, .7].map(t => clip.swapped[Math.round(clip.value(0, t))]), ['one', 'two']);
 });
 
-test('Chroma turns rings one after the other, and lasers from where they are', async () => {
-  const { ringTurns, ringAt, laserTurns, laserAt, blend } = await from('lights');
-  const rings = ringTurns([{ t: 1, rotation: 90, step: 10, prop: 1, speed: 5 }, { t: 100, rotation: 45, step: 0, direction: 1 }]);
-  near([ringAt(rings[0], .9), ringAt(rings[0], 1), ringAt(rings[0], 90), ringAt(rings[3], 90), ringAt(rings[3], 200)], [0, 0, 90, 120, 45]);
-  assert.ok(ringAt(rings[9], 1.1) === 0 && ringAt(rings[0], 1.1) > 0, 'the last ring begins later');
-  const lasers = laserTurns([{ t: 0, value: 1, direction: 1 }, { t: 2, value: 0, speed: 3, lock: true, direction: 0 }, { t: 3, value: 0 }], 1);
-  near([laserAt(lasers, 0, 1), laserAt(lasers, 0, 2), laserAt(lasers, 0, 2.5), laserAt(lasers, 0, 9)], [-25, -5, -35, 15]);
+test('an environment turns its rings, zooms them and moves its lasers as the map says', async () => {
+  const { chance, environmentFor, laserSpins, ringAngle, ringTurns, ringZooms } = await from('arcviewer/environment'), { blend } = await from('lights');
+  const rules = { speed: 2, amount: 90, prop: 1, most: 5, angle: 0, step: 3 };
+  const turns = ringTurns([{ t: 1, rotation: 90, step: 10, prop: 1, speed: 5, direction: 0 }, { t: 100, rotation: 45, step: 0, speed: 5, direction: 1 }], rules);
+  near([ringAngle(turns, rules, 0, .9), ringAngle(turns, rules, 2, .9), ringAngle(turns, rules, 0, 90), ringAngle(turns, rules, 3, 90), ringAngle(turns, rules, 3, 200)], [0, 6, 90, 120, 45]);
+  assert.ok(ringAngle(turns, rules, 9, 1.1) === 27 && ringAngle(turns, rules, 0, 1.1) > 0, 'the last ring begins later');
+  const plain = ringTurns([{ t: 0 }, { t: 1 }], rules);
+  assert.deepEqual(plain, ringTurns([{ t: 0 }, { t: 1 }], rules), 'the same each time');
+  assert.ok(Math.abs(plain[0].to) === 90 && Math.abs(plain[0].step) <= 5);
+  const zoom = ringZooms([{ t: 1 }, { t: 100 }, { t: 200, step: 7 }], { StartRingZoomParity: 0, CloseZoomStep: 2, FarZoomStep: 5, ZoomSpeed: 5 });
+  near([zoom(0), zoom(90), zoom(190), zoom(300)], [2, 5, 2, 7]);
+
+  const set = { RotatingLaserCount: 4, RandomizeRotatingLasers: 0, RotatingLaserStep: 0 };
+  const own = laserSpins([{ t: 0, value: 1, direction: 1 }, { t: 2, value: 0, speed: 3, lock: true, direction: 0 }, { t: 3, value: 0 }], [], set), moved = (from, to) => own(0, 0, to) - own(0, 0, from);
+  near([moved(0, 1), moved(2, 2.5), own(0, 0, 9)], [-20, 30, 0]);
+  near([own(0, 1, 2) - own(0, 1, 2 - 1e-9)], [0]);
+  const both = laserSpins([{ t: 1, value: 3 }], [{ t: 1, value: 3 }], { ...set, RandomizeRotatingLasers: 1 });
+  near([both(0, 2, 5)], [both(1, 2, 5)]);
+
+  assert.deepEqual(['TriangleEnvironment', 'CrabRaveEnvironment', 'WeaveEnvironment', undefined, 'constructor'].map(environmentFor), ['Triangle', 'Monstercat', 'Default', 'Default', 'Default']);
+  assert.ok([...Array(50).keys()].every(i => chance(i, 3) >= 0 && chance(i, 3) < 1));
   near(blend([1, 0, 0], [0, 1, 0], .5), [.5, .5, 0]);
   near(blend([1, 0, 0], [0, 1, 0], .5, true), [1, 1, 0]);
+});
+
+test('every environment is complete', async () => {
+  const { readFile, access } = await import('node:fs/promises'), at = name => new URL(`../HighSaber.Server/wwwroot/hyperviewer/arcviewer/environments/${name}`, import.meta.url), read = async name => JSON.parse(await readFile(at(name + '.json')));
+  const { environmentFor } = await from('arcviewer/environment'), { meshes, looks } = await read('shared');
+  for (const name of ['Default', 'Origins', 'Triangle', 'Nice', 'BigMirror', 'Dragons', 'KDA', 'Monstercat', 'Panic', 'Timbaland', 'FitBeat', 'LinkinPark', 'Kaleidoscope']) {
+    assert.equal(environmentFor(name + 'Environment'), name);
+    const { frames, items, rules } = await read(name);
+    frames.forEach((f, i) => assert.ok(f.on < i && f.before.length === 12, name));
+    for (const i of items) assert.ok(i.on < frames.length && i.m.length === 12 && looks[i.look] && (['cube', 'quad'].includes(i.shape) || meshes[i.shape]), `${name}: ${i.shape}, ${i.look}`);
+    assert.ok(items.some(i => i.glow) && rules.FogAttenuation > 0, name);
+  }
+  for (const look of Object.values(looks)) for (const picture of [look.picture, look.bump, look.gloss]) if (picture) await access(at(picture[0] + '.webp'));
 });
 
 test('a map\'s own shapes keep their places, materials and lights', async () => {
   const { isBare, piecesOf } = await from('scenery'), { Lights } = await from('lights'), { Events } = await from('events'), { shapeOf } = await from('primitives');
   const [cube, lamp] = piecesOf({ materials: { shine: { shader: 'OpaqueLight', color: [1, 0, 0] } }, environment: [{ geometry: { type: 'Cube', material: { shader: 'Standard', track: 'm' } }, position: [1, 2, 3], track: 'a' }, { geometry: { type: 'Quad', material: 'shine' }, components: { ILightWithId: { type: 4, lightID: 7 } } }, { id: 'Spectrograms', active: false }, null] });
   assert.deepEqual([cube.position, cube.tint, cube.tracks, cube.lit, lamp.color, lamp.lit], [[1, 2, 3], 'm', ['a'], false, [1, 0, 0], true]);
-  const lights = new Lights({}, { basic: [{ t: 1, type: 4, value: 1, f: 1, ids: [7], gradient: { duration: 2, start: [0, 0, 0, 1], end: [1, 0, 1, 1] } }, { t: 1, type: 4, value: 1, f: 1, ids: [8] }] }, {}, 120), line = lights.lineOf(lamp.light, lamp.id);
+  const lights = new Lights({ basic: [{ t: 1, type: 4, value: 1, f: 1, ids: [7], gradient: { duration: 2, start: [0, 0, 0, 1], end: [1, 0, 1, 1] } }, { t: 1, type: 4, value: 1, f: 1, ids: [8] }] }, {}, 120), line = lights.lineOf(lamp.light, lamp.id);
   assert.equal(line.length, 1);
   assert.equal(lights.show(line, .5), null);
   near(lights.show(line, 2, true), [.5, 0, .5, .5]);

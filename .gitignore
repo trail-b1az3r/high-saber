@@ -12,3 +12,4 @@ obj/
 !/server/HighSaber.Server/Downloads/*.qmod
 *.user
 /quest/mod.json
+__pycache__/

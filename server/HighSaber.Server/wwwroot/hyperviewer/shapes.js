@@ -1,12 +1,12 @@
 // The game's own things, made here: notes, bombs, walls, sabers and lights. The colour's alpha says how much something glows.
 
-const SOLID = { blend: null, mask: 15, test: 4, write: true, cull: 2, offset: [0, 0], stencil: null };
+export const SOLID = { blend: null, mask: 15, test: 4, write: true, cull: 2, offset: [0, 0], stencil: null };
 const SHINE = { ...SOLID, blend: [5, 1, 1, 1, 0, 0], write: false, cull: 0 };
 const GLASS = { ...SOLID, blend: [5, 10, 1, 10, 0, 0], write: false, cull: 0 };
 
 import { deepened } from './glsl.js';
 
-const program = (varyings, vertex, fragment) => `#ifdef VERTEX
+export const program = (varyings, vertex, fragment) => `#ifdef VERTEX
 uniform vec4 hlslcc_mtx4x4unity_ObjectToWorld[4];
 uniform vec4 hlslcc_mtx4x4unity_MatrixVP[4];
 in vec4 in_POSITION0;
@@ -121,6 +121,20 @@ void main() {
   SV_Target0 = vec4(mix(_Color.rgb, vec3(1.0), line * 0.6) * (0.5 + line), clamp(0.13 + line + soft, 0.0, 1.0) * (1.0 - _Cutout));
 }`);
 
+// ArcViewer's walls (Shaders/Objects/WallShader and WallEdgeShader): dark glass, and edges of the same width everywhere that shine
+const GLASSY = program([], 'gl_Position = seen(world(in_POSITION0.xyz));', 'uniform vec4 _Color;\nuniform float _Cutout;\nvoid main() { SV_Target0 = vec4(_Color.rgb * 0.2, 0.5 * (1.0 - _Cutout)); }').replace('SV_Target0 = vec4(_Color', 'if (_Cutout >= 1.0) discard; SV_Target0 = vec4(_Color');
+const EDGES = program(['vec3 vs_TEXCOORD0', 'vec3 vs_TEXCOORD1', 'vec3 vs_TEXCOORD2'], `vs_TEXCOORD1 = vec3(length(hlslcc_mtx4x4unity_ObjectToWorld[0].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[1].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[2].xyz));
+  vs_TEXCOORD0 = abs(in_NORMAL0); vs_TEXCOORD2 = in_POSITION0.xyz; gl_Position = seen(world(in_POSITION0.xyz));`, `uniform vec4 _Color;
+uniform float _Cutout;
+float grain(vec3 p) { return fract(sin(dot(floor(p * 28.0), vec3(12.99, 78.23, 37.72))) * 43758.5453); }
+void main() {
+  // How far beyond the inside this is, along each side but the one it lies on
+  vec3 out_ = abs(vs_TEXCOORD2) * vs_TEXCOORD1 - (vs_TEXCOORD1 * 0.5 - 0.04) - step(0.5, vs_TEXCOORD0) * 1000.0;
+  if (max(out_.x, max(out_.y, out_.z)) < 0.0 || _Cutout > 0.0 && grain(vs_TEXCOORD2) < _Cutout) discard;
+  float most = max(max(_Color.r, max(_Color.g, _Color.b)), 0.0001);
+  SV_Target0 = vec4((1.0 - (1.0 - _Color.rgb / most) * 0.9) * 3.0, 0.6);
+}`);
+
 class Shape {
   points = []; normals = []; colors = []; spots = []; indices = [];
   /** Corners clockwise as seen from the front. */
@@ -163,7 +177,7 @@ function upwards(pixels, width, height) {
 }
 
 export class Shapes {
-  /** ArcViewer's notes, arrows, chains and bomb, for realistic pictures. Null until loaded, or if they can't be. */
+  /** ArcViewer's notes, arrows, chains and bomb. Null until loaded, or if they can't be. */
   arc = null;
 
   async arcviewer() {
@@ -174,7 +188,7 @@ export class Shapes {
     const reflection = this.gpu.texture({ width: picture.width, height: picture.height, levels: [rows], wrap: ['repeat', 'clamp'] });
     const mesh = m => this.gpu.mesh({ attributes: new Map([['in_POSITION0', { size: 3, data: new Float32Array(m.points) }], ['in_NORMAL0', { size: 3, data: new Float32Array(m.normals) }]]), indices: new Uint32Array(m.indices) });
     const program = this.gpu.program(ARC), body = { ...this.paint(program, SOLID, 2000), get: name => name === '_Reflection' ? reflection : undefined };
-    this.arc = { body, ...Object.fromEntries(Object.entries(models).map(([name, m]) => [name, mesh(m)])) };
+    this.arc = { body, glass: this.paint(this.gpu.program(GLASSY), GLASS, 3000), edges: this.paint(this.gpu.program(EDGES), SOLID, 2020), ...Object.fromEntries(Object.entries(models).map(([name, m]) => [name, mesh(m)])) };
   }
 
   constructor(gpu) {
