@@ -121,7 +121,11 @@ export class Shader {
     const known = pass.known ??= new WeakMap();
     if (known.has(on)) return known.get(on);
     const score = v => v.keywords.reduce((sum, k) => sum + (on.has(k) || ALWAYS.has(k) ? 1 : -100), 0), best = pass.parts.map(versions => versions.reduce((a, b) => score(b) > score(a) ? b : a)), key = best.map(v => v.blob).join();
-    if (!this.#programs.has(key)) this.#programs.set(key, Object.assign(this.gpu.program(this.direct ? translate(...best.map(v => this.#direct(v)), ATTRIBUTES) : new TextDecoder().decode(this.#program(best[0].blob).code)), { direct: this.direct }));
+    // One that can't be made is left out from then on, and only says so once
+    if (!this.#programs.has(key)) {
+      try { this.#programs.set(key, Object.assign(this.gpu.program(this.direct ? translate(...best.map(v => this.#direct(v)), ATTRIBUTES) : new TextDecoder().decode(this.#program(best[0].blob).code)), { direct: this.direct })); }
+      catch (e) { this.#programs.set(key, null); known.set(on, null); throw e; }
+    }
     known.set(on, this.#programs.get(key));
     return known.get(on);
   }

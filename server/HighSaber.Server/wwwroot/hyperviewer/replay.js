@@ -51,6 +51,21 @@ export function readReplay(buffer) {
   return made;
 }
 
+/** Where a thrown or spun saber is at a time (section TRIK), or null while it is in the hand. Stretches are in time order. */
+export function trickAt(stretches, time) {
+  if (!stretches?.length) return null;
+  let low = 0, high = stretches.length - 1;
+  while (low < high) { const middle = low + high + 1 >> 1; if (stretches[middle].t[0] <= time) low = middle; else high = middle - 1; }
+  const { t, p } = stretches[low];
+  if (time < t[0] || time > t[t.length - 1]) return null;
+  let a = 0, b = t.length - 1;
+  while (b - a > 1) { const middle = a + b >> 1; if (t[middle] <= time) a = middle; else b = middle; }
+  const span = t[b] - t[a], f = span > 0 ? (time - t[a]) / span : 0, A = a * 7, B = b * 7;
+  const sign = p[A + 3] * p[B + 3] + p[A + 4] * p[B + 4] + p[A + 5] * p[B + 5] + p[A + 6] * p[B + 6] < 0 ? -1 : 1;
+  const rotation = [3, 4, 5, 6].map(k => p[A + k] * (1 - f) + p[B + k] * f * sign), length = Math.hypot(...rotation) || 1;
+  return { position: [0, 1, 2].map(k => p[A + k] * (1 - f) + p[B + k] * f), rotation: rotation.map(v => v / length) };
+}
+
 /** Head, left and right hand at a time in the song: each { position, rotation }, between two frames. */
 export function posesAt({ times, poses }, time) {
   if (!times.length) return null;

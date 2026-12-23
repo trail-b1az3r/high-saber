@@ -272,3 +272,16 @@ test('models of a preset stand in for notes, and are cut like them', async () =>
   const way = place([0, 0, -.2], [0, 0, 0, 1], [.5, .5, .5]), inside = planeIn(way, [0, 0, 1, .1]), p = [.3, .1, .6], out = point(way, p);
   near([inside[2] * p[2] + inside[3]], [out[2] + .1]);
 });
+
+test('a thrown saber is where the recording saw it, and back in the hand after', async () => {
+  const { trickAt } = await import('../HighSaber.Server/wwwroot/hyperviewer/replay.js');
+  const half = Math.SQRT1_2, stretches = [{ t: [1, 2], p: [0, 1, 0, 0, 0, 0, 1, 2, 1, 4, 0, half, 0, half] }, { t: [5, 6], p: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1] }];
+  assert.equal(trickAt(stretches, .5), null);
+  assert.equal(trickAt(stretches, 3), null);
+  const middle = trickAt(stretches, 1.5);
+  assert.deepEqual(middle.position, [1, 1, 2]);
+  assert.ok(Math.abs(Math.hypot(...middle.rotation) - 1) < 1e-9);
+  assert.ok(Math.abs(middle.rotation[1] - Math.sin(Math.PI / 8)) < .02);
+  assert.deepEqual(trickAt(stretches, 5.5).position, [0, 0, 0]);
+  assert.equal(trickAt(null, 1), null);
+});

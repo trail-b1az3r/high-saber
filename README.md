@@ -29,6 +29,7 @@ For now: **Quest, Beat Saber 1.40.8 and 1.40.6**, with a server on your own PC.
 ## Start
 
 1. On the PC, with the [.NET 10 SDK](https://dotnet.microsoft.com/download): `dotnet run -c Release --project server/HighSaber.Server`
+2. For Ayva's words, point the server at a model ([how](docs/HOSTING.md#ayva)). Optional.
 3. Install `HighSaber.qmod` with your mod manager. **Get the mod** on the website has it for both game versions, together with the changed Better Song Search. Each push also builds it: open the newest **Build qmod** run under Actions.
 4. In the game, press **HighSaber** in the left menu, then **Link headset**. Type the code at http://localhost:7490. Or sign in on the website, click your name and then **Edit profile**, show your secret there, and type it with **Use my secret**. The mod tries the address in `quest/include/config.hpp` first, then looks for a PC on the Wi-Fi. **Address** in the same menu changes it.
 

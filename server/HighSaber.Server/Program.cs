@@ -79,6 +79,8 @@ var logFiles = builder.Configuration.GetSection("Log").Get<FileLogOptions>() ?? 
 if (logFiles.Days > 0) services.AddSingleton<ILoggerProvider>(_ => new FileLog(Path.Combine(data, "logs"), logFiles));
 services.AddSingleton(new Store(Path.Combine(data, "highsaber.db")));
 services.AddSingleton(new ReplayFiles(Path.Combine(data, "replays")));
+services.AddSingleton(s => new ClipService(builder.Configuration, data, port, s.GetRequiredService<Store>(), s.GetRequiredService<ReplayFiles>(), s.GetRequiredService<IMapSource>(), s.GetRequiredService<ILogger<ClipService>>()));
+services.AddHostedService(s => s.GetRequiredService<ClipService>());
 services.AddSingleton(builder.Configuration.GetSection("Coach").Get<CoachOptions>() ?? new());
 services.AddSingleton(TimeProvider.System);
 services.AddHttpClient("beatsaver", c =>
@@ -191,7 +193,8 @@ app.Use(async (context, next) =>
 {
     var headers = context.Response.Headers;
     // The viewer is shown inside the watch page, makes sound and pictures out of what it unpacks, and translates shaders with a small WebAssembly program
-    if (context.Request.Path.StartsWithSegments("/hyperviewer")) headers.ContentSecurityPolicy = "default-src 'self'; connect-src 'self' blob:; media-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'self'";
+    // Embedded, on any site: it shows a public replay and has nothing to click that acts for whoever is signed in
+    if (context.Request.Path.StartsWithSegments("/hyperviewer")) headers.ContentSecurityPolicy = "default-src 'self'; connect-src 'self' blob:; media-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors " + (context.Request.Query.ContainsKey("embed") ? "*" : "'self'");
     else if (context.Request.Path.StartsWithSegments(ReplayerFiles.Root)) headers.ContentSecurityPolicy = replayer.Policy;
     else if (context.Request.Path.StartsWithSegments(ReplayerFiles.Old)) headers.ContentSecurityPolicy = replayer.OldPolicy;
     else headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' https://*.beatsaver.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
@@ -208,7 +211,7 @@ app.Use(async (context, next) =>
         && ("." + context.Request.Host.Host).EndsWith("." + ours.Host, StringComparison.OrdinalIgnoreCase)) context.Response.Redirect($"https://{context.Request.Host}{context.Request.PathBase}{context.Request.Path}{context.Request.QueryString}", permanent: true);
     else await next();
 });
-var sideSites = new SideSites(builder.Configuration["Sites"] ?? "", publicUrl, data);
+var sideSites = new SideSites(builder.Configuration["Sites"] ?? "", publicUrl, data, builder.Configuration["SiteServer"] ?? "");
 app.Use(async (context, next) => { if (!await sideSites.SendAsync(context)) await next(); });
 app.Use(async (context, next) =>
 {
@@ -236,6 +239,23 @@ app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = new FileExtensi
 
 // ---- signing in ----
 
+// ---- sharing replays ----
+string OriginOf(HttpContext context) => publicUrl.Length > 0 ? publicUrl.TrimEnd('/') : $"{context.Request.Scheme}://{context.Request.Host}";
+// A link that shows a card where it is pasted, and opens the replay
+app.MapGet("/watch/{id:long}", (long id, HttpContext context, Store store, ClipService clips) =>
+    store.GetScore(id) is not { } score ? Results.Redirect("/#/watch/" + id) : Results.Content(Sharing.Page(score, OriginOf(context), clips.Has(id)), "text/html; charset=utf-8"));
+// Videos of replays, which Discord and others play where the link is pasted
+app.MapGet("/clips/{id:long}.mp4", (long id, ClipService clips) => clips.Has(id) ? Results.File(clips.VideoOf(id), "video/mp4", enableRangeProcessing: true) : Results.NotFound());
+app.MapGet("/clips/{id:long}.jpg", (long id, ClipService clips) => File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : Results.NotFound());
+// What other sites put in a frame
+app.MapGet("/embed/{id:long}", (long id) => Results.Redirect($"/hyperviewer/index.html?score={id}&embed=1"));
+app.MapGet("/api/oembed", (string? url, int? maxwidth, int? maxheight, string? format, HttpContext context, Store store) =>
+{
+    if (format is not (null or "" or "json")) return Results.StatusCode(501);
+    string origin = OriginOf(context);
+    return url is null || Sharing.ScoreOf(url, origin) is not { } id || store.GetScore(id) is not { Replay: true } score ? Results.NotFound()
+        : Results.Text(Sharing.OEmbed(score, origin, maxwidth, maxheight), "application/json; charset=utf-8");
+});
 app.MapGet("/auth/{provider:regex(^(steam|beatleader)$)}/start", (string provider, HttpContext context, SignIn signIn) =>
 {
     if (!signIn.Has(provider)) return SignInProblem("missing");
@@ -905,13 +925,17 @@ run.MapGet("", (long id, HttpContext context, Store store, ReplayFiles files, Be
         mistakes = replay.notes.Where(n => n.eventType != ReplayDecoder.NoteEventType.good).Select(n => new { time = n.eventTime, kind = n.eventType.ToString() }),
     });
 });
+// A video of the replay: anyone signed in can ask for one, which is made in the background
+run.MapGet("/clip", (long id, ClipService clips) => new { state = clips.State(id) });
+run.MapPost("/clip", (long id, HttpContext context, Store store, ClipService clips) =>
+    SignedIn(context, store) is null ? Problem(401, "Sign in first.") : store.GetScore(id) is not { Replay: true } ? Problem(404, "This play has no replay.") : Results.Ok(new { state = clips.Ask(id) }));
 run.MapGet("/scene", async (long id, Store store, ScoreService scores, CancellationToken cancel) =>
 {
     if (store.GetScore(id) is not { } score || await scores.SceneAsync(score, cancel) is not { } scene) return Problem(404, "The map isn't available.");
     // What every accuracy is worth, for the pp that counts along
     var curve = store.GetDifficulty(score.DifficultyId) is { State: "ranked" } map ? PpV1.PpCurve(score.Modifiers, map.Ratings) : [];
     // The first two are JSON already
-    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"pp":{{JsonSerializer.Serialize(curve)}}}""", "application/json");
+    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"tricks":{{JsonSerializer.Serialize(scene.Tricks, JsonSerializerOptions.Web)}},"pp":{{JsonSerializer.Serialize(curve)}}}""", "application/json");
 });
 // A replay that breaks no rule but shouldn't stay. It goes when the next batch begins, so that it can be thought over
 IResult Removal(long id, HttpContext context, Store store, BeatLeaderOptions accounts, bool on)

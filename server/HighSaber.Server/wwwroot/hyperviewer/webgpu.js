@@ -107,13 +107,21 @@ export class WebGpu {
     return { width, height, texture, samples: sampleCount, color: many ? store(COLOR) : texture.view, resolve: many ? texture.view : undefined, depth: depth ? store(DEPTH) : null, free: () => { texture.free(); owned.forEach(t => t.destroy()); } };
   }
 
+  /** A cube to draw into, one face at a time, for reflections. faces: a target for each. */
+  cube(size) {
+    const texture = this.texture({ width: size, height: size, kind: 'samplerCube', format: 'rgba16f', wrap: ['clamp', 'clamp'], target: true });
+    const depth = this.device.createTexture({ size: [size, size], format: DEPTH, usage: GPUTextureUsage.RENDER_ATTACHMENT }), view = depth.createView();
+    const faces = Array.from({ length: 6 }, (_, i) => ({ width: size, height: size, texture, samples: 1, color: texture.texture.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }), depth: view }));
+    return { texture, faces, free: () => { texture.free(); depth.destroy(); } };
+  }
+
   mesh({ attributes, indices }) {
     const { device } = this, store = (data, usage) => { const made = device.createBuffer({ size: Math.max(16, data.byteLength), usage: usage | GPUBufferUsage.COPY_DST }); device.queue.writeBuffer(made, 0, data); return made; };
     const buffers = new Map([...attributes].filter(([name]) => ATTRIBUTES.includes(name)).map(([name, a]) => [name, store(a.data, GPUBufferUsage.VERTEX)])), index = store(indices, GPUBufferUsage.INDEX);
     return { attributes, buffers, index, count: indices.length, key: [...attributes].map(([name, a]) => ATTRIBUTES.indexOf(name) + ':' + a.size).sort().join(), free: () => { index.destroy(); buffers.forEach(b => b.destroy()); } };
   }
 
-  move(mesh, attributes) { for (const [name, a] of attributes) this.device.queue.writeBuffer(mesh.buffers.get(name), 0, a.data); }
+  move(mesh, attributes, indices = null) { for (const [name, a] of attributes) if (mesh.buffers.has(name)) this.device.queue.writeBuffer(mesh.buffers.get(name), 0, a.data); if (indices) this.device.queue.writeBuffer(mesh.index, 0, indices); }
 
   #pipeline(program, state, mesh, mirrored, target) {
     const key = `${program.id}|${stateKey(state)}|${mesh.key}|${mirrored}|${target ? target.samples + '' + !!target.depth : 'screen'}`;
@@ -171,7 +179,7 @@ export class WebGpu {
         const [r, g, b, a] = step.clear ?? [0, 0, 0, 0], kept = step.clearDepth ? 'clear' : 'load';
         pass = encoder.beginRenderPass({
           colorAttachments: [{ view: target ? target.color : this.context.getCurrentTexture().createView(), resolveTarget: target?.resolve, clearValue: { r, g, b, a }, loadOp: step.clear ? 'clear' : 'load', storeOp: 'store' }],
-          depthStencilAttachment: target?.depth ? { view: target.depth, depthClearValue: 1, depthLoadOp: kept, depthStoreOp: 'store', stencilClearValue: 0, stencilLoadOp: kept, stencilStoreOp: 'store' } : undefined,
+          depthStencilAttachment: target?.depth ? { view: target.depth, depthClearValue: 1, depthLoadOp: kept, depthStoreOp: 'store', stencilClearValue: this.stencilClear ?? 0, stencilLoadOp: kept, stencilStoreOp: 'store' } : undefined,
         });
         continue;
       }

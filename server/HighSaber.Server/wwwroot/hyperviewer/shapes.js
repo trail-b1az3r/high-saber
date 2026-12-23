@@ -30,6 +30,7 @@ uniform vec4 _CutPlane;
 uniform vec4 _Shine;
 uniform vec3 _WorldSpaceCameraPos;
 uniform float _Cutout;
+uniform float _Realistic;
 float grain(vec3 p) { return fract(sin(dot(floor(p * 28.0), vec3(12.99, 78.23, 37.72))) * 43758.5453); }
 void main() {
   float side = dot(vs_TEXCOORD2, _CutPlane.xyz) + _CutPlane.w;
@@ -38,23 +39,69 @@ void main() {
   float light = 0.5 + 0.35 * max(n.y, 0.0) + 0.25 * max(-n.z, 0.0), edge = pow(1.0 - max(dot(n, v), 0.0), 3.0);
   float gleam = pow(max(dot(r, normalize(vec3(0.3, 0.8, -0.5))), 0.0), 24.0) * 0.7;
   vec3 c = _Color.rgb * light + (_Color.rgb * 0.6 + vec3(0.08)) * edge * _Shine.x + vec3(gleam) * _Shine.y;
-  if (dot(_CutPlane.xyz, _CutPlane.xyz) > 0.0 && side < 0.025) c = _Color.rgb * 2.5 + vec3(0.4);
-  SV_Target0 = vec4(c, _Color.a);
+  float glow = _Color.a;
+  if (_Realistic > 0.5) {
+    // As in the game: a lacquered block lit from above, its colour glowing at the rim and along its bevelled edges
+    vec3 sun = normalize(vec3(0.25, 0.9, -0.35)), q = abs(vs_TEXCOORD2) / 0.225;
+    float lit = 0.3 + 0.7 * max(dot(n, sun), 0.0), rim = pow(1.0 - max(dot(n, v), 0.0), 2.5);
+    float rims = max(max(min(q.x, q.y), min(q.y, q.z)), min(q.x, q.z)), bevel = smoothstep(0.78, 0.97, rims);
+    float gloss = pow(max(dot(r, sun), 0.0), 80.0) + 0.25 * pow(max(dot(r, sun), 0.0), 8.0);
+    c = _Color.rgb * lit * 0.8 + _Color.rgb * (rim * 0.55 + bevel * 0.45) * _Shine.x + vec3(gloss) * 0.55 * _Shine.y;
+    glow = _Color.a + (rim * 0.1 + bevel * 0.15) * _Shine.x;
+  }
+  if (dot(_CutPlane.xyz, _CutPlane.xyz) > 0.0 && side < 0.025) { c = _Color.rgb * 2.5 + vec3(0.4); glow = 1.0; }
+  SV_Target0 = vec4(c, glow);
 }`);
+// ArcViewer's note shader (GPL 3.0, see arcviewer/LICENSE): fully metallic and smooth, so its colour is what it mirrors,
+// a blurred noise picture all around; a fresnel edge; and a little light of its own
+const ARC = BODY.replace(/uniform vec4 _Color;[\s\S]*$/, `uniform vec4 _Color;
+uniform vec4 _CutPlane;
+uniform vec4 _Shine;
+uniform vec3 _WorldSpaceCameraPos;
+uniform float _Cutout;
+uniform sampler2D _Reflection;
+float grain(vec3 p) { return fract(sin(dot(floor(p * 28.0), vec3(12.99, 78.23, 37.72))) * 43758.5453); }
+void main() {
+  float side = dot(vs_TEXCOORD2, _CutPlane.xyz) + _CutPlane.w;
+  if (side < 0.0 || _Cutout > 0.0 && grain(vs_TEXCOORD2) < _Cutout) discard;
+  vec3 n = normalize(vs_NORMAL0), v = normalize(_WorldSpaceCameraPos - vs_TEXCOORD1), r = reflect(-v, n), sun = normalize(vec3(0.25, 0.9, -0.35));
+  vec2 around = vec2(atan(r.z, r.x) / 6.28318 + 0.5, acos(clamp(r.y, -1.0, 1.0)) / 3.14159);
+  float seen = texture(_Reflection, around).r, rim = pow(1.0 - max(dot(n, v), 0.0), 5.0), gleam = pow(max(dot(r, sun), 0.0), 120.0);
+  vec3 c = _Color.rgb * (0.18 + 0.95 * seen) + _Color.rgb * rim * 1.2 * _Shine.x + vec3(gleam) * 0.6 * _Shine.y + _Color.rgb * 0.1;
+  float glow = _Color.a + rim * 0.12;
+  if (dot(_CutPlane.xyz, _CutPlane.xyz) > 0.0 && side < 0.025) { c = _Color.rgb * 2.5 + vec3(0.4); glow = 1.0; }
+  SV_Target0 = vec4(c, glow);
+}
+#endif
+`);
 const PLAIN = program(['vec4 vs_COLOR0', 'vec3 vs_TEXCOORD2'], 'vs_COLOR0 = in_COLOR0; vs_TEXCOORD2 = in_POSITION0.xyz; gl_Position = seen(world(in_POSITION0.xyz));', `uniform vec4 _Color;
 uniform float _Cutout;
+uniform float _Realistic;
+uniform float _Glow;
 float grain(vec3 p) { return fract(sin(dot(floor(p * 28.0), vec3(12.99, 78.23, 37.72))) * 43758.5453); }
-void main() { if (_Cutout > 0.0 && grain(vs_TEXCOORD2) < _Cutout) discard; SV_Target0 = _Color * vs_COLOR0; }`);
+void main() {
+  if (_Cutout > 0.0 && grain(vs_TEXCOORD2) < _Cutout) discard;
+  SV_Target0 = _Color * vs_COLOR0;
+  // Arrows and dots glow white in the game
+  if (_Realistic > 0.5 && _Glow > 0.0) SV_Target0 = vec4(SV_Target0.rgb * 1.6, 1.0);
+}`);
 // The same with a cut through it, and colours that are already mixed with how solid they are
 const CUT = PLAIN.replace('uniform float _Cutout;', 'uniform float _Cutout;\nuniform vec4 _CutPlane;').replace('void main() { if (', 'void main() { if (dot(vs_TEXCOORD2, _CutPlane.xyz) + _CutPlane.w < 0.0 || ');
 // A wall is mostly its edges
 const WALL = program(['vec2 vs_TEXCOORD0', 'vec2 vs_TEXCOORD1'], `vec3 a = abs(in_NORMAL0), size = vec3(length(hlslcc_mtx4x4unity_ObjectToWorld[0].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[1].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[2].xyz));
   vec2 s = a.x > 0.5 ? size.zy : a.y > 0.5 ? size.xz : size.xy; vs_TEXCOORD0 = in_TEXCOORD0 * s; vs_TEXCOORD1 = s; gl_Position = seen(world(in_POSITION0.xyz));`, `uniform vec4 _Color;
 uniform float _Cutout;
+uniform float _Realistic;
 void main() {
   if (_Cutout >= 1.0) discard;
   vec2 e = min(vs_TEXCOORD0, vs_TEXCOORD1 - vs_TEXCOORD0);
   float d = min(e.x, e.y), line = 1.0 - smoothstep(0.012, 0.03, d), soft = exp(-d * 9.0) * 0.25;
+  if (_Realistic > 0.5) {
+    // The game's wall: dark tinted glass, a bright frame in its colour that glows, and light spreading in from the frame
+    float frame = 1.0 - smoothstep(0.02, 0.045, d), haze = exp(-d * 5.0) * 0.45;
+    SV_Target0 = vec4(_Color.rgb * (0.35 + frame * 2.2 + haze) + vec3(frame * 0.35), clamp(0.2 + frame + haze * 0.6, 0.0, 1.0) * (1.0 - _Cutout));
+    return;
+  }
   SV_Target0 = vec4(mix(_Color.rgb, vec3(1.0), line * 0.6) * (0.5 + line), clamp(0.13 + line + soft, 0.0, 1.0) * (1.0 - _Cutout));
 }`);
 
@@ -93,6 +140,22 @@ export function box(x, y, z, bevel = 0) {
 const SIZE = .225;
 
 export class Shapes {
+  /** ArcViewer's notes, arrows, chains and bomb, for realistic pictures. Null until loaded, or if they can't be. */
+  arc = null;
+
+  async arcviewer() {
+    const [models, picture] = await Promise.all([fetch('arcviewer/notes.json').then(r => r.json()), fetch('arcviewer/reflection.png').then(r => r.blob()).then(b => createImageBitmap(b))]);
+    const canvas = new OffscreenCanvas(picture.width, picture.height), c = canvas.getContext('2d');
+    c.drawImage(picture, 0, 0);
+    const pixels = c.getImageData(0, 0, picture.width, picture.height).data, rows = new Uint8Array(pixels.length), line = picture.width * 4;
+    // Pictures lie in memory from the bottom row up
+    for (let y = 0; y < picture.height; y++) rows.set(pixels.subarray(y * line, (y + 1) * line), (picture.height - 1 - y) * line);
+    const reflection = this.gpu.texture({ width: picture.width, height: picture.height, levels: [rows], wrap: ['repeat', 'clamp'] });
+    const mesh = m => this.gpu.mesh({ attributes: new Map([['in_POSITION0', { size: 3, data: new Float32Array(m.points) }], ['in_NORMAL0', { size: 3, data: new Float32Array(m.normals) }]]), indices: new Uint32Array(m.indices) });
+    const program = this.gpu.program(ARC), body = { ...this.paint(program, SOLID, 2000), get: name => name === '_Reflection' ? reflection : undefined };
+    this.arc = { body, ...Object.fromEntries(Object.entries(models).map(([name, m]) => [name, mesh(m)])) };
+  }
+
   constructor(gpu) {
     this.gpu = gpu;
     const [body, plain, wall, cut] = [BODY, PLAIN, WALL, CUT].map(p => gpu.program(p)), paint = (program, state, queue) => ({ queue, on: new Set(), get: () => undefined, state: () => state, shader: { passes: [{}], program: () => program } });

@@ -1,5 +1,5 @@
 // The page of one play: what it was worth, what went wrong, and how it was cut.
-import { h, api, whole, percent, pp, clock, ago, difficultyTag, starsTag, typeTag, cover, glow, mapLink, avatar, ended, viewers, figure, gradeOf, grades, gradeColors } from './ui.js';
+import { h, api, whole, percent, pp, clock, ago, difficultyTag, starsTag, typeTag, cover, glow, mapLink, avatar, ended, viewers, share, figure, gradeOf, grades, gradeColors } from './ui.js';
 import { kinds } from './progress.js';
 import { clanTags } from './clans.js';
 import { scoreRow } from './map.js';
@@ -30,6 +30,7 @@ export async function score(id) {
       gear && h('p.dim', {}, gear)),
       dial(s), h('div.worth', {}, s.failed ? h('strong', {}, ended(s)) : s.pp > 0 ? h('strong.much', {}, pp(s.pp)) : h('strong', {}, 'No PP'), !s.failed && s.rank > 0 && h('span', {}, `#${whole(s.rank)}${pages ? ` of ${whole(pages.total)}` : ''}`), h('span.dim', {}, whole(s.baseScore) + ' points'))),
     replay && h('div.line', {}, viewers.map(([path, name, icon]) => h('a.button', { href: `#/${path}/${s.id}` }, h('img', { src: icon, alt: '', width: 22, height: 22 }), `Watch in ${name}`)), bsrp && h('a.button', { href: `/api/scores/${s.id}/replay.bsrp`, download: true }, 'Save BSRP'), h('a.button', { href: `/api/scores/${s.id}/replay.bsor`, download: true }, 'Save BSOR'), own && !s.failed && toggle(more.pinned, 'Pin to profile', 'Unpin', `/scores/${s.id}/pin`)),
+    replay && share(s.id),
     replay && more.removal != null && removal(s.id, more.removal),
     h('div.two.play', {},
       h('section.panel', {}, h('h2', {}, 'General'), counts(s, hits),

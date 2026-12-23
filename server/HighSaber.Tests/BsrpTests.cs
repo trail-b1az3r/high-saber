@@ -97,3 +97,30 @@ public class BsrpTests
         finally { Directory.Delete(folder, true); }
     }
 }
+
+public class TrickTests
+{
+    static byte[] Json(string text) => System.Text.Encoding.UTF8.GetBytes(text);
+    const string Good = """{"left":[{"t":[1,1.1,1.2],"p":[0,1,0,0,0,0,1, 0.5,1.2,0.3,0,0.7071,0,0.7071, 0,1,0,0,0,0,1]}],"right":[]}""";
+
+    [Fact]
+    public void Keeps_a_thrown_saber_as_it_was_recorded()
+    {
+        var hands = HighSaber.Server.Bsrp.Tricks.Read(Json(Good))!;
+        Assert.Single(hands.Left);
+        Assert.Empty(hands.Right);
+        Assert.Equal([1f, 1.1f, 1.2f], hands.Left[0].T);
+        Assert.Equal(21, hands.Left[0].P.Length);
+    }
+
+    [Theory]
+    [InlineData("""{"left":[{"t":[1,0.5],"p":[0,0,0,0,0,0,1,0,0,0,0,0,0,1]}]}""")]
+    [InlineData("""{"left":[{"t":[1,2],"p":[0,0,0,0,0,0,1]}]}""")]
+    [InlineData("""{"left":[{"t":[1,2],"p":[0,0,0,0,0,0,1,999,0,0,0,0,0,1]}]}""")]
+    [InlineData("""{"left":[{"t":[1,2],"p":[0,0,0,0,0,0,1,0,0,0,0,0,0,"x"]}]}""")]
+    [InlineData("""{"left":"no"}""")]
+    [InlineData("""[]""")]
+    [InlineData("""not json""")]
+    [InlineData("""{"left":[],"right":[]}""")]
+    public void Anything_else_is_left_out(string text) => Assert.Null(HighSaber.Server.Bsrp.Tricks.Read(Json(text)));
+}

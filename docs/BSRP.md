@@ -42,6 +42,7 @@ Method 3 is for `BSOR`. Take the recording as little endian u32 numbers and leav
 | `INFO` | mod | JSON `{mod, game, score}`. `score` is what the game showed, without modifiers. `sabers` is only there when the player has ReeSabers presets and the mod couldn't tell which one is in use. |
 | `ENVR` | mod | JSON `{environment, colors, mods}`: what the player saw |
 | `REES` | mod | JSON `{left, right, notes, bombs}`: the player's ReeSabers presets. Only there when they use one. |
+| `TRIK` | mod | JSON `{left, right}`: where a saber was while a trick mod had thrown or spun it. Only there when that happened. |
 | `LGHT` | server | JSON: the map's lights |
 | `MAPO` | server | JSON: notes, bombs, walls, chains and arcs |
 
@@ -66,6 +67,14 @@ The preset comes from a player: treat it like any other upload. HighSaber's serv
 BeatLeader's viewer draws presets itself, so it gets the files: `GET /api/scores/{id}/reesabers` lists them as `[{name, hands, file}]`, and `file` is a `.reesaber` packed from the recording (`Scores/SaberFiles.cs`). Its module reads them in WebAssembly. Players can also keep presets on their profile. Replays without `REES` show those, and one with the same name as the recorded preset is preferred, as it still has its pictures.
 
 A part that forces colour mode 3, or is plain red, takes the colour of the player's saber. Notes take the colour of their hand unless a part forces another one.
+
+### TRIK
+
+BSOR keeps where the hands are. A mod such as TrickSaber can throw a saber or spin it in the hand, and then the saber the player saw is somewhere else. The mod watches what draws each saber: the player's ReeSabers saber, another saber mod's, or the game's own. It takes the part of the saber, or of the controller holding it, that draws the most, and where it sits in the hand once the run has started. When a trick mod hides it and throws a copy, the mod follows the copy by its name. When the saber is more than 1 cm or about 2 degrees from where it sits in the hand, the mod keeps where the hand would have to be for the saber to be there, so a viewer can draw its own saber in that place.
+
+Each hand is a list of stretches `{t, p}`, in time order. `t` has the times, `p` seven numbers per time: position `x, y, z` and rotation `x, y, z, w`, in the same space as BSOR's frames. A stretch starts and ends where the hand was, so a viewer can draw the saber in between and in the hand otherwise. At most 4,000 stretches and 120,000 times per hand, 400,000 in all.
+
+The server checks every number and gives a viewer nothing of a section that breaks these rules (`Bsrp/Tricks.cs`). HyperViewer draws the saber and its trail there (`trickAt` in `replay.js`). Scoring isn't touched: cuts are as BSOR says.
 
 ### LGHT
 

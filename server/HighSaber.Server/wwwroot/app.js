@@ -1,4 +1,4 @@
-import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mistakes, message, pages, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, mapLink, tabs, result } from './ui.js';
+import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mistakes, message, pages, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, mapLink, tabs, result, share } from './ui.js';
 import { profile, storageOverview } from './profile.js';
 import { clans, clan, newClan, clanMap, clanTags } from './clans.js';
 import { eventBand, events, event, playlists, playlist, getMod, passwordForms, changePassword } from './community.js';
@@ -159,7 +159,9 @@ addEventListener('message', e => {
 
 async function watch(id, query) {
   const { score } = await api('/scores/' + id), title = `Replay: ${score.song}`;
-  return { title, wide: true, content: viewer({ score: id, ...(+query.get('t') > 0 && { t: +query.get('t') }) }, `${title}, played by ${score.playerName}`) };
+  const shown = viewer({ score: id, ...(+query.get('t') > 0 && { t: +query.get('t') }) }, `${title}, played by ${score.playerName}`);
+  shown.append(share(id));
+  return { title, wide: true, content: shown };
 }
 
 /** BeatLeader's web replays with this server's files: any map and play that is here. Its time is in milliseconds. */
@@ -177,6 +179,7 @@ async function replay(id, query) {
 function credits() {
   const parts = [
     ['BeatLeader Replayer', 'https://github.com/BeatLeader/BeatLeader-Replayer', 'The BeatLeader viewer for replays. GPL 3.0 or later.', ['replayer/SOURCE.txt', 'Source and changes']],
+    ['ArcViewer', 'https://github.com/AllPoland/ArcViewer', 'Its notes, arrows, chains and bomb, and the look of its note shader, in HyperViewer\'s realistic graphics. GPL 3.0.', ['hyperviewer/arcviewer/SOURCE.txt', 'Source and changes']],
     ['BeatSaber Web Replays', 'https://github.com/BeatLeader/BeatSaber-Web-Replays', 'The BeatLeader viewer for browsers without WebGPU. MIT.', ['webreplays/SOURCE.txt', 'Source and changes']],
     ['BeatLeader', 'https://github.com/BeatLeader', 'Ratings, map analyzer, parser, replay format, parts of the mod and several icons. MIT, and GPL 3.0 for the replay icon.'],
     ['game-icons.net', 'https://game-icons.net', 'Icons for some map types. CC BY 3.0.'],

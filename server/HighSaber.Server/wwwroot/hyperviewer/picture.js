@@ -78,7 +78,7 @@ export function bc(kind, from, width, height) {
 }
 
 // Unity's number → our name, bytes for a block of 4×4 or for one point
-const kinds = { 1: ['a8', 1], 2: ['argb4', 2], 3: ['rgb8', 3], 4: ['rgba8', 4], 5: ['argb8', 4], 7: ['rgb565', 2], 9: ['r16', 2], 10: ['bc1', 8, true], 12: ['bc3', 16, true], 13: ['rgba4', 2], 14: ['bgra8', 4], 17: ['rgba16f', 8], 24: ['bc6', 16, true], 25: ['bc7', 16, true], 26: ['bc4', 8, true], 27: ['bc5', 16, true], 34: ['etc2rgb', 8, true], 45: ['etc2rgb', 8, true], 47: ['etc2', 16, true], 62: ['rg8', 2], 63: ['r8', 1], 64: ['etc2rgb', 8, true], 65: ['etc2', 16, true] };
+const kinds = { 28: ['bc1', 8, true], 29: ['bc3', 16, true], 1: ['a8', 1], 2: ['argb4', 2], 3: ['rgb8', 3], 4: ['rgba8', 4], 5: ['argb8', 4], 7: ['rgb565', 2], 9: ['r16', 2], 10: ['bc1', 8, true], 12: ['bc3', 16, true], 13: ['rgba4', 2], 14: ['bgra8', 4], 17: ['rgba16f', 8], 24: ['bc6', 16, true], 25: ['bc7', 16, true], 26: ['bc4', 8, true], 27: ['bc5', 16, true], 34: ['etc2rgb', 8, true], 45: ['etc2rgb', 8, true], 47: ['etc2', 16, true], 62: ['rg8', 2], 63: ['r8', 1], 64: ['etc2rgb', 8, true], 65: ['etc2', 16, true] };
 
 function spread(kind, from, width, height) {
   const count = width * height, to = new Uint8Array(count * 4), wide = from.length >= count * 2 ? (i => from[i * 2] | from[i * 2 + 1] << 8) : null;
@@ -103,13 +103,27 @@ export function readTexture(texture, bundle, gpu) {
   const [kind, size, blocks] = found, bytes = texture.m_StreamData.path ? bundle.stream(texture.m_StreamData) : texture['image data'];
   // Without the right packing here, the smaller sizes aren't worth unpacking too
   const native = kind === 'etc2' ? gpu.can('etc2') : kind === 'bc1' || kind === 'bc3' ? gpu.can('bc') : ['rgba8', 'r8', 'rgba16f'].includes(kind);
-  const levels = [], crunched = texture.m_TextureFormat >= 64 ? uncrunch(bytes, kind === 'etc2') : null;
+  // A cube has six faces of the same size, each with all its sizes
+  const cube = texture.kind === 89, faces = cube ? 6 : 1;
+  const levels = [], crunched = texture.m_TextureFormat >= 64 ? uncrunch(bytes, kind === 'etc2') : texture.m_TextureFormat === 28 || texture.m_TextureFormat === 29 ? uncrunch(bytes, kind === 'bc3', true) : null;
   let at = 0;
-  for (let i = 0; i < mips; i++) {
-    const w = Math.max(1, width >> i), h = Math.max(1, height >> i), length = blocks ? Math.ceil(w / 4) * Math.ceil(h / 4) * size : w * h * size, part = crunched ? crunched[i] : bytes.subarray(at, at += length);
-    if (!part || part.length < length) break;
-    levels.push(native ? part : kind === 'etc2' || kind === 'etc2rgb' ? etc2(part, w, h, kind === 'etc2') : kind.startsWith('bc') ? bc(+kind[2], part, w, h) : spread(kind, part, w, h));
+  const all = Array.from({ length: faces }, (_, face) => {
+    const list = [], from = at;
+    for (let i = 0; i < mips; i++) {
+      const w = Math.max(1, width >> i), h = Math.max(1, height >> i), length = blocks ? Math.ceil(w / 4) * Math.ceil(h / 4) * size : w * h * size, part = crunched ? (cube ? crunched[i]?.[face] : crunched[i]) : bytes.subarray(at, at += length);
+      if (!part || part.length < length) break;
+      list.push(native ? part : kind === 'etc2' || kind === 'etc2rgb' ? etc2(part, w, h, kind === 'etc2') : kind.startsWith('bc') ? bc(+kind[2], part, w, h) : spread(kind, part, w, h));
+    }
+    // The next face starts after all sizes of this one
+    if (!crunched && cube) at = from + (bytes.length / faces);
+    return list;
+  });
+  if (cube) {
+    const shortest = Math.min(...all.map(l => l.length));
+    if (!shortest) throw new Error('A picture of this map is damaged.');
+    return gpu.texture({ width, height, kind: 'samplerCube', format: native ? kind : kind === 'bc6' ? 'rgba16f' : 'rgba8', srgb: texture.m_ColorSpace === 1 && !['r8', 'rgba16f', 'bc4', 'bc5', 'bc6'].includes(kind), levels: all.map(l => l.slice(0, shortest)), smooth: look.m_FilterMode !== 0, wrap: ['clamp', 'clamp'] });
   }
+  levels.push(...all[0]);
   const sides = ['repeat', 'clamp', 'mirror', 'mirror'];
   return gpu.texture({ width, height, format: native ? kind : kind === 'bc6' ? 'rgba16f' : 'rgba8', srgb: texture.m_ColorSpace === 1 && !['r8', 'rgba16f', 'bc4', 'bc5', 'bc6'].includes(kind), levels, smooth: look.m_FilterMode !== 0, wrap: [sides[look.m_WrapU], sides[look.m_WrapV]] });
 }

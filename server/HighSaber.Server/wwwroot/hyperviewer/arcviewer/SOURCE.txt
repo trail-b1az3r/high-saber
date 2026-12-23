@@ -1,0 +1,11 @@
+These files come from ArcViewer by AllPoland and its contributors, under the GNU General Public License 3.0 (see LICENSE).
+
+Source: https://github.com/AllPoland/ArcViewer
+Version: commit a7b2d984f91346ade9f25e523afb5ed67cb2cb84
+
+What was changed for HyperViewer:
+- notes.json holds the meshes of Assets/Models/Objects/Note.fbx (the block, its arrow and its dot), ChainHead.fbx,
+  ChainLink.fbx and Bomb.obj: corners, normals and triangles, placed as in the FBX files, turned from Blender's axes to
+  Unity's, and scaled to HyperViewer's size of a note. The chain pieces are turned upside down to match HyperViewer.
+- reflection.png is Assets/Textures/CubeMaps/Reflections/notecubemap.png in grey and at 256 by 256 pixels.
+- The look of Assets/Shaders/Objects/NoteShader.shadergraph is written again by hand in shapes.js (ARC).

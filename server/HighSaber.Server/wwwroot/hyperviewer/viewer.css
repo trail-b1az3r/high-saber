@@ -82,3 +82,8 @@ summary::-webkit-details-marker { display: none; }
 @media (max-width: 560px) { #buttons { flex-wrap: wrap; } }
 @media (max-height: 300px) { #loading img { display: none; } }
 @media (prefers-reduced-motion: reduce) { #controls { transition: none; } }
+#show .pick { min-height: 44px; color: var(--text); }
+@media (max-width: 1000px) { #show .pick > span { display: inline; } }
+#home { position: fixed; top: 10px; right: 14px; padding: 6px 12px; border-radius: 8px; background: rgb(16 13 20 / .75); color: var(--text); text-decoration: none; font-size: 14px; }
+#home:hover { text-decoration: underline; }
+.filming #controls, .filming #home, .filming #note { display: none !important; }

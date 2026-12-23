@@ -113,6 +113,23 @@ export class WebGl {
     return { width, height, texture, frame, flat, depth, samples, free: () => { texture.free(); owned.forEach(b => gl.deleteRenderbuffer(b)); gl.deleteFramebuffer(flat); if (frame !== flat) gl.deleteFramebuffer(frame); } };
   }
 
+  /** A cube to draw into, one face at a time, for reflections. faces: a target for each. */
+  cube(size) {
+    const { gl } = this, texture = this.texture({ width: size, height: size, kind: 'samplerCube', format: this.deep ? 'rgba16f' : 'rgba8', srgb: !this.deep, wrap: ['clamp', 'clamp'] });
+    const depth = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, size, size);
+    const faces = Array.from({ length: 6 }, (_, i) => {
+      const frame = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, texture.texture, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
+      return { width: size, height: size, texture, frame, flat: frame, depth: true, samples: 0 };
+    });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { texture, faces, free: () => { texture.free(); gl.deleteRenderbuffer(depth); faces.forEach(f => gl.deleteFramebuffer(f.frame)); } };
+  }
+
   mesh({ attributes, indices }) {
     const { gl } = this, array = gl.createVertexArray(), buffers = [];
     gl.bindVertexArray(array);
@@ -135,9 +152,10 @@ export class WebGl {
   }
 
   /** New places for the points of a mesh that moves by itself. */
-  move(mesh, attributes) {
+  move(mesh, attributes, indices = null) {
     const { gl } = this;
     gl.bindVertexArray(mesh.array);
+    if (indices) gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, indices);
     ATTRIBUTES.forEach((name, i) => {
       const given = attributes.get(name);
       if (!given) return;
@@ -211,7 +229,7 @@ export class WebGl {
         gl.viewport(0, 0, target?.width ?? this.canvas.width, target?.height ?? this.canvas.height);
         let what = 0;
         if (step.clear) { gl.colorMask(true, true, true, true); gl.clearColor(...step.clear); what |= gl.COLOR_BUFFER_BIT; }
-        if (step.clearDepth && target?.depth) { gl.depthMask(true); gl.stencilMask(255); gl.clearDepth(1); gl.clearStencil(0); what |= gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT; }
+        if (step.clearDepth && target?.depth) { gl.depthMask(true); gl.stencilMask(255); gl.clearDepth(1); gl.clearStencil(this.stencilClear ?? 0); what |= gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT; }
         if (what) gl.clear(what);
         this.#state = {};
         continue;

@@ -22,6 +22,9 @@ import { slerp } from './values.js';
 import { Films } from './film.js';
 import { openReplay } from '../replay.js';
 
+// Filming: the server steps through the replay a picture at a time, for a video
+const filming = new URLSearchParams(location.search).has('film');
+let filmTime = 0;
 const $ = id => document.getElementById(id), query = new URLSearchParams(location.search), store = {
   // Private windows can refuse this
   get(name) { try { return localStorage.getItem('hyperviewer-' + name); } catch { return null; } },
@@ -62,6 +65,8 @@ async function build({ what, scene, files, replay }, renderer) {
   say('Reading the map…');
   await breathe();
   const gpu = await openGpu($('canvas'), renderer), stage = new Stage(gpu), shapes = new Shapes(gpu), map = await readMap(files, scene, { mode: what.mode, difficulty: what.difficulty }, replay);
+  // ArcViewer's notes for realistic pictures. Without them, its own
+  await shapes.arcviewer().catch(e => console.warn('ArcViewer\'s notes aren\'t here:', e));
   map.lights.colors = { ...map.lights.colors, ...scene.played };
   let assets = null;
   if (map.bundle && map.special) {
@@ -71,7 +76,7 @@ async function build({ what, scene, files, replay }, renderer) {
   }
   // Without its bundle, the map's prefabs and effects have nothing to show
   const custom = assets ? map.custom : { ...map.custom, customEvents: map.custom.customEvents?.filter(e => ['AnimateTrack', 'AssignPathAnimation', 'AssignTrackParent', 'AssignPlayerToTrack'].includes(e.t)) };
-  const events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers }), lights = new Lights(shapes, map.lights, scene.played, map.bpm), scenery = new Scenery(shapes, custom, events, lights);
+  const events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers, tricks: scene.tricks }), lights = new Lights(shapes, map.lights, scene.played, map.bpm), scenery = new Scenery(shapes, custom, events, lights);
   if (assets) {
     const { wanted } = events;
     let since = performance.now();
@@ -81,12 +86,14 @@ async function build({ what, scene, files, replay }, renderer) {
     }
   }
   stage.glow = assets && !events.empty ? 0 : .8;
+  stage.ownGlow = stage.glow;
   return { gpu, stage, films: new Films(gpu), shapes, map, assets, events, game, lights, scenery, own: Boolean(assets) && !events.empty, canvas: gpu.canvas };
 }
 
-let detail = 1;
+let detail = 1, realistic = false;
 function size(canvas) {
-  const sharp = Math.min(devicePixelRatio || 1, 1.5) * detail, width = Math.max(2, Math.round($('picture').clientWidth * sharp)), height = Math.max(2, Math.round($('picture').clientHeight * sharp));
+  // Realistic: every pixel the screen has, up to twice the page's
+  const sharp = Math.min(devicePixelRatio || 1, realistic ? 2 : 1.5) * detail, width = Math.max(2, Math.round($('picture').clientWidth * sharp)), height = Math.max(2, Math.round($('picture').clientHeight * sharp));
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
 }
 
@@ -106,12 +113,12 @@ const icons = { play: 'M7 4l13 8-13 8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', fu
 
 async function start() {
   const Context = window.AudioContext ?? window.webkitAudioContext, context = new Context(), known = store.get('lights');
-  let calm = known === 'calm';
+  let calm = known === 'calm' && !filming;
   // The map is on its way while the question is on the screen
   const coming = gather();
   coming.catch(() => {});
   const running = await Promise.race([context.resume().then(() => context.state === 'running'), new Promise(done => setTimeout(done, 300, false))]).catch(() => false);
-  if (!known || !running) {
+  if (!filming && (!known || !running)) {
     $('flashing').hidden = $('ask').querySelector('[value=calm]').hidden = Boolean(known);
     $('progress').hidden = $('message').hidden = true;
     $('ask').hidden = false;
@@ -136,8 +143,15 @@ async function start() {
   const played = replay ?? { notes: game.cutsMade, walls: [] }, qounters = new Qounters($, scoreboard(played), got.scene.pp, sound.length), numbers = new Numbers($('numbers'), numbersOf(played.notes));
   $('who').textContent = score ? `${score.playerName}, ${score.song}` : `${map.info._songName ?? map.info.song?.title ?? 'Map'}, preview`;
   $('who').hidden = $('controls').hidden = false;
+  // Shown on another site: a way to the replay on HighSaber, where there is more about it
+  if (query.has('embed')) { $('home').href = `/#/${score ? 'score/' + score.id : 'maps'}`; $('home').hidden = false; }
   for (const id of ['hits', 'counters']) { $(id).checked = store.get(id) !== 'off'; $(id).onchange = () => { store.set(id, $(id).checked ? 'on' : 'off'); $('qounters').hidden = !$('counters').checked; }; }
   $('qounters').hidden = !$('counters').checked;
+  // Graphics: simple, or closer to the game with glow, film-like colours, game-like notes and walls, and full resolution
+  const graphics = () => { realistic = $('graphics').value === 'realistic'; shown.stage.realistic = realistic; shown.stage.glow = realistic ? Math.max(shown.stage.ownGlow, shown.own ? .4 : .8) : shown.stage.ownGlow; };
+  $('graphics').value = (query.get('graphics') ?? store.get('graphics')) === 'realistic' ? 'realistic' : 'simple';
+  $('graphics').onchange = () => { store.set('graphics', $('graphics').value); graphics(); };
+  graphics();
   $('seek').max = sound.length;
   $('calm').checked = calm;
   $('volume').value = store.get('volume') ?? .7;
@@ -200,7 +214,7 @@ async function start() {
   let before = 0, last = -1, slow = 0, seen = 0, busy = false;
   const draw = now => {
     if (busy) return;
-    const { stage, events, lights, own, canvas, assets, gpu } = shown, time = sound.time, delta = Math.min(.1, Math.max(0, time - (last < 0 ? time : last)));
+    const { stage, events, lights, own, canvas, assets, gpu } = shown, time = filming ? filmTime : sound.time, delta = Math.min(.1, Math.max(0, time - (last < 0 ? time : last)));
     if (gpu.problem && gpu.name === 'WebGPU') return again();
     last = time;
     size(canvas);
@@ -208,22 +222,25 @@ async function start() {
     shown.films.show(things, sound.playing ? +$('speed').value : 0);
     // Calm: no effects over the whole picture, which is where the flashing is
     const effects = calm ? [] : blits.map(b => ({ material: assets?.materialAt(b.asset), pass: b.pass })).filter(b => b.material);
+    // The first reflection probe that is shown, where it is now
+    let probe = null;
+    for (const thing of things) { const node = thing.nodes?.find(n => n.probe && n.seen); if (node) { const m = node.matrix, o = node.probe.offset; probe = { ...node.probe, id: thing, position: [m[12] + o[0], m[13] + o[1], m[14] + o[2]] }; break; } }
     stage.draw(eye, time, delta, own || map.bare ? [0, 0, 0, 0] : [.0025, .0015, .005, 0], painter => {
       for (const thing of things) painter.add(thing);
       if (!own && !map.bare) shown.lights.add(painter, time, calm);
       if (!shown.scenery.empty) shown.scenery.add(painter, time, beat, calm, shown.lights);
       shown.game.add(painter, time, beat, calm);
-    }, effects);
+    }, effects, probe);
     sound.tick();
     if (document.activeElement !== $('seek') || sound.playing) $('seek').value = time;
     $('clock').textContent = `${clock(time)} / ${clock(sound.length)}`;
     if ($('counters').checked) qounters.show(time);
-    const see = $('hits').checked ? times(lens(eye.angle, canvas.width / canvas.height, .05, 1500), viewFrom(eye.position, eye.rotation)) : null;
+    const see = $('hits').checked ? times(lens(eye.angle, canvas.width / canvas.height, .05, 5000), viewFrom(eye.position, eye.rotation)) : null;
     if (see) see.tall = .5 / Math.tan(eye.angle * Math.PI / 360);
     numbers.draw(time, see);
     if (sound.playing && time >= sound.length - .01) { sound.pause(); button(); wake(); }
     // Too much for this device: fewer pixels
-    if (before && now - before < 250) { slow += now - before; if (++seen === 90) { if (slow / seen > 26 && detail > .45) detail *= .8; seen = slow = 0; } }
+    if (!filming && before && now - before < 250) { slow += now - before; if (++seen === 90) { if (slow / seen > 26 && detail > .45) detail *= .8; seen = slow = 0; } }
     before = now;
   };
   const again = async () => {
@@ -232,7 +249,7 @@ async function start() {
     busy = true;
     console.warn('WebGPU stopped:', shown.gpu.problem);
     const from = sound.time;
-    try { const next = await build({ ...got, files }, 'webgl'); next.map = map; shown = next; before = 0; } catch (error) { sound.pause(); return fail(error); }
+    try { const next = await build({ ...got, files }, 'webgl'); next.map = map; shown = next; graphics(); before = 0; } catch (error) { sound.pause(); return fail(error); }
     if (Math.abs(sound.time - from) > 5) await sound.seek(from);
     $('loading').hidden = true;
     busy = false;
@@ -240,11 +257,18 @@ async function start() {
   const loop = now => { try { draw(now); } catch (error) { sound.pause(); return fail(error); } requestAnimationFrame(loop); };
   await sound.seek(+query.get('t') || 0);
   $('loading').hidden = true;
-  await sound.play().catch(() => {});
+  if (!filming) await sound.play().catch(() => {});
   button();
   wake();
   // For tests, which look at one moment after another
   window.hyperviewer = { sound, get shown() { return shown; }, draw: () => draw(0), lost: game.lost };
+  if (filming) {
+    // The server asks for each moment, and takes the picture once it is shown
+    sound.pause();
+    document.body.classList.add('filming');
+    window.hyperviewer.film = t => { filmTime = t; draw(performance.now()); return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); };
+    return;
+  }
   requestAnimationFrame(loop);
 }
 start().catch(fail);

@@ -89,6 +89,32 @@ export function triangle(rating) {
 }
 
 /** The two ways to watch a play: BeatLeader's web replays, and HighSaber's own HyperViewer. */
+/** Buttons that copy a link to a replay, which shows a card where it is pasted, and the code that puts the replay on another site. */
+export function share(id) {
+  const told = h('span.dim', { role: 'status' }), link = `${location.origin}/watch/${id}`;
+  const code = `<iframe src="${location.origin}/embed/${id}" width="960" height="540" allow="fullscreen; autoplay" allowfullscreen style="border:0"></iframe>`;
+  const copy = (text, done) => async () => { told.textContent = await navigator.clipboard.writeText(text).then(() => done, () => 'This browser didn\'t allow copying.'); };
+  // The video that plays where the link is pasted is made the first time someone shares it
+  const said = { ready: 'Link copied. Pasted in Discord and elsewhere, its video plays there.', making: 'Link copied. Its video for Discord is being made: a few minutes. Paste the link once it is ready, as Discord remembers what it saw first.', waiting: 'Link copied. Its video for Discord is waiting its turn: paste the link once it is ready, as Discord remembers what it saw first.' };
+  const video = async () => {
+    await copy(link, '')();
+    if (told.textContent) return;
+    let state = 'none';
+    try { state = (await api(`/scores/${id}/clip`, { method: 'POST' })).state; } catch { state = (await api(`/scores/${id}/clip`).catch(() => ({ state: 'none' }))).state; }
+    told.textContent = said[state] ?? 'Link copied. Pasted in Discord and elsewhere, it shows a card.';
+    if (state !== 'making' && state !== 'waiting') return;
+    const wait = setInterval(async () => {
+      if (!told.isConnected) return clearInterval(wait);
+      const now = (await api(`/scores/${id}/clip`).catch(() => ({ state }))).state;
+      if (now === 'ready') { clearInterval(wait); told.textContent = 'The video is ready: paste the link now and it plays in Discord.'; }
+      else if (now === 'failed') { clearInterval(wait); told.textContent = 'The video couldn\'t be made. The link still shows a card.'; }
+      else told.textContent = said[now] ?? told.textContent;
+    }, 10000);
+  };
+  return h('div.line.share', {}, h('button', { type: 'button', onclick: video }, 'Copy link'),
+    h('button', { type: 'button', onclick: copy(code, 'Embed code copied. It shows the replay on another website.') }, 'Copy embed code'), told);
+}
+
 export const viewers = [['replay', 'BeatLeader viewer', 'icons/beatleader-replay.svg'], ['watch', 'HyperViewer', 'icons/note.svg']];
 /** Opens a play's replay straight from a list. */
 export const playButton = s => h('span.watchit', {}, s.replay && viewers.map(([path, name, icon]) => h('a', { href: `#/${path}/${s.id}`, title: `Watch in ${name}`, 'aria-label': `Watch the replay of ${s.song || s.hash}, ${s.playerName}, in ${name}` }, h('img', { src: icon, alt: '', width: 22, height: 22 }))));

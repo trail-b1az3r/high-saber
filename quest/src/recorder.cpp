@@ -5,6 +5,8 @@
 #include <sys/system_properties.h>
 
 #include <chrono>
+#include <cmath>
+#include <functional>
 #include <thread>
 #include <unordered_map>
 
@@ -44,6 +46,8 @@
 #include "GlobalNamespace/PracticeSettings.hpp"
 #include "GlobalNamespace/Saber.hpp"
 #include "GlobalNamespace/SaberManager.hpp"
+#include "UnityEngine/Renderer.hpp"
+#include "UnityEngine/Transform.hpp"
 #include "GlobalNamespace/SaberMovementData.hpp"
 #include "GlobalNamespace/SaberSwingRating.hpp"
 #include "GlobalNamespace/SaberSwingRatingCounter.hpp"
@@ -55,6 +59,8 @@
 #include "System/Collections/Generic/HashSet_1.hpp"
 #include "System/Collections/Generic/List_1.hpp"
 #include "UnityEngine/Application.hpp"
+#include "UnityEngine/GameObject.hpp"
+#include "UnityEngine/Object.hpp"
 #include "UnityEngine/Time.hpp"
 #include "Zenject/ConcreteIdBinderNonGeneric.hpp"
 #include "Zenject/DiContainer.hpp"
@@ -108,8 +114,25 @@ namespace HighSaber {
         int index = -1;
     };
 
+    /// Where a saber was while it wasn't where the hand is: thrown or spun by a trick mod
+    struct Trick {
+        std::vector<float> times;
+        std::vector<Pose> poses;
+    };
+
+    /// What draws a saber: ReeSabers' saber, another mod's, or the game's own. Kept by its transform, so it is found again when a trick mod takes it out of the hand
+    struct Visual {
+        UnityEngine::Transform* transform = nullptr;
+        Pose rest;          // Where it sits in the hand when nothing moves it
+        std::string name;   // For a copy that a trick mod throws in its place
+        UnityEngine::Transform* copy = nullptr;
+    };
+
     struct Run {
         Replay replay;
+        std::vector<Trick> tricks[2];
+        struct Visual visuals[2];
+        int looked = 0;
         std::unordered_map<NoteData*, SeenNote> notes;
         std::unordered_map<ObstacleController*, WallEvent> walls;
         std::unordered_map<SaberMovementData*, float> before;
@@ -225,6 +248,34 @@ namespace HighSaber {
         return buffer.GetString();
     }
 
+    /// Section TRIK (docs/BSRP.md): one list per hand of the stretches its saber was away from the hand
+    static std::string Tricks(std::vector<Trick> const (&tricks)[2]) {
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer writer(buffer);
+        writer.SetMaxDecimalPlaces(4);
+        writer.StartObject();
+        for (int side : {0, 1}) {
+            writer.Key(side ? "right" : "left");
+            writer.StartArray();
+            for (auto& trick : tricks[side]) {
+                if (trick.times.size() < 2) continue;
+                writer.StartObject();
+                writer.Key("t");
+                writer.StartArray();
+                for (float t : trick.times) writer.Double(t);
+                writer.EndArray();
+                writer.Key("p");
+                writer.StartArray();
+                for (auto& p : trick.poses) for (float v : {p.position.x, p.position.y, p.position.z, p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w}) writer.Double(v);
+                writer.EndArray();
+                writer.EndObject();
+            }
+            writer.EndArray();
+        }
+        writer.EndObject();
+        return buffer.GetString();
+    }
+
     struct Played {
         BeatmapKey key;
         BeatmapLevel* level;
@@ -276,11 +327,14 @@ namespace HighSaber {
         }
         auto look = Look(map.environment, map.colors);
         // Packing a megabyte takes a moment: not on the game's thread
-        std::thread([replay = std::make_shared<Replay>(std::move(done->replay)), look, ending, wanted = getConfig().Sabers.GetValue()] {
+        bool tricked = !done->tricks[0].empty() || !done->tricks[1].empty();
+        auto tricks = tricked ? Tricks(done->tricks) : std::string();
+        std::thread([replay = std::make_shared<Replay>(std::move(done->replay)), look, ending, tricks, wanted = getConfig().Sabers.GetValue()] {
             if (!ending.empty()) return App::PostAttempt(EncodeBsor(*replay), ending);
             auto sabers = App::FindSabers(wanted);
             std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(replay->info, sabers)}, {"BSOR", EncodeBsor(*replay)}, {"ENVR", look}};
             if (!sabers.section.empty()) sections.emplace_back("REES", std::move(sabers.section));
+            if (!tricks.empty()) sections.emplace_back("TRIK", tricks);
             App::Post(WriteBsrp(sections));
         }).detach();
     }
@@ -500,6 +554,100 @@ namespace HighSaber {
         return {Rotate(Inverse(turn), V(saber->_handleTransform->position) - at), Inverse(turn) * Q(saber->_handleTransform->rotation)};
     }
 
+    static bool Alive(UnityEngine::Transform* t) { return t && t->m_CachedPtr.m_value && t->gameObject->activeInHierarchy; }
+
+    static int Drawn(UnityEngine::Transform* t) {
+        int count = 0;
+        for (auto renderer : t->GetComponentsInChildren<UnityEngine::Renderer*>(false)) if (renderer->enabled) count++;
+        return count;
+    }
+
+    static std::string Plain(std::string name) {
+        if (auto at = name.find("(Clone)"); at != std::string::npos) name.erase(at);
+        while (!name.empty() && name.back() == ' ') name.pop_back();
+        return name;
+    }
+
+    static Pose Relative(Pose hand, Pose seen) {
+        Quat back = Inverse(hand.rotation);
+        return {Rotate(back, seen.position - hand.position), back * seen.rotation};
+    }
+
+    /// Where the hand would have to be for the visual to be where it is
+    static Pose HandFor(Pose seen, Pose rest) {
+        Quat turn = seen.rotation * Inverse(rest.rotation);
+        return {seen.position - Rotate(turn, rest.position), turn};
+    }
+
+    /// The part of the saber or of its controller that draws the most, other than the other hand's saber
+    static Visual FindVisual(Saber* saber, Saber* other, Pose hand, std::function<Pose(UnityEngine::Transform*)> const& pose) {
+        Visual best;
+        int most = 0;
+        auto look = [&](UnityEngine::Transform* parent) {
+            if (!parent) return;
+            for (int i = 0, n = parent->childCount; i < n; i++) {
+                auto child = parent->GetChild(i);
+                if (!Alive(child) || child == other->transform || child->IsChildOf(other->transform)) continue;
+                // The saber itself only counts through its parts
+                if (child == saber->transform) continue;
+                int drawn = Drawn(child);
+                if (drawn > most) { most = drawn; best.transform = child; }
+            }
+        };
+        look(saber->transform);
+        look(saber->transform->parent);
+        if (best.transform) {
+            best.rest = Relative(hand, pose(best.transform));
+            best.name = Plain(static_cast<std::string>(best.transform->gameObject->name));
+        }
+        return best;
+    }
+
+    /// The visual for this hand now. A trick mod may hide it and throw a copy, which nothing in the hand holds
+    static UnityEngine::Transform* Shown(Run& run, int side) {
+        auto& visual = run.visuals[side];
+        if (Alive(visual.transform) && Drawn(visual.transform)) return visual.transform;
+        if (Alive(visual.copy) && Drawn(visual.copy)) return visual.copy;
+        // Looking through every object is slow: a few times a second
+        if (visual.name.empty() || run.looked++ % 6) return nullptr;
+        visual.copy = nullptr;
+        for (auto renderer : UnityEngine::Object::FindObjectsOfType<UnityEngine::Renderer*>()) {
+            for (UnityEngine::Transform* t = renderer->transform; t; t = t->parent) {
+                if (t == visual.transform || t == run.visuals[1 - side].transform || t == run.visuals[1 - side].copy) break;
+                if (Plain(static_cast<std::string>(t->gameObject->name)) == visual.name) { visual.copy = t; break; }
+            }
+            if (visual.copy) break;
+        }
+        return Alive(visual.copy) ? visual.copy : nullptr;
+    }
+
+    /// Keeps where the saber is drawn when that isn't the hand: more than 1 cm or about 2 degrees from where it sits
+    static void TrackTrick(Run& run, int side, float time, Pose hand, std::function<Pose(UnityEngine::Transform*)> const& pose) {
+        auto shown = Shown(run, side);
+        if (!shown) return;
+        auto seen = HandFor(pose(shown), run.visuals[side].rest);
+        auto d = seen.position - hand.position;
+        float alike = std::abs(seen.rotation.x * hand.rotation.x + seen.rotation.y * hand.rotation.y + seen.rotation.z * hand.rotation.z + seen.rotation.w * hand.rotation.w);
+        auto& tricks = run.tricks[side];
+        bool away = Dot(d, d) > 1e-4f || alike < 0.99985f;
+        bool going = !tricks.empty() && time - tricks.back().times.back() < 0.1f;
+        if (!away) {
+            // Back in the hand: one more pose there, so the viewer brings it back smoothly
+            if (going && tricks.back().poses.size() > 1 && tricks.back().times.back() < time) { tricks.back().times.push_back(time); tricks.back().poses.push_back(hand); }
+            return;
+        }
+        // At most 20 minutes of tricks at 90 a second, per hand
+        if (!going) {
+            if (tricks.size() >= 4000) return;
+            tricks.push_back({});
+            tricks.back().times.push_back(time);
+            tricks.back().poses.push_back(hand);
+        }
+        if (tricks.back().times.size() > 120000) return;
+        tricks.back().times.push_back(time);
+        tricks.back().poses.push_back(seen);
+    }
+
     void RecorderTicker::LateTick() {
         if (!run || !run->sabers || !run->audio) return;
         if (!run->pause) {
@@ -507,8 +655,15 @@ namespace HighSaber {
             Quat back = Inverse(Q(origin->rotation));
             auto pose = [&](UnityEngine::Transform* t) { return Pose{V(origin->InverseTransformPoint(t->position)), back * Q(t->rotation)}; };
             float delta = UnityEngine::Time::get_deltaTime();
-            run->replay.frames.push_back({run->audio->songTime, delta > 0 ? static_cast<int32_t>(1 / delta) : 0, pose(run->transforms->_headTransform),
-                                          pose(run->sabers->leftSaber->transform), pose(run->sabers->rightSaber->transform)});
+            Pose left = pose(run->sabers->leftSaber->transform), right = pose(run->sabers->rightSaber->transform);
+            run->replay.frames.push_back({run->audio->songTime, delta > 0 ? static_cast<int32_t>(1 / delta) : 0, pose(run->transforms->_headTransform), left, right});
+            // ReeSabers and other saber mods put their sabers in place in the first frames: then it is known what draws each one
+            if (run->ticks > 20 && run->ticks % 90 == 21 && (!run->visuals[0].transform || !run->visuals[1].transform)) {
+                if (!run->visuals[0].transform) run->visuals[0] = FindVisual(run->sabers->leftSaber, run->sabers->rightSaber, left, pose);
+                if (!run->visuals[1].transform) run->visuals[1] = FindVisual(run->sabers->rightSaber, run->sabers->leftSaber, right, pose);
+            }
+            if (run->visuals[0].transform) TrackTrick(*run, 0, run->audio->songTime, left, pose);
+            if (run->visuals[1].transform) TrackTrick(*run, 1, run->audio->songTime, right, pose);
         }
         if (run->inWall && run->head->_intersectingObstacles->Count == 0) {
             run->replay.walls.back().exitTime = run->audio->songTime;

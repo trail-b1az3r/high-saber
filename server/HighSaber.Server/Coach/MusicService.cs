@@ -27,7 +27,7 @@ public interface IMusicEar
     Task<Heard?> ListenAsync(string song, double bpm, string device, CancellationToken cancel);
 }
 
-/// <summary>Runs Desert Ant's own SDK in Node, as its license wants (ayva/groove.mjs).</summary>
+/// <summary>Runs the song program, groove.mjs, in Node: a question as JSON in, the song's parts as JSON out (docs/HOSTING.md).</summary>
 public sealed class Groove(GrooveOptions options, string data, ILogger<Groove> log) : IMusicEar
 {
     readonly string folder = options.Folder.Length > 0 ? options.Folder : Path.Combine(data, "ayva");

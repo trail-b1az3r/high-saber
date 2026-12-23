@@ -129,7 +129,7 @@ class Stage {
     const slot = o.index[0].base, kind = this.dims.get(slot), name = this.textures.get(slot);
     if (!name || !kind) throw new Error('This shader reads a kind of picture that isn\'t supported.');
     this.samplers.set(name, `uniform ${kind} ${name};`);
-    return { name, axes: kind === 'sampler2D' ? [0, 1] : [0, 1, 2], flat: kind === 'sampler2D' };
+    return { name, kind, axes: kind === 'sampler2D' ? [0, 1] : [0, 1, 2], flat: kind === 'sampler2D' };
   }
 
   #read() {
@@ -223,8 +223,8 @@ class Stage {
         case 60: each(2, 'i', 'i', (a, b) => `${a} | ${b}`); break;
         case 61: {
           const way = token >> 11 & 3, d = op(), level = this.#see(op(), [0], 'i'), r = op(), t = this.#texture(r);
-          if (!t.flat) throw new Error('This shader asks for the size of a kind of picture that isn\'t supported.');
-          const axes = d.mask.map(a => r.swizzle[a]), whole = axes.map(a => a < 2 ? `textureSize(${t.name}, ${level}).${AXES[a]}` : a === 2 ? '0' : '1');
+          // Width, height, depth of a 3D picture (0 for others), and the number of sizes, which WebGL can't tell: 1
+          const axes = d.mask.map(a => r.swizzle[a]), whole = axes.map(a => a < 2 || a === 2 && t.kind === 'sampler3D' ? `textureSize(${t.name}, ${level}).${AXES[a]}` : a === 2 ? '0' : '1');
           const list = way === 2 ? whole : whole.map((w, i) => way === 1 && axes[i] < 2 ? `1.0 / float(${w})` : `float(${w})`), kind = way === 2 ? 'i' : 'f';
           this.#put(d, kind, list.length === 1 ? list[0] : `${vec(kind, list.length)}(${list.join(', ')})`);
           break;

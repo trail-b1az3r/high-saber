@@ -365,7 +365,9 @@ public sealed class AccountTests : IDisposable
         app.Settings["PublicUrl"] = "https://scores.example";
         app.Settings["Sites"] = "benchmark, releases";
         var bench = Browser("http://benchmark.scores.example");
-        Assert.Contains("Nothing is here yet.", await bench.GetStringAsync("/"));
+        string empty = await bench.GetStringAsync("/");
+        Assert.Contains("Nothing is here yet.", empty);
+        Assert.DoesNotContain("highsaber", empty, StringComparison.OrdinalIgnoreCase);
         foreach (string hidden in (string[])["/api/news", "/app.js", "/../highsaber.db", "/%2e%2e/%2e%2e/highsaber.db"]) Assert.Equal(HttpStatusCode.NotFound, (await bench.GetAsync(hidden)).StatusCode);
         string folder = Path.Combine(app.Services.GetRequiredService<IConfiguration>()["DataFolder"]!, "sites", "benchmark");
         await File.WriteAllTextAsync(Path.Combine(folder, "index.html"), "First table");

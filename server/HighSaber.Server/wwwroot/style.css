@@ -639,3 +639,5 @@ form.make { width: 100%; max-width: 820px; }
 .event .about { white-space: pre-line; }
 @media (max-width: 899px) { #find { position: static; } #find .suggest { inset: calc(var(--top) - 44px) 8px auto; max-height: 60vh; } }
 @media (max-width: 720px) { .row.madeby { grid-template-columns: 42px minmax(0, 1fr); } .row.madeby .edits { grid-column: 2; } }
+
+.watch .share { margin-top: 10px; }

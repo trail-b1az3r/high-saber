@@ -12,6 +12,7 @@
 | `type_*.png` in `quest/assets` and the same in `wwwroot/types`: seal, cobra, rabbit, cheetah, fitbeat, linear, bombs | BeatLeader's map type icons | © BeatLeader |
 | The others there: rattlesnake, snail, turtle, penguin, camel | [game-icons.net](https://game-icons.net), white on transparent | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | `song-search/` | A fork of [BetterSongSearchQuest](https://github.com/bsq-ports/BetterSongSearchQuest) 2.2.13 for Beat Saber 1.40.8 | MIT, `song-search/LICENSE` |
+| `server/HighSaber.Server/wwwroot/hyperviewer/arcviewer` | [ArcViewer](https://github.com/AllPoland/ArcViewer): note, chain and bomb meshes converted from its FBX and OBJ files, and its note reflection picture. HyperViewer loads them as data for realistic graphics | GPL 3.0, `LICENSE` there. `SOURCE.txt` says what was changed |
 | `server/HighSaber.Server/wwwroot/replayer` | [BeatLeader-Replayer](https://github.com/BeatLeader/BeatLeader-Replayer), built by `server/replayer/build.sh` with `highsaber.patch`. A program of its own, shown in a frame | GPL 3.0 or later, `LICENSE.txt` there. `SOURCE.txt` next to it tells visitors where the source is |
 | `server/HighSaber.Server/wwwroot/icons/beatleader-replay.svg` | The replay icon of [beatleader-website](https://github.com/BeatLeader/beatleader-website) | GPL 3.0 |
 | `server/HighSaber.Server/wwwroot/vendor/gifenc.js` | [gifenc](https://github.com/mattdesl/gifenc) | MIT, in the file |

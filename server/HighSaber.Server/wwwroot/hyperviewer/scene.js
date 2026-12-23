@@ -7,6 +7,8 @@ import { primitive } from './primitives.js';
 import { readTexture } from './picture.js';
 import { Shader } from './shader.js';
 import { turn } from './values.js';
+import { Emitter } from './particles.js';
+import { isText, layOut } from './text.js';
 
 const xyz = v => [v.x, v.y, v.z], xyzw = v => [v.x, v.y, v.z, v.w];
 const ACTIVE = crc('m_IsActive'), ENABLED = crc('m_Enabled');
@@ -90,12 +92,12 @@ export class Assets {
     if (!made) throw new Error('A material of this map has no shader that can be used here.');
     return made;
   }
-  texture(reference) { return this.#from(reference, asset => asset.kind === Kind.Texture2D ? readTexture(asset, this.bundle, this.gpu) : asset.kind === Kind.RenderTexture ? this.#screen(asset) : null); }
+  texture(reference) { return this.#from(reference, asset => asset.kind === Kind.Texture2D || asset.kind === Kind.Cubemap ? readTexture(asset, this.bundle, this.gpu) : asset.kind === Kind.RenderTexture ? this.#screen(asset) : null); }
   material(reference) { return this.#from(reference, asset => new Material(asset, this)); }
   materialAt(path) { const asset = this.bundle.asset(path); return asset?.kind === Kind.Material ? this.#once(asset.id, () => new Material(asset, this)) : null; }
   textureAt(path) { const asset = this.bundle.asset(path); return asset?.kind === Kind.Texture2D ? this.#once(asset.id, () => readTexture(asset, this.bundle, this.gpu)) : null; }
   mesh(reference) {
-    const upload = read => read && Object.assign(this.gpu.mesh(read), { parts: read.parts, box: read.box });
+    const upload = read => read && Object.assign(this.gpu.mesh(read), { parts: read.parts, box: read.box, indices: read.indices });
     return this.#from(reference, asset => upload(readMesh(asset, this.bundle))) ?? this.#once('primitive ' + reference?.m_PathID, () => upload(primitive(reference)));
   }
 
@@ -153,7 +155,16 @@ export class Assets {
       nodes.push(node);
       node.film = this.#film(find(Kind.VideoPlayer));
       const flat = find(Kind.MeshRenderer), picture = find(Kind.SpriteRenderer), animator = find(Kind.Animator);
-      if (flat) {
+      const text = flat && parts.find(p => p.kind === Kind.MonoBehaviour && isText(p));
+      if (text) {
+        // TextMeshPro: its letters are laid out here, as the game would
+        const font = this.bundle.at(text.m_fontAsset), material = this.material(flat.m_Materials[0] ?? text.m_sharedMaterial);
+        node.enabled = Boolean(flat.m_Enabled) && Boolean(text.m_Enabled);
+        try {
+          const read = font && material ? layOut(text, find(Kind.RectTransform), font) : null, mesh = read && Object.assign(this.gpu.mesh(read), { parts: read.parts, box: read.box, indices: read.indices });
+          if (mesh) node.draws = { mesh, box: mesh.box, order: flat.m_SortingLayer * 65536 + flat.m_SortingOrder, list: [{ material, part: mesh.parts[0] }] };
+        } catch (e) { this.problems.add('A text of this map can\'t be shown: ' + e.message); }
+      } else if (flat) {
         const mesh = this.mesh(find(Kind.MeshFilter)?.m_Mesh);
         node.enabled = Boolean(flat.m_Enabled);
         if (mesh) node.draws = { mesh, box: mesh.box, order: flat.m_SortingLayer * 65536 + flat.m_SortingOrder, list: flat.m_Materials.map((m, i) => ({ material: this.material(m), part: mesh.parts[Math.min(i, mesh.parts.length - 1)] })).filter(d => d.material && d.part?.count) };
@@ -162,6 +173,18 @@ export class Assets {
         node.enabled = Boolean(picture.m_Enabled);
         const color = [c.r, c.g, c.b, c.a], light = lightOf(color), flip = [picture.m_FlipX ? -1 : 1, picture.m_FlipY ? -1 : 1, 1, 1];
         if (mesh && material) node.draws = { mesh, box: mesh.box, order: picture.m_SortingLayer * 65536 + picture.m_SortingOrder, list: [{ material, part: mesh.parts[0] }], own: new Map([['_MainTex', mesh.texture], ['_RendererColor', light], ['_Flip', flip], ['unity_SpriteColor', light], ['unity_SpriteProps', flip]]) };
+      }
+      const system = find(Kind.ParticleSystem), sprayer = find(Kind.ParticleSystemRenderer);
+      if (system && sprayer) {
+        const list = sprayer.m_Materials.map(m => this.material(m)).filter(Boolean), meshes = [sprayer.m_Mesh].map(m => m?.m_PathID && BigInt(m.m_PathID) !== 0n ? this.mesh(m) : null).filter(Boolean);
+        node.enabled = Boolean(sprayer.m_Enabled);
+        if (list.length) try { node.particles = { emitter: new Emitter(system, sprayer, meshes, this.gpu), list, order: sprayer.m_SortingLayer * 65536 + sprayer.m_SortingOrder }; } catch (e) { this.problems.add(e.message); }
+      }
+      const probe = find(Kind.ReflectionProbe);
+      // Realtime probes are drawn while playing; custom ones have their own cube
+      if (probe?.m_Enabled && (probe.m_Mode === 1 || probe.m_Mode === 2)) {
+        const back = probe.m_BackGroundColor, custom = probe.m_Mode === 2 ? this.texture(probe.m_CustomBakedTexture) : null;
+        if (probe.m_Mode === 1 || custom?.kind === 'samplerCube') node.probe = { near: probe.m_NearClip, far: probe.m_FarClip, background: probe.m_ClearFlags === 2 ? lightOf([back.r, back.g, back.b, 0]) : null, texture: custom, offset: [probe.m_BoxOffset.x, probe.m_BoxOffset.y, probe.m_BoxOffset.z] };
       }
       if (animator?.m_Enabled) node.animator = this.#animator(animator);
       for (const child of body.m_Children) {
@@ -316,6 +339,7 @@ export class Painter {
 
   add(thing) {
     for (const node of thing.nodes) {
+      if (node.particles && node.seen && node.enabled) this.#spray(thing, node);
       const d = node.draws;
       if (!d || !node.seen || !node.enabled) continue;
       const m = node.matrix, size = Math.max(Math.hypot(m[0], m[1], m[2]), Math.hypot(m[4], m[5], m[6]), Math.hypot(m[8], m[9], m[10])), center = point(m, d.box.center);
@@ -325,12 +349,35 @@ export class Painter {
     }
   }
 
+  /** In the game the picture starts with a stencil value that maps can count on: objects that look for one which nothing here writes get it from the start */
+  #stencil(list) {
+    const written = new Set(), wanted = new Set();
+    for (const { material } of list) for (const pass of material.shader.passes) {
+      if (pass.grab) continue;
+      const s = material.state(pass, this.globals).stencil;
+      if (!s) continue;
+      if (s.pass === 2 || s.fail === 2 || s.behind === 2) written.add(s.value);
+      if (s.test === 3) wanted.add(s.value);
+    }
+    const missing = [...wanted].find(v => v !== 0 && !written.has(v));
+    this.gpu.stencilClear = missing ?? 0;
+  }
+
+  /** A particle system's particles, already where they are in the world. */
+  #spray(thing, node) {
+    const { emitter, list, order } = node.particles, built = emitter.build(thing.age ?? 0, node.matrix, this);
+    if (!built?.count) return;
+    const m = node.matrix, far = (m[12] - this.position[0]) * this.forward[0] + (m[13] - this.position[1]) * this.forward[1] + (m[14] - this.position[2]) * this.forward[2];
+    for (const material of list) this.put({ material, part: { start: 0, count: built.count }, mesh: built.mesh, matrix: IDENTITY, node, order, far, more: thing.own });
+  }
+
   /** material has get(name), state(pass, globals), shader, on and queue. */
   put(item) { this.#list.push(item); }
 
   /** Sends everything that was added. grab(name) copies the picture so far into a texture of that name. */
   paint(grab) {
     const late = q => q > 2500, list = this.#list;
+    this.#stencil(list);
     list.sort((a, b) => late(a.material.queue) - late(b.material.queue) || a.order - b.order || a.material.queue - b.material.queue || (late(a.material.queue) ? b.far - a.far : a.far - b.far));
     const grabbed = new Set();
     for (const item of list) {
@@ -339,10 +386,16 @@ export class Painter {
       const mirrored = volume(item.matrix) < 0;
       for (const pass of material.shader.passes) {
         if (pass.grab) { if (!grabbed.has(pass.grab)) { grabbed.add(pass.grab); grab(pass.grab); } continue; }
-        this.frame.draw(material.shader.program(pass, material.on), material.state(pass, this.globals), item.mesh, item.part.start, item.part.count, look, mirrored);
+        const program = this.#program(material, pass);
+        if (program) this.frame.draw(program, material.state(pass, this.globals), item.mesh, item.part.start, item.part.count, look, mirrored);
       }
     }
     list.length = 0;
+  }
+
+  /** A material's program for a pass, or null when its shader can't be read: then that material isn't drawn, and the rest is */
+  #program(material, pass) {
+    try { return material.shader.program(pass, material.on); } catch (e) { this.problems.add(e.message); return null; }
   }
 
   /** One picture through a material into another. */
@@ -350,7 +403,7 @@ export class Painter {
     const saved = this.globals.get('unity_MatrixVP'), own = new Map([['_MainTex', source.texture], ['_MainTex_TexelSize', [1 / source.width, 1 / source.height, source.width, source.height]], ['unity_ObjectToWorld', IDENTITY], ['unity_WorldToObject', IDENTITY], ['unity_MatrixVP', this.across]]);
     const look = name => own.get(name) ?? material.get(name) ?? this.globals.get(name);
     this.frame.pass(target, [0, 0, 0, 0]);
-    material.shader.passes.forEach((pass, i) => { if (!pass.grab && (which === null || which === i)) this.frame.draw(material.shader.program(pass, material.on), material.state(pass, this.globals), this.sheet, 0, 6, look); });
+    material.shader.passes.forEach((pass, i) => { const program = !pass.grab && (which === null || which === i) ? this.#program(material, pass) : null; if (program) this.frame.draw(program, material.state(pass, this.globals), this.sheet, 0, 6, look); });
     this.globals.set('unity_MatrixVP', saved);
   }
 }

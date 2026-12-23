@@ -33,7 +33,8 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `DataFolder` | `HighSaber` in your user's application data | Scores, replays and maps. Back this up. |
 | `AdminKey` | none | At least 16 characters. Lets you link headsets from another device than the server. |
 | `PublicUrl` | none | The address others use, such as `https://my-name.ngrok-free.app`. Signing in through a public address needs it. |
-| `Sites` | none | Names under `PublicUrl`'s for small sites of their own, such as `benchmark,releases`. Each shows the files in `sites/<name>` of the data folder, starting with `index.html`. |
+| `Sites` | none | Names under `PublicUrl`'s for small sites of their own, such as `benchmark,releases`. Each shows the files in `sites/<name>` of the data folder, or a short note while there are none |
+| `SiteServer` | none | A program that answers for those sites instead, such as `http://127.0.0.1:7491`. Everything for their names goes there |
 | `MovedFrom` | none | The name the server had before, such as `my-name.ngrok-free.app`. Pages opened there lead to `PublicUrl`; headsets are still answered. |
 | `Launched` | 2026-12-23 | `true`, `false`, or the day from which it is true, such as `2026-12-23`. Maps are then only ranked through requests, also for the owner and rank admins. |
 | `Downloads` | 2026-12-24 | `true`, `false`, or the day from which everyone can download the mod from the website. Before that only the owner and admins can. The files are those in the `Downloads` folder beside the server. |
@@ -61,10 +62,12 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Log:Days` | 14 | How long log files are kept. 0: no log files. |
 | `Log:MostMegabytes` | 50 | The most one day's log may take |
 | `Coach:Address` | `http://127.0.0.1:11435` | Where [Ayva](#ayva)'s model runs. Empty: no model. `Coach:Ollama`, the old name, still works |
+| `Coach:Model` | `ayva` | |
 | `Coach:Api` | `openai` | For a server with `/v1/chat/completions` (llama.cpp, vLLM, LM Studio), or `ollama` |
 | `Coach:Pictures` | `true` | `false` for a model that can't see |
 | `Coach:TimeoutSeconds` | 180 | |
 | `Groove:Key` | none | Lets Ayva [hear the song](#hearing-the-song) |
+| `Groove:Folder` | `ayva` in the data folder | Where the song program `groove.mjs` is ([how it is called](#hearing-the-song)) |
 
 Without a reachable model Ayva still answers with what it measured in the replay.
 
@@ -215,23 +218,22 @@ It prints an address like `https://my-pc.tail1234.ts.net`. Type it in the mod or
 
 The coach is called Ayva: **A**ssistant for **Y**our **V**R **A**ccuracy. It measures a run by itself. A model puts that into words, after looking at pictures of the run: its accuracy over time, and the swings around the worst moments.
 
+This repository has the bridge to the model, not the model. `server/HighSaber.Server/Coach` measures the run (`CoachReport`, `CoachFindings`), draws the pictures (`ReplayPictures`), writes the question and checks the answer (`CoachService`). Any model works if a server offers it at `/v1/chat/completions` (llama.cpp, vLLM, LM Studio) or as Ollama does: set `Coach__Address` and `Coach__Model`, and `Coach__Api=ollama` for Ollama. The coach is still called Ayva. If the model can't see, set `Coach__Pictures=false`, which saves a try. Without a model, Ayva shows the measured findings alone.
 
-```
-```
-
-The first line downloads everything and starts nothing. The server finds Ayva by itself at port 11435.
-
-**Your own model** works too, whatever its size, if a server offers it at `/v1/chat/completions`. Set `Coach__Address` and `Coach__Model`. The coach is still called Ayva. If the model can't see, set `Coach__Pictures=false`, which saves a try.
+To work on what Ayva says, run any small model that can see pictures in one of those servers and point `Coach__Address` at it. The question it gets is in `CoachService`.
 
 ### Hearing the song
 
+A program that finds the parts of a song lets Ayva say that the same part goes wrong each time it returns. The server runs `node groove.mjs` in `Groove__Folder` and talks to it in JSON (`MusicService`):
 
-2. Put `Groove__Key=<the key>` in `~/.config/highsaber.env` and restart the server.
+- in, on standard input: `{song, bpm, device, key, secret}`. `song` is the path of an Ogg file, `device` a random value for the device that asked;
+- out, on standard output: `{tempo, sections: [{start, end, group, energy}]}`, times in seconds. Sections with the same `group` sound alike.
 
+It is off until `Groove__Key` is set. Each song is analyzed once. The program isn't part of this repository.
 
 ### On another PC
 
-The server can stand anywhere while Ayva runs on a PC with a graphics card. On that PC, install Tailscale, do the steps above, and let your tailnet, and nobody else, reach it:
+The server can stand anywhere while Ayva's model runs on a PC with a graphics card. On that PC, install Tailscale, start the model's server, and let your tailnet, and nobody else, reach it:
 
 ```
 tailscale serve --bg --tcp=11435 tcp://localhost:11435

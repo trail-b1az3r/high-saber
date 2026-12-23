@@ -1,0 +1,96 @@
+using System.Net;
+using HighSaber.Server;
+using ReplayDecoder;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace HighSaber.Tests;
+
+public sealed class ShareTests
+{
+    static async Task<long> Played(App app)
+    {
+        using var ann = await app.Headset("Ann");
+        var score = await App.Json(await ann.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(result: i => i == 3 ? NoteEventType.miss : NoteEventType.good)))));
+        return (long)score["id"]!;
+    }
+
+    [Fact]
+    public async Task A_shared_link_shows_a_card_and_leads_to_the_replay()
+    {
+        using var app = new App();
+        long id = await Played(app);
+        var browser = app.CreateClient(new() { AllowAutoRedirect = false });
+        string page = await browser.GetStringAsync($"/watch/{id}");
+        Assert.Contains("<meta property=\"og:title\" content=\"Ann on ", page);
+        Assert.Contains("og:image", page);
+        Assert.Contains("1 mistake", page);
+        Assert.Contains($"/#/watch/{id}", page);
+        Assert.Contains("application/json+oembed", page);
+        // Unknown ones go to the site, which says so
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.GetAsync("/watch/99999")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Other_sites_can_frame_the_viewer_but_not_the_rest()
+    {
+        using var app = new App();
+        long id = await Played(app);
+        var browser = app.CreateClient(new() { AllowAutoRedirect = false });
+        var embed = await browser.GetAsync($"/embed/{id}");
+        Assert.Equal($"/hyperviewer/index.html?score={id}&embed=1", embed.Headers.Location!.ToString());
+        Assert.EndsWith("frame-ancestors *", (await browser.GetAsync($"/hyperviewer/index.html?score={id}&embed=1")).Headers.GetValues("Content-Security-Policy").Single());
+        Assert.EndsWith("frame-ancestors 'self'", (await browser.GetAsync("/hyperviewer/index.html")).Headers.GetValues("Content-Security-Policy").Single());
+        Assert.EndsWith("frame-ancestors 'none'", (await browser.GetAsync("/")).Headers.GetValues("Content-Security-Policy").Single());
+    }
+
+    [Fact]
+    public async Task OEmbed_makes_the_frame_from_any_link_to_the_replay()
+    {
+        using var app = new App();
+        long id = await Played(app);
+        var browser = app.CreateClient();
+        foreach (string link in (string[])[$"http://localhost/watch/{id}", $"http://localhost/#/watch/{id}", $"http://localhost/#/score/{id}"])
+        {
+            var answer = await App.Json(await browser.GetAsync("/api/oembed?url=" + Uri.EscapeDataString(link) + "&maxwidth=640"));
+            Assert.Equal("rich", answer["type"]!.ToString());
+            Assert.Equal(640, (int)answer["width"]!);
+            Assert.Contains($"/embed/{id}\"", answer["html"]!.ToString());
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/api/oembed?url=" + Uri.EscapeDataString($"https://elsewhere.example/watch/{id}"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotImplemented, (await browser.GetAsync($"/api/oembed?format=xml&url=http://localhost/watch/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_video_plays_where_the_link_is_pasted_once_it_is_made()
+    {
+        using var app = new App();
+        long id = await Played(app);
+        var browser = app.CreateClient(new() { AllowAutoRedirect = false });
+        Assert.DoesNotContain("og:video", await browser.GetStringAsync($"/watch/{id}"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsync($"/api/scores/{id}/clip", null)).StatusCode);
+        // This computer can't make them in the tests, and says so
+        var owner = app.CreateClient();
+        owner.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + app.Services.GetRequiredService<HighSaber.Server.Data.Store>().AddSession(1));
+        Assert.Equal("off", (await App.Json(await owner.PostAsync($"/api/scores/{id}/clip", null)))["state"]!.ToString());
+        // Made: the page points at it, and it can be played from any point
+        string folder = Path.Combine(app.Data, "clips");
+        await File.WriteAllBytesAsync(Path.Combine(folder, $"{id}.mp4"), new byte[5000]);
+        await File.WriteAllBytesAsync(Path.Combine(folder, $"{id}.jpg"), [1, 2, 3]);
+        string page = await browser.GetStringAsync($"/watch/{id}");
+        Assert.Contains($"<meta property=\"og:video\" content=\"http://localhost/clips/{id}.mp4\">", page);
+        Assert.Contains($"/clips/{id}.jpg", page);
+        var part = new HttpRequestMessage(HttpMethod.Get, $"/clips/{id}.mp4") { Headers = { Range = new(100, 199) } };
+        var answer = await browser.SendAsync(part);
+        Assert.Equal((HttpStatusCode.PartialContent, "video/mp4", 100L), (answer.StatusCode, answer.Content.Headers.ContentType!.MediaType, answer.Content.Headers.ContentLength));
+        Assert.Equal("ready", (await App.Json(await browser.GetAsync($"/api/scores/{id}/clip")))["state"]!.ToString());
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/clips/999.mp4")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("https://hs.test/watch/12", 12L)]
+    [InlineData("https://hs.test/#/watch/12?t=30", 12L)]
+    [InlineData("https://hs.test/embed/7", 7L)]
+    [InlineData("https://other.test/watch/12", null)]
+    [InlineData("not a link", null)]
+    public void Finds_the_score_in_a_link(string link, long? id) => Assert.Equal(id, Sharing.ScoreOf(link, "https://hs.test"));
+}

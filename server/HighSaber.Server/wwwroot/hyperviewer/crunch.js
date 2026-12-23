@@ -1,4 +1,5 @@
-// Pictures packed small for phones a second time ("crunched"): lists of colours and patterns, and which block takes which → blocks of ETC2.
+// Pictures packed small a second time ("crunched"): lists of colours and patterns, and which block takes which → blocks of ETC2,
+// or of DXT1 and DXT5 for those made on Windows.
 
 const LENGTHS = [17, 18, 19, 20, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15, 16];
 
@@ -49,8 +50,9 @@ function tree(sizes) {
   return { counts, order };
 }
 
-/** The sizes of a crunched picture as blocks of ETC2, the biggest first. alpha: whether it has some. */
-export function uncrunch(bytes, alpha) {
+/** The sizes of a crunched picture as blocks of ETC2, or of DXT1 and DXT5 (dxt), the biggest first. alpha: whether it has some. */
+export function uncrunch(bytes, alpha, dxt = false) {
+  if (dxt) return uncrunchDxt(bytes, alpha);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), three = at => view.getUint16(at) << 8 | bytes[at + 2];
   if (view.getUint16(0) !== 0x4878) throw new Error('A picture of this map is damaged.');
   const width = view.getUint16(12), height = view.getUint16(14), levels = bytes[16], list = at => ({ count: view.getUint16(at + 6), bits: new Bits(bytes, three(at), three(at + 3)) });
@@ -85,10 +87,14 @@ export function uncrunch(bytes, alpha) {
     }
   }
 
+  const faces = bytes[17] || 1;
   return Array.from({ length: levels }, (_, level) => {
-    const wide = Math.ceil(Math.max(1, width >> level) / 4), high = Math.ceil(Math.max(1, height >> level) / 4), size = alpha ? 16 : 8, out = new Uint8Array(wide * high * size), start = view.getUint32(70 + level * 4);
+    const wide = Math.ceil(Math.max(1, width >> level) / 4), high = Math.ceil(Math.max(1, height >> level) / 4), size = alpha ? 16 : 8, start = view.getUint32(70 + level * 4);
     const bits = new Bits(bytes, start, (level + 1 < levels ? view.getUint32(74 + level * 4) : bytes.length) - start), row = Array.from({ length: wide + 1 & ~1 }, () => ({ color: 0, base: 0, color2: 0, base2: 0, below: 0 }));
     let color = 0, base = 0, corner = 0, cornerBase = 0;
+    // The faces of a cube one after the other, each picked up where the one before left off
+    const all = Array.from({ length: faces }, () => {
+    const out = new Uint8Array(wide * high * size);
     for (let y = 0; y < (high + 1 & ~1); y++) for (let x = 0; x < row.length; x++) {
       // Blocks can take their colours from the one before, above, or above that. Two rows are told at once
       const above = row[x];
@@ -115,5 +121,75 @@ export function uncrunch(bytes, alpha) {
       out.set(pattern[over], at + 4);
     }
     return out;
+    });
+    return faces > 1 ? all : all[0];
+  });
+}
+
+// The other way round from DXT's order: 0 and 1 are the ends, 2 and 3 (and up to 7 for alpha) lie between
+const DXT1 = [0, 2, 3, 1], DXT5 = [0, 2, 3, 4, 5, 6, 7, 1];
+
+function uncrunchDxt(bytes, alpha) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), three = at => view.getUint16(at) << 8 | bytes[at + 2];
+  if (view.getUint16(0) !== 0x4878) throw new Error('A picture of this map is damaged.');
+  const width = view.getUint16(12), height = view.getUint16(14), levels = bytes[16], list = at => ({ count: view.getUint16(at + 6), bits: new Bits(bytes, three(at), three(at + 3)) });
+  const tables = new Bits(bytes, three(67), view.getUint16(65)), near = tables.codes(), colorSteps = tables.codes(), colorPatterns = tables.codes(), alphaSteps = alpha ? tables.codes() : null, alphaPatterns = alpha ? tables.codes() : null;
+
+  // Two colours of 5, 6 and 5 bits, each part told as a step from the one before
+  const ends = list(33), fives = ends.bits.codes(), sixes = ends.bits.codes(), colors = new Uint32Array(ends.count);
+  for (let i = 0, r0 = 0, g0 = 0, b0 = 0, r1 = 0, g1 = 0, b1 = 0; i < ends.count; i++) {
+    r0 = r0 + ends.bits.next(fives) & 31; g0 = g0 + ends.bits.next(sixes) & 63; b0 = b0 + ends.bits.next(fives) & 31;
+    r1 = r1 + ends.bits.next(fives) & 31; g1 = g1 + ends.bits.next(sixes) & 63; b1 = b1 + ends.bits.next(fives) & 31;
+    colors[i] = (b0 | g0 << 5 | r0 << 11 | b1 << 16 | g1 << 21 | r1 << 27) >>> 0;
+  }
+  const patterns = list(41), forms = patterns.bits.codes(), shades = new Uint8Array(16), marks = new Uint32Array(patterns.count);
+  for (let i = 0; i < patterns.count; i++) {
+    for (let k = 0; k < 16; k += 2) { const v = patterns.bits.next(forms); shades[k] ^= v & 3; shades[k + 1] ^= v >> 2; }
+    let m = 0;
+    for (let p = 0; p < 16; p++) m |= DXT1[shades[p]] << p * 2;
+    marks[i] = m >>> 0;
+  }
+  const bases = [], shapes = [];
+  if (alpha) {
+    const a = list(49), steps = a.bits.codes(), s = list(57), kinds = s.bits.codes(), depth = new Uint8Array(16);
+    for (let i = 0, x = 0, y = 0; i < a.count; i++) bases.push([x = x + a.bits.next(steps) & 255, y = y + a.bits.next(steps) & 255]);
+    for (let i = 0; i < s.count; i++) {
+      for (let k = 0; k < 16; k += 2) { const v = s.bits.next(kinds); depth[k] ^= v & 7; depth[k + 1] ^= v >> 3; }
+      const out = new Uint8Array(6);
+      for (let p = 0; p < 16; p++) { const v = DXT5[depth[p]], at = p * 3; out[at >> 3] |= v << (at & 7) & 255; if ((at & 7) > 5) out[(at >> 3) + 1] |= v >> 8 - (at & 7); }
+      shapes.push(out);
+    }
+  }
+
+  const faces = bytes[17] || 1;
+  return Array.from({ length: levels }, (_, level) => {
+    const wide = Math.ceil(Math.max(1, width >> level) / 4), high = Math.ceil(Math.max(1, height >> level) / 4), size = alpha ? 16 : 8, start = view.getUint32(70 + level * 4);
+    const bits = new Bits(bytes, start, (level + 1 < levels ? view.getUint32(74 + level * 4) : bytes.length) - start), row = Array.from({ length: wide + 1 & ~1 }, () => ({ color: 0, base: 0, below: 0 }));
+    let color = 0, base = 0, group = 0;
+    const all = Array.from({ length: faces }, () => {
+    const out = new Uint8Array(wide * high * size), put = new DataView(out.buffer);
+    for (let y = 0; y < (high + 1 & ~1); y++) for (let x = 0; x < row.length; x++) {
+      // One code says, for a square of four blocks, where each takes its colours from: a step on, the block before, or the one above
+      const here = row[x];
+      if (!(y & 1) && !(x & 1)) group = bits.next(near);
+      let from;
+      if (y & 1) from = here.below;
+      else { from = group & 3; group >>= 2; here.below = group & 3; group >>= 2; }
+      if (from === 0) {
+        color = (color + bits.next(colorSteps)) % colors.length;
+        if (alpha) base = (base + bits.next(alphaSteps)) % bases.length;
+        here.color = color; here.base = base;
+      } else if (from === 1) { here.color = color; here.base = base; }
+      else { color = here.color; base = here.base; }
+      const pattern = marks[bits.next(colorPatterns)], shape = alpha ? shapes[bits.next(alphaPatterns)] : null;
+      if (x >= wide || y >= high) continue;
+      let at = (y * wide + x) * size;
+      if (alpha) { out[at] = bases[base][0]; out[at + 1] = bases[base][1]; out.set(shape, at + 2); at += 8; }
+      put.setUint32(at, colors[color], true);
+      put.setUint32(at + 4, pattern, true);
+    }
+    return out;
+    });
+    return faces > 1 ? all : all[0];
   });
 }
