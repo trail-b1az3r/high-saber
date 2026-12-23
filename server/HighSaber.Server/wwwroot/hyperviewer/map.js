@@ -1,7 +1,8 @@
 // One difficulty of a map as the viewer needs it. Notes come from the server, which knows every format.
 // Maps that move things themselves (Noodle Extensions, Chroma, Vivify) are read here from their own file, with everything they say.
-import { Clock } from './events.js';
+import { Clock, LANE } from './events.js';
 import { json } from './load.js';
+import { isBare } from './scenery.js';
 import { Points, SIZES } from './values.js';
 
 const TURNS = new Set(['localRotation', 'offsetWorldRotation']);
@@ -10,7 +11,9 @@ const row = l => l + 0;
 /** Older maps write the same things with other names. */
 const oldNames = { _track: 'track', _color: 'color', _position: 'coordinates', _scale: 'size', _rotation: 'worldRotation', _localRotation: 'localRotation', _noteJumpMovementSpeed: 'noteJumpMovementSpeed', _noteJumpStartBeatOffset: 'noteJumpStartBeatOffset',
   _disableNoteGravity: 'disableNoteGravity', _disableNoteLook: 'disableNoteLook', _fake: 'fake', _interactable: 'interactable', _flip: 'flip', _disableSpawnEffect: 'disableSpawnEffect', _cutDirection: 'cutDirection' };
-const oldMoves = { _position: 'offsetPosition', _rotation: 'offsetWorldRotation', _scale: 'scale', _localRotation: 'localRotation', _definitePosition: 'definitePosition', _dissolve: 'dissolve', _dissolveArrow: 'dissolveArrow', _interactable: 'interactable', _time: 'time', _color: 'color' };
+const oldMoves = { _position: 'offsetPosition', _localPosition: 'offsetPosition', _rotation: 'offsetWorldRotation', _scale: 'scale', _localRotation: 'localRotation', _definitePosition: 'definitePosition', _dissolve: 'dissolve', _dissolveArrow: 'dissolveArrow', _interactable: 'interactable', _time: 'time', _color: 'color' };
+const oldScenery = { _id: 'id', _lookupMethod: 'lookupMethod', _duplicate: 'duplicate', _active: 'active', _track: 'track', _scale: 'scale', _rotation: 'rotation', _localRotation: 'localRotation', _position: 'position', _localPosition: 'localPosition', _lightID: 'lightID', _geometry: 'geometry' };
+const oldShapes = { _type: 'type', _material: 'material', _shader: 'shader', _color: 'color', _track: 'track' };
 const rename = (given, names) => Object.fromEntries(Object.entries(given ?? {}).map(([k, v]) => [names[k] ?? k, v]));
 
 function fromOld(map) {
@@ -19,13 +22,20 @@ function fromOld(map) {
     const { _duration: duration, _easing: easing, _childrenTracks: childrenTracks, _parentTrack: parentTrack, ...rest } = d ?? {};
     return { b, t, d: { ...rename(rest, { ...oldMoves, _track: 'track' }), duration, easing, childrenTracks, parentTrack } };
   });
-  const notes = map._notes ?? [];
+  const notes = map._notes ?? [], material = m => m && typeof m === 'object' ? rename(m, oldShapes) : m;
+  const environment = (Array.isArray(data._environment) ? data._environment : []).map(given => {
+    const e = rename(given, oldScenery);
+    // Places were counted in lanes
+    for (const name of ['position', 'localPosition']) if (Array.isArray(e[name])) e[name] = e[name].map(v => v * LANE);
+    if (e.geometry) { e.geometry = rename(e.geometry, oldShapes); e.geometry.material = material(e.geometry.material); }
+    return e;
+  });
   return {
     colorNotes: notes.filter(n => n._type < 2).map(n => ({ b: n._time, x: n._lineIndex, y: n._lineLayer, c: n._type, d: n._cutDirection, a: 0, customData: own(n) })),
     bombNotes: notes.filter(n => n._type === 3).map(n => ({ b: n._time, x: n._lineIndex, y: n._lineLayer, customData: own(n) })),
     obstacles: (map._obstacles ?? []).map(o => ({ b: o._time, d: o._duration, x: o._lineIndex, y: o._type === 1 ? 2 : 0, w: o._width, h: o._type === 1 ? 3 : 5, customData: own(o) })),
     bpmEvents: (map._events ?? []).filter(e => e._type === 100).map(e => ({ b: e._time, m: e._floatValue })),
-    customData: { customEvents: events, pointDefinitions: Object.fromEntries((data._pointDefinitions ?? []).map(p => [p._name, p._points])) },
+    customData: { customEvents: events, pointDefinitions: Object.fromEntries((data._pointDefinitions ?? []).map(p => [p._name, p._points])), environment, materials: Object.fromEntries(Object.entries(data._materials ?? {}).map(([name, m]) => [name, material(m)])) },
   };
 }
 
@@ -99,6 +109,5 @@ export async function readMap(files, scene, { mode, difficulty }, replay) {
   for (const lane of lanes.values()) lane.sort((a, b) => a.y - b.y).forEach((o, i) => { o.from = Math.min(i, o.y); });
 
   const bundle = [...files.keys()].filter(f => f.endsWith('.vivify')).sort((a, b) => b.includes('2021') - a.includes('2021'))[0];
-  const hides = (custom.environment ?? []).filter(e => e.active === false || (e.position?.some(v => Math.abs(v) > 500) ?? false)).length;
-  return { info, entry, bpm, clock, custom, objects: lists, lights, special: Boolean(special), problems, bundle: bundle ? files.get(bundle) : null, bare: hides >= 5, song: files.get((info._songFilename ?? info.audio?.songFilename ?? '').toLowerCase()) };
+  return { info, entry, bpm, clock, custom, objects: lists, lights, special: Boolean(special), problems, bundle: bundle ? files.get(bundle) : null, bare: isBare((Array.isArray(custom.environment) ? custom.environment : []).filter(Boolean)), song: files.get((info._songFilename ?? info.audio?.songFilename ?? '').toLowerCase()) };
 }

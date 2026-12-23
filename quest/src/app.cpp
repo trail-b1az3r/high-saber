@@ -138,9 +138,10 @@ namespace HighSaber::App {
         }
         Sabers sabers{FindSaberPresets(folders), ""};
         if (setting == SabersOff) return sabers;
-        auto choice = setting.empty() ? ChosenSabers(settings, sabers.presets) : SaberChoice{setting, setting};
+        auto choice = ChosenSabers(settings, sabers.presets);
+        if (!setting.empty()) choice.left = choice.right = setting;
         sabers.section = SaberSection(choice, sabers.presets);
-        logger.info("Sabers for the replay: \"{}\" and \"{}\" of {} presets, {} bytes", choice.left, choice.right, sabers.presets.size(), sabers.section.size());
+        logger.info("Sabers for the replay: \"{}\" and \"{}\", notes \"{}\", bombs \"{}\", of {} presets, {} bytes", choice.left, choice.right, choice.notes, choice.bombs, sabers.presets.size(), sabers.section.size());
         return sabers;
     }
     Uploads::State const& PostState() { return state; }

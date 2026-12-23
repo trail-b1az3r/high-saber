@@ -41,7 +41,7 @@ Method 3 is for `BSOR`. Take the recording as little endian u32 numbers and leav
 | `BSOR` | mod, required | The complete recording in BeatLeader's [BSOR format](https://github.com/BeatLeader/BS-Open-Replay) |
 | `INFO` | mod | JSON `{mod, game, score}`. `score` is what the game showed, without modifiers. |
 | `ENVR` | mod | JSON `{environment, colors, mods}`: what the player saw |
-| `REES` | mod | JSON `{left, right}`: the player's ReeSabers presets. Only there when they use one. |
+| `REES` | mod | JSON `{left, right, notes, bombs}`: the player's ReeSabers presets. Only there when they use one. |
 | `LGHT` | server | JSON: the map's lights |
 | `MAPO` | server | JSON: notes, bombs, walls, chains and arcs |
 
@@ -55,11 +55,15 @@ Colours are `[r, g, b]` or `[r, g, b, a]` from 0 to 1; Chroma may go above 1. Ti
 
 ### REES
 
-Each hand is `{name, preset}`, or `null` for the game's own saber. Without `right`, both hands have the left one. `preset` is the `preset.json` of ReeSabers as it is, from any version of it. At most 4 MiB. Pictures and models that belong to the preset are left out, as they are often tens of megabytes.
+Each hand is `{name, preset}`, or `null` for the game's own saber. Without `right`, both hands have the left one. `preset` is the `preset.json` of ReeSabers as it is, from any version of it. At most 4 MiB for the whole section.
 
-The preset comes from a player: treat it like any other upload. HighSaber's server reads the parts it can draw and only gives those to the viewer (`Scores/SaberLook.cs`): `reezonate.blur-saber`, `reezonate.simple-trail`, `reezonate.empty` with its turning, `reezonate.clone` and `reezonate.vanilla-saber`. It doesn't draw ribbons, sparks, models, pictures and what reacts to speed or cuts.
+`notes` and `bombs` are the same for the presets that dress those, and only there when the player has one. A preset with both is in `notes` alone. Which kind of thing a part of a preset is for says its `Type`: 0 sabers, 7 notes, 8 arrows, 9 dots, 10 the first note of a chain, 11 and 13 its links, 12 bombs.
 
-A part that forces colour mode 3, or is plain red, takes the colour of the player's saber.
+`models`, next to `preset`, has the models that the preset uses: `modelId` to the file in base64, `.obj` or `.glb`. Up to 1 MiB each and 2 MiB in a recording; the others and all pictures are left out.
+
+The preset comes from a player: treat it like any other upload. HighSaber's server reads the parts it can draw and only gives those to the viewer (`Scores/SaberLook.cs`): `reezonate.blur-saber`, `reezonate.simple-trail`, `reezonate.empty` with its turning, `reezonate.clone`, `reezonate.vanilla-saber` and `reezonate.custom-model`. It doesn't draw ribbons, sparks, pictures and what reacts to speed or cuts. Of models it reads corners and faces (`Scores/SaberModels.cs`), up to 30,000 corners in a recording, and never passes the files on.
+
+A part that forces colour mode 3, or is plain red, takes the colour of the player's saber. Notes take the colour of their hand unless a part forces another one.
 
 ### LGHT
 
@@ -70,7 +74,7 @@ One form for every map format, so a viewer needs only one reader. Default values
 | `format` | `v2`, `v3` or `v4`: how the lights were written |
 | `environment`, `chroma` | Environment name; whether Chroma data was found |
 | `colors` | Set by the map. Names as in `ENVR`. |
-| `basic` | Classic events: `t`, `type`, `value`, `f` (brightness). From Chroma: `color`, `ids`, `easing`, `lerp`, `gradient {duration, start, end, easing}`, and `speed`, `rotation`, `step`, `prop`, `direction` for lasers and rings. |
+| `basic` | Classic events: `t`, `type`, `value`, `f` (brightness). From Chroma: `color`, `ids`, `easing`, `lerp`, `gradient {duration, start, end, easing}`, and `speed`, `rotation`, `step`, `prop`, `direction`, `lock` for lasers and rings. |
 | `boost` | `t`, `on` |
 | `groups` | v3 and v4 group lights: `t`, `group`, `kind` (`color`, `rotation`, `translation` or `fx`), `boxes` |
 

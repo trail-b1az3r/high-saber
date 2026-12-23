@@ -31,6 +31,8 @@ public sealed record BasicLight(float T, int Type, int Value, float F)
     public float? Step { get; init; }
     public float? Prop { get; init; }
     public int? Direction { get; init; }
+    /// <summary>Lasers turn on from where they are.</summary>
+    public bool Lock { get; init; }
 }
 
 public sealed record Gradient(float Duration, float[] Start, float[] End, string? Easing);

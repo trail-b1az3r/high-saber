@@ -9,6 +9,55 @@ export const COUNTS = { 0: 10, 1: 40, 2: 5, 3: 5, 4: 16 };
 
 const latest = (list, time, of) => { let low = 0, high = list.length; while (low < high) { const m = low + high >> 1; if (of(list[m]) <= time) low = m + 1; else high = m; } return low - 1; };
 
+/** Between two colours, by their light or, as Chroma can, around the wheel. */
+export function blend(a, b, t, wheel = false) {
+  const between = (x, y) => x + (y - x) * t;
+  if (!wheel) return a.map((v, i) => between(v, b[i] ?? 1));
+  const hsv = ([r, g, b]) => { const most = Math.max(r, g, b), range = most - Math.min(r, g, b); return [range === 0 ? 0 : most === r ? ((g - b) / range / 6 + 1) % 1 : most === g ? (2 + (b - r) / range) / 6 : (4 + (r - g) / range) / 6, most ? range / most : 0, most]; };
+  const [h1, s1, v1] = hsv(a), [h2, s2, v2] = hsv(b), h = between(h1, h2) * 6, s = between(s1, s2), v = between(v1, v2), at = n => { const k = (n + h) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [at(5), at(3), at(1)];
+}
+
+export const RINGS = 10;
+const towards = (e, time) => e.to + (e.from - e.to) * Math.exp(-(time - e.t) * e.fast);
+
+/** Per ring: where each event turns it to. One ring after the other begins, as fast as `prop` says. */
+export function ringTurns(events) {
+  let sum = 0;
+  const all = events.map(e => { const turned = e.rotation ?? 90; sum += e.direction === 1 ? -turned : turned; return { e, sum }; });
+  return Array.from({ length: RINGS }, (_, ring) => {
+    const made = [];
+    for (const { e, sum } of all) {
+      const t = e.t + ring / (50 * Math.max(.02, e.prop ?? 1)), last = made.at(-1);
+      // A faster one that came later has overtaken this one
+      if (last && t < last.t) continue;
+      made.push({ t, from: last ? towards(last, t) : 0, to: sum + ring * (e.step ?? 5), fast: Math.max(0, e.speed ?? 2.5) });
+    }
+    return made;
+  });
+}
+export const ringAt = (list, time) => { const i = latest(list, time, e => e.t); return i < 0 ? 0 : towards(list[i], time); };
+
+/** How far the rings are apart. Every event changes between near and far, or says it. */
+function zoomsOf(events) {
+  const made = [];
+  events.forEach((e, i) => { const last = made.at(-1); made.push({ t: e.t, from: last ? towards(last, e.t) : 7, to: e.step !== undefined && e.step !== null ? Math.max(.5, Math.min(20, e.step)) : i % 2 ? 7 : 4, fast: Math.max(0, e.speed ?? 2) }); });
+  return made;
+}
+const zoomAt = (list, time) => { const i = latest(list, time, e => e.t); return i < 0 ? 7 : towards(list[i], time); };
+
+/** How the lasers of one side turn. side: -1 left, 1 right. An event puts them back to where they start, unless it says not to. */
+export function laserTurns(events, side) {
+  const made = [];
+  for (const e of events) {
+    const speed = e.speed ?? e.value, last = made.at(-1);
+    made.push({ t: e.t, from: Array.from({ length: COUNTS[2] }, (_, i) => e.lock && last ? last.from[i] + (e.t - last.t) * last.rates[i] : speed ? i * 37 % 90 - 45 : 15 + i * 6),
+      rates: Array.from({ length: COUNTS[2] }, (_, i) => speed * 20 * (e.direction === 1 ? side : e.direction === 0 ? -side : i % 2 ? 1 : -1)) });
+  }
+  return made;
+}
+export const laserAt = (list, i, time) => { const e = list[latest(list, time, e => e.t)]; return e ? e.from[i] + (time - e.t) * e.rates[i] : 15 + i * 6; };
+
 export class Lights {
   constructor(shapes, show, played, bpm) {
     this.shapes = shapes;
@@ -18,17 +67,22 @@ export class Lights {
     for (const [type, count] of Object.entries(COUNTS)) this.lines[type] = Array.from({ length: count }, () => []);
     this.turns = [];
     this.speeds = { 12: [], 13: [] };
-    let angle = 0;
+    this.basics = show.basic ?? [];
+    this.zooms = [];
     for (const e of show.basic ?? []) {
+      if (e.type === 9) { this.zooms.push(e); continue; }
       if (this.lines[e.type]) { const all = this.lines[e.type]; for (const line of e.ids?.length ? new Set(e.ids.map(id => all[Math.abs(id - 1) % all.length])) : all) line.push(e); }
-      else if (e.type === 8) this.turns.push({ t: e.t, from: angle, to: angle += e.rotation ?? 90, step: e.step ?? 5 });
-      else if (this.speeds[e.type]) this.speeds[e.type].push({ t: e.t, speed: e.speed ?? e.value });
+      else if (e.type === 8) this.turns.push(e);
+      else if (this.speeds[e.type]) this.speeds[e.type].push(e);
     }
     if (show.groups?.some(g => g.kind === 'color')) {
       const { lines, turns } = fromGroups(show, bpm);
       this.lines = lines;
-      this.turns = turns.map((t, i) => ({ t, from: i * 45, to: i * 45 + 45, step: 5 }));
+      this.turns = turns.map(t => ({ t, rotation: 45 }));
     }
+    this.rings = ringTurns(this.turns);
+    this.zooms = zoomsOf(this.zooms);
+    this.lasers = { 12: laserTurns(this.speeds[12], -1), 13: laserTurns(this.speeds[13], 1) };
     this.empty = !Object.values(this.lines).some(l => l.some(x => x.length));
   }
 
@@ -42,19 +96,23 @@ export class Lights {
   #now(line, time, boosted, calm) {
     const i = latest(line, time, e => e.t), e = line[i], next = line[i + 1];
     if (!e) return null;
-    let [r, g, b, a = 1] = this.#color(e, boosted), strength = e.value === 0 ? 0 : (e.f ?? 1) * a;
-    const kind = (e.value - 1) % 4, since = time - e.t;
+    const kind = (e.value - 1) % 4, since = time - e.t, { gradient } = e;
+    let [r, g, b, a = 1] = gradient ? blend(gradient.start, gradient.end, eased(gradient.easing, gradient.duration > 0 ? Math.min(1, since / gradient.duration) : 1)) : this.#color(e, boosted), strength = e.value === 0 ? 0 : (e.f ?? 1) * a;
     if (next && next.value > 0 && (next.value - 1) % 4 === 3) {
       const t = eased(next.easing ?? e.easing, Math.min(1, since / Math.max(.001, next.t - e.t))), [r2, g2, b2, a2 = 1] = this.#color(next, boosted), s2 = (next.f ?? 1) * a2;
       if (strength === 0) [r, g, b] = [r2, g2, b2];
-      r += (r2 - r) * t; g += (g2 - g) * t; b += (b2 - b) * t; strength += (s2 - strength) * t;
+      [r, g, b] = blend([r, g, b], [r2, g2, b2], t, (next.lerp ?? e.lerp) === 'HSV'); strength += (s2 - strength) * t;
     } else if (kind === 1 && !calm) strength *= 1 + .35 * Math.exp(-since * 6);
     else if (kind === 2) strength *= Math.exp(-since * 3);
     if (calm) strength = Math.min(strength, .5);
     return strength > .01 ? [r, g, b, strength] : null;
   }
 
-  #speed(type, time) { const list = this.speeds[type], i = latest(list, time, e => e.t); return i < 0 ? { t: 0, speed: 0 } : list[i]; }
+  /** What a light of the map's own does: every event of its kind that means all lights, or this one. */
+  lineOf(type, id) {
+    return this.basics.filter(e => e.type === type && (!e.ids?.length || id !== undefined && e.ids.includes(id)));
+  }
+  show(line, time, calm) { return this.#now(line, time, this.boost[latest(this.boost, time, b => b.t)]?.on ?? false, calm); }
 
   add(painter, time, calm) {
     const { shapes } = this, boosted = this.boost[latest(this.boost, time, b => b.t)]?.on ?? false;
@@ -68,20 +126,19 @@ export class Lights {
     solid([0, -.3, 60], [3.2, .4, 112], [.006, .005, .009, 0]);
     this.lines[4].forEach((line, i) => { const c = this.#now(line, time, boosted, calm); if (c) { const side = i % 2 ? 1 : -1, k = i >> 1; bar([side * 1.66, -.05, 6 + k * 13], [0, 0, 0, 1], [.05, .05, 12], c); } });
 
-    const t = this.turns[latest(this.turns, time, e => e.t)], spun = t ? t.to - (t.to - t.from) * Math.exp(-(time - t.t) * 2.5) : 0, step = t?.step ?? 5;
+    const apart = zoomAt(this.zooms, time);
     for (let ring = 0; ring < 10; ring++) for (let s = 0; s < 4; s++) {
-      const angle = (spun + ring * step + s * 90) * Math.PI / 180, z = 14 + ring * 7, turned = turn([0, 0, angle * 180 / Math.PI]), far = 9;
+      const angle = (ringAt(this.rings[ring], time) + s * 90) * Math.PI / 180, z = 14 + ring * apart, turned = turn([0, 0, angle * 180 / Math.PI]), far = 9;
       solid([Math.cos(angle) * far, Math.sin(angle) * far + 2, z], [.25, 10, .25], [.009, .007, .013, 0], turned);
       const c = this.#now(this.lines[1][ring * 4 + s], time, boosted, calm);
       if (c) bar([Math.cos(angle) * (far - .2), Math.sin(angle) * (far - .2) + 2, z], turned, [.09, 5, .09], c);
     }
     this.lines[0].forEach((line, i) => { const c = this.#now(line, time, boosted, calm); if (c) { const side = i % 2 ? 1 : -1, k = i >> 1; bar([side * (2 + k * 3.2), 0, 95], turn([0, 0, side * -(14 + k * 9)]), [.22, 90, .22], c); } });
     for (const [type, side, speed] of [[2, -1, 12], [3, 1, 13]]) {
-      const { t: since, speed: fast } = calm ? { t: 0, speed: 0 } : this.#speed(speed, time);
       this.lines[type].forEach((line, i) => {
         const c = this.#now(line, time, boosted, calm);
         if (!c) return;
-        const lean = fast ? (i * 37 % 90 - 45) + (time - since) * fast * 20 * (i % 2 ? 1 : -1) : 15 + i * 6;
+        const lean = calm ? 15 + i * 6 : laserAt(this.lasers[speed], i, time);
         bar([side * (6 + i * 1.3), -2, 22 + i * 9], turn([0, 0, side * -lean]), [.1, 70, .1], c);
       });
     }

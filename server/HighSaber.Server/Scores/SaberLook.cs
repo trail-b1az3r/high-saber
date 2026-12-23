@@ -3,22 +3,48 @@ using System.Text.Json;
 namespace HighSaber.Server.Scores;
 
 /// <summary>
-/// Reads the ReeSabers presets of a recording (section REES, docs/BSRP.md) and leaves what the viewer draws: blades and trails.
+/// Reads the ReeSabers presets of a recording (section REES, docs/BSRP.md) and leaves what the viewer draws: blades, trails and models, of sabers, notes and bombs.
 /// Everything in it comes from a player, so only numbers get through, and only so many of them.
 /// </summary>
 public static class SaberLook
 {
     public const int MaxBytes = 4 * 1024 * 1024;
-    const int MaxParts = 48, MaxPoints = 48, MaxDepth = 12;
+    const int MaxParts = 48, MaxPoints = 48, MaxDepth = 12, MaxMeshes = 16, MaxCorners = 30000;
 
     /// <param name="Way">From the saber's handle to the part: position, rotation in degrees, scale and degrees a second, 3 numbers each.</param>
     /// <param name="Shape">Time and value, flat. Times go from 0 at the bottom or the newest end to 1.</param>
     /// <param name="Colors">Time, red, green, blue and how solid it is, flat. 0 only adds light.</param>
     /// <param name="Own">It takes the hue of the player's saber.</param>
     /// <param name="Side">Which side isn't drawn. 0: both are, 1: the front, 2: the back.</param>
-    public sealed record Part(string Kind, float[][] Way, float[] Size, float[] Shape, float[] Colors, float[] Alpha, bool Own, int Side, int Order);
+    public sealed record Part(string Kind, float[][] Way, float[] Size, float[] Shape, float[] Colors, float[] Alpha, bool Own, int Side, int Order, Model? Model = null);
 
-    public sealed record Hands(Part[]? Left, Part[]? Right);
+    /// <param name="Mesh">Which of <see cref="Hands.Meshes"/>.</param>
+    /// <param name="Grown">Meters that every corner is moved out.</param>
+    /// <param name="Turned">Its faces look the other way.</param>
+    /// <param name="Solid">Drawn like a note, with light and shadow. Otherwise it is light and glass.</param>
+    /// <param name="Covers">What is behind it isn't seen.</param>
+    public sealed record Model(int Mesh, float Grown, bool Turned, bool Solid, bool Covers);
+
+    /// <summary>What notes and bombs are drawn with. Null for what the preset leaves to the game.</summary>
+    public sealed record Things(Part[]? Note, Part[]? Arrow, Part[]? Dot, Part[]? Head, Part[]? Link, Part[]? Bomb);
+
+    public sealed record Hands(Part[]? Left, Part[]? Right, Things? Notes = null, SaberModels.Mesh[]? Meshes = null);
+
+    /// <summary>The models of one preset, and those that are used.</summary>
+    sealed class Shelf(JsonElement models, List<SaberModels.Mesh> used, Dictionary<string, int> known)
+    {
+        public int? Find(string name)
+        {
+            var file = At(models, name);
+            if (file.ValueKind != JsonValueKind.String || file.GetString() is not { Length: > 0 } text) return null;
+            if (known.TryGetValue(text, out int index)) return index < 0 ? null : index;
+            var mesh = used.Count < MaxMeshes && file.TryGetBytesFromBase64(out byte[]? bytes) ? SaberModels.Read(bytes) : null;
+            if (mesh != null && used.Sum(m => m.Points.Length) + mesh.Points.Length > MaxCorners * 3) mesh = null;
+            if (mesh == null) { known[text] = -1; return null; }
+            used.Add(mesh);
+            return known[text] = used.Count - 1;
+        }
+    }
 
     /// <summary>Null when it is no ReeSabers section.</summary>
     public static Hands? Read(byte[]? section)
@@ -29,29 +55,38 @@ public static class SaberLook
             using var json = JsonDocument.Parse(section, new JsonDocumentOptions { MaxDepth = 128 });
             var root = json.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
-            var left = Hand(root, "left");
+            var meshes = new List<SaberModels.Mesh>();
+            var known = new Dictionary<string, int>();
+            Part[]? Hand(string name) => Parts(At(root, name), 0, meshes, known);
+            var left = Hand("left");
             // Without its own entry, the right hand has the same as the left
-            var right = root.TryGetProperty("right", out _) ? Hand(root, "right") : left;
-            return left == null && right == null ? null : new(left, right);
+            var right = root.TryGetProperty("right", out _) ? Hand("right") : left;
+            // Which of the presets dress notes and bombs, they say themselves
+            Part[]? One(params int[] kinds) => kinds.SelectMany(kind => new[] { "notes", "bombs", "left", "right" }.Select(name => Parts(At(root, name), kind, meshes, known))).FirstOrDefault(parts => parts != null);
+            var notes = new Things(One(7), One(8), One(9), One(10), One(11, 13), One(12));
+            if (notes == new Things(null, null, null, null, null, null)) notes = null;
+            return left == null && right == null && notes == null ? null : new(left, right, notes, meshes.Count == 0 ? null : [.. meshes]);
         }
         catch (JsonException) { return null; }
     }
 
-    static Part[]? Hand(JsonElement root, string name)
+    /// <summary>One kind of thing out of a preset. 0: sabers, 7: notes, 8: arrows, 9: dots, 10: the first note of a chain, 11 and 13: its links, 12: bombs.</summary>
+    static Part[]? Parts(JsonElement given, int wanted, List<SaberModels.Mesh> meshes, Dictionary<string, int> known)
     {
-        var preset = At(At(root, name), "preset");
+        var preset = At(given, "preset");
         var modules = At(preset, "Modules");
-        // Newer files can also hold notes, bombs and places. Sabers are type 0
-        if (modules.ValueKind != JsonValueKind.Array)
-            foreach (var one in List(At(preset, "Roots"))) if (At(one, "Type") is { ValueKind: JsonValueKind.Number } type && type.TryGetInt32(out int kind) && kind == 0) { modules = At(one, "Modules"); break; }
+        static bool Is(JsonElement of, int kind) => At(of, "Type") is { ValueKind: JsonValueKind.Number } type && type.TryGetInt32(out int found) && found == kind;
+        // Older files are always sabers. Newer ones can hold notes, bombs and places
+        if (modules.ValueKind == JsonValueKind.Array) { if (wanted != 0 && !Is(At(preset, "RootSettings"), wanted)) return null; }
+        else foreach (var one in List(At(preset, "Roots"))) if (Is(one, wanted)) { modules = At(one, "Modules"); break; }
         if (modules.ValueKind != JsonValueKind.Array) return null;
         var parts = new List<Part>();
         int seen = 0;
-        Walk(modules, modules, [WayOf(At(preset, "LocalTransform"), default)], parts, 0, ref seen);
+        Walk(modules, modules, [WayOf(At(preset, "LocalTransform"), default)], parts, 0, ref seen, new(At(given, "models"), meshes, known), wanted);
         return parts.Count == 0 ? null : [.. parts];
     }
 
-    static void Walk(JsonElement modules, JsonElement all, float[][] way, List<Part> parts, int depth, ref int seen)
+    static void Walk(JsonElement modules, JsonElement all, float[][] way, List<Part> parts, int depth, ref int seen, Shelf shelf, int wanted)
     {
         if (depth >= MaxDepth) return;
         foreach (var module in List(modules))
@@ -66,10 +101,29 @@ public static class SaberLook
                 case "reezonate.blur-saber": parts.Add(Blade(config, here)); break;
                 case "reezonate.simple-trail": parts.Add(Trail(config, here)); break;
                 case "reezonate.vanilla-saber": parts.Add(new("game", here, [], [], [], [], true, 0, 0)); break;
-                case "reezonate.clone" when Find(all, Text(At(config, "Reference"), "Absolute")) is { } original: Walk(original, all, here, parts, depth + 1, ref seen); break;
+                case "reezonate.custom-model" when shelf.Find(Text(At(config, "MeshSettings"), "modelId")) is { } mesh: parts.Add(Drawn(config, here, mesh, wanted)); break;
+                case "reezonate.clone" when Find(all, Text(At(config, "Reference"), "Absolute")) is { } original: Walk(original, all, here, parts, depth + 1, ref seen, shelf, wanted); break;
             }
-            Walk(At(module, "Children"), all, here, parts, depth + 1, ref seen);
+            Walk(At(module, "Children"), all, here, parts, depth + 1, ref seen, shelf, wanted);
         }
+    }
+
+    static Part Drawn(JsonElement config, float[][] way, int mesh, int wanted)
+    {
+        var how = At(config, "MeshSettings");
+        var material = At(config, "MaterialSettings");
+        var color = At(material, "color");
+        float scale = Number(how, "scale", 1, -1000, 1000);
+        float Side(string axis) => At(how, "mirror" + axis).ValueKind == JsonValueKind.True ? -scale : scale;
+        float[] size = [Side("X"), Side("Y"), Side("Z")];
+        float[] colors = [0, Number(color, "r", 1, 0, 20), Number(color, "g", 1, 0, 20), Number(color, "b", 1, 0, 20), Number(color, "a", 1, 0, 1)];
+        // One preset is for the notes of both hands, so its colour can only stand for theirs. Bombs belong to nobody
+        bool forced = At(config, "ForceColorOverride").ValueKind == JsonValueKind.True, own = wanted != 12 && (wanted != 0 && !forced || TakesOwnColor(config, colors));
+        // Presets are made with 0 hiding the back, 1 the front as for outlines. The colour's alpha is how much it glows, not how solid it is
+        int side = (int)Number(material, "cullMode", 0, 0, 2) switch { 0 => 2, 1 => 1, _ => 0 };
+        float solid = Number(material, "opacity", 1, 0, 1);
+        return new("model", size is [1, 1, 1] ? way : [.. way, [0, 0, 0, 0, 0, 0, .. size, 0, 0, 0]], [], [], colors, [0, solid], own, side, (int)Number(material, "renderQueue", 3000, 2000, 4000),
+            new(mesh, Number(how, "inflate", 0, -1000, 1000) / 1000, At(how, "flipNormals").ValueKind == JsonValueKind.True, solid > .99f, At(material, "depthWrite").ValueKind == JsonValueKind.True));
     }
 
     static Part Blade(JsonElement config, float[][] way)

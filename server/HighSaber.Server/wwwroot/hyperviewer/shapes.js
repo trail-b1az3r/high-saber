@@ -45,6 +45,8 @@ const PLAIN = program(['vec4 vs_COLOR0', 'vec3 vs_TEXCOORD2'], 'vs_COLOR0 = in_C
 uniform float _Cutout;
 float grain(vec3 p) { return fract(sin(dot(floor(p * 28.0), vec3(12.99, 78.23, 37.72))) * 43758.5453); }
 void main() { if (_Cutout > 0.0 && grain(vs_TEXCOORD2) < _Cutout) discard; SV_Target0 = _Color * vs_COLOR0; }`);
+// The same with a cut through it, and colours that are already mixed with how solid they are
+const CUT = PLAIN.replace('uniform float _Cutout;', 'uniform float _Cutout;\nuniform vec4 _CutPlane;').replace('void main() { if (', 'void main() { if (dot(vs_TEXCOORD2, _CutPlane.xyz) + _CutPlane.w < 0.0 || ');
 // A wall is mostly its edges
 const WALL = program(['vec2 vs_TEXCOORD0', 'vec2 vs_TEXCOORD1'], `vec3 a = abs(in_NORMAL0), size = vec3(length(hlslcc_mtx4x4unity_ObjectToWorld[0].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[1].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[2].xyz));
   vec2 s = a.x > 0.5 ? size.zy : a.y > 0.5 ? size.xz : size.xy; vs_TEXCOORD0 = in_TEXCOORD0 * s; vs_TEXCOORD1 = s; gl_Position = seen(world(in_POSITION0.xyz));`, `uniform vec4 _Color;
@@ -93,7 +95,7 @@ const SIZE = .225;
 export class Shapes {
   constructor(gpu) {
     this.gpu = gpu;
-    const [body, plain, wall] = [BODY, PLAIN, WALL].map(p => gpu.program(p)), paint = (program, state, queue) => ({ queue, on: new Set(), get: () => undefined, state: () => state, shader: { passes: [{}], program: () => program } });
+    const [body, plain, wall, cut] = [BODY, PLAIN, WALL, CUT].map(p => gpu.program(p)), paint = (program, state, queue) => ({ queue, on: new Set(), get: () => undefined, state: () => state, shader: { passes: [{}], program: () => program } });
     this.body = paint(body, SOLID, 2000);
     this.flat = paint(plain, { ...SOLID, cull: 0 }, 2010);
     this.shine = paint(plain, SHINE, 3100);
@@ -101,7 +103,7 @@ export class Shapes {
     this.veil = paint(plain, GLASS, 3050);
 
     this.layers = new Map();
-    this.plain = plain;
+    this.programs = { body, plain, cut };
     this.paint = paint;
 
     this.cube = box(SIZE, SIZE, SIZE, .035).mesh(gpu);
@@ -130,10 +132,24 @@ export class Shapes {
   }
 
   /** What a part of a ReeSabers saber is drawn with. Its colours are already mixed with how solid they are. */
-  layer(cull, queue, glows) {
-    const key = `${cull},${queue},${glows}`;
-    if (!this.layers.has(key)) this.layers.set(key, this.paint(this.plain, { ...SOLID, blend: [1, 10, glows ? 1 : 0, 10, 0, 0], write: false, cull }, Math.max(3000, queue)));
+  layer(cull, queue, glows, covers = false) {
+    const key = `${cull},${queue},${glows},${covers}`;
+    if (!this.layers.has(key)) this.layers.set(key, this.paint(this.programs.cut, { ...SOLID, blend: [1, 10, glows ? 1 : 0, 10, 0, 0], write: covers, cull }, Math.max(covers ? 2020 : 3000, queue)));
     return this.layers.get(key);
+  }
+
+  /** What a solid model of a ReeSabers preset is drawn with. */
+  solid(cull, queue, covers) {
+    const key = `solid,${cull},${queue},${covers}`;
+    if (!this.layers.has(key)) this.layers.set(key, this.paint(this.programs.body, { ...SOLID, write: covers, cull }, queue));
+    return this.layers.get(key);
+  }
+
+  /** Corners, normals and faces as plain lists. Every corner can be moved out, and the faces turned around. */
+  model({ points, normals, faces }, grown = 0, turned = false) {
+    const f = a => new Float32Array(a), indices = Uint32Array.from(faces);
+    if (turned) for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
+    return this.gpu.mesh({ attributes: new Map([['in_POSITION0', { size: 3, data: f(grown ? points.map((v, i) => v + normals[i] * grown) : points) }], ['in_NORMAL0', { size: 3, data: f(turned ? normals.map(v => -v) : normals) }], ['in_COLOR0', { size: 4, data: f(points.length / 3 * 4).fill(1) }], ['in_TEXCOORD0', { size: 2, data: f(points.length / 3 * 2) }]]), indices });
   }
 
   /** A tube around z through rings of any size and colour. */

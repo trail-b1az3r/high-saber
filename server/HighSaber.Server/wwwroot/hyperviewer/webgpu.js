@@ -1,5 +1,5 @@
 import { ATTRIBUTES, WGSL_HEAD, forWebGPU } from './glsl.js';
-import { COMPARE, describe } from './gpu.js';
+import { COMPARE, describe, stateKey } from './gpu.js';
 import load, { parseGlsl, validate, writeWgsl } from './naga/naga.js';
 
 const COLOR = 'rgba16float', DEPTH = 'depth24plus-stencil8';
@@ -116,7 +116,7 @@ export class WebGpu {
   move(mesh, attributes) { for (const [name, a] of attributes) this.device.queue.writeBuffer(mesh.buffers.get(name), 0, a.data); }
 
   #pipeline(program, state, mesh, mirrored, target) {
-    const key = `${program.id}|${state.key ??= JSON.stringify(state)}|${mesh.key}|${mirrored}|${target ? target.samples + '' + !!target.depth : 'screen'}`;
+    const key = `${program.id}|${stateKey(state)}|${mesh.key}|${mirrored}|${target ? target.samples + '' + !!target.depth : 'screen'}`;
     let made = this.#pipelines.get(key);
     if (made) return made;
     const blend = state.blend && (([a, b, c, d, e, f]) => {

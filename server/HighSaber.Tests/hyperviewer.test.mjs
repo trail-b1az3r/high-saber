@@ -233,3 +233,42 @@ test('an animation can swap sprites', async () => {
   assert.equal(clip.bindings[0].swaps, true);
   assert.deepEqual([.2, .7].map(t => clip.swapped[Math.round(clip.value(0, t))]), ['one', 'two']);
 });
+
+test('Chroma turns rings one after the other, and lasers from where they are', async () => {
+  const { ringTurns, ringAt, laserTurns, laserAt, blend } = await from('lights');
+  const rings = ringTurns([{ t: 1, rotation: 90, step: 10, prop: 1, speed: 5 }, { t: 100, rotation: 45, step: 0, direction: 1 }]);
+  near([ringAt(rings[0], .9), ringAt(rings[0], 1), ringAt(rings[0], 90), ringAt(rings[3], 90), ringAt(rings[3], 200)], [0, 0, 90, 120, 45]);
+  assert.ok(ringAt(rings[9], 1.1) === 0 && ringAt(rings[0], 1.1) > 0, 'the last ring begins later');
+  const lasers = laserTurns([{ t: 0, value: 1, direction: 1 }, { t: 2, value: 0, speed: 3, lock: true, direction: 0 }, { t: 3, value: 0 }], 1);
+  near([laserAt(lasers, 0, 1), laserAt(lasers, 0, 2), laserAt(lasers, 0, 2.5), laserAt(lasers, 0, 9)], [-25, -5, -35, 15]);
+  near(blend([1, 0, 0], [0, 1, 0], .5), [.5, .5, 0]);
+  near(blend([1, 0, 0], [0, 1, 0], .5, true), [1, 1, 0]);
+});
+
+test('a map\'s own shapes keep their places, materials and lights', async () => {
+  const { isBare, piecesOf } = await from('scenery'), { Lights } = await from('lights'), { Events } = await from('events'), { shapeOf } = await from('primitives');
+  const [cube, lamp] = piecesOf({ materials: { shine: { shader: 'OpaqueLight', color: [1, 0, 0] } }, environment: [{ geometry: { type: 'Cube', material: { shader: 'Standard', track: 'm' } }, position: [1, 2, 3], track: 'a' }, { geometry: { type: 'Quad', material: 'shine' }, components: { ILightWithId: { type: 4, lightID: 7 } } }, { id: 'Spectrograms', active: false }, null] });
+  assert.deepEqual([cube.position, cube.tint, cube.tracks, cube.lit, lamp.color, lamp.lit], [[1, 2, 3], 'm', ['a'], false, [1, 0, 0], true]);
+  const lights = new Lights({}, { basic: [{ t: 1, type: 4, value: 1, f: 1, ids: [7], gradient: { duration: 2, start: [0, 0, 0, 1], end: [1, 0, 1, 1] } }, { t: 1, type: 4, value: 1, f: 1, ids: [8] }] }, {}, 120), line = lights.lineOf(lamp.light, lamp.id);
+  assert.equal(line.length, 1);
+  assert.equal(lights.show(line, .5), null);
+  near(lights.show(line, 2, true), [.5, 0, .5, .5]);
+  const events = new Events({ customEvents: [{ b: 4, t: 'AnimateTrack', d: { track: 'a', position: [5, 5, 5] } }] }, new Clock(60), null);
+  near([...events.placed(cube.tracks, 0, cube)].slice(12, 15), [1, 2, 3]);
+  near([...events.placed(cube.tracks, 5, cube)].slice(12, 15), [5, 5, 5]);
+  assert.ok(isBare([{ id: 'Environment', lookupMethod: 'Contains', active: false }]) && !isBare([{ id: 'Spectrograms', active: false }]));
+  assert.ok(shapeOf('Triangle').indices.length === 6 && shapeOf('Nothing') === null);
+});
+
+test('models of a preset stand in for notes, and are cut like them', async () => {
+  const { Dress, planeIn } = await from('sabers'), { place, point } = await from('math');
+  const made = [], shapes = { model: (mesh, grown, turned) => { made.push([grown, turned]); return { count: 3 }; }, solid: (...how) => how, layer: (...how) => ['glass', ...how] };
+  const part = (more, solid = 1) => ({ kind: 'model', way: [[0, 0, -.2, 0, 0, 0, .5, .5, .5, 0, 0, 0]], size: [], shape: [], colors: [0, 1, 0, 0, 0], alpha: [0, solid], own: true, side: 2, order: 2500, model: { mesh: 0, grown: .01, turned: false, solid: solid === 1, covers: true, ...more } });
+  const flat = { points: [0, 0, 0, 1, 0, 0, 0, 1, 0] }, dress = new Dress(shapes, [part(), part({ mesh: 5 }), part({}, .4)], [flat], [0, 0, 1]), drawn = [];
+  dress.show((...what) => drawn.push(what), place([0, 1, 5], [0, 0, 0, 1], [1, 1, 1]), 0, [0, 0, 1], .25, [0, 0, 1, .1]);
+  assert.deepEqual([drawn.length, made.length, drawn[0][0], drawn[1][0][0]], [2, 1, [0, 2500, true], 'glass']);
+  near([...drawn[0][2]].slice(12, 15), [0, 1, 4.8]);
+  near(drawn[0][3].get('_Color'), [0, 0, 1, 0]);
+  const way = place([0, 0, -.2], [0, 0, 0, 1], [.5, .5, .5]), inside = planeIn(way, [0, 0, 1, .1]), p = [.3, .1, .6], out = point(way, p);
+  near([inside[2] * p[2] + inside[3]], [out[2] + .1]);
+});

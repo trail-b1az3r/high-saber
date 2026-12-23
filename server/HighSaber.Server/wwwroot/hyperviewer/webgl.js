@@ -1,5 +1,5 @@
 import { ATTRIBUTES, forWebGL } from './glsl.js';
-import { describe } from './gpu.js';
+import { describe, stateKey } from './gpu.js';
 
 const filled = [1, 1, 1, 1], empty = [0, 0, 0, 1];
 
@@ -148,7 +148,7 @@ export class WebGl {
   }
 
   #set(state, mirrored) {
-    const { gl } = this, now = this.#state, key = state.key ??= JSON.stringify(state);
+    const { gl } = this, now = this.#state, key = stateKey(state);
     if (now.key === key && now.mirrored === mirrored) return;
     now.key = key;
     now.mirrored = mirrored;

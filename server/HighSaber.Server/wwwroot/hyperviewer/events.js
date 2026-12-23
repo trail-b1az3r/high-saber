@@ -103,6 +103,16 @@ export class Events {
     return entry ? this.#place(entry, beat) : null;
   }
 
+  /** Where shapes and other things on tracks are, whose own place counts until a track moves them. Null: switched off. */
+  placed(tracks, beat, { position, rotation, scale }) {
+    const v = name => { for (const track of tracks) { const value = this.tracks.value(track, name, beat); if (value) return value; } return null; };
+    let parent = null;
+    for (const track of tracks) parent ??= this.parent(track, beat);
+    // Older maps call it by the same name as for notes, and count in lanes
+    const old = v('offsetPosition')?.map(n => n * LANE), own = place(v('position') ?? v('localPosition') ?? old ?? position, v('rotation') ?? v('localRotation') ?? v('offsetWorldRotation') ?? rotation, v('scale') ?? scale);
+    return parent ? times(parent, own) : own;
+  }
+
   #place(entry, beat) {
     if (this.#placed.beat !== beat) { this.#placed.clear(); this.#placed.beat = beat; }
     if (!this.#placed.has(entry.track)) {

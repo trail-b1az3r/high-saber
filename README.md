@@ -44,7 +44,9 @@ Replays and map previews on the website, drawn with WebGPU, or WebGL 2 where a b
 - **Vivify maps** show what they bring: HyperViewer reads their asset bundle and draws its prefabs, materials, animations, videos and effects with the map's own shaders. It takes the Quest bundle, or the Windows one with its DirectX shaders translated in the browser. Bundles that aren't in the map's download come from the [Vivify bundle repository](https://repo.totalbs.dev) through the server. Noodle Extensions movement is played too, also when a map moves the player.
 - **Previews** are played by a made-up player who faces the notes, ducks and steps aside for walls, and keeps the sabers off bombs, resets included. The score and pp shown there are that player's.
 - Hit scores and counters (score, accuracy, pp, combo and more) can be turned on and off below the picture, and there is a button for full screen.
-- Other maps get a stage with their lights, Chroma colours included. Light groups of v3 and v4 maps are played on that stage with their timing, colours and brightness; how single lights turn and move isn't shown.
+- **ReeSabers**: a replay is shown with the sabers, notes and bombs its player used, models included. The mod records their presets (r17 and newer for notes and bombs). Ribbons, sparks and pictures aren't drawn.
+- **Chroma**: light colours, gradients, lights by their number, ring and laser settings, and the scenery that maps build from plain shapes, with its materials, tracks and lights. What a map does with the game's own scenery (moving or copying it) isn't shown, as the game's models aren't here; a map that takes most of it away gets an empty stage.
+- Other maps get a stage with their lights. Light groups of v3 and v4 maps are played on that stage with their timing, colours and brightness; how single lights turn and move isn't shown.
 - Not shown: a map's own saber trails with special shapes, particle systems, text made with TextMesh Pro, and extra cameras.
 - **Calm lights** leaves out flashing lights and effects over the whole picture. The scenery of a Vivify map can still flash.
 

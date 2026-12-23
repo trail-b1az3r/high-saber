@@ -6,18 +6,19 @@
 
 namespace HighSaber {
     struct SaberPreset { std::string name; std::filesystem::path file; };
-    struct SaberChoice { std::string left, right; };
+    struct SaberChoice { std::string left, right, notes, bombs; };
 
     /// Every .reesaber in these folders, and .json files in a folder called Presets
     std::vector<SaberPreset> FindSaberPresets(std::vector<std::filesystem::path> const& folders);
 
     /// Which presets a saber mod's settings name. Settings aren't documented, so this looks for the names themselves:
     /// under a key with "left" or "right" they are for that hand, otherwise for both.
+    /// Presets of notes and bombs say so themselves.
     SaberChoice ChosenSabers(std::vector<std::filesystem::path> const& settings, std::vector<SaberPreset> const& presets);
 
     /// The preset as JSON without spaces. A .reesaber is a zip with a preset.json, older ones are plain JSON. Empty when it can't be read.
     std::string ReadSaberPreset(std::filesystem::path const& file);
 
-    /// The content of REES. Empty when neither hand has a preset that can be read.
+    /// The content of REES. Empty when no preset can be read. Models come along up to 2 MiB.
     std::string SaberSection(SaberChoice const& choice, std::vector<SaberPreset> const& presets);
 }

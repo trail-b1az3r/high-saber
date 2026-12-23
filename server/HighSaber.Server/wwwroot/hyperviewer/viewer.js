@@ -13,6 +13,7 @@ import { posesAt, readReplay } from './replay.js';
 import { scoreboard } from './play.js';
 import { Qounters, clock } from './qounters.js';
 import { Assets } from './scene.js';
+import { Scenery } from './scenery.js';
 import { Shapes } from './shapes.js';
 import { Sound } from './sound.js';
 import { Stage } from './stage.js';
@@ -70,7 +71,7 @@ async function build({ what, scene, files, replay }, renderer) {
   }
   // Without its bundle, the map's prefabs and effects have nothing to show
   const custom = assets ? map.custom : { ...map.custom, customEvents: map.custom.customEvents?.filter(e => ['AnimateTrack', 'AssignPathAnimation', 'AssignTrackParent', 'AssignPlayerToTrack'].includes(e.t)) };
-  const events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers }), lights = new Lights(shapes, map.lights, scene.played, map.bpm);
+  const events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers }), lights = new Lights(shapes, map.lights, scene.played, map.bpm), scenery = new Scenery(shapes, custom, events, lights);
   if (assets) {
     const { wanted } = events;
     let since = performance.now();
@@ -80,7 +81,7 @@ async function build({ what, scene, files, replay }, renderer) {
     }
   }
   stage.glow = assets && !events.empty ? 0 : .8;
-  return { gpu, stage, films: new Films(gpu), shapes, map, assets, events, game, lights, own: Boolean(assets) && !events.empty, canvas: gpu.canvas };
+  return { gpu, stage, films: new Films(gpu), shapes, map, assets, events, game, lights, scenery, own: Boolean(assets) && !events.empty, canvas: gpu.canvas };
 }
 
 let detail = 1;
@@ -210,6 +211,7 @@ async function start() {
     stage.draw(eye, time, delta, own || map.bare ? [0, 0, 0, 0] : [.0025, .0015, .005, 0], painter => {
       for (const thing of things) painter.add(thing);
       if (!own && !map.bare) shown.lights.add(painter, time, calm);
+      if (!shown.scenery.empty) shown.scenery.add(painter, time, beat, calm, shown.lights);
       shown.game.add(painter, time, beat, calm);
     }, effects);
     sound.tick();

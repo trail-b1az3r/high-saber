@@ -379,6 +379,7 @@ public static class MapSceneReader
             Step = Maybe(custom.Any("step", "_step")),
             Prop = Maybe(custom.Any("prop", "_prop")),
             Direction = custom.Any("direction", "_direction") is JsonValue d ? d.Int() : null,
+            Lock = custom.Any("lockRotation", "_lockPosition") is JsonValue kept && kept.TryGetValue(out bool stays) && stays,
         };
     }
 

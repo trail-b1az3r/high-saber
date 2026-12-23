@@ -2,6 +2,15 @@
 // Pictures lie in memory from the bottom row up, in both.
 import { prepare } from './glsl.js';
 
+const states = new WeakMap();
+
+/** A state in short. Not kept on the state itself, as a changed copy of it would have it too. */
+export function stateKey(state) {
+  let key = states.get(state);
+  if (!key) states.set(state, key = JSON.stringify(state));
+  return key;
+}
+
 /** How a pass draws. Numbers as Unity has them. */
 export const SOLID = { blend: null, mask: 15, test: 4, write: true, cull: 2, offset: [0, 0], stencil: null };
 /** Unity's numbers: 0 is not set. */

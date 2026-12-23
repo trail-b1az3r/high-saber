@@ -45,5 +45,12 @@ const made = {
   10210: () => build([grid(1, 1, (u, v) => [[u - .5, v - .5, 0], [0, 0, -1]])], [.5, .5, 0]),
 };
 
+/** Chroma's own one: a triangle that looks both ways. */
+const triangle = () => build([1, -1].map(z => ({ points: [[[-.5, -.5, 0], [0, 0, z], [0, 0]], [[.5, -.5, 0], [0, 0, z], [1, 0]], [[0, .5, 0], [0, 0, z], [.5, 1]]], faces: [[0, 1, 2]] })), [.5, .5, 0]);
+const named = { Cube: 10202, Cylinder: 10206, Sphere: 10207, Capsule: 10208, Plane: 10209, Quad: 10210 };
+
+/** A shape by the name maps give it, or null. */
+export const shapeOf = name => name === 'Triangle' ? triangle() : made[named[name]]?.() ?? null;
+
 /** The shape a reference into Unity's own files means, as readMesh gives it, or null. */
 export const primitive = reference => reference && reference.m_FileID !== 0 ? made[String(reference.m_PathID)]?.() ?? null : null;

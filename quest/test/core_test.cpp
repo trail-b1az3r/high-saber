@@ -146,6 +146,19 @@ static void NewsPlace() {
     Same("no room anywhere", News::LeftEdge(beatLeader, {{90, 400, -40, 40}}, 74, 41, 3), 97.f);
 }
 
+/// A zip as small as they get: nothing in it is packed
+static std::string StoredZip(std::vector<std::pair<std::string, std::string>> const& files) {
+    std::string zip, list;
+    auto little = [](size_t v, int n) { std::string out; for (int i = 0; i < n; i++) out += static_cast<char>(i < 8 ? v >> (8 * i) & 255 : 0); return out; };
+    for (auto& [name, data] : files) {
+        auto same = little(0, 4) + little(0, 4) + little(0, 4) + little(data.size(), 4) + little(data.size(), 4) + little(name.size(), 2) + little(0, 2);
+        list += std::string("PK\1\2", 4) + little(20, 2) + little(20, 2) + same + little(0, 10) + little(zip.size(), 4) + name;
+        zip += std::string("PK\3\4", 4) + little(20, 2) + same + name + data;
+    }
+    auto at = zip.size();
+    return zip + list + std::string("PK\5\6", 4) + little(0, 4) + little(files.size(), 2) + little(files.size(), 2) + little(list.size(), 4) + little(at, 4) + little(0, 2);
+}
+
 int main(int count, char** args) {
     if (count < 7) return std::cerr << "core_test <server address> <server port> <folder> <https address> <its certificate> <another certificate>\n", 2;
     std::string address = args[1];
@@ -261,6 +274,13 @@ int main(int count, char** args) {
     choice = ChosenSabers({mod / "config.json"}, presets);
     Same("one for both", SaberSection(choice, presets), R"({"left":{"name":"Other","preset":{"Roots":[]}}})");
     Same("nothing chosen", SaberSection(ChosenSabers({}, presets), presets) + SaberSection({"Broken", "Gone"}, presets), "");
+    write(mod / "Presets" / "Blocks.reesaber", StoredZip({{"preset.json", R"({"Roots":[{"Type":7,"Modules":[{"Config":{"MeshSettings":{"modelId":"a.obj"}}},{"Config":{"MeshSettings":{"modelId":"gone.obj"}}}]}]})"}, {"geometry/a.obj", "v 1"}}));
+    write(mod / "Presets" / "Spikes.json", R"({"Roots":[{"Type":12,"Modules":[]}]})");
+    write(mod / "config.json", R"({"CurrentPreset":"Other","Objects":{"Block":"Blocks","BombPreset":"Spikes"}})");
+    presets = FindSaberPresets({mod});
+    choice = ChosenSabers({mod / "config.json"}, presets);
+    Same("notes and bombs are found by what they are", choice.left + "|" + choice.notes + "|" + choice.bombs, "Other|Blocks|Spikes");
+    Same("with their models", SaberSection(choice, presets), R"({"left":{"name":"Other","preset":{"Roots":[]}},"notes":{"name":"Blocks","preset":{"Roots":[{"Type":7,"Modules":[{"Config":{"MeshSettings":{"modelId":"a.obj"}}},{"Config":{"MeshSettings":{"modelId":"gone.obj"}}}]}]},"models":{"a.obj":"diAx"}},"bombs":{"name":"Spikes","preset":{"Roots":[{"Type":12,"Modules":[]}]}}})");
     for (int i = 7; i < count; i++) Same(args[i], ReadSaberPreset(args[i]).starts_with("{"), true);
 
     auto run = GetRun(server, score.id);

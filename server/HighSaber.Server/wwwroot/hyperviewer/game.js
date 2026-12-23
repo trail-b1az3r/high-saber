@@ -5,7 +5,7 @@ import { slerp, turn } from './values.js';
 import { LANE } from './events.js';
 import { Recorded, cutsOf, match, mirror } from './play.js';
 import { Autoplay, Facing, yawed } from './human.js';
-import { Saber } from './sabers.js';
+import { Dress, Saber } from './sabers.js';
 
 const SIDES = [[.784, .078, .078], [.157, .557, .824]];
 // Degrees around z from a cut straight down. In the game's order: up, down, left, right, and the ones between
@@ -55,7 +55,9 @@ export class Game {
     this.longest = this.objects.reduce((most, o) => Math.max(most, o.last - o.first), 1);
     const own = map.lights.colors ?? {};
     this.colors = [own.left ?? SIDES[0], own.right ?? SIDES[1]];
-    this.sabers = [sabers?.left, sabers?.right].map((parts, i) => parts?.length ? new Saber(shapes, parts, this.colors[i]) : null);
+    this.sabers = [sabers?.left, sabers?.right].map((parts, i) => parts?.length ? new Saber(shapes, parts, this.colors[i], sabers.meshes) : null);
+    // The player's own notes and bombs, for each hand. What their preset leaves out stays the game's
+    this.dress = this.colors.map(color => Object.fromEntries(Object.entries(sabers?.notes ?? {}).map(([name, parts]) => [name, new Dress(shapes, parts, sabers.meshes, color)]).filter(([, dress]) => !dress.empty)));
     this.wall = own.wall ?? [1, .1, .1];
     this.player = replay?.times.length ? new Recorded(replay) : this.#human();
     this.trails = [0, 1].map(() => shapes.band(18));
@@ -250,10 +252,16 @@ export class Game {
     }
     if (o.kind === 'bomb') {
       if (this.#prefabs(painter, o, 'bombNotes', at, base)) return;
+      if (this.dress[0].bomb) return this.dress[0].bomb.show((...what) => this.#put(painter, ...what), matrix, this.time, base, cutout);
       return this.#put(painter, shapes.body, shapes.bomb, matrix, new Map([['_Color', at.color ? [...light.slice(0, 3), 0] : [.018, .018, .022, 0]], ['_CutPlane', NOWHERE], ['_Shine', [2.5, 1, 0, 0]], ['_Cutout', cutout]]));
     }
     if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', at, base)) return;
-    this.#put(painter, shapes.body, o.kind === 'link' ? shapes.link : o.chained ? shapes.head : shapes.cube, matrix, new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', NOWHERE], ['_Shine', [1, 1, 0, 0]], ['_Cutout', cutout]]));
+    const dress = this.dress[o.side] ?? {}, own = dress[o.kind === 'link' ? 'link' : o.chained ? 'head' : 'note'], sign = o.kind === 'link' ? null : dress[o.way === 8 ? 'dot' : 'arrow'], show = (what, hidden) => what.show((...it) => this.#put(painter, ...it), matrix, this.time, base, hidden);
+    if (own) show(own, cutout);
+    else this.#put(painter, shapes.body, o.kind === 'link' ? shapes.link : o.chained ? shapes.head : shapes.cube, matrix, new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', NOWHERE], ['_Shine', [1, 1, 0, 0]], ['_Cutout', cutout]]));
+    if (sign) return show(sign, 1 - at.arrow * at.shown);
+    // A preset's link has all it needs
+    if (own && o.kind === 'link') return;
     this.#put(painter, shapes.flat, o.kind === 'link' ? shapes.spot : o.way === 8 ? shapes.dot : shapes.arrow, matrix, new Map([['_Color', [1.2, 1.2, 1.2, .3]], ['_Cutout', 1 - at.arrow * at.shown]]));
   }
 
@@ -276,6 +284,8 @@ export class Game {
       const spot = at.position.map((v, i) => v + (normal[i] * half * 1.8 + push[i] + (i === 2 ? 3.5 : 0)) * t - (i === 1 ? 4.5 * t * t : 0)), rotation = spin(turn([t * 160 * half, t * 60, t * 220 * half]), at.rotation);
       const plane = [here[0] * half, here[1] * half, here[2] * half, -reach * half], where = { ...at, position: spot, rotation, shown: Math.max(0, 1 - t / DEBRIS) }, more = [['_CutPlane', plane]];
       if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', where, base, more, 'half' + half)) continue;
+      const own = this.dress[o.side]?.[o.kind === 'link' ? 'link' : o.chained ? 'head' : 'note'];
+      if (own) { own.show((...what) => this.#put(painter, ...what), times(at.parent, place(spot, rotation, at.scale)), time, base, t / DEBRIS, plane); continue; }
       this.#put(painter, this.shapes.body, o.kind === 'link' ? this.shapes.link : o.chained ? this.shapes.head : this.shapes.cube, times(at.parent, place(spot, rotation, at.scale)), new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', plane], ['_Shine', [1, 1, 0, 0]], ['_Cutout', t / DEBRIS]]));
     }
   }

@@ -17,6 +17,8 @@ namespace fs = std::filesystem;
 namespace HighSaber {
     /// Presets with big textures are tens of megabytes; the JSON in them is far smaller
     static constexpr size_t MaxFile = 64 << 20, MaxJson = 4 << 20, MaxPresets = 500;
+    /// What a recording may carry in models: each one, and all of them
+    static constexpr size_t MaxModel = 1 << 20, MaxModels = 2 << 20, MaxSection = 4 << 20;
 
     static std::string Lower(std::string text) {
         std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -58,18 +60,46 @@ namespace HighSaber {
         return found == presets.end() ? nullptr : &*found;
     }
 
+    /// What a preset dresses. Presets of sabers can be from before it said so.
+    struct Dresses { bool sabers = false, notes = false, bombs = false; };
+    static Dresses KindOf(SaberPreset const& preset) {
+        Dresses kind;
+        rapidjson::Document document;
+        auto json = ReadSaberPreset(preset.file);
+        document.Parse<rapidjson::kParseIterativeFlag>(json.data(), json.size());
+        if (document.HasParseError() || !document.IsObject()) return kind;
+        auto add = [&](rapidjson::Value const& of) {
+            if (!of.IsObject()) return;
+            auto type = of.FindMember("Type");
+            if (type == of.MemberEnd() || !type->value.IsInt()) return;
+            int number = type->value.GetInt();
+            kind.sabers |= number == 0;
+            kind.bombs |= number == 12;
+            kind.notes |= number >= 7 && number <= 13 && number != 12;
+        };
+        if (auto roots = document.FindMember("Roots"); roots != document.MemberEnd() && roots->value.IsArray()) for (auto& root : roots->value.GetArray()) add(root);
+        else if (auto settings = document.FindMember("RootSettings"); settings != document.MemberEnd()) add(settings->value);
+        return kind;
+    }
+
     static void Search(rapidjson::Value const& value, std::string const& under, int depth, std::vector<SaberPreset> const& presets, SaberChoice& choice, std::string& both) {
         if (!value.IsObject() || depth > 8) return;
         for (auto& [key, inside] : value.GetObject()) {
             auto name = under + "/" + Lower(key.GetString());
-            // ReeSabers can also dress menus, notes and more
+            // ReeSabers can also dress menus and places
             bool other = false;
-            for (auto word : {"menu", "pointer", "note", "bomb", "wall", "environment", "arrow"}) other |= name.find(word) != std::string::npos;
+            for (auto word : {"menu", "pointer", "wall", "environment"}) other |= name.find(word) != std::string::npos;
             if (other) continue;
             Search(inside, name, depth + 1, presets, choice, both);
             if (!inside.IsString()) continue;
             auto preset = Named(inside.GetString(), presets);
             if (!preset) continue;
+            auto kind = KindOf(*preset);
+            if (kind.notes && choice.notes.empty()) choice.notes = preset->name;
+            if (kind.bombs && choice.bombs.empty()) choice.bombs = preset->name;
+            bool aside = (kind.notes || kind.bombs) && !kind.sabers;
+            for (auto word : {"note", "bomb", "arrow"}) aside |= name.find(word) != std::string::npos;
+            if (aside) continue;
             auto& hand = name.find("left") != std::string::npos ? choice.left : name.find("right") != std::string::npos ? choice.right : both;
             if (hand.empty()) hand = preset->name;
         }
@@ -96,7 +126,7 @@ namespace HighSaber {
     }
 
     /// One file of a zip. Every length in it may be a lie.
-    static std::string Unzip(std::string const& zip, std::string const& wanted) {
+    static std::string Unzip(std::string const& zip, std::string const& wanted, size_t longest) {
         auto end = zip.rfind(std::string("PK\5\6", 4));
         if (end == std::string::npos) return "";
         size_t at = Little(zip, end + 16, 4);
@@ -106,7 +136,7 @@ namespace HighSaber {
             bool found = zip.compare(at + 46, name, wanted) == 0;
             at += 46 + size_t{name} + Little(zip, at + 30, 2) + Little(zip, at + 32, 2);
             if (!found) continue;
-            if (raw > MaxJson || local + 30 > zip.size()) return "";
+            if (raw > longest || packed > longest || local + 30 > zip.size()) return "";
             size_t from = local + 30 + Little(zip, local + 26, 2) + Little(zip, local + 28, 2);
             if (from > zip.size() || packed > zip.size() - from) return "";
             if (method == 0) return zip.substr(from, packed);
@@ -128,7 +158,7 @@ namespace HighSaber {
 
     std::string ReadSaberPreset(fs::path const& file) {
         auto bytes = ReadFile(file, MaxFile);
-        if (bytes.starts_with("PK")) bytes = Unzip(bytes, "preset.json");
+        if (bytes.starts_with("PK")) bytes = Unzip(bytes, "preset.json", MaxJson);
         if (bytes.starts_with("\xEF\xBB\xBF")) bytes.erase(0, 3);
         if (bytes.empty() || bytes.size() > MaxJson) return "";
         rapidjson::Document document;
@@ -139,20 +169,81 @@ namespace HighSaber {
         return document.Accept(writer) ? std::string(buffer.GetString(), buffer.GetSize()) : "";
     }
 
-    std::string SaberSection(SaberChoice const& choice, std::vector<SaberPreset> const& presets) {
+    static std::string Base64(std::string const& bytes) {
+        static constexpr std::string_view letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        std::string out;
+        out.reserve((bytes.size() + 2) / 3 * 4);
+        for (size_t i = 0; i < bytes.size(); i += 3) {
+            uint32_t three = 0;
+            for (size_t k = 0; k < 3; k++) three = three << 8 | (i + k < bytes.size() ? static_cast<unsigned char>(bytes[i + k]) : 0);
+            for (size_t k = 0; k < 4; k++) out += i + k <= bytes.size() ? letters[three >> (18 - 6 * k) & 63] : '=';
+        }
+        return out;
+    }
+
+    static void ModelsIn(rapidjson::Value const& value, int depth, std::vector<std::string>& found) {
+        if (depth > 64 || found.size() >= 32) return;
+        if (value.IsArray()) for (auto& inside : value.GetArray()) ModelsIn(inside, depth + 1, found);
+        if (!value.IsObject()) return;
+        for (auto& [key, inside] : value.GetObject()) {
+            if (std::string_view(key.GetString()) != "modelId" || !inside.IsString()) { ModelsIn(inside, depth + 1, found); continue; }
+            std::string name = inside.GetString();
+            if (!name.empty() && std::find(found.begin(), found.end(), name) == found.end()) found.push_back(name);
+        }
+    }
+
+    /// The models that a preset brings and uses, as members of a JSON object
+    static std::string Models(fs::path const& file, std::string const& json, size_t& room) {
+        rapidjson::Document document;
+        document.Parse<rapidjson::kParseIterativeFlag>(json.data(), json.size());
+        std::vector<std::string> names;
+        ModelsIn(document, 0, names);
+        if (names.empty()) return "";
+        auto zip = ReadFile(file, MaxFile);
+        std::string members;
+        for (auto& name : names) {
+            auto model = zip.starts_with("PK") ? Unzip(zip, "geometry/" + name, MaxModel) : "";
+            if (model.empty() || model.size() > room) continue;
+            room -= model.size();
+            rapidjson::StringBuffer buffer;
+            rapidjson::Writer writer(buffer);
+            writer.String(name.c_str());
+            members += (members.empty() ? "" : ",") + std::string(buffer.GetString()) + ":\"" + Base64(model) + "\"";
+        }
+        return members;
+    }
+
+    static std::string Section(SaberChoice const& choice, std::vector<SaberPreset> const& presets, size_t room) {
         auto hand = [&](std::string const& name) -> std::string {
             auto preset = Named(name, presets);
             auto json = preset ? ReadSaberPreset(preset->file) : "";
             if (json.empty()) return "null";
+            auto models = Models(preset->file, json, room);
             rapidjson::StringBuffer buffer;
             rapidjson::Writer writer(buffer);
             writer.String(preset->name.c_str());
-            return "{\"name\":" + std::string(buffer.GetString()) + ",\"preset\":" + json + "}";
+            return "{\"name\":" + std::string(buffer.GetString()) + ",\"preset\":" + json + (models.empty() ? "" : ",\"models\":{" + models + "}") + "}";
         };
         auto left = hand(choice.left);
+        std::string more;
+        if (left != "null") more += ",\"left\":" + left;
         // The right hand is only written when it has another one
-        if (choice.right == choice.left) return left == "null" ? "" : "{\"left\":" + left + "}";
-        auto right = hand(choice.right);
-        return left == "null" && right == "null" ? "" : "{\"left\":" + left + ",\"right\":" + right + "}";
+        if (choice.right != choice.left) {
+            auto right = hand(choice.right);
+            if (right != "null") more += (left == "null" ? ",\"left\":null" : "") + (",\"right\":" + right);
+            else if (left != "null") more += ",\"right\":null";
+        }
+        auto notes = hand(choice.notes);
+        if (notes != "null") more += ",\"notes\":" + notes;
+        // One preset can hold both
+        auto bombs = choice.bombs == choice.notes ? "null" : hand(choice.bombs);
+        if (bombs != "null") more += ",\"bombs\":" + bombs;
+        return more.empty() ? "" : "{" + more.substr(1) + "}";
+    }
+
+    std::string SaberSection(SaberChoice const& choice, std::vector<SaberPreset> const& presets) {
+        auto section = Section(choice, presets, MaxModels);
+        // Rather without models than without anything
+        return section.size() > MaxSection ? Section(choice, presets, 0) : section;
     }
 }
