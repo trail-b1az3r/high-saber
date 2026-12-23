@@ -671,6 +671,11 @@ public sealed partial class Store
         return PlayerHistory.WithRanks(days, RankDays(player));
     }
 
+    /// <summary>The player's kinds of pp and level, month by month.</summary>
+    public List<SkillMonth> SkillMonths(long player) =>
+        SkillHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.passPp, s.accPp, s.techPp, s.staminaPp, s.lengthPp, s.baseScore, s.failed, COALESCE(i.improved, 0) = 1 FROM scores s LEFT JOIN imported i ON i.score = s.id WHERE s.player = $id AND s.rejected = 0 AND s.ending IN ('', 'failed') ORDER BY s.setAt, s.id",
+            r => new SkillPlay(r.GetInt64(0), r.GetInt64(1), new(r.GetDouble(2), r.GetDouble(3), r.GetDouble(4), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7)), Levels.Xp(r.GetInt32(8), r.GetBoolean(9)), r.GetBoolean(9), r.GetBoolean(10)), ("$id", player)), DateTimeOffset.UtcNow);
+
     // ---- scores ----
 
     const string ScoreColumns = """

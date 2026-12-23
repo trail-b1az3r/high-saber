@@ -3,8 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#100a18">
+<meta name="theme-color" content="#121014">
 <title>HighSaber</title>
+<meta name="description" content="Scores, replays, ranked maps and PP for Beat Saber on Quest.">
+<meta property="og:site_name" content="HighSaber">
+<meta property="og:title" content="HighSaber">
+<meta property="og:description" content="Scores, replays, ranked maps and PP for Beat Saber on Quest.">
+<link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" href="icon.png" type="image/png">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
@@ -12,7 +17,7 @@
 <body>
 <header class="top">
   <div class="inside">
-    <a class="brand" href="#/" aria-label="HighSaber, home"><img src="logo.webp" alt="" width="42" height="42"><span>HighSaber</span></a>
+    <a class="brand" href="#/" aria-label="HighSaber, home"><img src="logo.webp" alt="" width="34" height="34"><span>HighSaber</span></a>
     <nav aria-label="Main">
       <a href="#/players" data-page="players">Ranking</a>
       <a href="#/maps" data-page="maps">Maps</a>
@@ -27,6 +32,15 @@
   </div>
 </header>
 <main id="page" tabindex="-1"></main>
+<footer class="foot-of-page">
+  <div class="inside">
+    <a href="#/get">Get the mod</a>
+    <a href="#/rules">Ranking rules</a>
+    <a href="#/request">Requested maps</a>
+    <a href="#/credits">Credits and licences</a>
+    <span>Not connected to Beat Games or Meta.</span>
+  </div>
+</footer>
 <noscript>HighSaber needs JavaScript.</noscript>
 </body>
 </html>

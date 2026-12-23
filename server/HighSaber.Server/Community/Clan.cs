@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using HighSaber.Server.Accounts;
 using HighSaber.Server.Data;
@@ -7,8 +8,8 @@ namespace HighSaber.Server.Community;
 /// <summary>What stands next to a player's name.</summary>
 public sealed record ClanTag(long Id, string Tag, string Color);
 
-/// <summary>Captured: ranked difficulties on which this clan's scores are worth most. Picture counts up like a player's.</summary>
-public sealed record Clan(long Id, string Tag, string Name, string Color, string About, long Leader, string LeaderName, long Created, long Picture, int Players, double Pp, int Rank, int Captured, double AverageAccuracy);
+/// <summary>Captured: ranked difficulties on which this clan's scores are worth most. Picture counts up like a player's. Outline: a frame in the clan's colour around it.</summary>
+public sealed record Clan(long Id, string Tag, string Name, string Color, string About, long Leader, string LeaderName, long Created, long Picture, int Players, double Pp, int Rank, int Captured, double AverageAccuracy, bool Outline = true);
 
 public sealed record ClanScore(long Clan, long Difficulty, long Player, double Pp);
 
@@ -16,7 +17,7 @@ public sealed record ClanScore(long Clan, long Difficulty, long Player, double P
 public sealed record ClanStanding(long Clan, double Pp, int Players);
 public sealed record MapStanding(long Difficulty, long? Holder, List<ClanStanding> Clans);
 
-public sealed record ClanChange(string? Tag = null, string? Name = null, string? Color = null, string? About = null);
+public sealed record ClanChange(string? Tag = null, string? Name = null, string? Color = null, string? About = null, bool? Outline = null);
 
 /// <summary>Players who compete together. As on BeatLeader, each ranked map belongs to the clan whose members' scores on it are worth most.</summary>
 public sealed partial class Clans(Store store, Profiles profiles, TimeProvider time, ILogger<Clans> log)
@@ -27,10 +28,16 @@ public sealed partial class Clans(Store store, Profiles profiles, TimeProvider t
     public const double MapWeight = 0.8;
     static readonly TimeSpan Fresh = TimeSpan.FromSeconds(20);
 
-    [GeneratedRegex("^[A-Z0-9]{2,4}$")] private static partial Regex Tag();
+    [GeneratedRegex(@"^[A-Z0-9_\-&$]{2,4}\z")] private static partial Regex Tag();
+    /// <summary>Letters, their marks and digits of any language, single spaces, and four signs.</summary>
+    [GeneratedRegex(@"^[\p{L}\p{M}\p{N}_\-&$]+( [\p{L}\p{M}\p{N}_\-&$]+)*\z")] private static partial Regex Name();
+    [GeneratedRegex(@"[^\p{L}\p{M}\p{N}]")] private static partial Regex NotLetters();
     [GeneratedRegex("^#[0-9a-f]{6}$")] private static partial Regex Color();
 
-    readonly Lock reading = new();
+    /// <summary>Two names with the same key are the same to players: capitals, spaces, signs and wide letters make no difference.</summary>
+    static string KeyOf(string name) => NotLetters().Replace(name.Normalize(NormalizationForm.FormKC), "").ToLowerInvariant();
+
+    readonly Lock reading = new(), naming = new();
     (DateTimeOffset At, List<Clan> Clans, Dictionary<long, MapStanding> Maps)? known;
 
     /// <summary>Who holds what. The best score of each member counts, on ranked maps only.</summary>
@@ -66,13 +73,18 @@ public sealed partial class Clans(Store store, Profiles profiles, TimeProvider t
 
     string? Wrong(ClanChange c)
     {
-        if (c.Tag != null && !Tag().IsMatch(c.Tag)) return "A tag has 2 to 4 capital letters or digits.";
+        if (c.Tag != null && !Tag().IsMatch(c.Tag)) return "A tag has 2 to 4 letters or digits. Of other characters, only _ - & and $ are allowed.";
+        if (c.Tag != null && KeyOf(c.Tag) == "" || c.Name != null && KeyOf(c.Name) == "") return "Use at least one letter or digit.";
         if (c.Name != null && (c.Name.Length is < 2 or > LongestName || !Profiles.IsPlain(c.Name))) return $"Choose a name of 2 to {LongestName} characters.";
+        if (c.Name != null && !Name().IsMatch(c.Name)) return "A name has letters, digits and spaces. Of other characters, only _ - & and $ are allowed.";
         if (c.Color != null && !Color().IsMatch(c.Color)) return "Choose a colour such as #ff1fff.";
         return c.About != null && (c.About.Length > LongestAbout || !Profiles.IsPlain(c.About.Replace("\u200d", ""))) ? $"Keep the text to {LongestAbout} characters." : null;
     }
 
-    static ClanChange Clean(ClanChange c) => new(c.Tag?.Trim().ToUpperInvariant(), c.Name?.Trim(), c.Color?.ToLowerInvariant(), c.About == null ? null : string.Join(' ', c.About.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+    static ClanChange Clean(ClanChange c) => new(c.Tag?.Trim().ToUpperInvariant(), c.Name?.Trim(), c.Color?.ToLowerInvariant(), c.About == null ? null : string.Join(' ', c.About.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), c.Outline);
+
+    string? Taken(ClanChange c, long self = 0) => store.ClanNames().FirstOrDefault(o => o.Id != self && (c.Tag != null && KeyOf(o.Tag) == KeyOf(c.Tag) || c.Name != null && KeyOf(o.Name) == KeyOf(c.Name))) is { Id: > 0 } other
+        ? $"Too close to the clan {other.Name} ({other.Tag}). Capitals, spaces and signs alone don't make a tag or name different." : null;
 
     public (long Id, int Status, string? Problem) Make(long player, ClanChange wish)
     {
@@ -81,7 +93,13 @@ public sealed partial class Clans(Store store, Profiles profiles, TimeProvider t
         if (Wrong(wish) is { } wrong) return (0, 400, wrong);
         if (store.LedBy(player) != null) return (0, 409, "You already lead a clan.");
         if (store.ClansOf(player).Count >= MostPerPlayer) return (0, 409, $"You are in {MostPerPlayer} clans already. Leave one first.");
-        if (store.AddClan(player, wish.Tag!, wish.Name!, wish.Color!, wish.About!) is not { } id) return (0, 409, "Another clan already has this tag or name.");
+        long id;
+        lock (naming)
+        {
+            if (Taken(wish) is { } taken) return (0, 409, taken);
+            if (store.AddClan(player, wish.Tag!, wish.Name!, wish.Color!, wish.About!) is not { } made) return (0, 409, "Another clan already has this tag or name.");
+            id = made;
+        }
         Forget();
         log.LogInformation("Player {Player} made clan {Clan}", player, id);
         return (id, 200, null);
@@ -90,8 +108,15 @@ public sealed partial class Clans(Store store, Profiles profiles, TimeProvider t
     public (int Status, string? Problem) Change(long clan, ClanChange change)
     {
         change = Clean(change);
-        if (Wrong(change) is { } wrong) return (400, wrong);
-        if (!store.ChangeClan(clan, change)) return (409, "Another clan already has this tag or name.");
+        lock (naming)
+        {
+            // What a clan was called before these rules stays allowed until it is changed
+            var now = store.ClanNames().FirstOrDefault(c => c.Id == clan);
+            change = change with { Tag = change.Tag == now.Tag ? null : change.Tag, Name = change.Name == now.Name ? null : change.Name };
+            if (Wrong(change) is { } wrong) return (400, wrong);
+            if (Taken(change, clan) is { } taken) return (409, taken);
+            if (!store.ChangeClan(clan, change)) return (409, "Another clan already has this tag or name.");
+        }
         Forget();
         return (200, null);
     }

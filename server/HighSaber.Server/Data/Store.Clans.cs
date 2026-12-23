@@ -6,7 +6,9 @@ namespace HighSaber.Server.Data;
 // Clans, and who is friends with whom
 public sealed partial class Store
 {
-    void MakeClanTables() => Run("""
+    void MakeClanTables()
+    {
+        Run("""
         CREATE TABLE IF NOT EXISTS clans (
             id INTEGER PRIMARY KEY AUTOINCREMENT, tag TEXT NOT NULL UNIQUE, name TEXT NOT NULL COLLATE NOCASE UNIQUE, color TEXT NOT NULL, about TEXT NOT NULL,
             leader INTEGER NOT NULL UNIQUE REFERENCES players(id), created INTEGER NOT NULL, picture INTEGER NOT NULL DEFAULT 0);
@@ -18,19 +20,24 @@ public sealed partial class Store
             clan INTEGER NOT NULL REFERENCES clans(id) ON DELETE CASCADE, player INTEGER NOT NULL REFERENCES players(id), invited INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (clan, player));
         CREATE TABLE IF NOT EXISTS friends (player INTEGER NOT NULL REFERENCES players(id), friend INTEGER NOT NULL REFERENCES players(id), PRIMARY KEY (player, friend));
         """);
+        AddColumn("clans", "outline INTEGER NOT NULL DEFAULT 1");
+    }
 
     /// <summary>All clans, without what they hold.</summary>
     public List<Clan> Clans()
     {
         var members = List("SELECT clan, player FROM clanPlayers", r => (Clan: r.GetInt64(0), Player: r.GetInt64(1))).ToLookup(m => m.Clan, m => m.Player);
         var players = Players().ToDictionary(p => p.Id);
-        return List("SELECT c.id, c.tag, c.name, c.color, c.about, c.leader, p.name, c.created, c.picture FROM clans c JOIN players p ON p.id = c.leader", r =>
+        return List("SELECT c.id, c.tag, c.name, c.color, c.about, c.leader, p.name, c.created, c.picture, c.outline FROM clans c JOIN players p ON p.id = c.leader", r =>
         {
             var here = members[r.GetInt64(0)].Select(m => players.GetValueOrDefault(m)).OfType<Player>().ToList();
             return new Clan(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5), r.GetString(6), r.GetInt64(7), r.GetInt64(8), here.Count,
-                PpV1.PlayerTotal(here.Select(p => p.Pp)), 0, 0, here.Where(p => p.Ranked > 0).Select(p => p.Accuracy).DefaultIfEmpty().Average());
+                PpV1.PlayerTotal(here.Select(p => p.Pp)), 0, 0, here.Where(p => p.Ranked > 0).Select(p => p.Accuracy).DefaultIfEmpty().Average(), r.GetBoolean(9));
         });
     }
+
+    /// <summary>What every clan is called.</summary>
+    public List<(long Id, string Tag, string Name)> ClanNames() => List("SELECT id, tag, name FROM clans", r => (r.GetInt64(0), r.GetString(1), r.GetString(2)));
 
     /// <summary>Everybody's clans, the one they joined first in front.</summary>
     public Dictionary<long, List<ClanTag>> ClanTags() => List("SELECT m.player, c.id, c.tag, c.color FROM clanPlayers m JOIN clans c ON c.id = m.clan ORDER BY m.at, m.clan",
@@ -49,8 +56,8 @@ public sealed partial class Store
         return id;
     }
 
-    public bool ChangeClan(long id, ClanChange c) => Run("UPDATE OR IGNORE clans SET tag = COALESCE($tag, tag), name = COALESCE($name, name), color = COALESCE($color, color), about = COALESCE($about, about) WHERE id = $id",
-        ("$id", id), ("$tag", c.Tag), ("$name", c.Name), ("$color", c.Color), ("$about", c.About)) > 0;
+    public bool ChangeClan(long id, ClanChange c) => Run("UPDATE OR IGNORE clans SET tag = COALESCE($tag, tag), name = COALESCE($name, name), color = COALESCE($color, color), about = COALESCE($about, about), outline = COALESCE($outline, outline) WHERE id = $id",
+        ("$id", id), ("$tag", c.Tag), ("$name", c.Name), ("$color", c.Color), ("$about", c.About), ("$outline", c.Outline)) > 0;
 
     public void SetClanPicture(long id, bool here) => Run("UPDATE clans SET picture = CASE WHEN $here THEN MAX(picture + 1, $now) ELSE 0 END WHERE id = $id", ("$id", id), ("$here", here), ("$now", Now));
     public void SetLeader(long id, long player) => Run("UPDATE clans SET leader = $player WHERE id = $id", ("$id", id), ("$player", player));

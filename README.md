@@ -36,6 +36,10 @@ Scores wait on the headset while the PC is off. **Ask Ayva** needs a replay mod 
 
 To play away from home, host it for others, or run Ayva on another PC, see [Hosting](docs/HOSTING.md).
 
+## BeatLeader's viewer
+
+Replays also open in BeatLeader's web viewer of December 2026, which this server hosts in `wwwroot/replayer`. It needs a browser with WebGPU, and loads the game's models and sounds from BeatLeader. `server/replayer/build.sh` builds it from the commit in `server/replayer/COMMIT`.
+
 ## HyperViewer
 
 Replays and map previews on the website, drawn with WebGPU, or WebGL 2 where a browser doesn't have it. Nothing to install, and it works in the headset's browser.

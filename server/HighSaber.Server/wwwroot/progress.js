@@ -30,7 +30,7 @@ export function skillStar(skills, level) {
     h('circle', { cx, cy, r: ring, fill: '#0003', stroke: 'var(--raised)', 'stroke-width': 7 }),
     done > 0 && h('circle', { cx, cy, r: ring, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 7, 'stroke-linecap': 'round', 'stroke-dasharray': `${done * around} ${around}`, transform: `rotate(-90 ${cx} ${cy})` }),
     h('polygon', { points: star(() => tip), fill: 'none', stroke: '#fff5', 'stroke-dasharray': '6 5' }),
-    h('polygon', { points: star(key => reach(skills[key].share)), fill: '#ff1fff4d', stroke: '#fff', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }),
+    h('polygon', { points: star(key => reach(skills[key].share)), fill: '#ff3df24d', stroke: '#fff', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }),
     kinds.map(([key, , color], i) => { const [x, y] = at(cx, cy, i * step, reach(skills[key].share)); return h('circle', { cx: x, cy: y, r: 5, stroke: 'var(--panel)', 'stroke-width': 2, style: { fill: color } }); }),
     prestigeShape(level.prestige, cx, cy, 25),
     h('rect', { x: cx - 42, y: cy + ring - 14, width: 84, height: 28, rx: 8, fill: 'var(--raised)' }), h('text.level', { x: cx, y: cy + ring + 5.500, 'text-anchor': 'middle' }, 'Level ' + level.level),

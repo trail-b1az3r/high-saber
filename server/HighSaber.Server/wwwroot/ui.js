@@ -88,17 +88,19 @@ export function triangle(rating) {
     }));
 }
 
+/** The two ways to watch a play: BeatLeader's web replays, and HighSaber's own HyperViewer. */
+export const viewers = [['replay', 'BeatLeader viewer', 'icons/beatleader-replay.svg'], ['watch', 'HyperViewer', 'icons/note.svg']];
 /** Opens a play's replay straight from a list. */
-export const playButton = s => s.replay ? h('a.watchit', { href: '#/watch/' + s.id, title: 'Watch replay', 'aria-label': `Watch replay of ${s.song || s.hash}, ${s.playerName}` }, h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M8 5v14l11-7z' }))) : h('span.watchit');
+export const playButton = s => h('span.watchit', {}, s.replay && viewers.map(([path, name, icon]) => h('a', { href: `#/${path}/${s.id}`, title: `Watch in ${name}`, 'aria-label': `Watch the replay of ${s.song || s.hash}, ${s.playerName}, in ${name}` }, h('img', { src: icon, alt: '', width: 22, height: 22 }))));
 
 export const go = (path, query) => { location.hash = path + '?' + new URLSearchParams(query); };
 export const rank = r => h('span.rank' + (['', '.first', '.second', '.third'][r] ?? ''), {}, '#' + r);
 /** Sends JSON. */
 export const send = (path, method, body) => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-export const mapCard = ({ map: m, players }) => h('li.card', {}, cover(m.song.cover), h('div.tags', {}, starsTag(m.stars, m.state), typeTag(m), difficultyTag(m.difficulty, m.mode)),
-  h('div.about', {}, h('a.title', { href: mapLink(m) }, m.song.name || m.hash), h('span', {}, m.song.author), h('span.dim', {}, m.song.mapper && 'Mapper: ' + m.song.mapper)),
-  h('div.foot', {}, players != null && h('span', {}, players === 0 ? 'Not played yet' : players === 1 ? '1 player' : players + ' players'), m.song.duration > 0 && h('span', {}, clock(m.song.duration))));
+export const mapCard = ({ map: m, players }) => h('li.card', {}, cover(m.song.cover), h('div.about', {}, h('a.title', { href: mapLink(m) }, m.song.name || m.hash),
+  h('span.dim', {}, [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', ')), h('div.tags', {}, starsTag(m.stars, m.state), typeTag(m), difficultyTag(m.difficulty, m.mode))),
+  h('div.foot', {}, m.song.duration > 0 && h('span', {}, clock(m.song.duration)), players != null && h('span', {}, players === 0 ? 'Not played' : players === 1 ? '1 player' : players + ' players')));
 
 export const playlistRow = (l, by) => h('li.row.listed', {}, cover(l.cover), h('div', {}, h('div.title', {}, h('a', { href: '#/playlist/' + l.id }, l.name)), h('div.sub', {}, [by && 'By ' + l.playerName, l.about].filter(Boolean).join(', '))), h('span.right.dim', {}, l.maps === 1 ? '1 map' : l.maps + ' maps'));
 

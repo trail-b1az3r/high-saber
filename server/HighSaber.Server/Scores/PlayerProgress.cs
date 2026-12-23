@@ -100,3 +100,43 @@ public static class PlayerHistory
         return all;
     }
 }
+
+/// <summary>One counted run. Xp: what it gives to the level. Failed runs only count for that.</summary>
+public sealed record SkillPlay(long SetAt, long Difficulty, ScorePp Pp, long Xp, bool Failed, bool Improved = false);
+
+/// <summary>How a player stood when a month ended, in UTC. Month: such as 2026-12. Fresh and Improved: new best scores of the month, on maps new to them and on others.</summary>
+public sealed record SkillMonth(string Month, double Pp, Skills Skills, PlayerLevel Level, int Fresh, int Improved);
+
+public static class SkillHistory
+{
+    /// <summary>Every month from the first run to now, also those without a run. All of it with the pp formula of today.</summary>
+    /// <param name="plays">Oldest first.</param>
+    public static List<SkillMonth> Of(IReadOnlyList<SkillPlay> plays, DateTimeOffset now)
+    {
+        var months = new List<SkillMonth>();
+        if (plays.Count == 0) return months;
+        var best = new Dictionary<long, ScorePp>();
+        var first = DateTimeOffset.FromUnixTimeSeconds(plays[0].SetAt).UtcDateTime;
+        long xp = 0;
+        int at = 0;
+        for (var month = new DateTime(first.Year, first.Month, 1, 0, 0, 0, DateTimeKind.Utc); month <= now.UtcDateTime; month = month.AddMonths(1))
+        {
+            long end = new DateTimeOffset(month.AddMonths(1)).ToUnixTimeSeconds();
+            int fresh = 0, improved = 0;
+            for (; at < plays.Count && plays[at].SetAt < end; at++)
+            {
+                var play = plays[at];
+                xp += play.Xp;
+                if (play.Failed) continue;
+                bool again = best.TryGetValue(play.Difficulty, out var old);
+                if (again && play.Pp.Total <= old!.Total) continue;
+                best[play.Difficulty] = play.Pp;
+                if (again || play.Improved) improved++;
+                else fresh++;
+            }
+            var ordered = best.Values.Where(p => p.Total > 0).OrderByDescending(p => p.Total).ToList();
+            months.Add(new($"{month:yyyy-MM}", PpV1.PlayerTotal(ordered.Select(p => p.Total)), Skills.Of(ordered), Levels.Of(xp), fresh, improved));
+        }
+        return months;
+    }
+}

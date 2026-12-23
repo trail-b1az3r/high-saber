@@ -138,12 +138,14 @@ app.Use(async (context, next) =>
             "{Method} {Path} {Status} in {Took:F0} ms", context.Request.Method, shown, status, took);
     }
 });
+var replayer = new ReplayerFiles(app.Environment);
 app.UseResponseCompression();
 app.Use(async (context, next) =>
 {
     var headers = context.Response.Headers;
     // The viewer is shown inside the watch page, makes sound and pictures out of what it unpacks, and translates shaders with a small WebAssembly program
     if (context.Request.Path.StartsWithSegments("/hyperviewer")) headers.ContentSecurityPolicy = "default-src 'self'; connect-src 'self' blob:; media-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'self'";
+    else if (context.Request.Path.StartsWithSegments(ReplayerFiles.Root)) headers.ContentSecurityPolicy = replayer.Policy;
     else headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' https://*.beatsaver.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
     headers.XContentTypeOptions = "nosniff";
     // Pages, scripts and answers change with updates and new scores
@@ -163,8 +165,10 @@ app.Use(async (context, next) =>
     }
     await next();
 });
+app.Use(async (context, next) => { if (!await replayer.SendAsync(context)) await next(); });
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// The replayer's headset is a model in plain text
+app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = new FileExtensionContentTypeProvider { Mappings = { [".obj"] = "text/plain" } } });
 
 // ---- signing in ----
 
@@ -371,6 +375,7 @@ players.AddEndpointFilter(async (call, next) =>
     long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id) && IsBlocked(call.HttpContext, id) ? Problem(403, "This player has blocked you.") : await next(call));
 players.MapGet("", (long id, Store store, Events events) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player, events.AwardsOf(id))) : Problem(404, "There is no such player."));
 players.MapGet("/history", (long id, Store store) => store.History(id));
+players.MapGet("/skills", (long id, Store store) => store.SkillMonths(id));
 players.MapGet("/attempts", (long id, int? page, HttpContext context, Store store) =>
 {
     if ((HeadsetOf(context, store) ?? SignedIn(context, store)) != id) return Problem(404, "Only the player can see their attempts.");
@@ -735,8 +740,9 @@ void Watched(long id, long owner, HttpContext context, Store store) { if ((Heads
 run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, HttpContext context, Store store, ReplayFiles files) =>
 {
     if (store.GetScore(id) is not { } score || files.Load(id) is not { } file || kind == "bsrp" && files.IsPlain(id)) return Problem(404, "There is no such replay.");
-    if (kind == "bsor") Watched(id, score.PlayerId, context, store);
-    return Results.File(kind == "bsor" ? file[BsrpFile.Bsor]! : file.Write(), kind == "bsor" ? ReplayType : "application/octet-stream", $"highsaber-{score.Id}.{kind}");
+    // BeatLeader's viewer asks for it piece by piece: only the first one is somebody starting to watch
+    if (kind == "bsor" && context.Request.GetTypedHeaders().Range?.Ranges.FirstOrDefault()?.From is null or 0) Watched(id, score.PlayerId, context, store);
+    return Results.File(kind == "bsor" ? file[BsrpFile.Bsor]! : file.Write(), kind == "bsor" ? ReplayType : "application/octet-stream", $"highsaber-{score.Id}.{kind}", enableRangeProcessing: true);
 });
 // For the website, which unpacks it: this PC only sends what is on its disk
 run.MapGet("/replay.packed", (long id, HttpContext context, Store store, ReplayFiles files) =>

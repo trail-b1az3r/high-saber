@@ -150,6 +150,16 @@ public class ApiTests
         async Task<string> Policy(string path) => (await ann.GetAsync(path)).Headers.GetValues("Content-Security-Policy").Single();
         Assert.Contains("frame-ancestors 'self'", await Policy("/hyperviewer/index.html"));
         Assert.Contains("frame-ancestors 'none'", await Policy("/index.html"));
+        // BeatLeader's viewer is stored compressed. Browsers that can't read that get it plain
+        string policy = await Policy("/replayer/index.html"), page = await ann.GetStringAsync("/replayer/index.html"), code = System.Text.RegularExpressions.Regex.Match(page, "_app/immutable/page/bsr_boot_web_bg[^'\"]+").Value;
+        Assert.Contains("frame-ancestors 'self'", policy);
+        Assert.Contains("'sha256-", policy);
+        var plain = await ann.GetAsync("/replayer/" + code);
+        Assert.Equal("application/wasm", plain.Content.Headers.ContentType!.MediaType);
+        Assert.Equal("\0asm"u8.ToArray(), (await plain.Content.ReadAsByteArrayAsync())[..4]);
+        using var packed = new HttpRequestMessage(HttpMethod.Get, "/replayer/" + code) { Headers = { { "Accept-Encoding", "gzip, br" } } };
+        Assert.Equal(["br"], (await ann.SendAsync(packed)).Content.Headers.ContentEncoding);
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync("/replayer/_app/immutable/../../../appsettings.json")).StatusCode);
         Assert.Equal("application/wasm", (await ann.GetAsync("/hyperviewer/naga/naga_bg.wasm")).Content.Headers.ContentType!.MediaType);
 
         var unknown = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(Fixtures.Unpublished))));

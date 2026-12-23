@@ -13,6 +13,25 @@ public sealed class ProgressTests
     const long Day = 86400;
 
     [Fact]
+    public void Skills_of_every_month_since_the_first_run()
+    {
+        static long At(int month, int day) => new DateTimeOffset(2026, month, day, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var months = SkillHistory.Of([
+            new(At(9, 30), 1, new(100, 10, 80, 10), 120, false), new(At(9, 30), 2, new(0, 0, 0, 0), 30, true),
+            // October has none
+            new(At(11, 2), 1, new(90, 9, 72, 9), 120, false), new(At(11, 3), 1, new(150, 10, 40, 100), 120, false), new(At(11, 4), 3, new(50, 5, 40, 5), 120, false, Improved: true)],
+            new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
+        Assert.Equal(["2026-09", "2026-10", "2026-11", "2026-12"], months.Select(m => m.Month));
+        Assert.Equal([(1, 0), (0, 0), (0, 2), (0, 0)], months.Select(m => (m.Fresh, m.Improved)));
+        Assert.Equal(months[0] with { Month = "2026-10", Fresh = 0 }, months[1]);
+        Assert.Equal((100, 150), (months[0].Pp, months[0].Level.Xp));
+        Assert.Equal(PpV1.PlayerTotal([150, 50]), months[3].Pp);
+        Assert.Equal(510, months[3].Level.Xp);
+        Assert.True(months[2].Skills.Tech.Share > months[0].Skills.Tech.Share);
+        Assert.Empty(SkillHistory.Of([], DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
     public void Stamina_and_length_only_add_pp()
     {
         var plain = PpV1.Adjust(new(9, 5, 6, null, 0.975f), new(0, 0, 0, 0, 0));

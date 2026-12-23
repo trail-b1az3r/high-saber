@@ -6,7 +6,7 @@ const plain = color => /^#[0-9a-f]{6}$/.test(color ?? '') ? color : '#b93aff';
 const inkOn = color => { const [r, g, b] = [1, 3, 5].map(i => (parseInt(plain(color).slice(i, i + 2), 16) / 255) ** 2.2); return r * .2126 + g * .7152 + b * .0722 > .18 ? '#160f2e' : '#fff'; };
 export const clanTag = c => h('a.tag.clan', { href: '#/clan/' + c.id, title: c.name, style: { background: plain(c.color), color: inkOn(c.color) } }, c.tag);
 export const clanTags = clans => clans?.length ? h('span.clantags', {}, clans.map(clanTag)) : null;
-const emblem = c => c.picture ? h('span.avatar', { vars: { '--shade': plain(c.color) } }, h('img', { src: `/api/clans/${c.id}/picture?v=${c.picture}`, alt: '' })) : h('span.avatar.letters', { 'aria-hidden': 'true', vars: { '--shade': plain(c.color) } }, h('b', {}, c.tag));
+const emblem = c => c.picture ? h('span.avatar' + (c.outline ? '' : '.bare'), { vars: { '--shade': plain(c.color) } }, h('img', { src: `/api/clans/${c.id}/picture?v=${c.picture}`, alt: '' })) : h('span.avatar.letters' + (c.outline ? '' : '.bare'), { 'aria-hidden': 'true', vars: { '--shade': plain(c.color) } }, h('b', {}, c.tag));
 const members = n => n === 1 ? '1 player' : whole(n) + ' players', maps = n => n === 1 ? '1 map' : whole(n) + ' maps';
 
 /** Runs an action of a button and shows what went wrong next to it. */
@@ -19,6 +19,17 @@ const act = (label, action, kind = 'button') => {
   return h('span.line', {}, button, wrong);
 };
 const again = () => dispatchEvent(new HashChangeEvent('hashchange'));
+
+/** For the leader of a clan, on somebody else's page. */
+export async function inviteButton(lead, player) {
+  const d = await api('/clans/' + lead).catch(() => null);
+  if (!d?.leads || d.players.some(p => p.id === player)) return null;
+  const wait = d.waits?.find(w => w.id === player), put = () => api(`/clans/${lead}/players/${player}`, { method: 'PUT' });
+  const invited = () => h('span.line', {}, h('span.dim', {}, `Invited to ${d.clan.tag}`), act('Take back', async () => { await api(`/clans/${lead}/players/${player}`, { method: 'DELETE' }); place.replaceChildren(invite()); }));
+  const invite = () => act(`Invite to ${d.clan.tag}`, async () => { await put(); place.replaceChildren(invited()); });
+  const place = h('span', {}, !wait ? invite() : wait.invited ? invited() : act(`Let into ${d.clan.tag}`, async () => { await put(); again(); }, 'button.primary'));
+  return place;
+}
 
 export async function clans() {
   const [all, state] = await Promise.all([api('/clans'), api('/account')]), invited = state.invitations ?? [];
@@ -36,15 +47,16 @@ export async function clans() {
 /** For a new clan, or to change one. */
 function clanForm(clan, save) {
   const field = (name, label, props) => { const input = h(props.rows ? 'textarea' : 'input', { name, ...props }, ...props.rows ? [clan?.[name] ?? ''] : []); if (!props.rows && clan) input.value = clan[name]; return [input, h('label', {}, label, input)]; };
-  const [tag, tagRow] = field('tag', 'Tag, 2 to 4 letters or digits', { required: true, minlength: 2, maxlength: 4, pattern: '[A-Za-z0-9]{2,4}', autocomplete: 'off' }), [name, nameRow] = field('name', 'Name', { required: true, minlength: 2, maxlength: 25, autocomplete: 'off' });
+  const [tag, tagRow] = field('tag', 'Tag, 2 to 4 characters', { required: true, minlength: 2, maxlength: 4, autocomplete: 'off' }), [name, nameRow] = field('name', 'Name', { required: true, minlength: 2, maxlength: 25, autocomplete: 'off' });
   const [color, colorRow] = field('color', 'Colour', { type: 'color' }), [about, aboutRow] = field('about', 'What the clan is about', { rows: 3, maxlength: 300 });
+  const outline = clan && h('input', { type: 'checkbox', checked: clan.outline });
   if (!clan) color.value = '#8c5cff';
   const status = h('p', { role: 'status' }), button = h('button.primary', {}, clan ? 'Save clan' : 'Start clan');
   return h('form', { onsubmit: async e => {
     e.preventDefault(); button.disabled = true; status.className = ''; status.textContent = '';
-    try { await save({ tag: tag.value, name: name.value, color: color.value, about: about.value }); } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+    try { await save({ tag: tag.value, name: name.value, color: color.value, about: about.value, ...clan && { outline: outline.checked } }); } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
     button.disabled = false;
-  } }, nameRow, tagRow, colorRow, aboutRow, h('div.line', {}, button, status));
+  } }, nameRow, tagRow, h('p.dim', {}, 'Letters and digits, and of other characters _ - & $. Each tag and name exists once: capitals and signs alone don\'t make it different.'), colorRow, outline && h('label.check', {}, outline, 'Outline around the picture'), aboutRow, h('div.line', {}, button, status));
 }
 
 export async function newClan() {

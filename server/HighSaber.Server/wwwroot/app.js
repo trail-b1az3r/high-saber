@@ -11,10 +11,10 @@ let leave = null, visit = 0;
 
 const routes = [
   [/^\/?$/, 'home', home], [/^\/maps(?:\?.*)?$/, 'maps', maps], [/^\/players(?:\?.*)?$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
-  [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
+  [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/replay\/(\d+)(?:\?.*)?$/, 'maps', replay], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
   [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/request$/, 'maps', request], [/^\/rules$/, 'maps', rules], [/^\/requests(?:\?.*)?$/, 'requests', requests],
   [/^\/clans$/, 'clans', clans], [/^\/clans\/new$/, 'clans', newClan], [/^\/clans\/map(?:\?.*)?$/, 'clans', clanMap], [/^\/clan\/(\d+)$/, 'clans', clan],
-  [/^\/events$/, 'events', events], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod],
+  [/^\/events$/, 'events', events], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod], [/^\/credits$/, 'credits', credits],
 ];
 
 async function open() {
@@ -63,20 +63,27 @@ async function whoAmI() {
 // ---- pages ----
 
 async function home() {
-  const [{ counts, plays, batches, rerank, storage }, { maps: fresh }, all, [next]] = await Promise.all([api('/home'), api('/maps?sort=new'), api('/players'), api('/events')]);
+  const [{ counts, plays, batches, rerank, storage }, { maps: fresh }, all, [next], { player: me }] = await Promise.all([api('/home'), api('/maps?sort=new'), api('/players'), api('/events'), api('/account')]);
+  const mine = me && all.find(p => p.id === me.id), once = fresh.filter((one, i) => fresh.findIndex(f => f.map.hash === one.map.hash) === i).slice(0, 8);
   return { content: [
-    h('section.welcome', {}, h('div', {}, h('h1', {}, 'Every map counts'),
-      h('p', {}, 'Play any map from BeatSaver. HighSaber keeps your replay and shows you what cost you points. Ranked maps give PP, and you can request the ones you want ranked.'),
-      h('div.line', {}, h('a.button.primary', { href: '#/get' }, 'Get the mod'), h('a.button', { href: '#/link' }, 'Link headset'), h('a.button', { href: '#/maps' }, 'Browse maps')),
-      h('dl.counts', {}, [['Ranked maps', counts.maps], ['Difficulties', counts.difficulties], ['Players', counts.players], ['Plays', counts.plays]].map(([name, n]) => h('div', {}, h('dt', {}, name), h('dd', {}, whole(n)))))),
-      h('img', { src: 'logo.webp', alt: '', width: 560, height: 560 })),
-    eventBand(next), batchLine(batches), rerankLine(rerank), storageOverview(storage),
+    mine ? standingOf(mine, all) : h('section.welcome', {}, h('h1', {}, 'Scores, replays and PP for Beat Saber on Quest'),
+      h('p', {}, `Play a map with the mod and it shows up here with its replay. ${whole(counts.difficulties)} difficulties on ${whole(counts.maps)} maps give PP so far, and you can ask for the ones you miss.`),
+      h('div.line', {}, h('a.button.primary', { href: '#/get' }, 'Get the mod'), me ? h('a.button', { href: '#/link' }, 'Link headset') : h('a.button', { href: '#/signin' }, 'Sign in'))),
+    eventBand(next), batchLine(batches), rerankLine(rerank),
     h('div.split', {},
-      h('div.main', {}, h('div.bar', {}, h('h2', {}, 'Just rated'), h('a.more', { href: '#/maps?sort=new' }, 'All maps')), fresh.length ? h('ul.cards', {}, fresh.filter((one, i) => fresh.findIndex(f => f.map.hash === one.map.hash) === i).slice(0, 8).map(mapCard)) : message('No maps yet', 'Ranked maps show up here with their stars.')),
-      h('aside', {}, h('section.panel', {}, h('div.bar', {}, h('h2', {}, 'Top players'), h('a.more', { href: '#/players' }, 'Ranking')),
-        all.length ? h('ol.top5', {}, all.slice(0, 5).map(p => h('li', {}, rank(p.rank), avatar(p.id, p.name, p.look), h('a', { href: '#/player/' + p.id }, p.name), h('strong', {}, pp(p.pp))))) : h('p.dim', {}, 'Link a headset to be the first.')))),
-    plays.length > 0 && h('section.main', {}, h('h2', {}, 'Latest plays'), h('ul.rows', {}, plays.map(s => playRow(s, s.playerName)))),
+      h('section.main', {}, h('div.bar', {}, h('h2', {}, 'Latest plays'), h('span.dim', {}, whole(counts.plays) + ' in all')), plays.length ? h('ul.rows', {}, plays.map(s => playRow(s, s.playerName))) : message('No plays yet', 'Finish a map with the mod and it shows up here.')),
+      h('aside', {}, h('div.bar', {}, h('h2', {}, 'Top players'), h('a.more', { href: '#/players' }, 'Ranking')),
+        all.length ? h('ol.top5', {}, all.slice(0, 10).map(p => h('li', {}, rank(p.rank), avatar(p.id, p.name, p.look), h('a', { href: '#/player/' + p.id }, p.name), h('strong', {}, pp(p.pp))))) : h('p.dim', {}, 'Link a headset to be the first.'))),
+    h('section.main', {}, h('div.bar', {}, h('h2', {}, 'Just rated'), h('a.more', { href: '#/maps?sort=new' }, 'All maps')), once.length ? h('ul.cards', {}, once.map(mapCard)) : message('No maps yet', 'Ranked maps show up here with their stars.')),
+    storageOverview(storage),
   ] };
+}
+
+/** Where the visitor stands, and who is next. */
+function standingOf(me, all) {
+  const above = all[all.indexOf(me) - 1], below = all[all.indexOf(me) + 1];
+  const about = above ? [`${pp(above.pp - me.pp)} behind `, h('a', { href: '#/player/' + above.id }, above.name)] : below ? [`${pp(me.pp - below.pp)} ahead of `, h('a', { href: '#/player/' + below.id }, below.name)] : null;
+  return h('section.you', {}, avatar(me.id, me.name, me.look), h('div', {}, h('h1', {}, h('a', { href: '#/player/' + me.id }, me.name)), about && h('p.dim', {}, about)), h('p.standingbig', {}, h('strong', {}, '#' + whole(me.rank)), h('span.big', {}, pp(me.pp))));
 }
 
 const batchLine = b => b && b.state !== 'done' && h('section.panel.batches', { role: 'status' },
@@ -138,6 +145,28 @@ addEventListener('message', e => {
 async function watch(id, query) {
   const { score } = await api('/scores/' + id), title = `Replay: ${score.song}`;
   return { title, wide: true, content: viewer({ score: id, ...(+query.get('t') > 0 && { t: +query.get('t') }) }, `${title}, played by ${score.playerName}`) };
+}
+
+/** BeatLeader's web replays with this server's files: any map and play that is here. Its time is in milliseconds. */
+async function replay(id, query) {
+  const { score, replay: there } = await api('/scores/' + id), title = `Replay: ${score.song}`;
+  if (!there) throw new Error('This play has no replay.');
+  const settings = { map: new URL(`/api/maps/${encodeURIComponent(score.hash)}/files.zip`, location), bsor: new URL(`/api/scores/${id}/replay.bsor`, location), autoplay: 'true', ...(+query.get('t') > 0 && { time: Math.round(+query.get('t') * 1000) }) };
+  if (!navigator.gpu) return { title, content: message('This browser can\'t run BeatLeader\'s viewer', 'It needs WebGPU, over https. A current Chrome, Edge or Safari has it.', h('a.button.primary', { href: `#/watch/${id}${query.get('t') ? '?t=' + query.get('t') : ''}` }, 'Watch in HyperViewer')) };
+  return { title, wide: true, content: h('div.watch', {}, h('iframe.viewer.whole', { src: 'replayer/index.html?' + new URLSearchParams(settings), title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write' })) };
+}
+
+/** What HighSaber is built from. The licences ask for this, and for a way to the source. */
+function credits() {
+  const parts = [
+    ['BeatLeader Replayer', 'https://github.com/BeatLeader/BeatLeader-Replayer', 'The BeatLeader viewer for replays. GPL 3.0 or later.', ['replayer/SOURCE.txt', 'Source and changes']],
+    ['BeatLeader', 'https://github.com/BeatLeader', 'Ratings, map analyzer, parser, replay format, parts of the mod and several icons. MIT, and GPL 3.0 for the replay icon.'],
+    ['game-icons.net', 'https://game-icons.net', 'Icons for some map types. CC BY 3.0.'],
+    ['gifenc', 'https://github.com/mattdesl/gifenc', 'Writes the GIFs. MIT.'],
+    ['Saira', 'https://github.com/Omnibus-Type/Saira', 'The typeface. SIL Open Font License 1.1.'],
+  ];
+  return { title: 'Credits', content: [h('h1', {}, 'Credits'), h('p.lead', {}, 'HighSaber stands on the work of others. It isn\'t made by or connected to Beat Games, Meta, BeatLeader or ScoreSaber.'),
+    h('ul.rows', {}, parts.map(([name, href, about, source]) => h('li.row.credit', {}, h('div', {}, h('strong', {}, h('a', { href, target: '_blank', rel: 'noopener' }, name)), h('div.dim', {}, about)), source && h('a.more', { href: source[0] }, source[1]))))] };
 }
 
 async function look(hash, mode, difficulty) {

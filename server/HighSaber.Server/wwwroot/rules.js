@@ -13,9 +13,9 @@ export async function rules() {
   return { title: 'Ranking rules', content: [
     h('h1', {}, 'Ranking rules'),
     h('p.lead', {}, `${inForce ? 'Every map ranked since' : 'Every map ranked from'} ${new Date(from * 1000).toLocaleString('en', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}, your time, ${inForce ? 'follows' : 'on has to follow'} these rules. Maps ranked before that stay ranked. HighSaber checks each requested map by itself, then a rank admin decides.`),
-    h('section.panel.main', {}, h('h2', {}, 'No doubles of one color'), h('p', {}, 'Two notes of the same color at the same moment must lie along the swing. Side by side with both arrows down, one swing can\'t go through both. One note for each hand at once is fine.'),
+    h('section.main', {}, h('h2', {}, 'No doubles of one color'), h('p', {}, 'Two notes of the same color at the same moment must lie along the swing. Side by side with both arrows down, one swing can\'t go through both. One note for each hand at once is fine.'),
       h('div.pictures', {}, picture('Side by side', false, [12, 33], [54, 33]), picture('One above the other', true, [33, 10], [33, 54]))),
-    h('section.panel.main', {}, h('h2', {}, 'What HighSaber checks'), h('p', {}, 'A difficulty that breaks one of these can\'t be ranked. The page of the map says what is wrong, and where in the song.'), list([
+    h('section.main', {}, h('h2', {}, 'What HighSaber checks'), h('p', {}, 'A difficulty that breaks one of these can\'t be ranked. The page of the map says what is wrong, and where in the song.'), list([
       `The map was first published on ${day(madeFrom, 'UTC')} or later.`,
       'There are at least 45 seconds from the first to the last note.',
       'The first note comes after 1.5 seconds or later, and the song goes on for 2 seconds after the last one.',
@@ -24,7 +24,7 @@ export async function rules() {
       'Walls have a width, height and length, and never block both middle lanes. A wall shorter than 13.8 milliseconds closely follows another one.',
       'Chains have links, stay on the grid, don\'t run backwards, and aren\'t among the first 16 notes.',
       'The song time offset and shuffle are 0.'])),
-    h('section.panel.main', {}, h('h2', {}, 'What rank admins look at'), h('p', {}, 'These need ears, eyes or taste. The checker points out what it notices.'), list([
+    h('section.main', {}, h('h2', {}, 'What rank admins look at'), h('p', {}, 'These need ears, eyes or taste. The checker points out what it notices.'), list([
       'Notes are on sounds you can hear, and the rhythm is consistent.',
       'You can see notes, bombs and walls early enough, and bombs aren\'t in the way of a swing.',
       'Swings flow, resets are on purpose, and hands don\'t hit each other.',
@@ -32,7 +32,7 @@ export async function rules() {
       'Song name, artist and mapper are right. The cover is square, with 256 pixels or more.',
       'The song is officially released and not mostly made by AI. Nothing hateful or illegal.',
       'The difficulty isn\'t a copy of one in another map.'])),
-    h('section.panel.main', {}, h('h2', {}, 'What is different from BeatLeader'), h('p', {}, 'The rules follow ', h('a.more', { href: 'https://beatleader.wiki/en/ranking/rules/criteria', target: '_blank', rel: 'noopener' }, 'BeatLeader\'s criteria'), ', with these changes:'), list([
+    h('section.main', {}, h('h2', {}, 'What is different from BeatLeader'), h('p', {}, 'The rules follow ', h('a.more', { href: 'https://beatleader.wiki/en/ranking/rules/criteria', target: '_blank', rel: 'noopener' }, 'BeatLeader\'s criteria'), ', with these changes:'), list([
       'Maps may need Noodle Extensions, Chroma, Vivify or Cinema.',
       'Fake-outs and trick notes are allowed: notes that make you think you have to hit them and then change, fly away or disappear. They don\'t count for the score or the stars.',
       'Tech maps with long or unusual swings, such as poodles, are allowed. Lawless difficulties can be ranked too.',

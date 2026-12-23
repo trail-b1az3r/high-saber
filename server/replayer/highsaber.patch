@@ -1,0 +1,14 @@
+diff --git a/site/src/app/net/net.ts b/site/src/app/net/net.ts
+index 416cf1a..1815259 100644
+--- a/site/src/app/net/net.ts
++++ b/site/src/app/net/net.ts
+@@ -3,8 +3,7 @@
+ import * as boot from "../boot-pkg.ts";
+ import { SERVER_PROXY } from "./runtime.ts";
+ 
+-const LOCAL =
+-  SERVER_PROXY || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
++const LOCAL = SERVER_PROXY; // HighSaber: the game assets come from the CDN on localhost too, which allows it
+ const PROXIED_HOSTS =
+   /(^|\.)(beatleader\.(com|xyz|net|pro)|beatsaver\.com|totalbs\.dev)$/;
+ 

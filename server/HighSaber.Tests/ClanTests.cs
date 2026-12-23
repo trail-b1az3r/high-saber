@@ -84,6 +84,31 @@ public sealed class ClanTests
         Assert.Empty((await App.Json(await three.GetAsync("/api/clans"))).AsArray());
     }
 
+    [Fact]
+    public async Task Tags_and_names_differ_by_more_than_capitals_and_signs()
+    {
+        using var app = new App();
+        var (two, three) = (await Player(app, "Two", 1), await Player(app, "Three", 2));
+        async Task<HttpStatusCode> Make(HttpClient who, string tag, string name) => (await who.PostAsJsonAsync("/api/clans", Wish(tag, name))).StatusCode;
+        foreach (var (tag, name) in new[] { ("O.L", "Owls"), ("O L", "Owls"), ("_-", "Owls"), ("OWL", "Owls!"), ("OWL", "Night  Owls"), ("OWL", "$$"), ("OWL", "Owls\u200b"), ("OWL", "Owls\U0001F989") }) Assert.Equal(HttpStatusCode.BadRequest, await Make(two, tag, name));
+        Assert.Equal(HttpStatusCode.OK, await Make(two, "a&b", "Night_Owls"));
+        foreach (var (tag, name) in new[] { ("AB", "Others"), ("$a-B", "Others"), ("XY", "night owls"), ("XY", "Night & Owls"), ("XY", "\uff2eight Owls") }) Assert.Equal(HttpStatusCode.Conflict, await Make(three, tag, name));
+        Assert.Equal(HttpStatusCode.OK, await Make(three, "XY", "Day & $un-Owls"));
+        async Task<HttpStatusCode> Change(object change) => (await two.PutAsJsonAsync("/api/clans/1", change)).StatusCode;
+        Assert.Equal(HttpStatusCode.Conflict, await Change(new { tag = "X_Y" }));
+        // Its own name in other capitals is fine
+        Assert.Equal(HttpStatusCode.OK, await Change(new { name = "NIGHT-OWLS" }));
+
+        // A clan from before the rules can change the rest
+        var store = app.Services.GetRequiredService<Store>();
+        store.ChangeClan(1, new(Name: "Owls (old)"));
+        Assert.Equal(HttpStatusCode.OK, await Change(new { name = "Owls (old)", outline = false }));
+        Assert.False(store.Clans().Single(c => c.Id == 1).Outline);
+        Assert.Equal(HttpStatusCode.OK, await Change(new { about = "Hoot" }));
+        Assert.False(store.Clans().Single(c => c.Id == 1).Outline);
+        Assert.Equal(HttpStatusCode.BadRequest, await Change(new { name = "Owls (new)" }));
+    }
+
     static SpeedRating Map(double sustained, double rhythm = 0.35) => new() { Stars = 8, Pass = 5, Tech = 3, Acc = 7, PredictedAcc = 0.96, Sustained = sustained, Seconds = 180, Patterns = new(0, rhythm, 0, 0.3, 0.045) };
 
     [Fact]
