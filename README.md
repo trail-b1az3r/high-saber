@@ -58,7 +58,7 @@ Replays and map previews on the website, drawn with WebGPU, or WebGL 2 where a b
 - **ReeSabers**: a replay is shown with the sabers, notes and bombs its player used, models included. The mod records their presets (r17 and newer for notes and bombs). Ribbons, sparks and pictures aren't drawn.
 - **Chroma**: light colours, gradients, lights by their number, ring and laser settings, and the scenery that maps build from plain shapes, with its materials, tracks and lights. What a map does with the game's own scenery (moving or copying it) isn't shown, as the game's models aren't here; a map that takes most of it away gets an empty stage.
 - Other maps get a stage with their lights. Light groups of v3 and v4 maps are played on that stage with their timing, colours and brightness; how single lights turn and move isn't shown.
-- Not shown: a map's own saber trails with special shapes, particle systems, text made with TextMesh Pro, and extra cameras.
+- Not shown: a map's own saber trails with special shapes, and extra cameras.
 - **Calm lights** leaves out flashing lights and effects over the whole picture. The scenery of a Vivify map can still flash.
 
 Shaders are translated for WebGPU by [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) (MIT or Apache 2.0), included as a WebAssembly file. Windows textures are unpacked by [bcdec](https://github.com/iOrange/bcdec) (MIT or Unlicense) where the graphics card can't.
@@ -104,3 +104,7 @@ The mod needs [qpm](https://github.com/QuestPackageManager/QPM.CLI), CMake, Ninj
 | [`docs/BSRP.md`](docs/BSRP.md) | The replay format |
 
 Code from others: [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## License
+
+The website and the scoring algorithm are under MIT, HyperViewer and the BeatLeader replayer under GPL 3.0, and the rest of HighSaber under LGPL 3.0. [LICENSE.md](LICENSE.md) says which part is under what.
