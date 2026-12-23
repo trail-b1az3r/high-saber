@@ -1,0 +1,41 @@
+name: Remove old qmods
+
+# After every build: only the newest qmod of each mod and game version stays, of the build files and of the files on releases
+on:
+  workflow_run:
+    workflows: [Build qmod, Build song search]
+    types: [completed]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  actions: write # deletes build files
+  contents: write # deletes files on releases
+
+concurrency: clean-qmods
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Remove all but the newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API: repos/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Reads lists of {id, name, created_at} and prints those that a newer file replaces. HighSaber-r20-1.40.8.qmod and HighSaber-r21-1.40.8.qmod are the same mod
+          old() {
+            jq -rs 'add // [] | map(select(.name | endswith(".qmod")))
+              | group_by(.name | gsub("-r[0-9]+(?=[-.])"; ""))[] | sort_by(.created_at, .id) | .[:-1][] | "\(.id) \(.name)"'
+          }
+          remove() {
+            while read -r id name; do
+              echo "Removing $name ($id)"
+              gh api --silent -X DELETE "$API/$1/$id"
+            done
+          }
+          gh api --paginate "$API/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired | not) | {id, name, created_at}]' | old | remove actions/artifacts
+          gh api --paginate "$API/releases?per_page=100" --jq '[.[].assets[] | {id, name, created_at}]' | old | remove releases/assets
