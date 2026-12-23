@@ -75,7 +75,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         int misses = hits.leftMiss + hits.rightMiss, badCuts = hits.leftBadCuts + hits.rightBadCuts, bombs = hits.leftBombs + hits.rightBombs;
         var made = new NewScore(player, map.Id, fingerprint, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), score, max, accuracy, pp.Total, pp, modifiers, failed,
             misses, badCuts, bombs, replay.walls.Count, statistic.winTracker.nbOfPause, hits.maxCombo, misses + badCuts + bombs + replay.walls.Count == 0 && !failed,
-            Shorten(info.hmd), Shorten(info.controller), ending, penalty);
+            Shorten(info.hmd), Shorten(info.controller), ending, penalty, PlayedAt(info.timestamp));
         // What can't be shown isn't worth its room
         if (file[BsrpFile.Sabers] is { } sabers && SaberLook.Read(sabers) == null) file[BsrpFile.Sabers] = null;
         var before = store.BestOf(player, map.Id);
@@ -130,6 +130,9 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         });
         return map;
     }
+
+    /// <summary>When a recording says it was made. 0 when that can't be true.</summary>
+    static long PlayedAt(string? timestamp) => long.TryParse(timestamp, out long at) && at > 1_500_000_000 && at <= DateTimeOffset.UtcNow.ToUnixTimeSeconds() ? at : 0;
 
     ScoreRow Known(long id, long player) =>
         store.GetScore(id) is { } score && score.PlayerId == player ? score : throw new RejectedException("This replay was already sent.");

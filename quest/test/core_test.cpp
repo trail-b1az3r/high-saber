@@ -384,6 +384,8 @@ int main(int count, char** args) {
     choice = ChosenSabers({mod / "config.json"}, presets);
     Same("notes and bombs are found by what they are", choice.left + "|" + choice.notes + "|" + choice.bombs, "Other|Blocks|Spikes");
     Same("with their models", SaberSection(choice, presets), R"({"left":{"name":"Other","preset":{"Roots":[]}},"notes":{"name":"Blocks","preset":{"Roots":[{"Type":7,"Modules":[{"Config":{"MeshSettings":{"modelId":"a.obj"}}},{"Config":{"MeshSettings":{"modelId":"gone.obj"}}}]}]},"models":{"a.obj":"diAx"}},"bombs":{"name":"Spikes","preset":{"Roots":[{"Type":12,"Modules":[]}]}}})");
+    write(mod / "Presets" / "Tail.reesaber", StoredZip({{"preset.json", R"({"Modules":[{"ModuleId":"reezonate.simple-trail","Config":{"General":{"customTextureId":"t.png","opacityTextureId":"None"}}},{"ModuleId":"reezonate.blur-saber","Config":{"customTextureId":"b.png"}}]})"}, {"textures/t.png", "v 1"}, {"textures/b.png", "v 1"}}));
+    Same("with the pictures of their trails", SaberSection({"Tail", "Tail"}, FindSaberPresets({mod})).ends_with(R"(,"pictures":{"t.png":"diAx"}}})"), true);
     for (int i = 7; i < count; i++) Same(args[i], ReadSaberPreset(args[i]).starts_with("{"), true);
 
     auto run = GetRun(server, score.id);

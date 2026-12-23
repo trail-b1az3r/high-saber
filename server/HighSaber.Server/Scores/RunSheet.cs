@@ -43,7 +43,7 @@ public sealed record RunSheet(int[] Counts, double[] Averages, LaneCuts[] Middle
     }
 }
 
-/// <summary>Recordings name headsets and controllers the way their drivers do.</summary>
+/// <summary>Recordings name headsets the way their drivers do.</summary>
 public static class Gear
 {
     // From the most to the least particular
@@ -53,19 +53,10 @@ public static class Gear
         ("quest", "Quest"), ("rifts", "Rift S"), ("rift", "Rift"), ("index", "Valve Index"), ("vivepro2", "Vive Pro 2"), ("vivepro", "Vive Pro"), ("viveelite", "Vive XR Elite"), ("vivefocus", "Vive Focus"), ("cosmos", "Vive Cosmos"), ("vive", "Vive"),
         ("beyond", "Bigscreen Beyond"), ("reverb", "HP Reverb"), ("pico4", "Pico 4"), ("piconeo3", "Pico Neo 3"), ("pico", "Pico"), ("playstationvr2", "PlayStation VR2"), ("psvr2", "PlayStation VR2"),
     ];
-    static readonly (string Part, string Name)[] Hands =
-    [
-        ("questpro", "Touch Pro"), ("touchpro", "Touch Pro"), ("touchplus", "Touch Plus"), ("quest3", "Touch Plus"), ("knuckles", "Index controllers"), ("index", "Index controllers"), ("vivetracker", "Vive trackers"), ("vive", "Vive wands"), ("miramar", "Touch"), ("touch", "Touch"),
-        ("pico", "Pico controllers"), ("sense", "PlayStation Sense"),
-    ];
 
-    static string Find((string Part, string Name)[] names, string raw)
+    public static string Headset(string raw)
     {
         string plain = string.Concat(raw.Where(char.IsLetterOrDigit)).ToLowerInvariant();
-        return names.FirstOrDefault(n => plain.Contains(n.Part, StringComparison.Ordinal)).Name ?? raw.Trim();
+        return Headsets.FirstOrDefault(n => plain.Contains(n.Part, StringComparison.Ordinal)).Name ?? raw.Trim();
     }
-
-    public static string Headset(string raw) => Find(Headsets, raw);
-    /// <summary>Quest's own recordings only say "Oculus Touch", whichever these are.</summary>
-    public static string Controllers(string raw) => Find(Hands, raw);
 }

@@ -12,7 +12,7 @@ public sealed record EventPlan(string Id, string Name, string About, DateTime St
 public sealed record Award(string Event, string Name, int? Rank);
 public sealed record EventPlace(int Rank, long Player, string Name, double Pp, int Cleared, double Accuracy);
 
-/// <summary>Contests over a few maps. Only runs set while an event is on count, and each map counts once with the best of them.</summary>
+/// <summary>Contests over a few maps. Only runs that began and came here while an event is on count, whatever the map had before, and each map counts once with the best of them.</summary>
 public sealed class Events(Store store, TimeProvider time, List<EventPlan> fixedPlans)
 {
     /// <summary>Those that come with the server, and those made on the website.</summary>

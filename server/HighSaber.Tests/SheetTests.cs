@@ -68,7 +68,7 @@ public sealed class SheetTests
         Assert.Equal("Ann", (string?)(await App.Json(await ann.GetAsync(path + "/graph"))).AsArray().Single()!["player"]);
 
         var play = await App.Json(await ann.GetAsync($"/api/scores/{(long)sent["id"]!}"));
-        Assert.Equal(("Quest 3", "Touch Plus", 1), ((string?)play["more"]!["headset"], (string?)play["more"]!["controllers"], (int)play["more"]!["around"]!["total"]!));
+        Assert.Equal(("Quest 3", 1), ((string?)play["more"]!["headset"], (int)play["more"]!["around"]!["total"]!));
         Assert.Equal(12, play["sheet"]!["counts"]!.AsArray().Count);
     }
 }

@@ -20,6 +20,8 @@ namespace HighSaber {
     static constexpr size_t MaxFile = 64 << 20, MaxJson = 4 << 20, MaxPresets = 500;
     /// What a recording may carry in models: each one, and all of them
     static constexpr size_t MaxModel = 1 << 20, MaxModels = 2 << 20, MaxSection = 4 << 20;
+    /// And in the pictures of its trails
+    static constexpr size_t MaxPicture = 1280 << 10, MaxPictures = 2700 << 10;
 
     static std::string Lower(std::string text) {
         std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -222,17 +224,32 @@ namespace HighSaber {
         }
     }
 
-    /// The models that a preset brings and uses, as members of a JSON object
-    static std::string Models(fs::path const& file, std::string const& json, size_t& room) {
+    /// The pictures of its trails. Those of blades and models aren't drawn by HighSaber.
+    static void PicturesIn(rapidjson::Value const& value, bool trail, int depth, std::vector<std::string>& found) {
+        if (depth > 64 || found.size() >= 16) return;
+        if (value.IsArray()) for (auto& inside : value.GetArray()) PicturesIn(inside, trail, depth + 1, found);
+        if (!value.IsObject()) return;
+        if (auto id = value.FindMember("ModuleId"); id != value.MemberEnd() && id->value.IsString()) trail = std::string_view(id->value.GetString()).ends_with("trail");
+        for (auto& [key, inside] : value.GetObject()) {
+            std::string_view word = key.GetString();
+            if (word != "customTextureId" && word != "opacityTextureId") { PicturesIn(inside, trail, depth + 1, found); continue; }
+            std::string name = inside.IsString() ? inside.GetString() : "";
+            if (trail && !name.empty() && name != "None" && std::find(found.begin(), found.end(), name) == found.end()) found.push_back(name);
+        }
+    }
+
+    /// The models or pictures that a preset brings and uses, as members of a JSON object
+    static std::string Parts(fs::path const& file, std::string const& json, bool pictures, size_t& room) {
         rapidjson::Document document;
         document.Parse<rapidjson::kParseIterativeFlag>(json.data(), json.size());
         std::vector<std::string> names;
-        ModelsIn(document, 0, names);
-        if (names.empty()) return "";
+        if (pictures) PicturesIn(document, false, 0, names);
+        else ModelsIn(document, 0, names);
+        if (names.empty() || !room) return "";
         auto zip = ReadFile(file, MaxFile);
         std::string members;
         for (auto& name : names) {
-            auto model = zip.starts_with("PK") ? Unzip(zip, "geometry/" + name, MaxModel) : "";
+            auto model = zip.starts_with("PK") ? Unzip(zip, (pictures ? "textures/" : "geometry/") + name, pictures ? MaxPicture : MaxModel) : "";
             if (model.empty() || model.size() > room) continue;
             room -= model.size();
             rapidjson::StringBuffer buffer;
@@ -243,16 +260,16 @@ namespace HighSaber {
         return members;
     }
 
-    static std::string Section(SaberChoice const& choice, std::vector<SaberPreset> const& presets, size_t room) {
+    static std::string Section(SaberChoice const& choice, std::vector<SaberPreset> const& presets, size_t room, size_t pictureRoom) {
         auto hand = [&](std::string const& name) -> std::string {
             auto preset = Named(name, presets);
             auto json = preset ? ReadSaberPreset(preset->file) : "";
             if (json.empty()) return "null";
-            auto models = Models(preset->file, json, room);
+            auto models = Parts(preset->file, json, false, room), pictures = Parts(preset->file, json, true, pictureRoom);
             rapidjson::StringBuffer buffer;
             rapidjson::Writer writer(buffer);
             writer.String(preset->name.c_str());
-            return "{\"name\":" + std::string(buffer.GetString()) + ",\"preset\":" + json + (models.empty() ? "" : ",\"models\":{" + models + "}") + "}";
+            return "{\"name\":" + std::string(buffer.GetString()) + ",\"preset\":" + json + (models.empty() ? "" : ",\"models\":{" + models + "}") + (pictures.empty() ? "" : ",\"pictures\":{" + pictures + "}") + "}";
         };
         auto left = hand(choice.left);
         std::string more;
@@ -272,8 +289,9 @@ namespace HighSaber {
     }
 
     std::string SaberSection(SaberChoice const& choice, std::vector<SaberPreset> const& presets) {
-        auto section = Section(choice, presets, MaxModels);
-        // Rather without models than without anything
-        return section.size() > MaxSection ? Section(choice, presets, 0) : section;
+        // Rather without pictures, and then without models, than without anything
+        auto section = Section(choice, presets, MaxModels, MaxPictures);
+        if (section.size() > MaxSection) section = Section(choice, presets, MaxModels, 0);
+        return section.size() > MaxSection ? Section(choice, presets, 0, 0) : section;
     }
 }

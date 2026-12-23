@@ -21,7 +21,7 @@ export async function score(id) {
     } }, 'Ask Ayva'), failed = h('p.wrong', { role: 'status' });
     coach.append(h('p.dim', {}, 'Ayva, the Assistant for Your VR Accuracy, finds what cost you points in this run, from the replay, the map and your other plays.'), button, failed);
   }
-  const gear = [more.headset && `Played on ${/^[AEIOU]/.test(more.headset) ? 'an' : 'a'} ${more.headset}`, more.controllers && `with ${more.controllers}`].filter(Boolean).join(' ');
+  const gear = more.headset && `Played on ${/^[AEIOU]/.test(more.headset) ? 'an' : 'a'} ${more.headset}`;
   const pages = more.around;
   return { title: `${s.playerName} on ${s.song}`, content: [
     h('section.hero.playhero', {}, glow(s.cover), cover(s.cover), h('div.what', {}, h('h1', {}, h('a', { href: mapLink(s) }, s.song || s.hash)),

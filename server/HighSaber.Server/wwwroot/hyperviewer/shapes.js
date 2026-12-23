@@ -89,6 +89,20 @@ void main() {
 }`);
 // The same with a cut through it, and colours that are already mixed with how solid they are
 const CUT = PLAIN.replace('uniform float _Cutout;', 'uniform float _Cutout;\nuniform vec4 _CutPlane;').replace('void main() { if (', 'void main() { if (dot(vs_TEXCOORD2, _CutPlane.xyz) + _CutPlane.w < 0.0 || ');
+// A ReeSabers trail. Its colours come already mixed with how solid they are; its pictures can be repeated, move, and hold several pictures
+const TRAIL = program(['vec4 vs_COLOR0', 'vec2 vs_TEXCOORD0'], 'vs_COLOR0 = in_COLOR0; vs_TEXCOORD0 = in_TEXCOORD0; gl_Position = seen(world(in_POSITION0.xyz));', `uniform vec4 _Place;
+uniform vec4 _Sheet;
+uniform vec4 _VeilPlace;
+uniform vec4 _Moves;
+uniform sampler2D _Picture;
+uniform sampler2D _Veil;
+void main() {
+  vec2 cell = vec2(1.0) / _Sheet.xy, at = _Sheet.zw + vs_TEXCOORD0 * cell;
+  vec4 picture = texture(_Picture, (at + _Moves.xy) * _Place.xy + _Place.zw);
+  SV_Target0 = vs_COLOR0 * picture * texture(_Veil, (vs_TEXCOORD0 + _Moves.zw) * _VeilPlace.xy + _VeilPlace.zw).r;
+}`);
+// How a trail is mixed with what is behind it: adds its light, takes it away, covers it
+const MIXES = [[1, 1, 1, 1, 0, 0], [1, 1, 0, 1, 2, 0], [5, 10, 1, 10, 0, 0]];
 // A wall is mostly its edges
 const WALL = program(['vec2 vs_TEXCOORD0', 'vec2 vs_TEXCOORD1'], `vec3 a = abs(in_NORMAL0), size = vec3(length(hlslcc_mtx4x4unity_ObjectToWorld[0].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[1].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[2].xyz));
   vec2 s = a.x > 0.5 ? size.zy : a.y > 0.5 ? size.xz : size.xy; vs_TEXCOORD0 = in_TEXCOORD0 * s; vs_TEXCOORD1 = s; gl_Position = seen(world(in_POSITION0.xyz));`, `uniform vec4 _Color;
@@ -141,6 +155,13 @@ export function box(x, y, z, bevel = 0) {
 
 const SIZE = .225;
 
+/** Pictures lie in memory from the bottom row up. */
+function upwards(pixels, width, height) {
+  const rows = new Uint8Array(pixels.length), line = width * 4;
+  for (let y = 0; y < height; y++) rows.set(pixels.subarray(y * line, (y + 1) * line), (height - 1 - y) * line);
+  return rows;
+}
+
 export class Shapes {
   /** ArcViewer's notes, arrows, chains and bomb, for realistic pictures. Null until loaded, or if they can't be. */
   arc = null;
@@ -149,9 +170,7 @@ export class Shapes {
     const [models, picture] = await Promise.all([fetch('arcviewer/notes.json').then(r => r.json()), fetch('arcviewer/reflection.png').then(r => r.blob()).then(b => createImageBitmap(b))]);
     const canvas = new OffscreenCanvas(picture.width, picture.height), c = canvas.getContext('2d');
     c.drawImage(picture, 0, 0);
-    const pixels = c.getImageData(0, 0, picture.width, picture.height).data, rows = new Uint8Array(pixels.length), line = picture.width * 4;
-    // Pictures lie in memory from the bottom row up
-    for (let y = 0; y < picture.height; y++) rows.set(pixels.subarray(y * line, (y + 1) * line), (picture.height - 1 - y) * line);
+    const rows = upwards(c.getImageData(0, 0, picture.width, picture.height).data, picture.width, picture.height);
     const reflection = this.gpu.texture({ width: picture.width, height: picture.height, levels: [rows], wrap: ['repeat', 'clamp'] });
     const mesh = m => this.gpu.mesh({ attributes: new Map([['in_POSITION0', { size: 3, data: new Float32Array(m.points) }], ['in_NORMAL0', { size: 3, data: new Float32Array(m.normals) }]]), indices: new Uint32Array(m.indices) });
     const program = this.gpu.program(ARC), body = { ...this.paint(program, SOLID, 2000), get: name => name === '_Reflection' ? reflection : undefined };
@@ -203,6 +222,36 @@ export class Shapes {
     return this.layers.get(key);
   }
 
+  /** What a trail of a ReeSabers preset is drawn with. */
+  trail(queue, mix, picture, veil) {
+    this.programs.trail ??= this.gpu.program(TRAIL);
+    this.white ??= this.gpu.texture({ width: 1, height: 1, levels: [new Uint8Array([255, 255, 255, 255])] });
+    return { ...this.paint(this.programs.trail, { ...SOLID, blend: MIXES[mix] ?? MIXES[0], write: false, cull: 0 }, Math.max(3000, queue)), get: name => name === '_Picture' ? picture?.now ?? this.white : name === '_Veil' ? veil?.now ?? this.white : undefined };
+  }
+
+  /** A picture of a preset, a PNG or JPEG in base64. White until it is read, and when it can't be. */
+  picture(file, colors) {
+    const found = { now: null }, known = this.pictures ??= new Map(), key = (colors ? 'c' : 'o') + file;
+    if (known.has(key)) return known.get(key);
+    known.set(key, found);
+    found.ready = (async () => {
+      const seen = await createImageBitmap(new Blob([Uint8Array.from(atob(file), c => c.charCodeAt(0))]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      const small = Math.min(1, 2048 / Math.max(seen.width, seen.height)), width = Math.max(1, Math.round(seen.width * small)), height = Math.max(1, Math.round(seen.height * small));
+      // Every size down to a single point, or its fine lines would flicker from afar
+      const levels = [];
+      let from = seen;
+      for (let w = width, h = height; ; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) {
+        const canvas = new OffscreenCanvas(w, h), c = canvas.getContext('2d', { willReadFrequently: true });
+        c.drawImage(from, 0, 0, w, h);
+        levels.push(upwards(c.getImageData(0, 0, w, h).data, w, h));
+        from = canvas;
+        if (w === 1 && h === 1) break;
+      }
+      found.now = this.gpu.texture({ width, height, srgb: colors, levels });
+    })().catch(e => console.warn('A picture of a preset can\'t be shown:', e));
+    return found;
+  }
+
   /** What a solid model of a ReeSabers preset is drawn with. */
   solid(cull, queue, covers) {
     const key = `solid,${cull},${queue},${covers}`;
@@ -240,11 +289,12 @@ export class Shapes {
     return s.mesh(this.gpu);
   }
 
-  /** A band of quads whose points change all the time. */
-  band(pieces) {
-    const count = (pieces + 1) * 2, indices = [];
-    for (let i = 0; i < pieces; i++) { const a = i * 2; indices.push(a, a + 1, a + 3, a, a + 3, a + 2); }
-    const attributes = new Map([['in_POSITION0', { size: 3, data: new Float32Array(count * 3) }], ['in_COLOR0', { size: 4, data: new Float32Array(count * 4) }]]), mesh = this.gpu.mesh({ attributes, indices: new Uint32Array(indices) });
+  /** A band of quads whose points change all the time. `across`: where its columns are, from 0 to 1. */
+  band(pieces, across = [0, 1]) {
+    const wide = across.length, count = (pieces + 1) * wide, indices = [], spots = new Float32Array(count * 2);
+    for (let i = 0; i < pieces; i++) for (let k = 0; k + 1 < wide; k++) { const a = i * wide + k, b = a + wide; indices.push(a, a + 1, b + 1, a, b + 1, b); }
+    for (let i = 0; i < count; i++) spots.set([across[i % wide], Math.floor(i / wide) / pieces], i * 2);
+    const attributes = new Map([['in_POSITION0', { size: 3, data: new Float32Array(count * 3) }], ['in_COLOR0', { size: 4, data: new Float32Array(count * 4) }], ['in_TEXCOORD0', { size: 2, data: spots }]]), mesh = this.gpu.mesh({ attributes, indices: new Uint32Array(indices) });
     return Object.assign(mesh, { points: attributes.get('in_POSITION0').data, tints: attributes.get('in_COLOR0').data, save: () => this.gpu.move(mesh, attributes) });
   }
 }

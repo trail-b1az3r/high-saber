@@ -40,7 +40,7 @@ public sealed record Difficulty(long Id, string Hash, string Mode, string Name, 
 
 public sealed record NewScore(long PlayerId, long DifficultyId, string Fingerprint, long SetAt, int BaseScore, int ReplayMaxScore,
     double Accuracy, double Pp, ScorePp Parts, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller, string Ending = "", int PausePenalty = 0);
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, string Ending = "", int PausePenalty = 0, long PlayedAt = 0);
 
 /// <summary>PausePenalty: how many percent long pauses took off BaseScore. Ending: "" for a clear, or "failed", "quit" or "restart". Those have Failed set, and Reached is about how much of the map they got through.</summary>
 public sealed record ScoreRow(long Id, long PlayerId, string PlayerName, long DifficultyId, string Hash, string Mode, string Difficulty, string Song,
@@ -119,6 +119,8 @@ public sealed partial class Store
         // How a run that isn't a clear ended. All of them have failed = 1, so none ever counts
         AddColumn("scores", "ending TEXT NOT NULL DEFAULT ''");
         AddColumn("scores", "pausePenalty INTEGER NOT NULL DEFAULT 0");
+        // When the run began, by its recording. 0: it doesn't say. setAt is when it came here, which can be much later
+        AddColumn("scores", "playedAt INTEGER NOT NULL DEFAULT 0");
         Run("UPDATE scores SET ending = 'failed' WHERE failed = 1 AND ending = ''");
         // Whether a play from BeatLeader beat an older one of the same map. -1: not asked yet
         AddColumn("imported", "improved INTEGER NOT NULL DEFAULT -1");
@@ -405,6 +407,9 @@ public sealed partial class Store
     /// <summary>Set by the program, which knows whose server this is.</summary>
     public Func<long, Badge?> BadgeOf { get; set; } = _ => null;
 
+    /// <summary>Runs that began and came here in this time.</summary>
+    const string During = "s.setAt >= $from AND s.setAt < $until AND (s.playedAt = 0 OR s.playedAt >= $from)";
+
     /// <summary>The player's total.</summary>
     public double PpOf(long player) => PpV1.PlayerTotal(List($"WITH {Best} SELECT pp FROM best WHERE place = 1 AND player = $id", r => r.GetDouble(0), ("$id", player)));
 
@@ -412,7 +417,7 @@ public sealed partial class Store
     public List<(long Player, string Name, double Pp, double Accuracy)> BestBetween(List<long> maps, long from, long until) => List($"""
         SELECT player, name, pp, accuracy FROM (
             SELECT s.player, p.name, s.pp, s.accuracy, ROW_NUMBER() OVER (PARTITION BY s.player, s.difficulty ORDER BY s.pp DESC, s.accuracy DESC, s.setAt) AS place
-            FROM scores s JOIN players p ON p.id = s.player WHERE s.failed = 0 AND s.rejected = 0 AND s.setAt >= $from AND s.setAt < $until
+            FROM scores s JOIN players p ON p.id = s.player WHERE s.failed = 0 AND s.rejected = 0 AND {During}
                 AND s.difficulty IN (SELECT value FROM json_each($maps)) AND s.player NOT IN {Hidden}) WHERE place = 1
         """, r => (r.GetInt64(0), r.GetString(1), r.GetDouble(2), r.GetDouble(3)), ("$from", from), ("$until", until), ("$maps", JsonSerializer.Serialize(maps)));
 
@@ -730,15 +735,15 @@ public sealed partial class Store
     /// <summary>Null when the same recording is already stored.</summary>
     public long? AddScore(NewScore s) => Number("""
         INSERT INTO scores (player, difficulty, fingerprint, setAt, baseScore, replayMaxScore, accuracy, pp, passPp, accPp, techPp, staminaPp, lengthPp, modifiers, failed,
-            misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller, ending, pausePenalty)
+            misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller, ending, pausePenalty, playedAt)
         VALUES ($player, $difficulty, $fingerprint, $setAt, $score, $max, $accuracy, $pp, $pass, $acc, $tech, $stamina, $length, $modifiers, $failed,
-            $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller, $ending, $penalty)
+            $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller, $ending, $penalty, $played)
         ON CONFLICT (fingerprint) DO NOTHING RETURNING id
         """,
         ("$player", s.PlayerId), ("$difficulty", s.DifficultyId), ("$fingerprint", s.Fingerprint), ("$setAt", s.SetAt), ("$score", s.BaseScore),
         ("$max", s.ReplayMaxScore), ("$accuracy", s.Accuracy), ("$pp", s.Pp), ("$pass", s.Parts.Pass), ("$acc", s.Parts.Acc), ("$tech", s.Parts.Tech), ("$stamina", s.Parts.Stamina), ("$length", s.Parts.Length),
         ("$modifiers", s.Modifiers), ("$failed", s.Failed), ("$misses", s.Misses), ("$badCuts", s.BadCuts), ("$bombs", s.Bombs), ("$walls", s.Walls),
-        ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller), ("$ending", s.Ending), ("$penalty", s.PausePenalty));
+        ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller), ("$ending", s.Ending), ("$penalty", s.PausePenalty), ("$played", s.PlayedAt));
 
     public long? FindFingerprint(string fingerprint) => Number("SELECT id FROM scores WHERE fingerprint = $f", ("$f", fingerprint));
 
@@ -758,11 +763,12 @@ public sealed partial class Store
     {
         // Each player's best among the runs of this kind, which can be another than their best of all
         string kind = filter?.Kind switch { "nomods" => " AND s.modifiers = ''", "nopause" => " AND s.pauses = 0", "scpm" => " AND s.modifiers LIKE '%SC%' AND s.modifiers LIKE '%PM%'", _ => "" };
+        if (filter?.During != null) kind += $" AND {During}";
         string only = filter?.Only == null ? "" : " AND s.player IN (SELECT value FROM json_each($only))";
         return List($"""
             WITH {Best.Replace("s.rejected = 0)", "s.rejected = 0 AND s.difficulty = $id" + kind + ")")} SELECT {ScoreColumns}, RANK() OVER (ORDER BY s.pp DESC, s.accuracy DESC) FROM best s {ScoreJoins}
             WHERE s.place = 1 AND s.player NOT IN {Hidden}{only} ORDER BY s.pp DESC, s.accuracy DESC, s.setAt
-            """, r => ReadScore(r, r.GetInt32(35)), ("$id", difficulty), ("$only", JsonSerializer.Serialize(filter?.Only)));
+            """, r => ReadScore(r, r.GetInt32(35)), ("$id", difficulty), ("$only", JsonSerializer.Serialize(filter?.Only)), ("$from", filter?.During?.From ?? 0), ("$until", filter?.During?.Until ?? 0));
     }
 
     public ScoreRow? GetScore(long id)

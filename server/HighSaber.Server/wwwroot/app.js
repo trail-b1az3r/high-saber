@@ -293,13 +293,17 @@ function profileForm(me, state) {
 /** Presets for replays that were recorded without any. The server tells what a file is for. */
 async function sabersForm() {
   const rows = h('div.edit', {}), status = h('p', { role: 'status' }), input = h('input', { type: 'file', accept: '.reesaber,.json', multiple: true, hidden: true }), choose = h('button', { type: 'button', onclick: () => input.click() }, 'Add presets');
-  const size = bytes => (bytes / 1048576).toFixed(1) + ' MB', all = list => list.reduce((sum, one) => sum + one.bytes, 0);
+  const size = bytes => bytes < 104858 ? Math.ceil(bytes / 1024) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB', all = list => list.reduce((sum, one) => sum + one.bytes, 0);
   const kinds = [['sabers', 'Sabers', 4, [['leftSaber', 'Left'], ['rightSaber', 'Right']]], ['notes', 'Notes', 4, [['leftArrow', 'Left with an arrow'], ['rightArrow', 'Right with an arrow'], ['leftDot', 'Left with a dot'], ['rightDot', 'Right with a dot']]], ['bombs', 'Bomb', 1, []]];
-  let now;
+  const checks = { waiting: 'Trying it on a map…', fine: 'Cuts the notes', turned: 'Was the wrong way round, now fixed', short: 'Doesn\'t reach the notes', empty: 'Nothing here can be shown' };
+  let now, timer;
   const show = mine => {
     now = mine;
+    clearTimeout(timer);
+    // A new saber is tried in the background
+    if (mine.sabers.some(one => one.check === 'waiting')) timer = setTimeout(async () => { const next = rows.isConnected && await api('/account/reesabers').catch(() => null); if (next && !choose.disabled && !rows.contains(document.activeElement)) show(next); else if (rows.isConnected) show(now); }, 1500);
     rows.replaceChildren(...kinds.map(([kind, label, most, places]) => h('fieldset.presets', {}, h('legend', {}, label, ' ', h('span.dim', {}, `${mine[kind].length} of ${most}${kind === 'sabers' && mine[kind].length ? `, ${size(all(mine[kind]))} of 24.1 MB` : ''}`)),
-      mine[kind].map(one => h('div.line', {}, h('span.what', {}, one.name), h('span.dim', {}, size(one.bytes)), h('button', { type: 'button', 'aria-label': `Remove ${one.name}`, onclick: () => work(() => api(`/account/reesabers/${kind}/${encodeURIComponent(one.name)}`, { method: 'DELETE' }), 'Preset removed.') }, 'Remove'))),
+      mine[kind].map(one => h('div.line', {}, h('span.what', {}, one.name), one.check && h('span.dim', {}, checks[one.check]), h('span.dim', {}, size(one.bytes)), h('button', { type: 'button', 'aria-label': `Remove ${one.name}`, onclick: () => work(() => api(`/account/reesabers/${kind}/${encodeURIComponent(one.name)}`, { method: 'DELETE' }), 'Preset removed.') }, 'Remove'))),
       mine[kind].length > 0 && places.length > 0 && h('div.places', {}, places.map(([place, name]) => {
         const pick = h('select', { onchange: () => work(() => api(`/account/reesabers/places/${place}?name=${encodeURIComponent(pick.value)}`, { method: 'PUT' }), 'Your replays show it now.', place), 'data-place': place }, h('option', { value: '' }, 'The game\'s own'), mine[kind].map(one => h('option', { value: one.name }, one.name)));
         pick.value = mine.picks[place] ?? '';

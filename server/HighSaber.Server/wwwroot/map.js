@@ -64,12 +64,12 @@ export async function map(hash, mode, difficulty, query) {
       h('div.main', {},
         m.state === 'unrequested' ? board.broken ? brokenRules(board.broken) : notRequested(m, board.request) : board.broken ? brokenRules(board.broken) : !ranked && message(m.state === 'pending' ? 'Waiting for BeatSaver' : 'This map is unranked', m.state === 'pending' ? 'The map is rated as soon as BeatSaver can be reached. The scores are safe.' : 'It isn\'t on BeatSaver, or it is too short to rate.'),
         h('div.bar.boardbar', {}, h('div.tabs', {}, views.map(([key, name]) => h('a', { href: link({ scope: key }), 'aria-current': key === view && 'true' }, name))),
-          !['clans', 'graph'].includes(view) && (board.total > 0 || kind) && h('label.inline', {}, 'Runs', h('select', { onchange: e => { location.hash = link({ kind: e.target.value }); } }, [['', 'All runs'], ['nomods', 'No modifiers'], ['nopause', 'No pauses'], ['scpm', 'Small notes and pro mode']].map(([value, name]) => h('option', { value, selected: value === kind }, name))))),
+          !['clans', 'graph'].includes(view) && (board.total > 0 || kind) && h('label.inline', {}, 'Runs', h('select', { onchange: e => { location.hash = link({ kind: e.target.value }); } }, [['', 'All runs'], ...board.event ? [['event', 'Set during the event']] : [], ['nomods', 'No modifiers'], ['nopause', 'No pauses'], ['scpm', 'Small notes and pro mode']].map(([value, name]) => h('option', { value, selected: value === kind }, name))))),
         view === 'clans' ? standing(board.standing) ?? message('No clan has played this yet', 'The clan whose players\' scores are worth the most PP together holds the map.')
           : view === 'graph' ? scoreGraph(await api(path + '/graph'), m) : [
           h('ul.rows', {}, board.scores.map(s => scoreRow(s, board.looks, board.clans, board.badges, s.id === board.mine?.id)),
             board.mine && !board.scores.some(s => s.id === board.mine.id) && scoreRow(board.mine, board.looks, board.clans, board.badges, true)),
-          board.total === 0 && (kind || scope) && message('No such scores yet', scope === 'friends' ? 'Add friends on their profiles to compare with them.' : 'Choose other runs or players above.'),
+          board.total === 0 && (kind || scope) && message('No such scores yet', kind === 'event' ? board.event?.state === 'soon' ? 'The event hasn\'t started. Runs from before it don\'t count.' : 'Nobody has cleared this map during the event yet.' : scope === 'friends' ? 'Add friends on their profiles to compare with them.' : 'Choose other runs or players above.'),
           board.total === 0 && !kind && !scope && message('Nobody has cleared this yet', ranked ? 'Its stars are ready. The first clear takes rank 1.' : 'The first clear shows up here.'),
           pages(at, board.pageSize, board.total, p => { location.hash = link({ page: p }); }), ownRuns(m)],
         graphs, ranked && worth(m, path)),

@@ -2,7 +2,7 @@
 import { IDENTITY, place, point, rotate, times, toLight } from './math.js';
 import { turn } from './values.js';
 
-const SIDES = 14, PIECES = 24, NOWHERE = [0, 0, 0, 0], NOTHING = new Map([['_Color', [1, 1, 1, 1]], ['_CutPlane', NOWHERE], ['_Cutout', 0]]);
+const SIDES = 14, PIECES = 32, NOWHERE = [0, 0, 0, 0], NOTHING = new Map([['_Color', [1, 1, 1, 1]], ['_CutPlane', NOWHERE], ['_Cutout', 0]]);
 
 /** What a flat list of times and values says at a time. */
 export function curveAt(list, width, t) {
@@ -80,9 +80,55 @@ export class Dress {
   }
 }
 
+/** Where a trail has a column: at every point of the curves across it. */
+export const columnsOf = band => { const at = new Set([0, 1]); for (const [list, step] of [[band.shape, 2], [band.colors, 5], [band.alpha, 2]]) for (let i = 0; i < list.length; i += step) at.add(list[i]); return [...at].sort((a, b) => a - b).slice(0, 24); };
+
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = v => { const l = Math.hypot(...v); return l > 1e-6 ? v.map(c => c / l) : null; };
+
+/** A picture's part to show at a time, for one that holds several: how many there are each way, and which. The first is at the top left. */
+export function sheetAt([frames, wide, high, each], time) {
+  const frame = Math.floor(Math.max(0, time) / each) % frames;
+  return [wide, high, frame % wide / wide, 1 - (Math.floor(frame / wide) % high + 1) / high];
+}
+
+const WHOLE = { faces: false, mix: 0, shape: [0, 1], colors: [0, 1, 1, 1, 1], alpha: [0, 1] };
+
+/**
+ * A trail as ReeSabers draws it. Along it 0 is where the saber is now.
+ * One that faces the viewer has its middle at the offset; the other lies in the blade, from the offset towards the hand.
+ */
+export class Trail {
+  constructor(shapes, part, own, pictures) {
+    const band = this.band = part.band ?? WHOLE, columns = this.columns = columnsOf(band), given = p => p && pictures?.[p.file];
+    Object.assign(this, { part, still: fixed(part), mesh: shapes.band(PIECES, columns), paint: shapes.trail(part.order, band.mix, given(band.picture) && shapes.picture(given(band.picture), true), given(band.opacity) && shapes.picture(given(band.opacity), false)) });
+    this.along = Array.from({ length: PIECES + 1 }, (_, i) => curveAt(part.shape, 1, i / PIECES)[0]);
+    this.across = columns.map(t => curveAt(band.shape, 1, t)[0]);
+    const over = columns.map(t => { const [r, g, b, a] = curveAt(band.colors, 4, t), shown = Math.max(0, Math.min(1, curveAt(band.alpha, 1, t)[0])); return [r, g, b].map(v => toLight(v) * shown).concat(a * shown); });
+    this.along.forEach((_, i) => { const tint = paintOf(part, own, i / PIECES); over.forEach((c, k) => this.mesh.tints.set(tint.map((v, n) => v * c[n]), (i * columns.length + k) * 4)); });
+  }
+
+  /** `poseAt` gives where the hand was at a time, `eye` is who looks. */
+  show(put, time, poseAt, eye, order) {
+    const { part: { size: [long, width, end], way }, band, mesh, columns, along, across } = this, at = this.still ?? wayAt(way, time), wide = columns.length;
+    const poses = along.map((_, i) => poseAt(time - i / PIECES * long)), world = (i, z) => rotate(poses[i].rotation, point(at, [0, 0, z])).map((v, n) => v + poses[i].position[n]);
+    if (band.faces) {
+      const middles = along.map((_, i) => world(i, end)), scale = Math.hypot(at[8], at[9], at[10]);
+      let side = [1, 0, 0];
+      middles.forEach((p, i) => {
+        const a = middles[Math.max(0, i - 1)], b = middles[Math.min(PIECES, i + 1)];
+        side = unit(cross(p.map((v, n) => v - eye[n]), a.map((v, n) => v - b[n]))) ?? side;
+        columns.forEach((x, k) => mesh.points.set(p.map((v, n) => v + side[n] * (x - .5) * width * scale * along[i] * across[k]), (i * wide + k) * 3));
+      });
+    } else along.forEach((grown, i) => columns.forEach((x, k) => mesh.points.set(world(i, end - width * grown * across[k] * x), (i * wide + k) * 3)));
+    mesh.save();
+    const picture = band.picture, veil = band.opacity, moved = p => p ? p.moves.map(v => v * time) : [0, 0];
+    put(this.paint, mesh, IDENTITY, new Map([['_Sheet', picture ? sheetAt(picture.sheet, time) : [1, 1, 0, 0]], ['_Place', picture?.place ?? [1, 1, 0, 0]], ['_VeilPlace', veil?.place ?? [1, 1, 0, 0]], ['_Moves', [...moved(picture), ...moved(veil)]]]), order);
+  }
+}
+
 /** One hand's saber. */
 export class Saber {
-  constructor(shapes, parts, own, meshes) {
+  constructor(shapes, parts, own, meshes, pictures) {
     this.shapes = shapes;
     this.own = own;
     this.dress = new Dress(shapes, parts.filter(p => p.kind === 'model'), meshes, own);
@@ -92,27 +138,14 @@ export class Saber {
     for (const part of parts) {
       const still = fixed(part);
       if (part.kind === 'blade') this.blades.push({ part, still, mesh: shapes.rings(ringsOf(part, own), SIDES), paint: shapes.layer(part.side, part.order, Math.max(...part.size.slice(0, 2)) > .1) });
-      else if (part.kind === 'trail' && part.size[0] > 0 && this.trails.length < 8) this.trails.push({ part, still, band: shapes.band(PIECES), paint: shapes.layer(0, part.order, true), tints: Array.from({ length: PIECES + 1 }, (_, i) => paintOf(part, own, i / PIECES)), wide: Array.from({ length: PIECES + 1 }, (_, i) => curveAt(part.shape, 1, i / PIECES)[0]) });
+      else if (part.kind === 'trail' && part.size[0] > 0 && this.trails.length < 8) this.trails.push(new Trail(shapes, part, own, pictures));
     }
   }
 
-  /** `poseAt` gives where this hand was at a time. */
-  show(put, matrix, time, poseAt) {
+  /** `poseAt` gives where this hand was at a time, `eye` is who looks. */
+  show(put, matrix, time, poseAt, eye) {
     this.dress.show(put, matrix, time, this.own);
     this.blades.forEach(({ part, still, mesh, paint }, i) => put(paint, mesh, times(matrix, still ?? wayAt(part.way, time)), NOTHING, i));
-    this.trails.forEach(({ part, still, band, paint, tints, wide }, k) => {
-      const [long, width, end] = part.size, way = still ?? wayAt(part.way, time);
-      for (let i = 0; i <= PIECES; i++) {
-        const pose = poseAt(time - i / PIECES * long), half = width * wide[i] / 2, middle = end - width / 2;
-        for (const side of [0, 1]) {
-          const r = rotate(pose.rotation, point(way, [0, 0, middle + (side ? -half : half)]));
-          band.points.set(r.map((v, n) => v + pose.position[n]), (i * 2 + side) * 3);
-          // It thins out at its end, whatever its preset says, or it would stop like cut off
-          band.tints.set(tints[i].map(v => v * (1 - i / PIECES)), (i * 2 + side) * 4);
-        }
-      }
-      band.save();
-      put(paint, band, IDENTITY, NOTHING, 100 + k);
-    });
+    this.trails.forEach((trail, k) => trail.show(put, time, poseAt, eye, 100 + k));
   }
 }

@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using HighSaber.Server.Data;
+using HighSaber.Server.Scores;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HighSaber.Tests;
@@ -112,5 +113,50 @@ public sealed class SaberFileTests
         Assert.Equal(["n1", "n2", "n4"], kept["notes"]!.AsArray().Select(one => (string?)one!["name"]));
         Assert.Equal("n1", (string?)kept["picks"]!["leftDot"]);
         Assert.Null(kept["picks"]!["rightDot"]);
+    }
+
+    /// <summary>A long thin box as a model. Along: from the hand to its tip.</summary>
+    static string Box(float from, float to) => string.Join('\n', new[] { (-.01f, -.01f), (.01f, -.01f), (0, .02f) }.SelectMany(p => new[] { from, to }.Select(z => FormattableString.Invariant($"v {p.Item1} {p.Item2} {z}")))) + "\nf 1 2 4\nf 1 4 3\nf 3 4 6\nf 3 6 5\nf 5 6 2\nf 5 2 1\n";
+    static string ModelPreset(string trail) => """{"ModVersion":"0.4.0","Version":1,"Modules":[{"ModuleId":"reezonate.custom-model","Version":1,"Config":{"Enabled":true,"MeshSettings":{"modelId":"a.obj"}},"Children":[]}""" + trail + "]}";
+    const string Trail = """,{"ModuleId":"reezonate.simple-trail","Version":1,"Config":{"Enabled":true,"MeshSettings":{"TrailLength":0.2},"MaterialSettings":{"trailType":1,"width":0.5,"offset":1.0,"generalSettings":{"customTextureId":"t.png","blendingMode":0,"uvScroll":{"x":0,"y":2}},"maskSettings":{"widthMappings":{"alphaOverValue":{"interpolationType":1,"controlPoints":[{"time":0,"value":1},{"time":1,"value":0}]}}}}},"Children":[]}""";
+
+    [Theory]
+    [InlineData(0, 1, "fine", false)]
+    [InlineData(0, -1, "turned", true)]
+    [InlineData(-3, -2.5, "short", false)]
+    public async Task A_new_saber_is_tried_on_a_map_and_turned_when_it_is_backwards(float from, float to, string state, bool turned)
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        var browser = app.CreateClient();
+        browser.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + app.Services.GetRequiredService<Store>().AddSession(1));
+        long id = (long)(await App.Json(await ann.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay())))))["id"]!;
+        async Task<string?> Upload(string box)
+        {
+            string? check = (string?)(await App.Json(await browser.PutAsync("/api/account/reesabers?name=one", new ByteArrayContent(Zip(("preset.json", ModelPreset(Trail)), ("geometry/a.obj", box))))))["sabers"]![0]!["check"];
+            for (int i = 0; check == "waiting" && i < 200; i++) { await Task.Delay(50); check = (string?)(await App.Json(await browser.GetAsync("/api/account/reesabers")))["sabers"]![0]!["check"]; }
+            return check;
+        }
+        async Task<JsonNode> Part(string kind) => (await App.Json(await ann.GetAsync($"/api/scores/{id}/scene")))["sabers"]!["left"]!.AsArray().First(p => (string?)p!["kind"] == kind)!;
+        Assert.Equal(state, await Upload(Box(from, to)));
+        Assert.Equal(turned, (await Part("model"))["way"]!.AsArray().Count > 0);
+        if (turned) Assert.Equal(180, (float)(await Part("model"))["way"]![0]![3]!);
+        // A right one under the same name isn't turned any more
+        Assert.Equal("fine", await Upload(Box(0, 1)));
+        Assert.Empty((await Part("model"))["way"]!.AsArray());
+    }
+
+    [Fact]
+    public void A_trail_comes_with_its_picture_and_what_is_across_it()
+    {
+        string picture = Convert.ToBase64String(HighSaber.Server.Community.EventPictures.Png([.. Enumerable.Repeat((byte)255, 4 * 4 * 4)], 4, 4));
+        SaberLook.Part? Read(string pictures) => SaberLook.Read(Encoding.UTF8.GetBytes("{\"left\":{\"name\":\"a\",\"preset\":" + ModelPreset(Trail) + ",\"pictures\":" + pictures + "}}"))?.Left?.Single();
+        var band = Read("{\"t.png\":\"" + picture + "\"}")!.Band!;
+        Assert.Equal((false, 0, 0), (band.Faces, band.Mix, band.Picture!.File));
+        Assert.Equal([0f, 2f], band.Picture.Moves);
+        Assert.Equal([0f, 1f, 1f, 0f], band.Alpha);
+        Assert.Null(band.Opacity);
+        // As wide as this it is nothing without its picture. What isn't a picture is none
+        foreach (string none in new[] { "{}", """{"t.png":"AAAA"}""", """{"t.png":5}""", """{"t.png":"iVBORw0KGgoAAAAA"}""" }) Assert.Null(Read(none));
     }
 }

@@ -98,8 +98,10 @@ public sealed class SaberTests
         }
         string Json(int count = 3, string more = "") => $$"""{"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"translation":[0,0,5],"scale":[2,2,2]}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5123,"count":{{count}},"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":8}] {{more}} }""";
         var mesh = SaberModels.Read(Gltf(Json(), numbers))!;
-        Assert.Equal([0, 0, 5, 2, 0, 5, 0, 2, 5], mesh.Points);
-        Assert.Equal([0, 0, 1], mesh.Normals[..3]);
+        // Front to back, as ReeSabers has it, so its corners go round the other way
+        Assert.Equal([0, 0, -5, 2, 0, -5, 0, 2, -5], mesh.Points);
+        Assert.Equal([0, 2, 1], mesh.Faces);
+        Assert.Equal([0, 0, -1], mesh.Normals[..3]);
         Assert.Null(SaberModels.Read(Gltf(Json(3000), numbers)));
         Assert.Null(SaberModels.Read(Gltf(Json(more: ""","extensionsRequired":["KHR_draco_mesh_compression"]"""), numbers)));
         Assert.Null(SaberModels.Read(Gltf("""{"scenes":[{"nodes":[0]}],"nodes":[{"children":[0]}]}""", numbers)));

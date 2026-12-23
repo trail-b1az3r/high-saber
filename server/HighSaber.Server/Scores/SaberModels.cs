@@ -8,7 +8,7 @@ namespace HighSaber.Server.Scores;
 
 /// <summary>
 /// The models that come with ReeSabers presets, as plain corners and faces. They are files from players: only numbers get through,
-/// and only so many. Coordinates and the order of corners stay as the file has them, which is how presets are made to fit.
+/// and only so many. As ReeSabers has them: an .obj stays as it is, while a .glb is mirrored from front to back, which presets are made to fit.
 /// </summary>
 public static class SaberModels
 {
@@ -113,7 +113,9 @@ public static class SaberModels
         var nodes = root.GetProperty("nodes");
         var scene = root.GetProperty("scenes")[root.TryGetProperty("scene", out var which) ? which.GetInt32() : 0];
         int left = 256;
-        foreach (var node in scene.GetProperty("nodes").EnumerateArray()) Add(node.GetInt32(), Matrix4x4.Identity, 0);
+        // glTF looks along -z where the game looks along z. A mirrored face is seen from its other side, so its corners change places too
+        foreach (var node in scene.GetProperty("nodes").EnumerateArray()) Add(node.GetInt32(), Matrix4x4.CreateScale(1, 1, -1), 0);
+        for (int i = 0; i + 2 < shape.Faces.Count; i += 3) (shape.Faces[i + 1], shape.Faces[i + 2]) = (shape.Faces[i + 2], shape.Faces[i + 1]);
         return shape;
 
         void Add(int index, Matrix4x4 above, int depth)

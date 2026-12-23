@@ -55,7 +55,7 @@ export async function event(id) {
     h('section.main', {}, h('div.bar', {}, h('h2', {}, 'Ranking'), h('span.dim', {}, e.state === 'over' ? 'The final places' : 'Places 1 to 5 win an award. Everyone who clears a map gets the event\'s badge.')), ranking.length ? h('ul.rows', {}, ranking.map(r => h('li.row.place', {}, e.state === 'over' && r.rank <= 5 ? h('span.won', { role: 'img', 'aria-label': ordinal(r.rank) + ' place' }, medal(r.rank)) : rank(r.rank), avatar(r.player, r.name, looks[r.player]), h('div', {}, h('div.title', {}, h('a', { href: '#/player/' + r.player }, r.name), badge(badges[r.player])), h('div.sub', {}, `${r.cleared} of ${e.maps.length} maps`)),
       h('span.right.extra', {}, percent(r.accuracy)), h('span.tag.pp', {}, pp(r.pp)))))
       : message(e.state === 'soon' ? 'The ranking opens with the event' : e.state === 'on' ? 'Nobody has cleared a map yet' : 'Nobody took part', e.state === 'soon' ? 'Runs you set before it starts don\'t count.' : e.state === 'on' ? 'The first clear takes rank 1.' : null)),
-    h('section.main', {}, h('h2', {}, 'Maps'), h('ul.cards', {}, e.maps.map(m => mapCard({ map: m })))),
+    h('section.main', {}, h('h2', {}, 'Maps'), h('ul.cards', {}, e.maps.map(m => mapCard({ map: m, more: e.state === 'over' ? '' : '?kind=event' })))),
   ] };
 }
 

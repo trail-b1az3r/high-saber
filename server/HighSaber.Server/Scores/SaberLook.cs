@@ -8,7 +8,7 @@ namespace HighSaber.Server.Scores;
 /// </summary>
 public static class SaberLook
 {
-    public const int MaxBytes = 4 * 1024 * 1024;
+    public const int MaxBytes = 4 * 1024 * 1024, MaxPicture = 5 * 1024 * 1024 / 2, MaxPictures = 4 * 1024 * 1024;
     const int MaxParts = 48, MaxPoints = 48, MaxDepth = 12, MaxMeshes = 16, MaxCorners = 30000, MoreMeshes = 48, MoreCorners = 90000;
 
     /// <param name="Way">From the saber's handle to the part: position, rotation in degrees, scale and degrees a second, 3 numbers each.</param>
@@ -16,7 +16,20 @@ public static class SaberLook
     /// <param name="Colors">Time, red, green, blue and how solid it is, flat. 0 only adds light.</param>
     /// <param name="Own">It takes the hue of the player's saber.</param>
     /// <param name="Side">Which side isn't drawn. 0: both are, 1: the front, 2: the back.</param>
-    public sealed record Part(string Kind, float[][] Way, float[] Size, float[] Shape, float[] Colors, float[] Alpha, bool Own, int Side, int Order, Model? Model = null);
+    public sealed record Part(string Kind, float[][] Way, float[] Size, float[] Shape, float[] Colors, float[] Alpha, bool Own, int Side, int Order, Model? Model = null, Band? Band = null);
+
+    /// <summary>What a trail has besides. Its shape, colours and alpha are along it, these are across it, from its tip to the hand.</summary>
+    /// <param name="Faces">It turns to whoever looks, with its middle at the offset. Otherwise it lies in the blade, from the offset towards the hand.</param>
+    /// <param name="Mix">0 adds its light to what is behind it, 1 takes it away, 2 covers it.</param>
+    /// <param name="Picture">Gives its colours.</param>
+    /// <param name="Opacity">How much of it is seen: its red.</param>
+    public sealed record Band(bool Faces, int Mix, float[] Shape, float[] Colors, float[] Alpha, Picture? Picture, Picture? Opacity);
+
+    /// <param name="File">Which of <see cref="Hands.Pictures"/>.</param>
+    /// <param name="Place">How often it is repeated and where it starts, each along and across.</param>
+    /// <param name="Moves">How far it moves in a second.</param>
+    /// <param name="Sheet">For one with several pictures in it: how many, how many in a row and in a column, and how long each is shown.</param>
+    public sealed record Picture(int File, float[] Place, float[] Moves, float[] Sheet);
 
     /// <param name="Mesh">Which of <see cref="Hands.Meshes"/>.</param>
     /// <param name="Grown">Meters that every corner is moved out.</param>
@@ -30,11 +43,24 @@ public static class SaberLook
     public sealed record Things(Part[]? Note, Part[]? Arrow, Part[]? Dot, Part[]? Head, Part[]? Link, Part[]? Bomb, Part[]? DotNote = null);
 
     /// <param name="RightNotes">For the right hand, where that has its own.</param>
-    public sealed record Hands(Part[]? Left, Part[]? Right, Things? Notes = null, SaberModels.Mesh[]? Meshes = null, Things? RightNotes = null);
+    /// <param name="Pictures">PNG or JPEG files in base64.</param>
+    public sealed record Hands(Part[]? Left, Part[]? Right, Things? Notes = null, SaberModels.Mesh[]? Meshes = null, Things? RightNotes = null, string[]? Pictures = null);
 
     /// <summary>The models of one preset, and those that are used.</summary>
-    sealed class Shelf(JsonElement models, List<SaberModels.Mesh> used, Dictionary<string, int> known, bool more)
+    sealed class Shelf(JsonElement models, JsonElement pictures, List<SaberModels.Mesh> used, List<string> shown, Dictionary<string, int> known, bool more)
     {
+        public int? Picture(string name)
+        {
+            if (At(pictures, name) is not { ValueKind: JsonValueKind.String } file || file.GetString() is not { Length: > 0 and <= MaxPicture / 3 * 4 + 4 } text) return null;
+            if (shown.IndexOf(text) is >= 0 and var before) return before;
+            // PNG and JPEG
+            if (shown.Sum(p => p.Length) + text.Length > MaxPictures / 3 * 4 || !(text.StartsWith("iVBORw0KGgo", StringComparison.Ordinal) || text.StartsWith("/9j/", StringComparison.Ordinal)) || !System.Buffers.Text.Base64.IsValid(text)) return null;
+            // A small file can say that it is a huge picture
+            if (Accounts.Profiles.ImageOf(Convert.FromBase64String(text)) is not { Width: <= 8192, Height: <= 8192 } size || size.Width * size.Height > 4096 * 4096) return null;
+            shown.Add(text);
+            return shown.Count - 1;
+        }
+
         public int? Find(string name)
         {
             var file = At(models, name);
@@ -55,38 +81,44 @@ public static class SaberLook
         try
         {
             using var json = JsonDocument.Parse(section, new JsonDocumentOptions { MaxDepth = 128 });
-            var root = json.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return null;
-            var meshes = new List<SaberModels.Mesh>();
-            var known = new Dictionary<string, int>();
-            Part[]? Hand(string name) => Parts(At(root, name), 0, meshes, known);
-            var left = Hand("left");
-            // Without its own entry, the right hand has the same as the left
-            var right = root.TryGetProperty("right", out _) ? Hand("right") : left;
-            // Which of the presets dress notes and bombs, they say themselves
-            Part[]? One(params int[] kinds) => kinds.SelectMany(kind => new[] { "notes", "bombs", "left", "right" }.Select(name => Parts(At(root, name), kind, meshes, known))).FirstOrDefault(parts => parts != null);
-            var notes = new Things(One(7), One(8), One(9), One(10), One(11, 13), One(12));
-            if (notes == new Things(null, null, null, null, null, null)) notes = null;
-            return left == null && right == null && notes == null ? null : new(left, right, notes, meshes.Count == 0 ? null : [.. meshes]);
+            return Read(json.RootElement);
         }
         catch (JsonException) { return null; }
+    }
+
+    public static Hands? Read(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        var meshes = new List<SaberModels.Mesh>();
+        var pictures = new List<string>();
+        var known = new Dictionary<string, int>();
+        Part[]? Hand(string name) => Parts(At(root, name), 0, meshes, pictures, known);
+        var left = Hand("left");
+        // Without its own entry, the right hand has the same as the left
+        var right = root.TryGetProperty("right", out _) ? Hand("right") : left;
+        // Which of the presets dress notes and bombs, they say themselves
+        Part[]? One(params int[] kinds) => kinds.SelectMany(kind => new[] { "notes", "bombs", "left", "right" }.Select(name => Parts(At(root, name), kind, meshes, pictures, known))).FirstOrDefault(parts => parts != null);
+        var notes = new Things(One(7), One(8), One(9), One(10), One(11, 13), One(12));
+        if (notes == new Things(null, null, null, null, null, null)) notes = null;
+        return left == null && right == null && notes == null ? null : new(left, right, notes, meshes.Count == 0 ? null : [.. meshes], Pictures: pictures.Count == 0 ? null : [.. pictures]);
     }
 
     /// <summary>From presets that a player picked for each place. One that isn't there leaves its place to the game.</summary>
     public static Hands? Of(JsonElement? left, JsonElement? right, JsonElement? leftArrow, JsonElement? rightArrow, JsonElement? leftDot, JsonElement? rightDot, JsonElement? bomb)
     {
         var meshes = new List<SaberModels.Mesh>();
+        var pictures = new List<string>();
         var known = new Dictionary<string, int>();
-        Part[]? One(JsonElement? from, params int[] kinds) => from is { } given ? kinds.Select(kind => Parts(given, kind, meshes, known, true)).FirstOrDefault(parts => parts != null) : null;
+        Part[]? One(JsonElement? from, params int[] kinds) => from is { } given ? kinds.Select(kind => Parts(given, kind, meshes, pictures, known, true)).FirstOrDefault(parts => parts != null) : null;
         Things Notes(JsonElement? arrow, JsonElement? dot) => new(One(arrow, 7), One(arrow, 8), One(dot, 9), One(arrow, 10), One(arrow, 11, 13), One(bomb, 12), One(dot, 7) ?? []);
         var hands = new Hands(One(left, 0), One(right, 0), Notes(leftArrow, leftDot), null, Notes(rightArrow, rightDot));
         static bool Nothing(Things of) => of is { Note: null, Arrow: null, Dot: null, Head: null, Link: null, Bomb: null, DotNote.Length: 0 };
         if (Nothing(hands.Notes!) && Nothing(hands.RightNotes!)) hands = hands with { Notes = null, RightNotes = null };
-        return hands is { Left: null, Right: null, Notes: null } ? null : hands with { Meshes = meshes.Count == 0 ? null : [.. meshes] };
+        return hands is { Left: null, Right: null, Notes: null } ? null : hands with { Meshes = meshes.Count == 0 ? null : [.. meshes], Pictures = pictures.Count == 0 ? null : [.. pictures] };
     }
 
     /// <summary>One kind of thing out of a preset. 0: sabers, 7: notes, 8: arrows, 9: dots, 10: the first note of a chain, 11 and 13: its links, 12: bombs.</summary>
-    static Part[]? Parts(JsonElement given, int wanted, List<SaberModels.Mesh> meshes, Dictionary<string, int> known, bool more = false)
+    static Part[]? Parts(JsonElement given, int wanted, List<SaberModels.Mesh> meshes, List<string> pictures, Dictionary<string, int> known, bool more = false)
     {
         var preset = At(given, "preset");
         var modules = At(preset, "Modules");
@@ -97,7 +129,7 @@ public static class SaberLook
         if (modules.ValueKind != JsonValueKind.Array) return null;
         var parts = new List<Part>();
         int seen = 0;
-        Walk(modules, modules, [WayOf(At(preset, "LocalTransform"), default)], parts, 0, ref seen, new(At(given, "models"), meshes, known, more), wanted);
+        Walk(modules, modules, [WayOf(At(preset, "LocalTransform"), default)], parts, 0, ref seen, new(At(given, "models"), At(given, "pictures"), meshes, pictures, known, more), wanted);
         return parts.Count == 0 ? null : [.. parts];
     }
 
@@ -114,7 +146,7 @@ public static class SaberLook
             switch (Text(module, "ModuleId"))
             {
                 case "reezonate.blur-saber": parts.Add(Blade(config, here)); break;
-                case "reezonate.simple-trail": parts.Add(Trail(config, here)); break;
+                case "reezonate.simple-trail": if (Trail(config, here, shelf) is { } trail) parts.Add(trail); break;
                 case "reezonate.vanilla-saber": parts.Add(new("game", here, [], [], [], [], true, 0, 0)); break;
                 case "reezonate.custom-model" when shelf.Find(Text(At(config, "MeshSettings"), "modelId")) is { } mesh: parts.Add(Drawn(config, here, mesh, wanted)); break;
                 case "reezonate.clone" when Find(all, Text(At(config, "Reference"), "Absolute")) is { } original: Walk(original, all, here, parts, depth + 1, ref seen, shelf, wanted); break;
@@ -155,14 +187,32 @@ public static class SaberLook
             TakesOwnColor(config, colors), (int)Number(material, "cullMode", 0, 0, 2), (int)Number(material, "renderQueue", 3000, 2000, 4000));
     }
 
-    static Part Trail(JsonElement config, float[][] way)
+    static Part? Trail(JsonElement config, float[][] way, Shelf shelf)
     {
         var mesh = At(config, "MeshSettings");
         var material = At(config, "MaterialSettings");
         var along = At(At(material, "maskSettings"), "lengthMappings");
+        var across = At(At(material, "maskSettings"), "widthMappings");
+        var general = At(material, "generalSettings");
         float[] colors = Colors(At(along, "colorOverValue"));
+        bool faces = Number(material, "trailType", 0, 0, 1) == 0, lost = false;
+        Picture? Shown(string name, string tiles, string moves)
+        {
+            string file = Text(general, name);
+            if (file is "" or "None") return null;
+            if (shelf.Picture(file) is not { } index) { lost = true; return null; }
+            var tile = At(general, tiles);
+            var scroll = At(general, moves);
+            var sheet = At(general, "animationLayout");
+            return new(index, [Number(tile, "x", 1, -100, 100), Number(tile, "y", 1, -100, 100), Number(tile, "z", 0, -100, 100), Number(tile, "w", 0, -100, 100)], [Number(scroll, "x", 0, -100, 100), Number(scroll, "y", 0, -100, 100)],
+                [(int)Number(sheet, "totalFrames", 1, 1, 4096), (int)Number(sheet, "framesPerRow", 1, 1, 64), (int)Number(sheet, "framesPerColumn", 1, 1, 64), Number(sheet, "frameDuration", 1, .001f, 1000)]);
+        }
+        var band = new Band(faces, (int)Number(general, "blendingMode", 0, 0, 2), Curve(At(across, "scaleOverValue")), Colors(At(across, "colorOverValue")), Curve(At(across, "alphaOverValue")),
+            Shown("customTextureId", "tilingLayout", "uvScroll"), Shown("opacityTextureId", "opacityTilingLayout", "opacityUvScroll"));
+        // Recordings can come without pictures. A wide one is mostly empty in its picture, and would be a plain sheet of light without
+        if (lost && !faces && Number(material, "width", .02f, 0, 2) > .25f) return null;
         return new("trail", way, [Number(mesh, "TrailLength", .1f, 0, 1), Number(material, "width", .02f, 0, 2), Number(material, "offset", 1, -3, 3)], Curve(At(along, "scaleOverValue")), colors, Curve(At(along, "alphaOverValue")),
-            TakesOwnColor(config, colors), 0, (int)Number(At(material, "generalSettings"), "renderQueue", 3000, 2000, 4000));
+            TakesOwnColor(config, colors), 0, (int)Number(general, "renderQueue", 3000, 2000, 4000), Band: band);
     }
 
     /// <summary>

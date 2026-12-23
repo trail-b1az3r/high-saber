@@ -8,9 +8,9 @@ namespace HighSaber.Server.Data;
 public sealed record RunMetrics(double LeftCut, double RightCut, double LeftTiming, double RightTiming, int Streak, double FcAccuracy);
 
 /// <summary>Which scores a leaderboard shows. Kind: "", "nomods", "nopause" or "scpm" (small notes and pro mode). Only: these players.</summary>
-public sealed record BoardFilter(string Kind = "", IReadOnlyCollection<long>? Only = null)
+public sealed record BoardFilter(string Kind = "", IReadOnlyCollection<long>? Only = null, (long From, long Until)? During = null)
 {
-    public static readonly string[] Kinds = ["", "nomods", "nopause", "scpm"];
+    public static readonly string[] Kinds = ["", "nomods", "nopause", "scpm", "event"];
 }
 
 // What is kept about runs besides the score, and what is worked out of all of a player's runs

@@ -58,7 +58,7 @@ public sealed partial class Store
     /// <summary>Every clear of one difficulty in this time, from players who can be seen.</summary>
     public List<(long Player, string Name, int BaseScore, int ReplayMaxScore, string Modifiers)> ClearsBetween(long difficulty, long from, long until) => List($"""
         SELECT s.player, p.name, s.baseScore, s.replayMaxScore, s.modifiers FROM scores s JOIN players p ON p.id = s.player
-            WHERE s.difficulty = $id AND s.failed = 0 AND s.rejected = 0 AND s.setAt >= $from AND s.setAt < $until AND s.player NOT IN {Hidden}
+            WHERE s.difficulty = $id AND s.failed = 0 AND s.rejected = 0 AND {During} AND s.player NOT IN {Hidden}
         """, r => (r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetString(4)), ("$id", difficulty), ("$from", from), ("$until", until));
 
     /// <summary>What to offer while somebody types: one difficulty of each song, those that begin with the words first.</summary>

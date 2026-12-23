@@ -198,6 +198,39 @@ public sealed class CommunityTests
     }
 
     [Fact]
+    public async Task What_a_map_had_before_an_event_stays_out_of_it()
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new[] { new { id = "test", name = "Test", about = "", starts = DateTime.Now.AddHours(-1), ends = DateTime.Now.AddHours(1), maps = new[] { new { hash = Fixtures.Hash, mode = "Standard", difficulty = "Expert" } } } }));
+            using var app = new App();
+            app.Settings["Events"] = file;
+            var store = app.Services.GetRequiredService<Store>();
+            store.AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), true);
+            HttpClient ann = await app.Headset("Ann"), bob = await app.Headset("Bob");
+            Task<JsonNode> Send(HttpClient from, int minutesAgo, int misses) => Sent(from, DateTimeOffset.UtcNow.AddMinutes(-minutesAgo), misses);
+            async Task<JsonNode> Sent(HttpClient from, DateTimeOffset at, int misses) => await App.Json(await from.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(result: i => i < misses ? ReplayDecoder.NoteEventType.miss : ReplayDecoder.NoteEventType.good, change: r => r.info.timestamp = at.ToUnixTimeSeconds().ToString())))));
+            // Both played it better before the event. One of these recordings only comes in now
+            await Send(ann, 90, 0);
+            await Send(bob, 120, 0);
+            var board = $"/api/leaderboard/{Fixtures.Hash}/Standard/Expert";
+            Assert.Empty((await App.Json(await ann.GetAsync("/api/events/test")))["ranking"]!.AsArray());
+            Assert.Equal((2, 0), ((int)(await App.Json(await ann.GetAsync(board)))["total"]!, (int)(await App.Json(await ann.GetAsync(board + "?kind=event")))["total"]!));
+
+            var during = await Send(ann, 10, 5);
+            var place = Assert.Single((await App.Json(await ann.GetAsync("/api/events/test")))["ranking"]!.AsArray())!;
+            Assert.Equal((double)during["accuracy"]!, (double)place["accuracy"]!, 6);
+            var shown = await App.Json(await ann.GetAsync(board + "?kind=event"));
+            Assert.Equal((long)during["id"]!, (long)Assert.Single(shown["scores"]!.AsArray())!["id"]!);
+            Assert.Equal(1, (int)shown["scores"]![0]!["rank"]!);
+            // The map's own leaderboard keeps the better ones
+            Assert.All((await App.Json(await ann.GetAsync(board)))["scores"]!.AsArray(), s => Assert.Equal(0, (int)s!["misses"]!));
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
     public async Task News_are_the_events_and_the_posts_whose_time_has_come()
     {
         string folder = Directory.CreateTempSubdirectory().FullName, events = Path.Combine(folder, "events.json"), news = Path.Combine(folder, "news.json");

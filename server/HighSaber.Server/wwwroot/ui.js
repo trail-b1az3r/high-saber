@@ -124,7 +124,7 @@ export const rank = r => h('span.rank' + (['', '.first', '.second', '.third'][r]
 /** Sends JSON. */
 export const send = (path, method, body) => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-export const mapCard = ({ map: m, players }) => h('li.card', {}, cover(m.song.cover), h('div.about', {}, h('a.title', { href: mapLink(m) }, m.song.name || m.hash),
+export const mapCard = ({ map: m, players, more = '' }) => h('li.card', {}, cover(m.song.cover), h('div.about', {}, h('a.title', { href: mapLink(m) + more }, m.song.name || m.hash),
   h('span.dim', {}, [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', ')), h('div.tags', {}, starsTag(m.stars, m.state), typeTag(m), difficultyTag(m.difficulty, m.mode))),
   h('div.foot', {}, m.song.duration > 0 && h('span', {}, clock(m.song.duration)), players != null && h('span', {}, players === 0 ? 'Not played' : players === 1 ? '1 player' : players + ' players')));
 

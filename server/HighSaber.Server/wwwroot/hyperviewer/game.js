@@ -57,7 +57,7 @@ export class Game {
     this.longest = this.objects.reduce((most, o) => Math.max(most, o.last - o.first), 1);
     const own = map.lights.colors ?? {};
     this.colors = [own.left ?? SIDES[0], own.right ?? SIDES[1]];
-    this.sabers = [sabers?.left, sabers?.right].map((parts, i) => parts?.length ? new Saber(shapes, parts, this.colors[i], sabers.meshes) : null);
+    this.sabers = [sabers?.left, sabers?.right].map((parts, i) => parts?.length ? new Saber(shapes, parts, this.colors[i], sabers.meshes, sabers.pictures) : null);
     // The player's own notes and bombs, for each hand. What their preset leaves out stays the game's
     this.dress = this.colors.map((color, side) => Object.fromEntries(Object.entries((side ? sabers?.rightNotes : null) ?? sabers?.notes ?? {}).map(([name, parts]) => [name, new Dress(shapes, parts, sabers.meshes, color)]).filter(([, dress]) => !dress.empty)));
     // Notes with a dot can have their own, which can also be the game's
@@ -343,7 +343,7 @@ export class Game {
         painter.add(made.thing);
       } else if (this.sabers[side]) {
         // The map's own sabers come first, as they belong to what it shows
-        this.sabers[side].show((...what) => this.#put(painter, ...what), matrix, time, t => this.#pose(t)[name]);
+        this.sabers[side].show((...what) => this.#put(painter, ...what), matrix, time, t => this.#pose(t)[name], painter.position);
         if (!this.sabers[side].game) return;
       }
       if (!nodes) {
