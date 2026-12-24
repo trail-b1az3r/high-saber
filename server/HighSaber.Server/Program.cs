@@ -194,7 +194,7 @@ if (relay != null) app.Use(async (context, next) =>
     if (context.Request.Path == "/api/moving") { await context.Response.WriteAsJsonAsync(relay.Moving); return; }
     if (!relay.Paused && await relay.StillLeadsAsync(context.RequestAborted)) { await next(); return; }
     context.Response.Headers.RetryAfter = "20";
-    await Problem(503, "HighSaber is moving to its other server. Try again in a moment.").ExecuteAsync(context);
+    await Problem(503, "This site is moving to its other server. Try again in a moment.").ExecuteAsync(context);
 });
 app.Use(async (context, next) =>
 {

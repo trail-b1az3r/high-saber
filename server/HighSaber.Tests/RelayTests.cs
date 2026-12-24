@@ -50,8 +50,8 @@ public sealed class RelayTests : IDisposable
         Settings = { ["Relay:Key"] = Key, ["Relay:Other"] = "http://127.0.0.1:1", ["Relay:WaitSeconds"] = "0", ["Relay:Backup"] = backup.ToString(), ["PublicUrl"] = "http://localhost" },
     };
 
-    static RelayService Service(bool backup, string data, HttpMessageHandler wire, Public open, TimeProvider clock, string? program = null) =>
-        new(new() { Key = Key, Backup = backup, WaitSeconds = 0 }, data, program ?? AppContext.BaseDirectory, "https://scores.example", NullLogger.Instance, clock,
+    static RelayService Service(bool backup, string data, HttpMessageHandler wire, Public open, TimeProvider clock, string? program = null, string? also = null) =>
+        new(new() { Key = Key, Backup = backup, WaitSeconds = 0, Also = also == null ? [] : new() { ["Sites"] = also } }, data, program ?? AppContext.BaseDirectory, "https://scores.example", NullLogger.Instance, clock,
             new HttpClient(wire) { BaseAddress = new Uri("http://localhost/") }, new HttpClient(open));
 
     static async Task<long> Send(HttpClient headset, string stamp) =>
@@ -247,6 +247,79 @@ public sealed class RelayTests : IDisposable
             Assert.False(await main.CollectAsync(TimeSpan.Zero, default));
             Assert.Equal((true, 5), (main.State.Leads, main.State.Turn));
         }
+    }
+
+    [Fact]
+    public async Task Folders_of_other_programs_go_both_ways()
+    {
+        string Data(string where, RelayState state)
+        {
+            string path = Path.Combine(folder, where);
+            Directory.CreateDirectory(path);
+            File.WriteAllText(Path.Combine(path, "relay.json"), JsonSerializer.Serialize(state));
+            using var database = RelayFiles.Open(Path.Combine(path, "highsaber.db"));
+            using var command = database.CreateCommand();
+            command.CommandText = "CREATE TABLE IF NOT EXISTS scores (id INTEGER PRIMARY KEY, player INTEGER, ending TEXT)";
+            command.ExecuteNonQuery();
+            return path;
+        }
+        async Task<(WebApplication, Wire)> Reach(RelayService service)
+        {
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseTestServer();
+            var app = builder.Build();
+            app.Run(context => service.AnswerAsync(context, false));
+            await app.StartAsync();
+            return (app, new(app.GetTestServer().CreateHandler()));
+        }
+        string Files(string root) => string.Join(' ', Directory.GetFiles(root, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(root, f) + "=" + File.ReadAllText(f)).Order(StringComparer.Ordinal));
+        var clock = new Clock();
+        var open = new Public();
+        string mine = Path.Combine(folder, "a-sites"), theirs = Path.Combine(folder, "b-sites"), first = Data("a", new(true, 0)), second = Data("b", new(false, 0));
+        Directory.CreateDirectory(Path.Combine(mine, "one"));
+        File.WriteAllText(Path.Combine(mine, "one", "text"), "1");
+        File.WriteAllText(Path.Combine(mine, "top"), "t");
+
+        // A backup that never had the folder whole gives nothing back, so nothing is lost here
+        Directory.CreateDirectory(theirs);
+        using (var empty = Service(true, Data("c", new(true, 1)), new Public(), open, clock, also: theirs))
+        {
+            var (app, wire) = await Reach(empty);
+            using var back = Service(false, Data("d", new(true, 0)), wire, open, clock, also: mine);
+            Assert.False(await back.CollectAsync(TimeSpan.Zero, default));
+            Assert.Equal("one/text=1 top=t", Files(mine));
+            await app.DisposeAsync();
+        }
+
+        using (var main = Service(false, first, new Public(), open, clock, also: mine))
+        {
+            var (app, wire) = await Reach(main);
+            using var backup = Service(true, second, wire, open, clock, also: theirs);
+            await backup.CopyAsync(default);
+            Assert.Equal("one/text=1 top=t", Files(theirs));
+            File.Delete(Path.Combine(mine, "one", "text"));
+            await backup.CopyAsync(default);
+            Assert.Equal("top=t", Files(theirs));
+            // While it is being replaced, the copy stays
+            Directory.Move(mine, mine + "2");
+            await backup.CopyAsync(default);
+            Assert.Equal("top=t", Files(theirs));
+            Directory.Move(mine + "2", mine);
+            await app.DisposeAsync();
+        }
+
+        // What was added on the backup while it led
+        File.WriteAllText(Path.Combine(second, "relay.json"), JsonSerializer.Serialize(new RelayState(true, 1)));
+        File.WriteAllText(Path.Combine(theirs, "new"), "n");
+        using (var backup = Service(true, second, new Public(), open, clock, also: theirs))
+        {
+            var (app, wire) = await Reach(backup);
+            using var main = Service(false, first, wire, open, clock, also: mine);
+            Assert.False(await main.CollectAsync(TimeSpan.Zero, default));
+            Assert.Equal("new=n top=t", Files(mine));
+            await app.DisposeAsync();
+        }
+        Assert.Throws<InvalidOperationException>(() => new RelayService(new() { Key = Key, Also = new() { ["data"] = mine } }, first, mine, "https://scores.example", NullLogger.Instance, clock));
     }
 
     [Fact]

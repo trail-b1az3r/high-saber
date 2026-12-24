@@ -6,8 +6,8 @@ namespace HighSaber.Server.Relay;
 public sealed record RelayFile(string Name, long Size, long Changed, bool Runs = false);
 public sealed record Snapshot(string Id, long Size, byte[] Blocks);
 
-/// <summary>What the other server may copy from this one: the database, the files of players and maps, and the program. Nothing of Ayva's.</summary>
-public sealed class RelayFiles(string data, string program) : IDisposable
+/// <summary>What the other server may copy from this one: the database, the files of players and maps, the program, and the folders in also.</summary>
+public sealed class RelayFiles(string data, string program, IReadOnlyDictionary<string, string>? also = null) : IDisposable
 {
     public const int Block = 64 * 1024, HashSize = 16;
     public const string Program = "program", Data = "data";
@@ -32,7 +32,7 @@ public sealed class RelayFiles(string data, string program) : IDisposable
             try { files.Add(new(name, file.Length, file.LastWriteTimeUtc.Ticks, !OperatingSystem.IsWindows() && file.UnixFileMode.HasFlag(UnixFileMode.UserExecute))); }
             catch (IOException) { } // Deleted meanwhile
         }
-        if (area == Program)
+        if (area != Data)
         {
             foreach (var file in new DirectoryInfo(root).EnumerateFiles("*", all)) Add(file);
             return files;
@@ -51,16 +51,19 @@ public sealed class RelayFiles(string data, string program) : IDisposable
     public static long BuiltOf(string program) => File.Exists(Path.Combine(program, "built.txt")) && long.TryParse(File.ReadAllText(Path.Combine(program, "built.txt")).Trim(), out long at) ? at : 0;
     public long Built { get; } = BuiltOf(program);
 
-    public List<RelayFile> List(string area) => List(area, area == Program ? program : data);
+    /// <summary>The folder of an area, or null when there is none.</summary>
+    string? RootOf(string area) => area switch { Program => program, Data => data, _ => also != null && also.TryGetValue(area, out string? folder) && Directory.Exists(folder) ? folder : null };
+
+    public bool Has(string area) => RootOf(area) != null;
+    public List<RelayFile> List(string area) => List(area, RootOf(area) ?? throw new DirectoryNotFoundException(area));
 
     /// <summary>Null for anything the other server has no business with.</summary>
     public string? PathOf(string area, string name)
     {
-        string root = area == Program ? program : data;
-        if (area is not (Program or Data) || Within(root, name) is not { } path || !File.Exists(path)) return null;
+        if (RootOf(area) is not { } root || Within(root, name) is not { } path || !File.Exists(path)) return null;
         // What the name really leads to
         name = Path.GetRelativePath(root, path).Replace('\\', '/');
-        return area == Program || single.Contains(name) || folders.Any(f => name.StartsWith(f + "/", StringComparison.Ordinal)) ? path : null;
+        return area != Data || single.Contains(name) || folders.Any(f => name.StartsWith(f + "/", StringComparison.Ordinal)) ? path : null;
     }
 
     public static string? Within(string root, string name)

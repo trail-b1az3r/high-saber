@@ -23,6 +23,8 @@ public sealed class RelayOptions
     public int WaitSeconds { get; set; } = 5;
     /// <summary>How often the backup copies what changed.</summary>
     public int EverySeconds { get; set; } = 60;
+    /// <summary>More folders that both servers keep the same, by a name that is the same on both, such as those of the program at SiteServer.</summary>
+    public Dictionary<string, string> Also { get; set; } = [];
 }
 
 /// <summary>
@@ -38,6 +40,7 @@ public sealed class RelayService : IDisposable
 
     readonly RelayOptions options;
     readonly string data, program, publicUrl, file;
+    readonly Dictionary<string, string> also;
     readonly ILogger log;
     readonly TimeProvider time;
     readonly HttpClient open;
@@ -77,7 +80,10 @@ public sealed class RelayService : IDisposable
         other.DefaultRequestHeaders.Authorization = new("Relay", options.Key);
         this.open = open ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(8) };
         Other = new(other);
-        Files = new(data, program);
+        if (options.Also.FirstOrDefault(a => a.Key.ToLowerInvariant() is RelayFiles.Data or RelayFiles.Program || !a.Key.All(char.IsAsciiLetterOrDigit) || !Path.IsPathFullyQualified(a.Value)) is { Key: not null } odd)
+            throw new InvalidOperationException($"Relay:Also:{odd.Key} needs a name of letters and digits, other than data and program, and a full path.");
+        also = options.Also.ToDictionary(a => a.Key.ToLowerInvariant(), a => a.Value);
+        Files = new(data, program, also);
         file = Path.Combine(data, "relay.json");
         State = File.Exists(file) ? JsonSerializer.Deserialize<RelayState>(File.ReadAllText(file))! : new(!options.Backup, 0);
         Copied = File.Exists(CopiedMark);
@@ -122,8 +128,8 @@ public sealed class RelayService : IDisposable
                 if (Files.Read(path[1], await request.ReadFromJsonAsync<int[]>() ?? []) is { } blocks) await response.Body.WriteAsync(blocks);
                 else response.StatusCode = 404;
                 return;
-            case ("files", false) when path.Length == 2 && (path[1] == RelayFiles.Program || State.Leads && path[1] == RelayFiles.Data): await response.WriteAsJsonAsync(Files.List(path[1])); return;
-            case ("file", false) when path.Length == 2 && (path[1] == RelayFiles.Program || State.Leads):
+            case ("files", false) when path.Length == 2 && (path[1] == RelayFiles.Program || State.Leads && (path[1] == RelayFiles.Data || MayGive(path[1]))): await response.WriteAsJsonAsync(Files.List(path[1])); return;
+            case ("file", false) when path.Length == 2 && (path[1] == RelayFiles.Program || State.Leads && (path[1] == RelayFiles.Data || MayGive(path[1]))):
                 if (Files.PathOf(path[1], request.Query["name"].ToString()) is { } found) await response.SendFileAsync(found, context.RequestAborted);
                 else response.StatusCode = 404;
                 return;
@@ -142,6 +148,18 @@ public sealed class RelayService : IDisposable
                 return;
             default: response.StatusCode = 404; return;
         }
+    }
+
+    // ---- folders of other programs ----
+
+    string AlsoMark(string area) => Path.Combine(data, $"relay-copied-{area}");
+    /// <summary>The backup only gives back what it once had whole. Otherwise the main server would lose what is missing here.</summary>
+    bool MayGive(string area) => also.ContainsKey(area) && Files.Has(area) && (!options.Backup || File.Exists(AlsoMark(area)));
+
+    async Task CopyAlsoAsync(CancellationToken cancel)
+    {
+        foreach (var (area, folder) in also)
+            if (await Other.AlsoAsync(area, folder, cancel) && options.Backup && !File.Exists(AlsoMark(area))) File.WriteAllText(AlsoMark(area), "");
     }
 
     // ---- new versions ----
@@ -186,11 +204,13 @@ public sealed class RelayService : IDisposable
         KeepUnknown(there);
         // Most of it while players still use the backup, and the rest while everything stands still
         await Other.FilesAsync(RelayFiles.Data, data, null, cancel);
+        await CopyAlsoAsync(cancel);
         string? known = await Other.DatabaseAsync(Database, Next, null, cancel);
         await Other.TellAsync("pause", there.Turn, cancel);
         File.Move(Next, Next + "2", true);
         if (await Other.DatabaseAsync(Next + "2", Next, known, cancel) == null) File.Move(Next + "2", Next, true);
         await Other.FilesAsync(RelayFiles.Data, data, null, cancel);
+        await CopyAlsoAsync(cancel);
         File.Delete(Next + "2");
         foreach (string part in (string[])["", "-wal", "-shm"])
         {
@@ -298,6 +318,7 @@ public sealed class RelayService : IDisposable
         if (!Copied) { File.WriteAllText(CopiedMark, ""); log.LogInformation("The scores and replays are copied. This server can stand in from now on"); }
         if (all && !allMaps) log.LogInformation("All maps are here too");
         (Copied, allMaps) = (true, all);
+        await CopyAlsoAsync(cancel);
         copiedAt = time.GetUtcNow();
     }
 

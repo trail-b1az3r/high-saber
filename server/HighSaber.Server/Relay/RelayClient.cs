@@ -58,6 +58,15 @@ public sealed class RelayClient(HttpClient http)
         return there.Id;
     }
 
+    /// <summary>One of the folders in Relay:Also. False when the other server doesn't have it (yet): then this one stays as it is.</summary>
+    public async Task<bool> AlsoAsync(string area, string root, CancellationToken cancel)
+    {
+        using (var there = await http.GetAsync("api/relay/files/" + area, HttpCompletionOption.ResponseHeadersRead, cancel))
+            if (there.StatusCode == System.Net.HttpStatusCode.NotFound) return false;
+        await FilesAsync(area, root, null, cancel);
+        return true;
+    }
+
     /// <summary>Makes a folder the same as the other server's. With a finished folder, what is the same there is copied instead of downloaded.
     /// Maps come last, for as long as mapsFor says: there are gigabytes of them, and BeatSaver has most of them as well. False when some are still missing.</summary>
     public async Task<bool> FilesAsync(string area, string root, string? finished, CancellationToken cancel, TimeSpan? mapsFor = null)
@@ -97,7 +106,7 @@ public sealed class RelayClient(HttpClient http)
             File.Move(part, path, true);
         }
         var names = there.Select(f => f.Name).ToHashSet();
-        foreach (string gone in here.Keys.Where(n => !names.Contains(n) && (area == RelayFiles.Program || !IsMap(n) && n.Contains('/')))) File.Delete(Path.Combine(root, gone));
+        foreach (string gone in here.Keys.Where(n => !names.Contains(n) && (area != RelayFiles.Data || !IsMap(n) && n.Contains('/')))) File.Delete(Path.Combine(root, gone));
         return all;
     }
 }

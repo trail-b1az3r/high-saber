@@ -200,6 +200,7 @@ It needs [your own domain](#with-your-own-domain) and a private network between 
   - Both services need `ExecStartPre=-/bin/bash %h/.local/lib/highsaber/start.sh`, which puts the new version in place. If it doesn't get to run in three starts, the version before comes back and that one isn't tried again.
 - **A page while they change.** Without a server, Cloudflare shows its error 1033. `cloudflare/moving.js` is a small Worker that says "Changing server" and when it will be over instead, but only if the other server was there in the last minutes. Without a second server, or when that one doesn't come, visitors still get Cloudflare's error. Put your domain into `cloudflare/wrangler.toml` and run `npx wrangler deploy` in that folder. Only pages go through it, so the free plan is enough.
 - If the main server dies suddenly, runs of its last minute are added when it is back. Other changes of that minute, such as a new account, are lost if the backup took over.
+- **Programs at `SiteServer`** can run on both. `Relay:Also:<name>` is a full path to a folder that both servers keep the same, such as that program's data; the name is the same on both. What changes on the backup while it leads comes back to the main server before that one leads again. Each server starts the program itself.
 - `Relay:AfterSeconds` (60) and `Relay:EverySeconds` (60) change the times.
 - The backup holds everything the main server has, also password hashes. Only use a PC you trust.
 
