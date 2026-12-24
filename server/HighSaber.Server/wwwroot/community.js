@@ -150,9 +150,11 @@ export async function getMod() {
     ['Replay4Vivify', 'Records your plays as BSRP replays, plays them back in the game with Vivify effects, and renders them as videos in H264, HEVC, AV1 or VP9.', f => f.name.startsWith('Replay4Vivify')]].filter(([, , mine]) => files.some(mine));
   return { title: 'Get the mod', content: [h('h1', {}, 'Get the mod'),
     from && h('p', {}, `The mod can be downloaded from ${momentOf(from)}.`, open && h('span.dim', {}, ' Until then only admins see these files.')),
+    h('section.panel.stack', {}, h('h2', {}, 'Mods Before Sunday'), h('p', {}, 'The easiest way: mods Beat Saber and installs these mods and many others from your browser. Plug your Quest into a computer and open it in Chrome or Edge, or in Firefox with an extension.'),
+      h('div.line', {}, h('a.button.primary', { href: '/mbs/', target: '_blank', rel: 'noopener' }, 'Open Mods Before Sunday'))),
     files.length === 0 ? message('No files yet', 'The mod for Quest shows up here.') : h('div.two', {}, kinds.map(([name, about, mine, called, source]) => h('section.panel.stack', {}, h('h2', {}, name), h('p', {}, about),
       files.filter(mine).map(f => [f, `${called ? called(f) + ' for' : 'For'} Beat Saber ${version(f)}`]).map(([f, label]) => h('div.line', {}, open ? h('a.button.primary', { href: '/api/downloads/' + encodeURIComponent(f.name), download: true }, label) : h('span', {}, label), h('span.dim', {}, megabytes(f.size)))), source && h('p', {}, h('a', { href: source, target: '_blank', rel: 'noopener' }, 'Source code and licenses'))))),
-    h('section.panel', {}, h('h2', {}, 'Install it on a Quest'), h('ol', {}, h('li', {}, 'Your Beat Saber must be version 1.45.3, 1.40.8 or 1.40.6 and already modded. Pick the file for your version.'), h('li', {}, 'Open your mod manager, such as ModsBeforeFriday, and upload the file there.'), h('li', {}, 'Start the game, press HighSaber in the left menu and link the headset.')), h('div.line', {}, h('a.button', { href: '#/link' }, 'Link headset'))),
+    h('section.panel', {}, h('h2', {}, 'Install a file on a Quest'), h('ol', {}, h('li', {}, 'Your Beat Saber must be version 1.45.3, 1.40.8 or 1.40.6 and already modded. Pick the file for your version.'), h('li', {}, 'Open your mod manager, such as ', h('a', { href: '/mbs/', target: '_blank', rel: 'noopener' }, 'Mods Before Sunday'), ', and upload the file there.'), h('li', {}, 'Start the game, press HighSaber in the left menu and link the headset.')), h('div.line', {}, h('a.button', { href: '#/link' }, 'Link headset'))),
   ] };
 }
 
