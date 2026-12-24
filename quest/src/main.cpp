@@ -1,7 +1,6 @@
 #include "main.hpp"
 
 #include "app.hpp"
-#include "beatsaber-hook/shared/utils/il2cpp-functions.hpp"
 #include "bsml/shared/BSML.hpp"
 #include "config.hpp"
 #include "custom-types/shared/register.hpp"

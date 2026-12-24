@@ -71,8 +71,25 @@ namespace HighSaber::Reach {
             if (!graphic) continue;
             auto [x, y, z] = Curve::Bend(touch->x, touch->y, radius);
             // The direction is one unit long, so the times are the distance
-            found->Add(EventSystems::RaycastResult(graphic->gameObject, by, touch->times, 0, graphic->depth, 0, 0, canvas->cachedSortingLayerValue, canvas->sortingOrder,
-                screen->TransformPoint({x, y, z}), {0, 0, 0}, {touch->x, touch->y}, 0));
+            EventSystems::RaycastResult hit;
+            hit.m_GameObject = graphic->gameObject;
+            hit._cordl_module = by;
+            hit.distance = touch->times;
+            hit.index = 0;
+            hit.depth = graphic->depth;
+            hit.sortingGroupID = hit.sortingGroupOrder = 0;
+            hit.sortingLayer = canvas->cachedSortingLayerValue;
+            hit.sortingOrder = canvas->sortingOrder;
+            hit.worldPosition = screen->TransformPoint({x, y, z});
+            hit.worldNormal = {0, 0, 0};
+            hit.screenPosition = {touch->x, touch->y};
+            hit.displayIndex = 0;
+#ifdef BEAT_SABER_1_45_3
+            hit.origin = from;
+            hit.document = nullptr;
+            hit.element = nullptr;
+#endif
+            found->Add(hit);
             return;
         }
     }

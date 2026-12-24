@@ -22,6 +22,7 @@ import { Stage } from './stage.js';
 import { Bundle } from './unity.js';
 import { live, slerp } from './values.js';
 import { Films } from './film.js';
+import { HEADSETS, headsetOf, loadHeadset } from './headsets.js';
 import { loadEnvironment } from './arcviewer/environment.js';
 import { colorsFor } from './stages.js';
 import { openReplay } from '../replay.js';
@@ -151,7 +152,7 @@ async function start() {
 
   // ---- the page ----
   // Nobody played a preview: there it is what the made-up player would have got
-  const played = replay ?? { notes: game.cutsMade, walls: [] }, qounters = new Qounters($, scoreboard(played), got.scene.pp, sound.length), numbers = new Numbers($('numbers'), numbersOf(played.notes));
+  const played = replay ?? { notes: game.cutsMade, walls: [] }, qounters = new Qounters($, scoreboard(played), got.scene.pp, sound.length, score?.accuracy), numbers = new Numbers($('numbers'), numbersOf(played.notes));
   shown.bases.play(game, qounters, played.notes, sound.length);
   $('who').textContent = score ? `${score.playerName}, ${score.song}` : `${map.info._songName ?? map.info.song?.title ?? 'Map'}, preview`;
   $('who').hidden = $('controls').hidden = false;
@@ -169,11 +170,25 @@ async function start() {
   $('mirrors').checked = (query.get('mirrors') ?? store.get('mirrors')) === 'on';
   $('mirrors').onchange = () => { store.set('mirrors', $('mirrors').checked ? 'on' : 'off'); mirrors(); };
   mirrors();
+  // The headset is only downloaded once somebody looks from outside
+  $('headset').append(...HEADSETS.map(([value, name]) => new Option(name, value)));
+  $('headset').value = query.get('headset') ?? store.get('headset') ?? 'own';
+  if (!$('headset').value) $('headset').value = 'own';
+  const worn = async () => {
+    const { game, gpu } = shown, chosen = $('headset').value, name = chosen === 'none' ? null : chosen === 'own' ? headsetOf(replay?.info.headset, score?.hmd) : chosen;
+    game.outside = $('camera').value !== 'player';
+    if (!name) game.headset = game.wears = null;
+    if (!name || !game.outside || game.wears === name) return;
+    game.wears = name;
+    try { const mesh = gpu.mesh(await loadHeadset(name)); if (game.wears === name) game.headset = mesh; } catch (e) { console.warn('The headset can\'t be shown:', e); }
+  };
+  $('headset').onchange = () => { store.set('headset', $('headset').value); worn(); };
   $('seek').max = sound.length;
   $('calm').checked = calm;
   $('volume').value = store.get('volume') ?? .7;
   $('camera').value = store.get('camera') ?? 'player';
   if (!$('camera').value) $('camera').value = 'player';
+  worn();
   sound.volume = +$('volume').value;
   const marks = () => {
     const canvas = $('marks'), sharp = devicePixelRatio || 1, width = canvas.width = Math.round(canvas.clientWidth * sharp), height = canvas.height = Math.round(canvas.clientHeight * sharp), c = canvas.getContext('2d');
@@ -192,7 +207,7 @@ async function start() {
   $('picture').onclick = () => { if (!hidden) toggle(); };
   $('seek').oninput = () => sound.seek(+$('seek').value);
   $('speed').onchange = () => sound.speed(+$('speed').value);
-  $('camera').onchange = () => store.set('camera', $('camera').value);
+  $('camera').onchange = () => { store.set('camera', $('camera').value); worn(); };
   $('volume').oninput = () => { sound.volume = +$('volume').value; store.set('volume', $('volume').value); };
   $('calm').onchange = () => { calm = $('calm').checked; if (calm && shown.own) note('This map brings its own scenery, which can still flash with calm lights.'); else note(''); store.set('lights', calm ? 'calm' : 'all'); };
   // iPhones only give videos the whole screen. There HighSaber's page around this one makes it as big as the window
@@ -278,7 +293,7 @@ async function start() {
     busy = true;
     console.warn('WebGPU stopped:', shown.gpu.problem);
     const from = sound.time;
-    try { const next = await build({ ...got, files }, 'webgl'); next.map = map; next.bases.play(game, qounters, played.notes, sound.length); shown = next; graphics(); before = 0; } catch (error) { sound.pause(); return fail(error); }
+    try { const next = await build({ ...got, files }, 'webgl'); next.map = map; next.bases.play(game, qounters, played.notes, sound.length); shown = next; graphics(); worn(); before = 0; } catch (error) { sound.pause(); return fail(error); }
     if (Math.abs(sound.time - from) > 5) await sound.seek(from);
     $('loading').hidden = true;
     busy = false;

@@ -50,7 +50,7 @@ test('hit scores and counters say what was cut', async () => {
   const { numbersOf } = await from('numbers'), { ppAt, rankOf } = await from('qounters'), { cutsOf } = await from('play'), { Autoplay } = await from('human');
   const cut = good(30001, 2, { before: 1, after: 1, distance: 0, point: [1, 1, 1] });
   assert.deepEqual(numbersOf([{ id: 31000, time: 3, event: 'miss' }, cut]).map(n => [n.time, n.text]), [[2, '115'], [3, 'Miss']]);
-  assert.deepEqual([1, .9, .8999, .1].map(rankOf), ['SSS', 'SS', 'S', 'E']);
+  assert.deepEqual([1.001, 1, .98, .95, .9, .8999, .84, .1].map(rankOf), ['SSS+', 'SSS', 'SSS', 'SS+', 'SS', 'S+', 'S', 'E']);
   assert.deepEqual([-1, 0, .25, 1, 2].map(v => ppAt([0, 10, 30], v)), [0, 0, 5, 30, 30]);
   const notes = Array.from({ length: 40 }, (_, i) => ({ time: 1 + i * .4, side: 1, spot: [.3, 1.2, 1.05], way: [0, i % 2 ? 1 : -1], kind: 1 })), made = cutsOf(new Autoplay(notes), notes).map(n => pointsOf(n).points);
   assert.ok(Math.min(...made) > 70 && Math.max(...made) > 105, made.join());

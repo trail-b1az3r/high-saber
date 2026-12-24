@@ -66,8 +66,9 @@ void main() {
   if (dot(_CutPlane.xyz, _CutPlane.xyz) > 0.0 && side < 0.025) { c = _Color.rgb * 2.5 + vec3(0.4); glow = 1.0; }
   SV_Target0 = vec4(c, glow);
 }`);
-// ArcViewer's note shader (GPL 3.0, see arcviewer/LICENSE): fully metallic and smooth, so its colour is what it mirrors,
-// a blurred noise picture all around; a fresnel edge; and a little light of its own
+// ArcViewer's note shader (GPL 3.0, see arcviewer/LICENSE) with the values of its materials: the colour times five times a picture
+// of bright spots mirrored all around, less a fresnel edge, which makes polished metal of it. Lit by its one light and its three
+// colours of air. _Shine: how strong the edge is, how strong the mirroring, and how much light it gives by itself
 const ARC = BODY.replace(/uniform vec4 _Color;[\s\S]*$/, `uniform vec4 _Color;
 uniform vec4 _CutPlane;
 uniform vec4 _Shine;
@@ -78,11 +79,15 @@ float grain(vec3 p) { return fract(sin(dot(floor(p * 28.0), vec3(12.99, 78.23, 3
 void main() {
   float side = dot(vs_TEXCOORD2, _CutPlane.xyz) + _CutPlane.w;
   if (side < 0.0 || _Cutout > 0.0 && grain(vs_TEXCOORD2) < _Cutout) discard;
-  vec3 n = normalize(vs_NORMAL0), v = normalize(_WorldSpaceCameraPos - vs_TEXCOORD1), r = reflect(-v, n), sun = normalize(vec3(0.25, 0.9, -0.35));
+  vec3 n = normalize(vs_NORMAL0), v = normalize(_WorldSpaceCameraPos - vs_TEXCOORD1), r = reflect(-v, n), sun = vec3(-0.171, 0.174, -0.970);
   vec2 around = vec2(atan(r.z, r.x) / 6.28318 + 0.5, acos(clamp(r.y, -1.0, 1.0)) / 3.14159);
-  float seen = texture(_Reflection, around).r, rim = pow(1.0 - max(dot(n, v), 0.0), 5.0), gleam = pow(max(dot(r, sun), 0.0), 120.0);
-  vec3 c = _Color.rgb * (0.18 + 0.95 * seen) + _Color.rgb * rim * 1.2 * _Shine.x + vec3(gleam) * 0.6 * _Shine.y + _Color.rgb * 0.1;
-  float glow = _Color.a + rim * 0.12;
+  float edge = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), _Shine.x), mirrored = textureLod(_Reflection, around, 0.0).r * _Shine.y;
+  vec3 air = mix(vec3(0.033, 0.015, 0.028), n.y > 0.0 ? vec3(0.003, 0.017, 0.033) : vec3(0.033, 0.002, 0.002), abs(n.y));
+  vec3 light = vec3(0.246, 0.287, 0.298) * max(dot(n, sun), 0.0) + air + vec3(0.06);
+  // The bevels catch the light from above, which is what the eye reads as metal
+  float gleam = pow(max(dot(r, normalize(vec3(-0.2, 0.75, -0.63))), 0.0), 60.0);
+  vec3 c = max(_Color.rgb * (mirrored - edge * _Shine.x), vec3(0.0)) * light * 3.2 + _Color.rgb * _Shine.z + (_Color.rgb * 0.7 + vec3(0.3)) * gleam * 0.35;
+  float glow = _Color.a;
   if (dot(_CutPlane.xyz, _CutPlane.xyz) > 0.0 && side < 0.025) { c = _Color.rgb * 2.5 + vec3(0.4); glow = 1.0; }
   SV_Target0 = vec4(c, glow);
 }
@@ -161,8 +166,34 @@ void main() {
   SV_Target0 = vec4(mix(_Color.rgb, vec3(1.0), line * 0.6) * (0.5 + line), clamp(0.13 + line + soft, 0.0, 1.0) * (1.0 - _Cutout));
 }`);
 
-// ArcViewer's walls (Shaders/Objects/WallShader and WallEdgeShader): dark glass, and edges of the same width everywhere that shine
-const GLASSY = program([], 'gl_Position = seen(world(in_POSITION0.xyz));', 'uniform vec4 _Color;\nuniform float _Cutout;\nvoid main() { SV_Target0 = vec4(_Color.rgb * 0.2, 0.5 * (1.0 - _Cutout)); }').replace('SV_Target0 = vec4(_Color', 'if (_Cutout >= 1.0) discard; SV_Target0 = vec4(_Color');
+// Realistic walls: glass that bends what is behind it, as the game's own do, with a breath of the wall's colour
+const GLASSY = program(['vec4 vs_TEXCOORD0', 'vec3 vs_TEXCOORD1', 'vec3 vs_TEXCOORD2'], `vec3 size = vec3(length(hlslcc_mtx4x4unity_ObjectToWorld[0].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[1].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[2].xyz));
+  vs_TEXCOORD1 = in_POSITION0.xyz * size; vs_TEXCOORD2 = size * 0.5 + abs(in_NORMAL0) * 1000.0;
+  vec4 p = seen(world(in_POSITION0.xyz)); gl_Position = p; vs_TEXCOORD0 = vec4(p.x * 0.5 + p.w * 0.5, p.y * _ProjectionParams.x * 0.5 + p.w * 0.5, p.zw);`, `uniform vec4 _Color;
+uniform float _Cutout;
+uniform sampler2D _Behind;
+uniform vec4 _Behind_TexelSize;
+float speck(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.5453); }
+float bumps(vec3 at) {
+  vec3 i = floor(at), f = fract(at);
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 o = vec2(0.0, 1.0);
+  return mix(mix(mix(speck(i), speck(i + o.yxx), f.x), mix(speck(i + o.xyx), speck(i + o.yyx), f.x), f.y), mix(mix(speck(i + o.xxy), speck(i + o.yxy), f.x), mix(speck(i + o.xyy), speck(i + o.yyy), f.x), f.y), f.z) - 0.5;
+}
+void main() {
+  if (_Cutout >= 1.0) discard;
+  vec2 at = vs_TEXCOORD0.xy / vs_TEXCOORD0.w;
+  vec3 p = vs_TEXCOORD1;
+  vec2 bend = vec2(bumps(p * 3.0) + bumps(p * 8.0 + 5.0) * 0.5, bumps(p * 3.0 + 31.0) + bumps(p * 8.0 + 47.0) * 0.5);
+  // As far on the wall itself, however far away it is
+  bend *= 0.2 / max(vs_TEXCOORD0.w, 1.5) * vec2(_Behind_TexelSize.x / _Behind_TexelSize.y, 1.0);
+  vec4 straight = textureLod(_Behind, at, 0.0), bent = textureLod(_Behind, clamp(at + bend, vec2(0.001), vec2(0.999)), 0.0);
+  vec3 e = vs_TEXCOORD2 - abs(p);
+  float haze = exp(-min(e.x, min(e.y, e.z)) * 7.0);
+  bent.rgb = bent.rgb * (vec3(0.72) + _Color.rgb * 0.2) + _Color.rgb * (0.025 + 0.16 * haze);
+  SV_Target0 = mix(bent, straight, _Cutout);
+}`).replace('in vec4 in_POSITION0;', 'uniform vec4 _ProjectionParams;\nin vec4 in_POSITION0;');
+// ArcViewer's edges of a wall (Shaders/Objects/WallEdgeShader): of the same width everywhere, and shining
 const EDGES = program(['vec3 vs_TEXCOORD0', 'vec3 vs_TEXCOORD1', 'vec3 vs_TEXCOORD2'], `vs_TEXCOORD1 = vec3(length(hlslcc_mtx4x4unity_ObjectToWorld[0].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[1].xyz), length(hlslcc_mtx4x4unity_ObjectToWorld[2].xyz));
   vs_TEXCOORD0 = abs(in_NORMAL0); vs_TEXCOORD2 = in_POSITION0.xyz; gl_Position = seen(world(in_POSITION0.xyz));`, `uniform vec4 _Color;
 uniform float _Cutout;
@@ -173,6 +204,22 @@ void main() {
   if (max(out_.x, max(out_.y, out_.z)) < 0.0 || _Cutout > 0.0 && grain(vs_TEXCOORD2) < _Cutout) discard;
   float most = max(max(_Color.r, max(_Color.g, _Color.b)), 0.0001);
   SV_Target0 = vec4((1.0 - (1.0 - _Color.rgb / most) * 0.9) * 3.0, 0.6);
+}`);
+
+// A headset: cloth, plastic or glass, by how rough each corner is
+const WORN = program(['vec4 vs_COLOR0', 'vec3 vs_NORMAL0', 'vec3 vs_TEXCOORD1', 'float vs_TEXCOORD2'], `vec4 w = world(in_POSITION0.xyz);
+  vs_NORMAL0 = hlslcc_mtx4x4unity_ObjectToWorld[0].xyz * in_NORMAL0.x + hlslcc_mtx4x4unity_ObjectToWorld[1].xyz * in_NORMAL0.y + hlslcc_mtx4x4unity_ObjectToWorld[2].xyz * in_NORMAL0.z;
+  vs_COLOR0 = in_COLOR0; vs_TEXCOORD1 = w.xyz; vs_TEXCOORD2 = in_TEXCOORD0.x; gl_Position = seen(w);`, `uniform vec3 _WorldSpaceCameraPos;
+void main() {
+  vec3 n = normalize(vs_NORMAL0), v = normalize(_WorldSpaceCameraPos - vs_TEXCOORD1), sun = normalize(vec3(0.35, 0.8, -0.5)), other = normalize(vec3(-0.6, 0.3, 0.7));
+  if (dot(n, v) < 0.0) n = -n;
+  float rough = clamp(vs_COLOR0.a, 0.08, 1.0), tight = 2.0 / (rough * rough * rough * rough) - 1.0, sharp = min(tight, 600.0);
+  float light = 0.28 + 0.14 * n.y + 0.5 * max(dot(n, sun), 0.0) + 0.22 * max(dot(n, other), 0.0), edge = pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  float gleam = pow(max(dot(n, normalize(sun + v)), 0.0), sharp) * (1.0 - rough * 0.85) + 0.5 * pow(max(dot(n, normalize(other + v)), 0.0), sharp) * (1.0 - rough * 0.85);
+  // What is above is lighter than what is below, also in the mirror of a smooth side
+  float mirrored = smoothstep(-0.3, 0.9, reflect(-v, n).y) * (1.0 - rough);
+  vec3 shine = mix(vec3(0.05), vs_COLOR0.rgb, vs_TEXCOORD2);
+  SV_Target0 = vec4(vs_COLOR0.rgb * (light * (1.0 - 0.6 * vs_TEXCOORD2)) + (shine + vec3(edge * 0.3)) * (gleam * 3.0 + mirrored * 0.9), 0.0);
 }`);
 
 class Shape {
@@ -217,11 +264,17 @@ export class Shapes {
     const [models, picture] = await Promise.all([fetch('arcviewer/notes.json').then(r => r.json()), fetch('arcviewer/reflection.png').then(r => r.blob()).then(b => createImageBitmap(b))]);
     const canvas = new OffscreenCanvas(picture.width, picture.height), c = canvas.getContext('2d');
     c.drawImage(picture, 0, 0);
-    const reflection = this.gpu.drawn([canvas], { wrap: ['repeat', 'clamp'] });
+    const reflection = this.gpu.drawn([canvas], { srgb: true, wrap: ['repeat', 'clamp'] });
     const mesh = m => this.gpu.mesh({ attributes: new Map([['in_POSITION0', { size: 3, data: new Float32Array(m.points) }], ['in_NORMAL0', { size: 3, data: new Float32Array(m.normals) }]]), indices: new Uint32Array(m.indices) });
     const program = this.gpu.program(ARC), body = { ...this.paint(program, SOLID, 2000), get: name => name === '_Reflection' ? reflection : undefined };
-    this.arc = { body, half: { ...this.paint(this.gpu.program(halved(ARC)), { ...SOLID, cull: 0 }, 2000), get: body.get }, glass: this.paint(this.gpu.program(GLASSY), GLASS, 3000), edges: this.paint(this.gpu.program(EDGES), SOLID, 2020), ...Object.fromEntries(Object.entries(models).map(([name, m]) => [name, mesh(m)])) };
+    this.arc = { body, half: { ...this.paint(this.gpu.program(halved(ARC)), { ...SOLID, cull: 0 }, 2000), get: body.get }, glass: this.behind(this.paint(this.gpu.program(GLASSY), { ...SOLID, write: false, cull: 0 }, 3010)), edges: this.paint(this.gpu.program(EDGES), SOLID, 3011), ...Object.fromEntries(Object.entries(models).map(([name, m]) => [name, mesh(m)])) };
   }
+
+  /** What the headset is drawn with. */
+  get worn() { return this.wornNow ??= this.paint(this.gpu.program(WORN), { ...SOLID, cull: 0 }, 2000); }
+
+  /** What is drawn with a copy of all that is behind it, taken once in a picture. */
+  behind(material) { return { ...material, shader: { ...material.shader, passes: [{ grab: '_Behind' }, {}] } }; }
 
   constructor(gpu) {
     this.gpu = gpu;
@@ -283,7 +336,7 @@ export class Shapes {
     known.set(key, found);
     found.ready = (async () => {
       const seen = await createImageBitmap(new Blob([Uint8Array.from(atob(file), c => c.charCodeAt(0))]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-      const small = Math.min(1, 2048 / Math.max(seen.width, seen.height)), width = Math.max(1, Math.round(seen.width * small)), height = Math.max(1, Math.round(seen.height * small));
+      const small = Math.min(1, 4096 / Math.max(seen.width, seen.height)), width = Math.max(1, Math.round(seen.width * small)), height = Math.max(1, Math.round(seen.height * small));
       // Every size down to a single point, or its fine lines would flicker from afar
       const levels = [];
       let from = seen;

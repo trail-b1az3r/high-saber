@@ -51,10 +51,14 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         int score = statistic.winTracker.totalScore, max = statistic.winTracker.maxScore;
         if (Claimed(file) is { } claimed && Math.Abs(claimed - score) > Math.Max(score * 0.01, 1000))
         {
+            // More than there is to get is no mistake of the headset. It is kept for the admins to see, and never counts
+            if (claimed > max * 1.05 + 1000) score = (int)Math.Min(claimed, 1_000_000_000);
+            else
             throw new RejectedException("The score doesn't match the replay.");
         }
         int penalty = PausePenalty.Percent(replay);
-        score = PausePenalty.Apply(score, penalty);
+        // No pause brings a made-up score back under 100%
+        if (score <= max) score = PausePenalty.Apply(score, penalty);
         string modifiers = CleanModifiers(info.modifiers);
         if (ending == "" && info.failTime > 0.01) ending = "failed";
         bool failed = ending != "";
@@ -68,14 +72,14 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             map = store.NameSong(hash, mode, difficulty, new(hash, "", Shorten(info.songName), "", Shorten(info.mapper), "", 0, 0));
         }
         map = map.State == "unrequested" ? await ranking.EnsureNamedAsync(map, cancel) : await ranking.EnsureRatedAsync(map, cancel);
-        var (accuracy, pp, rejected) = RankingService.Judge(map, score, max, modifiers, failed);
-        if (rejected) throw new RejectedException("The replay doesn't cover the whole map.");
+        var (accuracy, pp, validity) = RankingService.Judge(map, score, max, modifiers, failed);
+        if (validity == Validity.NotWhole) throw new RejectedException("The replay doesn't cover the whole map.");
 
         var hits = statistic.hitTracker;
         int misses = hits.leftMiss + hits.rightMiss, badCuts = hits.leftBadCuts + hits.rightBadCuts, bombs = hits.leftBombs + hits.rightBombs;
         var made = new NewScore(player, map.Id, fingerprint, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), score, max, accuracy, pp.Total, pp, modifiers, failed,
             misses, badCuts, bombs, replay.walls.Count, statistic.winTracker.nbOfPause, hits.maxCombo, misses + badCuts + bombs + replay.walls.Count == 0 && !failed,
-            Shorten(info.hmd), Shorten(info.controller), ending, penalty, PlayedAt(info.timestamp));
+            Shorten(info.hmd), Shorten(info.controller), ending, penalty, PlayedAt(info.timestamp), validity);
         // What can't be shown isn't worth its room
         if (file[BsrpFile.Sabers] is { } sabers && SaberLook.Read(sabers) == null) file[BsrpFile.Sabers] = null;
         var before = store.BestOf(player, map.Id);
@@ -101,7 +105,8 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             store.DeleteScore(id);
             throw;
         }
-        if (!failed) store.DropImported(player, map.Id, score).ForEach(files.Delete);
+        if (validity == Validity.TooMuch) log.LogWarning("Score {Id} of player {Player} says {Accuracy:P2}, so it doesn't count", id, player, accuracy);
+        else if (!failed) store.DropImported(player, map.Id, score).ForEach(files.Delete);
         else if (attempts.PerMap > 0) foreach (long old in store.OldAttempts(player, map.Id, attempts.PerMap)) { store.DeleteScore(old); files.Delete(old); }
         log.LogInformation("Score {Id}: player {Player}, {Song} {Difficulty}, {Accuracy:P2}, {Pp:F1}pp{Ending}", id, player, map.Song.Name, map.Name, accuracy, pp.Total, failed ? ", " + ending : "");
         return store.GetScore(id)!;

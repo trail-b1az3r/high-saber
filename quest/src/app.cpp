@@ -4,7 +4,6 @@
 #include <filesystem>
 #include <fstream>
 
-#include "beatsaber-hook/shared/config/config-utils.hpp"
 #include "conditional-dependencies/shared/main.hpp"
 #include "config.hpp"
 #include "core/background.hpp"

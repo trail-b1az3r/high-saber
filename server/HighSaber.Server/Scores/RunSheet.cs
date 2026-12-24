@@ -51,7 +51,7 @@ public static class Gear
     [
         ("quest3s", "Quest 3S"), ("panther", "Quest 3S"), ("quest3", "Quest 3"), ("eureka", "Quest 3"), ("questpro", "Quest Pro"), ("seacliff", "Quest Pro"), ("quest2", "Quest 2"), ("hollywood", "Quest 2"), ("miramar", "Quest 2"),
         ("quest", "Quest"), ("rifts", "Rift S"), ("rift", "Rift"), ("index", "Valve Index"), ("vivepro2", "Vive Pro 2"), ("vivepro", "Vive Pro"), ("viveelite", "Vive XR Elite"), ("vivefocus", "Vive Focus"), ("cosmos", "Vive Cosmos"), ("vive", "Vive"),
-        ("beyond", "Bigscreen Beyond"), ("reverb", "HP Reverb"), ("pico4", "Pico 4"), ("piconeo3", "Pico Neo 3"), ("pico", "Pico"), ("playstationvr2", "PlayStation VR2"), ("psvr2", "PlayStation VR2"),
+        ("beyond2", "Bigscreen Beyond 2"), ("beyond", "Bigscreen Beyond"), ("steamframe", "Steam Frame"), ("deckard", "Steam Frame"), ("reverb", "HP Reverb"), ("pico4", "Pico 4"), ("piconeo3", "Pico Neo 3"), ("pico", "Pico"), ("playstationvr2", "PlayStation VR2"), ("psvr2", "PlayStation VR2"),
     ];
 
     public static string Headset(string raw)

@@ -86,6 +86,8 @@ export class WebGl {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     canvases.forEach((canvas, level) => gl.texImage2D(gl.TEXTURE_2D, level, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas));
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    // Sharp from the side too, as a trail or a blade mostly is
+    if (this.soft) gl.texParameterf(gl.TEXTURE_2D, this.soft.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(this.soft.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     return made;
   }
 

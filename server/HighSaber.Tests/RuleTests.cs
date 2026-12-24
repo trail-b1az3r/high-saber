@@ -255,7 +255,7 @@ public sealed class RuleTests : IDisposable
         Assert.Equal((1, 5, null), ((int?)(await Awards(1))[0]!["rank"], (int?)(await Awards(5))[0]!["rank"], (int?)(await Awards(6))[0]!["rank"]));
 
         // A later change of pp leaves the places alone, a ban for good doesn't
-        foreach (var score in store.ScoresOf(1)) store.Rescore(score.Id, score.BaseScore, new(0, 0, 0, 0), false);
+        foreach (var score in store.ScoresOf(1)) store.Rescore(score.Id, score.BaseScore, new(0, 0, 0, 0), Validity.Counts);
         Assert.Equal(before["ranking"]!.ToJsonString(), (await Event())["ranking"]!.ToJsonString());
         store.SetBan(1, 0, "", 2);
         Assert.Equal((5, 1), ((await Event())["ranking"]!.AsArray().Count, (int?)(await Awards(2))[0]!["rank"]));

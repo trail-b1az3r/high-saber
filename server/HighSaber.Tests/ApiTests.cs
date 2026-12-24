@@ -223,7 +223,7 @@ public class ApiTests
         await Refused(new BsrpFile { ["INFO"] = "{}"u8.ToArray() }.Write(), "no recording");
         await Refused(new BsrpFile { ["BSOR"] = new byte[100] }.Write(), "empty");
         await Refused(new BsrpFile { ["BSOR"] = Fixtures.Bsor(Fixtures.Replay()), ["INFO"] = "nope"u8.ToArray() }.Write(), "details");
-        await Refused(Fixtures.Bsrp(Fixtures.Replay(), new { score = 999999999 }), "match");
+        await Refused(Fixtures.Bsrp(Fixtures.Replay(), new { score = 1 }), "match");
         await Refused(Fixtures.Bsrp(Fixtures.Replay(notes: 150)), "whole map");
         await Refused(Fixtures.Bsrp(Fixtures.Replay(change: r => r.info.speed = 0.8f)), "Practice");
         await Refused(Fixtures.Bsrp(Fixtures.Replay(change: r => r.frames[5].head.position.x = float.NaN)), "damaged");

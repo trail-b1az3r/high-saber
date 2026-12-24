@@ -14,6 +14,8 @@ const SIDES = [[.784, .078, .078], [.157, .557, .824]];
 const WAYS = [180, 0, -90, 90, -135, 135, -45, 45];
 // A note is cut this far in front of the head
 export const REACH = 1.05;
+// How notes and bombs mirror what is around them, as ArcViewer's materials have it
+const METAL = [.65, 5, .1, 0], IRON = [.25, 12, 0, 0];
 const ARRIVE = .6, ARRIVE_FAR = 60, STILL = [0, 0, 0, 1], ONE = [1, 1, 1], NOWHERE = [0, 0, 0, 0];
 const rowOf = y => .25 + LANE * y, topOf = y => .875 * rowOf(y) + .639583;
 const laneOf = x => (x - 1.5) * LANE;
@@ -44,6 +46,9 @@ export function signOf([r, g, b]) {
 
 export class Game {
   #dynamic = new Map();
+  /** The headset the player wears, as a mesh, and whether it is seen. */
+  headset = null;
+  outside = false;
   constructor({ map, replay, shapes, events, assets, sabers, tricks }) {
     this.tricks = tricks ?? null;
     Object.assign(this, { map, replay, shapes, events, assets });
@@ -266,6 +271,8 @@ export class Game {
       if (at.shown <= 0 || o.fake && at.life > 1) continue;
       this.#one(painter, o, at, calm);
     }
+    // Only for who looks from outside: from inside, it would be in the way
+    if (this.outside && this.headset) { painter.tracks = []; this.#put(painter, shapes.worn, this.headset, place(pose.head.position, pose.head.rotation, ONE), new Map()); }
     this.#sabers(painter, pose, time, beat);
   }
 
@@ -287,12 +294,12 @@ export class Game {
       if (this.#prefabs(painter, o, 'bombNotes', at, base)) return;
       if (this.dress[0].bomb) return this.dress[0].bomb.show((...what) => this.#put(painter, ...what), matrix, this.time, base, cutout);
       const arc = this.shapes.arc;
-      return this.#put(painter, arc?.body ?? shapes.body, arc?.bomb ?? shapes.bomb, matrix, new Map([['_Color', at.color ? [...light.slice(0, 3), 0] : [.018, .018, .022, 0]], ['_CutPlane', NOWHERE], ['_Shine', [2.5, 1, 0, 0]], ['_Cutout', cutout]]));
+      return this.#put(painter, arc?.body ?? shapes.body, arc?.bomb ?? shapes.bomb, matrix, new Map([['_Color', at.color ? [...light.slice(0, 3), 0] : [.018, .018, .022, 0]], ['_CutPlane', NOWHERE], ['_Shine', arc ? IRON : [2.5, 1, 0, 0]], ['_Cutout', cutout]]));
     }
     if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', at, base)) return;
     const dress = this.dress[o.side] ?? {}, own = this.#own(o), sign = o.kind === 'link' ? null : dress[o.way === 8 ? 'dot' : 'arrow'], show = (what, hidden) => what.show((...it) => this.#put(painter, ...it), matrix, this.time, base, hidden);
     if (own) show(own, cutout);
-    else { const arc = this.shapes.arc; this.#put(painter, arc?.body ?? shapes.body, o.kind === 'link' ? arc?.link ?? shapes.link : o.chained ? arc?.head ?? shapes.head : arc?.note ?? shapes.cube, matrix, new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', NOWHERE], ['_Shine', [1, 1, 0, 0]], ['_Cutout', cutout]])); }
+    else { const arc = this.shapes.arc; this.#put(painter, arc?.body ?? shapes.body, o.kind === 'link' ? arc?.link ?? shapes.link : o.chained ? arc?.head ?? shapes.head : arc?.note ?? shapes.cube, matrix, new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', NOWHERE], ['_Shine', arc ? METAL : [1, 1, 0, 0]], ['_Cutout', cutout]])); }
     if (sign) return show(sign, 1 - at.arrow * at.shown);
     // A preset's link has all it needs
     if (own && o.kind === 'link') return;
@@ -325,7 +332,7 @@ export class Game {
       if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', where, base, [['_CutPlane', plane]], 'half' + half)) continue;
       const own = this.#own(o);
       if (own) { own.show((...what) => this.#put(painter, ...what), matrix, time, base, hidden, plane); continue; }
-      this.#put(painter, arc?.half ?? this.shapes.half, o.kind === 'link' ? arc?.link ?? this.shapes.link : o.chained ? arc?.head ?? this.shapes.head : arc?.note ?? this.shapes.cube, matrix, new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', plane], ['_Shine', [1, 1, 0, 0]], ['_Cutout', hidden]]));
+      this.#put(painter, arc?.half ?? this.shapes.half, o.kind === 'link' ? arc?.link ?? this.shapes.link : o.chained ? arc?.head ?? this.shapes.head : arc?.note ?? this.shapes.cube, matrix, new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', plane], ['_Shine', arc ? METAL : [1, 1, 0, 0]], ['_Cutout', hidden]]));
     }
   }
 

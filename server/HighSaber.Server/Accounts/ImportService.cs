@@ -96,8 +96,8 @@ public sealed class ImportService(Store store, IPlayerSource source, IMapSource 
         // Leaves the map waiting when BeatSaver is out of reach; its scores get their pp later
         if (map.State == "pending") map = await ranking.EnsureRatedAsync(map, cancel);
         string modifiers = ScoreService.CleanModifiers(play.Modifiers);
-        var (accuracy, pp, rejected) = RankingService.Judge(map, play.BaseScore, play.MaxScore, modifiers, failed: false);
-        if (!rejected) store.AddImported(new(player, map.Id, fingerprint, play.SetAt, play.BaseScore, play.MaxScore, accuracy, pp.Total, pp, modifiers, false,
+        var (accuracy, pp, validity) = RankingService.Judge(map, play.BaseScore, play.MaxScore, modifiers, failed: false);
+        if (validity == Validity.Counts) store.AddImported(new(player, map.Id, fingerprint, play.SetAt, play.BaseScore, play.MaxScore, accuracy, pp.Total, pp, modifiers, false,
             play.Misses, play.BadCuts, play.Bombs, play.Walls, play.Pauses, play.MaxCombo, play.FullCombo, "", ""), BeatLeaderApi.IsReplay(play.Replay) ? play.Replay : "").ForEach(files.Delete);
         if (play.Metrics is { } metrics && store.FindFingerprint(fingerprint) is { } made) store.SaveMetrics(made, metrics);
         // Thousands of songs would fill the disk. It comes back when someone watches a replay

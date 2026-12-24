@@ -12,7 +12,9 @@
 
 #include "GlobalNamespace/AudioTimeSyncController.hpp"
 #include "GlobalNamespace/BadCutScoringElement.hpp"
+#ifndef BEAT_SABER_1_45_3
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
+#endif
 #include "GlobalNamespace/BeatmapDifficulty.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapObjectManager.hpp"
@@ -29,7 +31,6 @@
 #include "GlobalNamespace/LevelCompletionResults.hpp"
 #include "GlobalNamespace/MissScoringElement.hpp"
 #include "GlobalNamespace/MultiplayerLevelCompletionResults.hpp"
-#include "GlobalNamespace/MultiplayerLevelScenesTransitionSetupDataSO.hpp"
 #include "GlobalNamespace/MultiplayerPlayerResultsData.hpp"
 #include "GlobalNamespace/MultiplayerResultsData.hpp"
 #include "GlobalNamespace/NoteController.hpp"
@@ -53,7 +54,6 @@
 #include "GlobalNamespace/SaberSwingRatingCounter.hpp"
 #include "GlobalNamespace/ScoreController.hpp"
 #include "GlobalNamespace/ScoringElement.hpp"
-#include "GlobalNamespace/StandardLevelScenesTransitionSetupDataSO.hpp"
 #include "GlobalNamespace/VRController.hpp"
 #include "System/Action_1.hpp"
 #include "System/Collections/Generic/HashSet_1.hpp"
@@ -67,7 +67,16 @@
 #include "Zenject/FromBinderNonGeneric.hpp"
 #include "Zenject/ScopeConcreteIdArgConditionCopyNonLazyBinder.hpp"
 #include "app.hpp"
+#ifdef BEAT_SABER_1_45_3
+#include "GlobalNamespace/GameMode.hpp"
+#include "GlobalNamespace/MultiplayerLevelScenesTransitionSetupData.hpp"
+#include "GlobalNamespace/StandardLevelScenesTransitionSetupData.hpp"
+#include "beatsaber-hook/shared/rapidjson.hpp"
+#else
+#include "GlobalNamespace/MultiplayerLevelScenesTransitionSetupDataSO.hpp"
+#include "GlobalNamespace/StandardLevelScenesTransitionSetupDataSO.hpp"
 #include "beatsaber-hook/shared/config/rapidjson-utils.hpp"
+#endif
 #include "conditional-dependencies/shared/main.hpp"
 #include "config.hpp"
 #include "core/bsrp.hpp"
@@ -309,7 +318,11 @@ namespace HighSaber {
             return;
         }
         auto& info = done->replay.info;
+#ifdef BEAT_SABER_1_45_3
+        info.score = results->score.multiplied;
+#else
         info.score = results->multipliedScore;
+#endif
         info.hash = hash;
         info.songName = static_cast<std::string>(map.level->songName);
         info.mapper = static_cast<std::string>(map.level->songAuthorName);
@@ -338,17 +351,30 @@ namespace HighSaber {
         });
     }
 
-    MAKE_HOOK_MATCH(ProcessResultsSolo, &StandardLevelScenesTransitionSetupDataSO::Finish, void, StandardLevelScenesTransitionSetupDataSO* self, LevelCompletionResults* results) {
+#ifdef BEAT_SABER_1_45_3
+    using SoloSetup = StandardLevelScenesTransitionSetupData;
+    using MultiplayerSetup = MultiplayerLevelScenesTransitionSetupData;
+    static bool IsParty(SoloSetup* setup) { return setup->gameMode == GameMode::Party; }
+    static std::string Environment(SoloSetup* setup) { return static_cast<std::string>(setup->beatmapLevel->GetEnvironmentName(setup->beatmapKey)._environmentName); }
+    static std::string Environment(MultiplayerSetup* setup) { return static_cast<std::string>(setup->_environmentInfo->_environmentName); }
+#else
+    using SoloSetup = StandardLevelScenesTransitionSetupDataSO;
+    using MultiplayerSetup = MultiplayerLevelScenesTransitionSetupDataSO;
+    static bool IsParty(SoloSetup* setup) { return setup->gameMode == "Party"; }
+    static std::string Environment(SoloSetup* setup) { return static_cast<std::string>(setup->beatmapLevel->GetEnvironmentName(setup->beatmapKey.beatmapCharacteristic, setup->beatmapKey.difficulty)._environmentName); }
+    static std::string Environment(MultiplayerSetup* setup) { return static_cast<std::string>(setup->_loadedMultiplayerEnvironmentInfo->_environmentName); }
+#endif
+
+    MAKE_HOOK_MATCH(ProcessResultsSolo, &SoloSetup::Finish, void, SoloSetup* self, LevelCompletionResults* results) {
         ProcessResultsSolo(self, results);
         auto done = std::move(run);
         // Practice runs and party guests don't count
-        if (!done || !results || self->practiceSettings || self->gameMode == "Party") return;
-        auto environment = self->beatmapLevel->GetEnvironmentName(self->beatmapKey.beatmapCharacteristic, self->beatmapKey.difficulty);
+        if (!done || !results || self->practiceSettings || IsParty(self)) return;
         Finish(std::move(done), {self->beatmapKey, self->beatmapLevel, self->gameplayModifiers, self->gameplayCoreSceneSetupData->playerSpecificSettings,
-                                 static_cast<std::string>(environment._environmentName), self->colorScheme}, results);
+                                 Environment(self), self->colorScheme}, results);
     }
 
-    MAKE_HOOK_MATCH(ProcessResultsMultiplayer, &MultiplayerLevelScenesTransitionSetupDataSO::Finish, void, MultiplayerLevelScenesTransitionSetupDataSO* self, MultiplayerResultsData* results) {
+    MAKE_HOOK_MATCH(ProcessResultsMultiplayer, &MultiplayerSetup::Finish, void, MultiplayerSetup* self, MultiplayerResultsData* results) {
         ProcessResultsMultiplayer(self, results);
         auto done = std::move(run);
         if (!done || !results || !results->localPlayerResultData) return;
@@ -356,7 +382,7 @@ namespace HighSaber {
         if (!own || !own->get_hasAnyResults() || own->playerLevelEndReason != MultiplayerLevelCompletionResults::MultiplayerPlayerLevelEndReason::Cleared) return;
         auto setup = reinterpret_cast<GameplayCoreSceneSetupData*>(self->gameplayCoreSceneSetupData);
         Finish(std::move(done), {self->beatmapKey, setup->beatmapLevel, setup->gameplayModifiers, setup->playerSpecificSettings,
-                                 static_cast<std::string>(self->_loadedMultiplayerEnvironmentInfo->_environmentName), self->colorScheme}, own->levelCompletionResults);
+                                 Environment(self), self->colorScheme}, own->levelCompletionResults);
     }
 
     // ---- during the run ----
@@ -411,9 +437,9 @@ namespace HighSaber {
         run->walls[wall] = event;
     }
 
-    MAKE_HOOK_MATCH(NoteWasCut, &BeatmapObjectManager::HandleNoteControllerNoteWasCut, void, BeatmapObjectManager* self, NoteController* note, ByRef<NoteCutInfo> cut) {
+    MAKE_HOOK_MATCH(NoteWasCut, &BeatmapObjectManager::HandleNoteControllerNoteWasCut, void, BeatmapObjectManager* self, NoteController* note, InRef<NoteCutInfo> cut) {
         // The note may be gone afterwards
-        if (run) if (auto seen = run->notes.find(note->noteData); seen != run->notes.end()) seen->second.cut = ReadCut(cut.heldRef, V(note->noteTransform->position));
+        if (run) if (auto seen = run->notes.find(note->noteData); seen != run->notes.end()) seen->second.cut = ReadCut(*cut, V(note->noteTransform->position));
         NoteWasCut(self, note, cut);
     }
 
@@ -540,6 +566,12 @@ namespace HighSaber {
         run->pause.reset();
     }
 
+#ifdef BEAT_SABER_1_45_3
+    static int NodeIndex(VRController* controller) { return controller->_nodeIndex; }
+#else
+    static int NodeIndex(VRController* controller) { return controller->_nodeIdx; }
+#endif
+
     /// Where the saber sits in the hand: what the player's controller settings do
     static Pose Offset(Saber* saber) {
         auto controller = saber->gameObject->GetComponentInParent<VRController*>();
@@ -547,7 +579,7 @@ namespace HighSaber {
         if (!origin) return {};
         UnityEngine::Vector3 position;
         UnityEngine::Quaternion rotation;
-        controller->_vrPlatformHelper->GetNodePose(controller->_node, controller->_nodeIdx, byref(position), byref(rotation));
+        controller->_vrPlatformHelper->GetNodePose(controller->_node, NodeIndex(controller), byref(position), byref(rotation));
         Quat originTurn = Q(origin->rotation), turn = originTurn * Q(rotation);
         Vec3 at = V(origin->position) + Rotate(originTurn, V(position));
         return {Rotate(Inverse(turn), V(saber->_handleTransform->position) - at), Inverse(turn) * Q(saber->_handleTransform->rotation)};

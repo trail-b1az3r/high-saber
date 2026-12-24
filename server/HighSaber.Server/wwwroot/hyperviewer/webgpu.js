@@ -74,16 +74,16 @@ export class WebGpu {
     return Object.assign(made, { id: ++ids, modules, layout, size: made.words * 4, whole: device.createPipelineLayout({ bindGroupLayouts: [layout] }) });
   }
 
-  #sampler(smooth, wrap) {
-    const key = smooth + wrap.join();
+  #sampler(smooth, wrap, fine = false) {
+    const key = smooth + wrap.join() + fine;
     if (!this.#samplers.has(key)) {
       const side = { repeat: 'repeat', clamp: 'clamp-to-edge', mirror: 'mirror-repeat' }, filter = smooth ? 'linear' : 'nearest';
-      this.#samplers.set(key, this.device.createSampler({ addressModeU: side[wrap[0]], addressModeV: side[wrap[1]], addressModeW: side[wrap[0]], magFilter: filter, minFilter: filter, mipmapFilter: filter }));
+      this.#samplers.set(key, this.device.createSampler({ addressModeU: side[wrap[0]], addressModeV: side[wrap[1]], addressModeW: side[wrap[0]], magFilter: filter, minFilter: filter, mipmapFilter: filter, maxAnisotropy: fine ? 8 : 1 }));
     }
     return this.#samplers.get(key);
   }
 
-  texture({ width, height, format = 'rgba8', srgb = false, levels = null, kind = 'sampler2D', smooth = true, wrap = ['repeat', 'repeat'], target = false, layers = 1 }) {
+  texture({ width, height, format = 'rgba8', srgb = false, levels = null, kind = 'sampler2D', smooth = true, wrap = ['repeat', 'repeat'], target = false, layers = 1, fine = false }) {
     const { device } = this, end = srgb ? '-srgb' : '', side = +(/^astc(\d+)$/.exec(format)?.[1] ?? 4);
     const name = { rgba8: 'rgba8unorm' + end, r8: 'r8unorm', rgba16f: COLOR, etc2: 'etc2-rgba8unorm' + end, bc1: 'bc1-rgba-unorm' + end, bc3: 'bc3-rgba-unorm' + end }[format] ?? `astc-${side}x${side}-unorm${end}`;
     const packed = { etc2: 16, bc1: 8, bc3: 16 }[format] ?? (format.startsWith('astc') ? 16 : 0), each = { rgba8: 4, r8: 1, rgba16f: 8 }[format], cube = kind === 'samplerCube';
@@ -96,12 +96,12 @@ export class WebGpu {
       const many = kind === 'sampler3D' ? Math.max(1, layers >> mipLevel) : layers;
       device.queue.writeTexture({ texture, mipLevel, origin: [0, 0, face] }, bytes, { bytesPerRow: across * (packed || each), rowsPerImage: down }, packed ? [across * side, down * side, many] : [w, h, many]);
     }));
-    return { id: ++ids, texture, kind, width, height, sampler: this.#sampler(smooth, wrap), view: texture.createView(cube ? { dimension: 'cube' } : kind === 'sampler2DArray' ? { dimension: '2d-array' } : {}), free: () => texture.destroy() };
+    return { id: ++ids, texture, kind, width, height, sampler: this.#sampler(smooth, wrap, fine), view: texture.createView(cube ? { dimension: 'cube' } : kind === 'sampler2DArray' ? { dimension: '2d-array' } : {}), free: () => texture.destroy() };
   }
 
   /** A picture from canvases, one for each size. Their dots are never read, as browsers that guard against tracking give white or noise then. */
   drawn(canvases, { srgb = false, wrap } = {}) {
-    const made = this.texture({ width: canvases[0].width, height: canvases[0].height, srgb, wrap, target: true, levels: canvases.map(() => null) });
+    const made = this.texture({ width: canvases[0].width, height: canvases[0].height, srgb, wrap, target: true, fine: true, levels: canvases.map(() => null) });
     canvases.forEach((source, mipLevel) => this.device.queue.copyExternalImageToTexture({ source, flipY: true }, { texture: made.texture, mipLevel }, [source.width, source.height]));
     return made;
   }

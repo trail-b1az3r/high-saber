@@ -111,7 +111,7 @@ namespace HighSaber::Leaderboard {
         board->_scores->Clear();
         auto table = board->_leaderboardTableView;
         table->_scores = board->_scores;
-        table->_tableView->SetDataSource(table.cast<HMUI::TableView::IDataSource>(), true);
+        table->_tableView->SetDataSource(il2cpp_utils::try_cast<HMUI::TableView::IDataSource>(table.unsafePtr()).value(), true);
     }
 
     static void Say(std::string const& text) {
@@ -240,7 +240,7 @@ namespace HighSaber::Leaderboard {
         table->_rowHeight = rows.size() > PageSize ? 5.5f : 6;
         table->_specialScorePos = -1;
         table->_scores = board->_scores;
-        table->_tableView->SetDataSource(table.cast<HMUI::TableView::IDataSource>(), true);
+        table->_tableView->SetDataSource(il2cpp_utils::try_cast<HMUI::TableView::IDataSource>(table.unsafePtr()).value(), true);
     }
 
     static void FillAttempts(Board const& data) {
@@ -709,8 +709,9 @@ namespace HighSaber::Leaderboard {
 
     MAKE_HOOK_MATCH(CellForIdx, &LeaderboardTableView::CellForIdx, UnityW<HMUI::TableCell>, LeaderboardTableView* self, HMUI::TableView* table, int row) {
         if (!Shown() || self != board->_leaderboardTableView.unsafePtr() || row >= static_cast<int>(rows.size())) return CellForIdx(self, table, row);
-        auto reused = table->DequeueReusableCellForIdentifier("HighSaberCell").try_cast<LeaderboardTableCell>();
-        auto cell = reused && *reused && cells.contains(reused->ptr()) ? reused->ptr() : MakeCell(self);
+        UnityW<HMUI::TableCell> waiting = table->DequeueReusableCellForIdentifier("HighSaberCell");
+        auto reused = waiting ? il2cpp_utils::try_cast<LeaderboardTableCell>(waiting.unsafePtr()).value_or(nullptr) : nullptr;
+        auto cell = reused && cells.contains(reused) ? reused : MakeCell(self);
         auto data = self->_scores->get_Item(row);
         cell->rank = data->rank;
         cell->playerName = data->playerName;

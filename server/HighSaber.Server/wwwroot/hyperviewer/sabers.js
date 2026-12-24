@@ -2,7 +2,7 @@
 import { IDENTITY, place, point, rotate, times, toLight } from './math.js';
 import { turn } from './values.js';
 
-const SIDES = 14, PIECES = 32, NOWHERE = [0, 0, 0, 0], NOTHING = new Map([['_Color', [1, 1, 1, 1]], ['_CutPlane', NOWHERE], ['_Cutout', 0]]);
+const SIDES = 48, PIECES = 96, NOWHERE = [0, 0, 0, 0], NOTHING = new Map([['_Color', [1, 1, 1, 1]], ['_CutPlane', NOWHERE], ['_Cutout', 0]]);
 
 /** What a flat list of times and values says at a time. */
 export function curveAt(list, width, t) {

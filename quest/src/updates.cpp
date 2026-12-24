@@ -15,6 +15,8 @@
 namespace HighSaber::Updates {
 #ifdef BEAT_SABER_1_40_6
     static constexpr char const* Game = "1.40.6";
+#elif defined(BEAT_SABER_1_45_3)
+    static constexpr char const* Game = "1.45.3";
 #else
     static constexpr char const* Game = "1.40.8";
 #endif

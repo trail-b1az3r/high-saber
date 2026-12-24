@@ -38,9 +38,15 @@ public sealed record Difficulty(long Id, string Hash, string Mode, string Name, 
     public List<MapSign> Signs => State == "ranked" && Ratings.TryGetValue("none", out var rating) ? MapTypes.Signs(rating) : [];
 }
 
+/// <summary>Whether a score counts. Only the first one does; the numbers are stored.</summary>
+public enum Validity { Counts, NotWhole, TooMuch }
+
+/// <summary>A score of more than 100%, as admins see it.</summary>
+public sealed record Suspect(long Player, string Name, long Score, string Song, double Accuracy, long At);
+
 public sealed record NewScore(long PlayerId, long DifficultyId, string Fingerprint, long SetAt, int BaseScore, int ReplayMaxScore,
     double Accuracy, double Pp, ScorePp Parts, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller, string Ending = "", int PausePenalty = 0, long PlayedAt = 0);
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, string Ending = "", int PausePenalty = 0, long PlayedAt = 0, Validity Validity = Validity.Counts);
 
 /// <summary>PausePenalty: how many percent long pauses took off BaseScore. Ending: "" for a clear, or "failed", "quit" or "restart". Those have Failed set, and Reached is about how much of the map they got through.</summary>
 public sealed record ScoreRow(long Id, long PlayerId, string PlayerName, long DifficultyId, string Hash, string Mode, string Difficulty, string Song,
@@ -763,24 +769,29 @@ public sealed partial class Store
     /// <summary>Null when the same recording is already stored.</summary>
     public long? AddScore(NewScore s) => Number("""
         INSERT INTO scores (player, difficulty, fingerprint, setAt, baseScore, replayMaxScore, accuracy, pp, passPp, accPp, techPp, staminaPp, lengthPp, modifiers, failed,
-            misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller, ending, pausePenalty, playedAt)
+            misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller, ending, pausePenalty, playedAt, rejected)
         VALUES ($player, $difficulty, $fingerprint, $setAt, $score, $max, $accuracy, $pp, $pass, $acc, $tech, $stamina, $length, $modifiers, $failed,
-            $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller, $ending, $penalty, $played)
+            $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller, $ending, $penalty, $played, $rejected)
         ON CONFLICT (fingerprint) DO NOTHING RETURNING id
         """,
         ("$player", s.PlayerId), ("$difficulty", s.DifficultyId), ("$fingerprint", s.Fingerprint), ("$setAt", s.SetAt), ("$score", s.BaseScore),
         ("$max", s.ReplayMaxScore), ("$accuracy", s.Accuracy), ("$pp", s.Pp), ("$pass", s.Parts.Pass), ("$acc", s.Parts.Acc), ("$tech", s.Parts.Tech), ("$stamina", s.Parts.Stamina), ("$length", s.Parts.Length),
         ("$modifiers", s.Modifiers), ("$failed", s.Failed), ("$misses", s.Misses), ("$badCuts", s.BadCuts), ("$bombs", s.Bombs), ("$walls", s.Walls),
-        ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller), ("$ending", s.Ending), ("$penalty", s.PausePenalty), ("$played", s.PlayedAt));
+        ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller), ("$ending", s.Ending), ("$penalty", s.PausePenalty), ("$played", s.PlayedAt), ("$rejected", (int)s.Validity));
 
     public long? FindFingerprint(string fingerprint) => Number("SELECT id FROM scores WHERE fingerprint = $f", ("$f", fingerprint));
 
     /// <summary>True for a recording that turned out not to be the whole map.</summary>
     public bool IsRejected(long id) => Number("SELECT rejected FROM scores WHERE id = $id", ("$id", id)) == 1;
 
-    public void Rescore(long id, double accuracy, ScorePp pp, bool rejected) =>
+    public void Rescore(long id, double accuracy, ScorePp pp, Validity validity) =>
         Run("UPDATE scores SET accuracy = $accuracy, pp = $pp, passPp = $pass, accPp = $acc, techPp = $tech, staminaPp = $stamina, lengthPp = $length, rejected = $rejected WHERE id = $id",
-            ("$accuracy", accuracy), ("$pp", pp.Total), ("$pass", pp.Pass), ("$acc", pp.Acc), ("$tech", pp.Tech), ("$stamina", pp.Stamina), ("$length", pp.Length), ("$rejected", rejected), ("$id", id));
+            ("$accuracy", accuracy), ("$pp", pp.Total), ("$pass", pp.Pass), ("$acc", pp.Acc), ("$tech", pp.Tech), ("$stamina", pp.Stamina), ("$length", pp.Length), ("$rejected", (int)validity), ("$id", id));
+
+    /// <summary>The scores of more than 100% that were sent here, the newest first. What BeatLeader said is no proof.</summary>
+    public List<Suspect> Suspects() =>
+        List("SELECT s.player, p.shown, s.id, d.song ->> 'Name', s.accuracy, s.setAt FROM scores s JOIN players p ON p.id = s.player JOIN difficulties d ON d.id = s.difficulty WHERE s.rejected = 2 AND s.id NOT IN (SELECT score FROM imported) ORDER BY s.setAt DESC, s.id DESC LIMIT 200",
+            r => new Suspect(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetString(3), r.GetDouble(4), r.GetInt64(5)));
 
     public void DeleteScore(long id) => Run("DELETE FROM coaching WHERE score = $id; DELETE FROM scores WHERE id = $id", ("$id", id));
 
@@ -799,9 +810,10 @@ public sealed partial class Store
             """, r => ReadScore(r, r.GetInt32(35)), ("$id", difficulty), ("$only", JsonSerializer.Serialize(filter?.Only)), ("$from", filter?.During?.From ?? 0), ("$until", filter?.During?.Until ?? 0));
     }
 
+    /// <summary>One of more than 100% can still be looked at. It just has no place.</summary>
     public ScoreRow? GetScore(long id)
     {
-        var score = List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.id = $id AND s.rejected = 0", r => ReadScore(r, 0), ("$id", id)).FirstOrDefault();
+        var score = List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.id = $id AND s.rejected <> 1", r => ReadScore(r, 0), ("$id", id)).FirstOrDefault();
         if (score == null || score.Failed) return score;
         return score with { Rank = Leaderboard(score.DifficultyId).FirstOrDefault(s => s.Id == id)?.Rank ?? 0 };
     }

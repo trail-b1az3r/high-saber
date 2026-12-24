@@ -72,7 +72,7 @@ public sealed class Events(Store store, TimeProvider time, List<EventPlan> fixed
     {
         var (max, ratings) = store.EventRatingOf(map.Id) ?? (0, []);
         var measured = map with { State = ratings.ContainsKey("none") ? "ranked" : map.State, MaxScore = max, Ratings = ratings };
-        return store.ClearsBetween(map.Id, starts, ends).Select(s => (Run: s, Judged: RankingService.Judge(measured, s.BaseScore, s.ReplayMaxScore, s.Modifiers, false))).Where(s => !s.Judged.Rejected)
+        return store.ClearsBetween(map.Id, starts, ends).Select(s => (Run: s, Judged: RankingService.Judge(measured, s.BaseScore, s.ReplayMaxScore, s.Modifiers, false))).Where(s => s.Judged.Validity == Validity.Counts)
             .GroupBy(s => s.Run.Player).Select(g => g.OrderByDescending(s => s.Judged.Pp.Total).ThenByDescending(s => s.Judged.Accuracy).First()).Select(s => (s.Run.Player, s.Run.Name, s.Judged.Pp.Total, s.Judged.Accuracy));
     }
 

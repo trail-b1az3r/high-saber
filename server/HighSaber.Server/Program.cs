@@ -610,6 +610,8 @@ api.MapPut("/players/{id:long}/roles", (long id, Roles roles, HttpContext contex
 
 // ---- kicks, bans and blocks ----
 
+api.MapGet("/suspects", (HttpContext context, Store store, BeatLeaderOptions accounts) => SignedIn(context, store) is not { } me ? Problem(401, "Sign in first.")
+    : !accounts.RolesOf(me, store).Admin ? Problem(403, "Only an admin of this server can do this.") : Results.Ok(store.Suspects()));
 api.MapGet("/bans", (HttpContext context, Store store, BeatLeaderOptions accounts) => SignedIn(context, store) is not { } me ? Problem(401, "Sign in first.")
     : !accounts.RolesOf(me, store).Admin ? Problem(403, "Only an admin of this server can do this.") : Results.Ok(store.Bans()));
 IResult Enter(HttpContext context, Store store, long player)

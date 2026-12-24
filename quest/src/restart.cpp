@@ -9,7 +9,6 @@
 #include "GlobalNamespace/MenuTransitionsHelper.hpp"
 #include "System/Action_1.hpp"
 #include "Zenject/DiContainer.hpp"
-#include "beatsaber-hook/shared/utils/hooking.hpp"
 
 namespace HighSaber::Restart {
     static std::vector<std::function<void()>> callbacks;

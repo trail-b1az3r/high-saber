@@ -2,7 +2,7 @@
 
 A Beat Saber leaderboard where players choose what gets ranked, with replays that show the lights and a coach that tells you why you missed.
 
-For now: **Quest, Beat Saber 1.40.8 and 1.40.6**, with a server on your own PC.
+For now: **Quest, Beat Saber 1.45.3, 1.40.8 and 1.40.6**, with a server on your own PC.
 
 - **Any map can be ranked**: players request it on the headset or the website, a rank admin approves it, and the approved maps are ranked together once a month. Until the day set as `Launched`, a map the owner or a rank admin opens is ranked right away. Stars come from BeatLeader's own rating code.
 - **PPv1**: BeatLeader's v4.1 pp, with more attention to patterns, plus pp for stamina and song length. Every map also gets a type (Tech, Speed, Acc or Stamina) with an icon for how hard it is. The same map always gets the same stars, and notes that are only decoration in Noodle Extensions maps don't count. Bombs in the way, jump walls and arcs count too (a note on an arc is worth about 0.875 of a normal one).

@@ -4,12 +4,19 @@
 #include <cmath>
 #include <ctime>
 
+#ifdef BEAT_SABER_1_45_3
+#include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
+#else
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
+#endif
 
 namespace HighSaber {
     std::string MapHash(GlobalNamespace::BeatmapKey const& key) {
         static constexpr std::string_view prefix = "custom_level_";
-        if (!key.levelId || !key.beatmapCharacteristic) return "";
+        if (!key.levelId) return "";
+#ifndef BEAT_SABER_1_45_3
+        if (!key.beatmapCharacteristic) return "";
+#endif
         auto id = static_cast<std::string>(key.levelId);
         if (!id.starts_with(prefix)) return "";
         id = id.substr(prefix.size());
@@ -22,7 +29,11 @@ namespace HighSaber {
         return index >= 0 && index < 5 ? names[index] : "";
     }
 
+#ifdef BEAT_SABER_1_45_3
+    std::string ModeName(GlobalNamespace::BeatmapKey const& key) { return static_cast<std::string>(GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(key.characteristic)); }
+#else
     std::string ModeName(GlobalNamespace::BeatmapKey const& key) { return static_cast<std::string>(UnityW(key.beatmapCharacteristic)->serializedName); }
+#endif
 
     namespace Format {
         std::string Plain(std::string const& text, size_t longest) {

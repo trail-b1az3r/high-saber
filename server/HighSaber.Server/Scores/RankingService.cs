@@ -100,18 +100,20 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
     {
         foreach (var score in store.ScoresOf(map.Id))
         {
-            var (accuracy, pp, rejected) = Judge(map, score.BaseScore, score.ReplayMaxScore, score.Modifiers, score.Failed);
-            store.Rescore(score.Id, accuracy, pp, rejected);
+            var (accuracy, pp, validity) = Judge(map, score.BaseScore, score.ReplayMaxScore, score.Modifiers, score.Failed);
+            store.Rescore(score.Id, accuracy, pp, validity);
         }
     }
 
-    public static (double Accuracy, ScorePp Pp, bool Rejected) Judge(Difficulty map, int baseScore, int replayMaxScore, string modifiers, bool failed)
+    /// <summary>More points than the map has can't be real: such a score is worth nothing, whatever it says.</summary>
+    public static (double Accuracy, ScorePp Pp, Validity Validity) Judge(Difficulty map, int baseScore, int replayMaxScore, string modifiers, bool failed)
     {
-        bool rejected = !failed && map.MaxScore > 0 && !IsWholeMap(replayMaxScore, map.MaxScore);
+        int most = failed || map.MaxScore == 0 ? replayMaxScore : map.MaxScore;
+        var validity = !failed && map.MaxScore > 0 && !IsWholeMap(replayMaxScore, map.MaxScore) ? Validity.NotWhole : baseScore > most ? Validity.TooMuch : Validity.Counts;
         // A failed run is measured over what was played
-        double accuracy = Math.Clamp(baseScore / (double)(failed || map.MaxScore == 0 ? replayMaxScore : map.MaxScore), 0, 1);
-        var pp = failed || rejected || map.State != "ranked" ? new(0, 0, 0, 0) : PpV1.Score(accuracy, modifiers, map.Ratings);
-        return (accuracy, pp, rejected);
+        double accuracy = Math.Clamp(baseScore / (double)most, 0, validity == Validity.TooMuch ? 10 : 1);
+        var pp = failed || validity != Validity.Counts || map.State != "ranked" ? new(0, 0, 0, 0) : PpV1.Score(accuracy, modifiers, map.Ratings);
+        return (accuracy, pp, validity);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stopping)

@@ -120,4 +120,39 @@ public sealed class BanTests
         await browsers[2].DeleteAsync("/api/players/4/block");
         Assert.Equal(HttpStatusCode.OK, (await browsers[3].GetAsync("/api/players/3")).StatusCode);
     }
+
+    [Fact]
+    public async Task More_than_100_percent_is_worth_nothing_and_takes_nobodys_place()
+    {
+        var (app, store, headsets, browsers) = await Start();
+        using var _ = app;
+        var fair = await App.Json(await Play(headsets[2]));
+        async Task<HttpResponseMessage> Claim(double times) => await headsets[3].PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(change: r => r.info.timestamp = times.ToString()), info: new { score = (int)((int)fair["replayMaxScore"]! * times) })));
+        // A little off is a mistake, and refused as before
+        Assert.Equal(HttpStatusCode.BadRequest, (await Claim(.5)).StatusCode);
+        Assert.Empty(store.Suspects());
+        var forged = await App.Json(await Claim(1.5));
+        Assert.Equal((0, 0), ((double)forged["pp"]!, (int)forged["rank"]!));
+        Assert.Equal(1.5, (double)forged["accuracy"]!, 2);
+        // It can be watched, but Ann stays first and Bob has no pp, and isn't banned
+        Assert.Equal(HttpStatusCode.OK, (await browsers[2].GetAsync($"/api/scores/{forged["id"]}")).StatusCode);
+        Assert.Equal(3, Assert.Single(store.Leaderboard((long)fair["difficultyId"]!)).PlayerId);
+        Assert.Empty(store.TopPlays(4, 10));
+        Assert.Empty(store.RecentPlays(4, 10));
+        Assert.True(await IsSignedIn(browsers[3]));
+        // Only admins learn of it
+        Assert.Equal(HttpStatusCode.Forbidden, (await browsers[2].GetAsync("/api/suspects")).StatusCode);
+        Assert.Equal((4, "Bob"), ((long)(await App.Json(await browsers[1].GetAsync("/api/suspects")))[0]!["player"]!, store.Suspects()[0].Name));
+        // His next fair one counts again
+        Assert.Equal(HttpStatusCode.OK, (await Play(headsets[3], 7)).StatusCode);
+        Assert.Equal(2, store.Leaderboard((long)fair["difficultyId"]!).Count);
+    }
+
+    [Theory]
+    [InlineData(1000, 1000, Validity.Counts), InlineData(1001, 1010, Validity.TooMuch), InlineData(900, 900, Validity.NotWhole)]
+    public void A_score_counts_up_to_what_the_map_has(int score, int max, Validity validity)
+    {
+        var map = new Difficulty(1, "", "", "", "unranked", 1000, 0, 0, 0, [], 0, null!);
+        Assert.Equal(validity, HighSaber.Server.Scores.RankingService.Judge(map, score, max, "", false).Validity);
+    }
 }

@@ -5,6 +5,7 @@
 #include "GlobalNamespace/GameplayModifiers.hpp"
 #include "UnityEngine/MonoBehaviour.hpp"
 #include "Zenject/ILateTickable.hpp"
+#include "hook.hpp"
 
 namespace HighSaber::Recorder {
     void Install();
@@ -13,6 +14,6 @@ namespace HighSaber::Recorder {
 }
 
 DECLARE_CLASS_CODEGEN_INTERFACES(HighSaber, RecorderTicker, UnityEngine::MonoBehaviour, Zenject::ILateTickable*) {
-    DECLARE_OVERRIDE_METHOD(void, LateTick, il2cpp_utils::il2cpp_type_check::MetadataGetter<&Zenject::ILateTickable::LateTick>::methodInfo());
+    DECLARE_OVERRIDE_METHOD(void, LateTick, MethodOf(&Zenject::ILateTickable::LateTick));
     DECLARE_DEFAULT_CTOR();
 };

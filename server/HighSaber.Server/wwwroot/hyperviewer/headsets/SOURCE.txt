@@ -1,0 +1,17 @@
+The headsets are made from these models with server/headsets/convert.mjs. Each was made smaller, its pictures became colours of its
+corners, what isn't the headset was cut away, and it was turned and scaled to its real size. Unless something else is said, they are
+under the Creative Commons Attribution 4.0 licence (https://creativecommons.org/licenses/by/4.0/).
+
+quest1.bin      "Oculus Quest VR Headset" by BlackCube      https://sketchfab.com/3d-models/0d6c1d6aa3f747a5b35f8105ed585418
+quest2.bin      "Oculus Quest 2" by hirairmak               https://sketchfab.com/3d-models/efab9bd723794bfd8d1993b7b4ea4234
+quest3.bin      "Quest 3" by Redcodi                        https://sketchfab.com/3d-models/e5c334a9598c4e85bb182eebf15a2e32
+quest3s.bin     "Quest 3S with controllers" by OG_MATTER    https://sketchfab.com/3d-models/448519e4ef0b40619592000db3729aaa
+questpro.bin    "Meta Quest Pro Headset" by VAR Lab         https://sketchfab.com/3d-models/66159a79cfb549c1bbaa23f17cb43267
+cv1.bin         "Oculus Rift" by Eternal Realm              https://sketchfab.com/3d-models/bac8bbee5cf743aeb09087656e7d6796
+vive.bin        "HTC Vive" by Eternal Realm                 https://sketchfab.com/3d-models/4cee0970fe60444ead77d41fbb052a33
+vivepro.bin     "HTC Vive Pro" by Eternal Realm             https://sketchfab.com/3d-models/af619eda9b594ca280e35ca4ee1d3a3b
+vivepro2.bin    the same as vivepro.bin, in the colours of the Vive Pro 2
+index.bin       "Valve Index" by VAR Lab                    https://sketchfab.com/3d-models/7f20660b996b483eae4ed994e4154243
+beyond2.bin     "Bigscreen Beyond - Official Game-Rez 3D Asset" by Bigscreen, which is the first Beyond
+                https://sketchfab.com/3d-models/a08182858db14e29adfe15509a06eed5
+steamframe.bin  made by server/headsets/convert.mjs itself, under the licence of the rest of HyperViewer

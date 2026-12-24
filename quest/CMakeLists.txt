@@ -8,7 +8,12 @@ project(${COMPILE_ID})
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # c++ standard
-set(CMAKE_CXX_STANDARD 20)
+# set by scripts/for-1.45.3.sh, whose packages need C++23
+if(BEAT_SABER_1_45_3)
+    set(CMAKE_CXX_STANDARD 23)
+else()
+    set(CMAKE_CXX_STANDARD 20)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED 20)
 
 # define that stores the actual source directory
@@ -25,6 +30,9 @@ add_compile_definitions(MOD_ID=\"${MOD_ID}\")
 # set by scripts/for-1.40.6.sh
 if(BEAT_SABER_1_40_6)
     add_compile_definitions(BEAT_SABER_1_40_6)
+endif()
+if(BEAT_SABER_1_45_3)
+    add_compile_definitions(BEAT_SABER_1_45_3)
 endif()
 
 string(LENGTH "${CMAKE_CURRENT_LIST_DIR}/" FOLDER_LENGTH)
