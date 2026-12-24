@@ -66,6 +66,25 @@ public class CoachTests
     }
 
     [Fact]
+    public void Steps_are_worked_out_from_the_head()
+    {
+        // Stands for ten seconds, goes half a metre to the right, ducks at 20 s, and stays there
+        static List<Frame> Frames(Func<float, (float X, float Y)> at) => [.. Enumerable.Range(0, 30 * 72).Select(i => i / 72f).Select(t => new Frame { time = t, head = new() { position = new(at(t).X, at(t).Y, 0), rotation = Quaternion.identity } })];
+        var still = BodyEstimate.Of(Frames(_ => (0, 1.7f)), [5])!;
+        Assert.Equal((0, 0, 0, 0d), (still.Steps, still.MistakesStepping, still.Ducks, still.Drift));
+        var moved = BodyEstimate.Of(Frames(t => (Math.Clamp((t - 10) / 2, 0, 0.5f), Math.Abs(t - 20) < 0.5 ? 1.2f : 1.7f)), [5, 10.6f, 25])!;
+        Assert.InRange(moved.Steps, 2, 10);
+        Assert.Equal((1, 1, 0.5, 0.5, 0d), (moved.MistakesStepping, moved.Ducks, moved.Low, moved.Right, moved.Left));
+        Assert.InRange(moved.DriftFrom!.Value, 9, 16);
+        Assert.Null(BodyEstimate.Of(Frames(t => (t > 5 ? float.NaN : 0, 1.7f)), []));
+        // Ayva gets it as a line, and is told that it is an estimate
+        string asked = CoachService.Prompt(Report(_ => NoteEventType.good) with { Body = moved });
+        Assert.Contains("the feet are only estimated", asked);
+        Assert.Contains("Ducks: 1. The lowest the head went was 50 cm", asked);
+        Assert.DoesNotContain("How the body moved", CoachService.Prompt(Report(_ => NoteEventType.good) with { Body = null }));
+    }
+
+    [Fact]
     public void The_swing_is_compared_with_the_arrow()
     {
         var frames = Enumerable.Range(0, 100).Select(i => new Frame

@@ -52,6 +52,8 @@ public sealed record CoachReport
     public required List<Finding> Findings { get; init; }
     /// <summary>What Groove heard in the song, or null when it doesn't listen here.</summary>
     public Music? Music { get; init; }
+    /// <summary>How the body moved, or null when the replay doesn't say.</summary>
+    public BodyMovement? Body { get; init; }
     /// <summary>What the model wrote, or null when no model could be reached.</summary>
     public string? Advice { get; init; }
     public string? Model { get; init; }
@@ -97,6 +99,7 @@ public sealed record CoachReport
                 Angles(offsets.leftSaberLocalRotation), Values(offsets.rightSaberLocalPosition), Angles(offsets.rightSaberLocalRotation)),
             AccuracyGraph = Thin(statistic.scoreGraphTracker.graph, 60), Mistakes = mistakes,
             Best = [.. best.Take(BestPlays).Select(Summary)], Worst = [.. worst.Take(WorstPlays).Select(Summary)], Findings = [],
+            Body = BodyEstimate.Of(replay.frames, [.. notes.Where(n => n.Event.eventType != NoteEventType.good).Select(n => n.Event.eventTime)]),
             Music = heard == null ? null : new(Round(heard.Tempo, 1), [.. heard.Sections.Take(40).Select(s =>
             {
                 var inside = notes.Where(n => n.Event.eventTime >= s.Start && n.Event.eventTime < s.End).ToList();

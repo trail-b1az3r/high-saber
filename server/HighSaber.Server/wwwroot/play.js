@@ -142,8 +142,10 @@ function coaching(r) {
   const degrees = v => v == null ? '' : Math.round(v) + '°';
   return [
     r.advice ? h('p.advice', {}, r.advice) : null,
-    r.advice ? h('p.dim', {}, 'Ayva runs on this server and can be wrong. The measurements below are exact.') : h('p.dim', {}, 'Measured from your replay. When Ayva\'s model is on, you also get tips in plain words.'),
+    r.advice ? h('p.dim', {}, 'Ayva runs on this server and can be wrong. The measurements below are exact, apart from the steps.') : h('p.dim', {}, 'Measured from your replay. When Ayva\'s model is on, you also get tips in plain words.'),
     h('ul.findings', {}, r.findings.map(f => h('li', {}, h('strong', {}, f.title), h('span.dim', {}, f.detail + (f.time != null ? ` First at ${clock(f.time)}.` : '')), h('div', {}, f.advice)))),
+    r.body && h('details', {}, h('summary', {}, 'How you moved'), h('p.dim', {}, 'Your head was recorded. Steps are an estimate from it.'), h('ul', {}, [`About ${r.body.steps} steps, ${Math.round(r.body.stepsPerMinute)} a minute`, r.body.ducks ? `${r.body.ducks} ${r.body.ducks === 1 ? 'duck' : 'ducks'}, up to ${Math.round(r.body.low * 100)} cm down` : 'No ducks',
+      `Up to ${Math.round(r.body.left * 100)} cm to the left and ${Math.round(r.body.right * 100)} cm to the right of where you began`].map(t => h('li', {}, t)))),
     r.detailed && r.mistakes.length > 0 && h('details', {}, h('summary', {}, `Saber angles around ${r.mistakes.length === 1 ? 'the mistake' : `all ${r.mistakes.length} mistakes`}`), r.mistakes.map(m => h('div', { style: { marginTop: '14px' } },
       h('strong', {}, `${clock(m.time)} ${m.saber} ${m.kind}, ${m.direction}${m.reasons.length ? ` (${m.reasons.join(', ')})` : ''}`),
       h('div.scroll', {}, h('table.sabers', {}, h('thead', {}, h('tr', {}, ['Note', 'Off the arrow', 'Pitch', 'Yaw', 'Roll', ...m.kind === 'miss' ? [] : ['Right (m)', 'Up (m)', 'Forward (m)']].map(t => h('th', { scope: 'col' }, t)))),

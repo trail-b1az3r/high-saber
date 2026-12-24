@@ -96,6 +96,17 @@ public static class CoachFindings
             if (first - last > 2) Add((first - last) * 2, "Accuracy falls towards the end", $"Average cut {first:0.0} in the first third, {last:0.0} in the last.", "That is stamina. Use smaller, looser swings early on, and play one longer map per session.");
         }
 
+        if (report.Body is { } body)
+        {
+            // Far more often in a step than chance would have it
+            if (body.MistakesStepping >= 4 && body.MistakesStepping > 1.8 * body.StepShare * wrong)
+            {
+                Add(body.MistakesStepping * 1.2, "Mistakes while your feet move", $"About {body.MistakesStepping} of {wrong} mistakes came during a step, though you were stepping for only about {body.StepShare:P0} of the song. Steps are estimated from your head.",
+                    "Step in the calm parts, and stand still with slightly bent knees before a hard one.");
+            }
+            if (body.DriftFrom is { } start) Add(body.Drift * 8, "You drift away from the middle", $"You ended up to {body.Drift * 100:0} cm away from where you began.", "Put a small mat under your feet, so that you feel where the middle is without looking.", start);
+        }
+
         if (report.Pauses > 0) Add(1 + report.Pauses, "Paused during the run", $"{report.Pauses} {(report.Pauses == 1 ? "pause" : "pauses")}.", "The first notes after a pause are easy to lose. Pause only in a break of the song.");
         if (report.Bombs >= 3) Add(report.Bombs, "Bombs hit", $"{report.Bombs} bombs.", "Move the sabers out and up when bombs come, instead of holding them still.");
         if (report.Walls >= 2) Add(report.Walls, "Walls touched", $"{report.Walls} walls.", "Lean earlier: a wall also breaks your combo.");
