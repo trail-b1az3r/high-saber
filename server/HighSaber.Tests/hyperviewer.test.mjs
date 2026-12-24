@@ -476,15 +476,45 @@ test('the pieces of the Halloween scenery a map moves are drawn where it puts th
   assert.equal(halloweenGround([{ id: 'Environment.[2]Ground', active: false }]), null);
 });
 
-test('feet stay where they are until the player has moved away', async () => {
-  const { Steps } = await from('body'), still = { rotation: [0, 0, 0, 1] };
-  const none = new Steps(t => ({ ...still, position: [Math.sin(t * 3) * .03, 1.7, 0] }), 20);
-  assert.ok(none.feet.every(f => f.up.every(v => v === 0)), 'swaying takes no steps');
+// Somebody whose head is at a place, with hands that swing or don't
+const player = (position, swing = 0) => t => ({ head: { position: position(t), rotation: [0, 0, 0, 1] }, ...Object.fromEntries([['left', -1], ['right', 1]].map(([name, s]) => [name, { position: position(t).map((v, k) => v + [s * .25, -.5 + Math.sin(t * 9 * s) * swing, .35][k]), rotation: [0, 0, 0, 1] }])) });
+
+test('feet follow the player with steps and don\'t slide', async () => {
+  const { Motion } = await from('body'), steps = f => f.up.reduce((sum, v, i) => sum + (v > 0 && !(f.up[i - 1] > 0)), 0);
+  const none = new Motion(player(t => [Math.sin(t * 3) * .03, 1.7, 0]), 20);
+  assert.ok(none.feet.every(f => steps(f) === 0), 'swaying takes no steps');
   // Half a metre to the right at 5 s
-  const steps = new Steps(t => ({ ...still, position: [Math.min(.5, Math.max(0, t - 5)), 1.7, 0] }), 12), [left, right] = steps.at(11).feet;
-  assert.ok(Math.abs(left.x - .37) < .07 && Math.abs(right.x - .63) < .07, `${left.x} ${right.x}`);
-  for (const f of steps.feet) for (let i = 1; i < steps.count; i++) if (!f.up[i] && !f.up[i - 1]) assert.ok(Math.abs(f.x[i] - f.x[i - 1]) < .02, 'a foot on the floor doesn\'t slide');
-  assert.deepEqual(steps.at(7.3), steps.at(7.3));
+  const moved = new Motion(player(t => [Math.min(.5, Math.max(0, t - 5)), 1.7, 0]), 12), [left, right] = moved.at(11).feet;
+  assert.ok(moved.feet.every(f => steps(f) > 0));
+  assert.ok(Math.abs(left.x - .35) < .12 && Math.abs(right.x - .65) < .12, `${left.x} ${right.x}`);
+  // Who plays shifts from one foot to the other
+  const plays = new Motion(player(t => [Math.sin(t * 2) * .04, 1.7, 0], .3), 30);
+  assert.ok(plays.feet.every(f => steps(f) >= 4 && steps(f) < 40), plays.feet.map(steps).join());
+  for (const one of [moved, plays]) for (let i = 1; i < one.count; i++) {
+    for (const f of one.feet) if (!f.up[i] && !f.up[i - 1]) assert.ok(Math.hypot(f.x[i] - f.x[i - 1], f.z[i] - f.z[i - 1]) < .012, 'a foot on the floor doesn\'t slide');
+    // Only somebody in a hurry lifts the second one a little early
+    assert.ok(Math.min(...one.feet.map(f => f.up[i])) < (one === plays ? 1e-6 : .06), 'one foot is on the floor');
+  }
+  assert.deepEqual(moved.at(7.3), moved.at(7.3));
+});
+
+test('a body turns with its hands, the same to both sides', async () => {
+  const { Motion } = await from('body'), still = player(() => [0, 1.7, 0]), turn = side => { const m = new Motion(t => { const p = still(t); p.left.position[2] += .3 * side; p.right.position[2] -= .3 * side; return p; }, 4).at(2); return [m.hips, m.chest, m.x]; };
+  const [one, other] = [turn(1), turn(-1)];
+  assert.ok(one[1] > .2 && one[0] > .1 && one[1] >= one[0] * .9, `the left hand ahead turns to the right: ${one}`);
+  one.forEach((v, i) => assert.ok(Math.abs(v + other[i]) < .01, `${v} ${other[i]}`));
+});
+
+test('a head moves as it was recorded, without its shaking', async () => {
+  const { Motion } = await from('body'), way = t => [Math.sin(t * 4) * .2, 1.6 + Math.sin(t * 3) * .1, 0], shakes = t => way(t).map((v, k) => v + Math.sin(t * 170 + k) * .004), motion = new Motion(player(shakes), 10);
+  let off = 0, jumps = [0, 0];
+  for (let t = 1; t < 9; t += 1 / 60) {
+    const at = u => motion.at(u).head.position;
+    off = Math.max(off, Math.hypot(...at(t).map((v, k) => v - way(t)[k])));
+    [shakes, at].forEach((f, n) => { jumps[n] += Math.abs(f(t + 1 / 60)[1] - 2 * f(t)[1] + f(t - 1 / 60)[1]); });
+  }
+  assert.ok(off < .012, `${off} m from where it was`);
+  assert.ok(jumps[1] < jumps[0] / 5, jumps.join(' '));
 });
 
 // A person of sticks, 1.7 m tall with the arms out, as a VRM file. Older files look the other way
@@ -515,7 +545,7 @@ test('an avatar holds the sabers and stands on its feet', async () => {
     assert.ok(body.rest[model.bones.leftHand].p[0] < -.5);
     assert.ok(model.meshes[0].points[0] < 0);
     const pose = (y = 1.6, x = 0, reach = .35) => ({ head: { position: [x, y, 0], rotation: still }, left: { position: [x - .25, y - .5, reach], rotation: still }, right: { position: [x + .25, y - .5, reach], rotation: still } });
-    body.walk(t => pose(t > 5 && t < 7 ? .95 : 1.6).head, 12);
+    body.walk(t => pose(t > 5 && t < 7 ? .95 : 1.6), 12);
     for (const [time, now] of [[1, pose()], [6, pose(.95)], [9, pose(1.6, 0, 1.4)]]) {
       body.pose(time, now);
       for (const [side, s] of [['left', -1], ['right', 1]]) {
@@ -525,7 +555,7 @@ test('an avatar holds the sabers and stands on its feet', async () => {
         const foot = at(side + 'Foot'), knee = at(side + 'LowerLeg');
         assert.ok(Math.abs(foot[1] - .08 * body.scale) < .06, `foot at ${foot[1]}`);
         assert.ok(foot[0] * s > .05);
-        if (time === 6) assert.ok(knee[2] > foot[2] + .1, 'knees go forward in a duck');
+        if (time === 6) assert.ok(knee[2] > foot[2] + .1, `knees go forward in a duck: ${knee} ${foot} ${at('hips')}`);
       }
       const head = at('head');
       assert.ok(Math.abs(head[1] - (now.head.position[1] - .06 * body.scale)) < .03, `head at ${head[1]}`);

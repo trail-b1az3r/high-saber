@@ -204,7 +204,7 @@ async function start() {
         const avatar = await Avatar.load(new Uint8Array(await response.arrayBuffer()), shapes);
         // Another one was chosen in the meantime
         if (game.dressing !== now) { avatar.free(); return; }
-        avatar.walk(time => game.player.at(time).head, end);
+        avatar.walk(time => game.player.at(time), end);
         game.avatar = avatar;
         note('');
       } catch (error) { console.warn(error); if (game.dressing === now) { note('This avatar can\'t be shown.'); setTimeout(note, 5000, ''); } }

@@ -254,7 +254,7 @@ The coach is called Ayva: **A**ssistant for **Y**our **V**R **A**ccuracy. It mea
 
 This repository has the bridge to the model, not the model. `server/HighSaber.Server/Coach` measures the run (`CoachReport`, `CoachFindings`), draws the pictures (`ReplayPictures`), writes the question and checks the answer (`CoachService`). Any model works if a server offers it at `/v1/chat/completions` (llama.cpp, vLLM, LM Studio) or as Ollama does: set `Coach__Address` and `Coach__Model`, and `Coach__Api=ollama` for Ollama. The coach is still called Ayva. If the model can't see, set `Coach__Pictures=false`, which saves a try. Without a model, Ayva shows the measured findings alone.
 
-The question also says how the body moved: ducks, drift and an estimate of the steps (`BodyEstimate`), worked out from the head the same way as the legs of avatars in HyperViewer. That starts in January 2027; `Coach__BodyFrom` sets another time.
+The question also says how the body moved: ducks, drift and an estimate of the steps (`BodyEstimate`), worked out from the head. It counts only the steps that the player's way needed; avatars in HyperViewer also shift from foot to foot. That starts in January 2027; `Coach__BodyFrom` sets another time.
 
 To work on what Ayva says, run any small model that can see pictures in one of those servers and point `Coach__Address` at it. The question it gets is in `CoachService`.
 

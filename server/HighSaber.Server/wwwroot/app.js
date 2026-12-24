@@ -225,6 +225,7 @@ function credits() {
   const parts = [
     ['BeatLeader Replayer', 'https://github.com/BeatLeader/BeatLeader-Replayer', 'The BeatLeader viewer for replays. GPL 3.0 or later.', ['replayer/SOURCE.txt', 'Source and changes']],
     ['ArcViewer', 'https://github.com/AllPoland/ArcViewer', 'Its notes, walls and environments, with their lights, in HyperViewer. GPL 3.0.', ['hyperviewer/arcviewer/SOURCE.txt', 'Source and changes']],
+    ['Carnegie Mellon Motion Capture Database', 'http://mocap.cs.cmu.edu', 'Recordings of real people. The bodies of avatars in HyperViewer move by numbers measured from them. The database was created with funding from NSF EIA-0196217.'],
     ['BeatSaber Web Replays', 'https://github.com/BeatLeader/BeatSaber-Web-Replays', 'The BeatLeader viewer for browsers without WebGPU. MIT.', ['webreplays/SOURCE.txt', 'Source and changes']],
     ['BeatLeader', 'https://github.com/BeatLeader', 'Ratings, map analyzer, parser, replay format, parts of the mod and several icons. MIT, and GPL 3.0 for the replay icon.'],
     ['game-icons.net', 'https://game-icons.net', 'Icons for some map types. CC BY 3.0.'],

@@ -1,8 +1,10 @@
 // How a whole body moves when all that is known is where its head and hands are: a back that bends, arms that reach for the sabers,
-// and legs that are only an estimate. Feet stand still until the player has moved away from them, then they take a step.
+// 
+// and hips and legs that are only an estimate, made from how real people move (people.js).
 
 import { facing, place, rotate, spin, times } from './math.js';
 import { slerp } from './values.js';
+import { BODY, ELBOW, KNOWN, step } from './people.js';
 
 const STILL = [0, 0, 0, 1], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], less = (a, b) => add(a, b, -1), size = v => Math.hypot(v[0], v[1], v[2]);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], unit = v => { const l = size(v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }, back = ([x, y, z, w]) => [-x, -y, -z, w];
@@ -18,7 +20,9 @@ function between(a, b) {
   return q.map(n => n / l);
 }
 
-const RATE = 30, STEP = .3, AWAY = .17, TURNED = .5, REST = 1.2;
+const RATE = 60, AWAY = .17, TURNED = .6;
+/** The same number between 0 and 1 for the same place in a row. */
+const chance = n => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); }, ease = t => { const p = clamp(t, 0, 1); return p * p * (3 - 2 * p); };
 
 /** Which way a head looks on the floor, also when it looks straight down. */
 export function yawOf(rotation) {
@@ -26,73 +30,124 @@ export function yawOf(rotation) {
   return Math.atan2(f[0] - u[0] * f[1], f[2] - u[2] * f[1]);
 }
 
-/** Every step of a replay, worked out once, so that each moment looks the same however it is reached. */
-export class Steps {
-  /** headAt: time → the head's pose. wide: from the middle to a foot, in metres. */
-  constructor(headAt, end, wide = .13) {
-    const count = Math.max(2, Math.ceil(end * RATE) + 1), xs = new Float64Array(count), zs = new Float64Array(count), yaws = new Float64Array(count), heights = [];
-    for (let i = 0; i < count; i++) {
-      const head = headAt(i / RATE), neck = add(head.position, rotate(head.rotation, [0, -.1, -.1]));
-      [xs[i], , zs[i]] = neck;
-      const yaw = yawOf(head.rotation);
-      yaws[i] = i ? yaws[i - 1] + near(yaw - yaws[i - 1]) : yaw;
-      heights.push(head.position[1]);
-    }
+/**
+ * How a replay's body moves over the whole time, worked out once, so that each moment looks the same however it is reached. Only head and hands are known.
+ * Hips, back and feet are where they were on real people who held head and hands like that.
+ */
+export class Motion {
+  /** poseAt: time → { head, left, right }. narrow: the least from the middle to a foot, in metres. */
+  constructor(poseAt, end, narrow = .07) {
+    const count = this.count = Math.max(2, Math.ceil(end * RATE) + 1), list = () => new Float64Array(count), poses = Array.from({ length: count }, (_, i) => poseAt(i / RATE));
+    const head = [list(), list(), list()], turn = [list(), list(), list(), list()], neck = [list(), list(), list()], yaw = list(), known = Object.fromEntries(KNOWN.map(name => [name, list()]));
     /** How high the eyes are when the player stands. */
-    this.tall = heights.sort((a, b) => a - b)[Math.floor(count * .75)];
-    // Nodding and swaying don't need steps
-    this.count = count;
-    this.x = soft(xs, .2 * RATE); this.z = soft(zs, .2 * RATE); this.yaw = soft(yaws, .4 * RATE);
-    this.feet = [-1, 1].map(side => this.#walk(side, wide));
-    this.#together();
+    const tall = this.tall = poses.map(p => p.head.position[1]).sort((a, b) => a - b)[Math.floor(count * .75)] || 1;
+    poses.forEach(({ head: { position, rotation } }, i) => {
+      const own = yawOf(rotation), same = i && turn.reduce((sum, t, k) => sum + t[i - 1] * rotation[k], 0) < 0 ? -1 : 1;
+      rotation.forEach((v, k) => { turn[k][i] = v * same; });
+      position.forEach((v, k) => { head[k][i] = v; });
+      add(position, rotate(rotation, [0, -.06, -.06]), tall).forEach((v, k) => { neck[k][i] = v; });
+      yaw[i] = i ? yaw[i - 1] + near(own - yaw[i - 1]) : own;
+    });
+    // The head as it was, only without the shaking of its recording
+    this.head = head.map(l => soft(l, .035 * RATE)); this.turn = turn.map(l => soft(l, .035 * RATE));
+    const look = soft(yaw, .35 * RATE), slow = soft(yaw, 1.2 * RATE), [near1x, near1z, far1x, far1z, nowX, nowZ] = [soft(neck[0], RATE), soft(neck[2], RATE), soft(neck[0], 3 * RATE), soft(neck[2], 3 * RATE), soft(neck[0], .1 * RATE), soft(neck[2], .1 * RATE)];
+    // From the way the player looks, in shares of the player's height
+    const seen = (i, x, z) => { const c = Math.cos(look[i]), s = Math.sin(look[i]); return [(x * c - z * s) / tall, (x * s + z * c) / tall]; }, work = list();
+    poses.forEach((pose, i) => {
+      const [tiltX, , tiltZ] = rotate(back(turned(look[i])), rotate(pose.head.rotation, [0, 1, 0])), low = clamp(1 - pose.head.position[1] / tall, -.1, .5), before = Math.max(0, i - 1), after = Math.min(count - 1, i + 1), span = (after - before) / RATE;
+      const [shiftX, shiftZ] = seen(i, neck[0][i] - near1x[i], neck[2][i] - near1z[i]), [wayX, wayZ] = seen(i, neck[0][i] - far1x[i], neck[2][i] - far1z[i]), [speedX, speedZ] = seen(i, (nowX[after] - nowX[before]) / span, (nowZ[after] - nowZ[before]) / span);
+      const all = { one: 1, low, tiltX, tiltZ, nod: rotate(pose.head.rotation, [0, 0, 1])[1], look: near(yaw[i] - look[i]), shiftX, shiftZ, speedX, speedZ, lowLow: low * low, lowTilt: low * tiltZ, lookSlow: slow[i] - look[i], wayX, wayZ };
+      for (const side of ['left', 'right']) {
+        const from = pose[side].position, [x, z] = seen(i, from[0] - neck[0][i], from[2] - neck[2][i]);
+        all[side + 'X'] = clamp(x, -.7, .7); all[side + 'Y'] = clamp((from[1] - neck[1][i]) / tall, -.7, .7); all[side + 'Z'] = clamp(z, -.7, .7);
+        work[i] += i ? Math.min(3, size(less(from, poses[i - 1][side].position)) * RATE / 2) : 0;
+      }
+      for (const name in all) known[name][i] = all[name];
+    });
+    for (const side of ['left', 'right']) for (const k of 'XYZ') known[side + 'Slow' + k] = soft(known[side + k], .4 * RATE);
+    this.busy = soft(work, .3 * RATE).map(v => clamp(v, 0, 1));
+    const guess = (name, wide) => soft(Float64Array.from({ length: count }, (_, i) => KNOWN.reduce((sum, k, n) => sum + known[k][i] * BODY[name][n], 0)), wide * RATE), place = (x, z, wide) => {
+      const [a, b] = [guess(x, wide), guess(z, wide)], made = [list(), list()];
+      for (let i = 0; i < count; i++) { const c = Math.cos(look[i]), s = Math.sin(look[i]); made[0][i] = (a[i] * c + b[i] * s) * tall; made[1][i] = (b[i] * c - a[i] * s) * tall; }
+      return made;
+    };
+    const quick = .07, calm = .2, hips = place('hipsX', 'hipsZ', quick), feet = place('feetX', 'feetZ', calm), lean = name => place(name + 'X', name + 'Z', quick).map(l => l.map(v => v / tall)), way = (name, wide) => guess(name, wide).map((v, i) => v + look[i]);
+    this.x = soft(neck[0], .035 * RATE).map((v, i) => v + hips[0][i]); this.z = soft(neck[2], .035 * RATE).map((v, i) => v + hips[1][i]);
+    this.bend = guess('back', quick).map(v => clamp(v, .7, 1.02));
+    this.yaw = look; this.hips = way('hipsTurn', quick); this.chest = way('chestTurn', quick); this.hipsTilt = lean('hipsTilt'); this.chestTilt = lean('chestTilt');
+    // Where the feet belong
+    const middle = [soft(neck[0], calm * RATE).map((v, i) => v + feet[0][i]), soft(neck[2], calm * RATE).map((v, i) => v + feet[1][i])], apartX = guess('apartX', calm), apartZ = guess('apartZ', calm);
+    this.feet = [-1, 1].map(side => {
+      const f = { side, number: 0, from: null, to: null, since: 0, lasts: 0, still: 0, spotX: list(), spotZ: list(), spotYaw: way(side < 0 ? 'leftTurn' : 'rightTurn', calm) };
+      for (let i = 0; i < count; i++) {
+        const c = Math.cos(look[i]), s = Math.sin(look[i]), out = Math.max(narrow, apartX[i] * tall / 2) * side, ahead = apartZ[i] * tall / 2 * side;
+        f.spotX[i] = middle[0][i] + out * c + ahead * s; f.spotZ[i] = middle[1][i] + ahead * c - out * s;
+      }
+      for (const name of ['x', 'z', 'yaw', 'up', 'pitch']) f[name] = list();
+      f.now = this.#spot(0, f, 0);
+      return f;
+    });
+    this.#walk();
   }
 
-  #spot(i, side, wide) {
-    const k = Math.min(this.count - 1, i), yaw = this.yaw[k];
-    return [this.x[k] + Math.cos(yaw) * side * wide, this.z[k] - Math.sin(yaw) * side * wide, yaw + side * .14];
+  /** Where a foot belongs at a time. Nobody puts it in the same place twice. */
+  #spot(i, f, number) {
+    const k = Math.min(this.count - 1, i), seed = number * 2 + (f.side > 0);
+    return [f.spotX[k] + (chance(seed) - .5) * .06, f.spotZ[k] + (chance(seed + .37) - .5) * .06, f.spotYaw[k] + (chance(seed + .71) - .5) * .12];
   }
 
-  #walk(side, wide) {
-    const [x, z, yaw] = this.#spot(0, side, wide);
-    return { side, wide, now: [x, z, yaw], from: null, to: null, since: 0, lasts: 0, calm: 0, x: new Float32Array(this.count), z: new Float32Array(this.count), yaw: new Float32Array(this.count), up: new Float32Array(this.count) };
-  }
-
-  #together() {
+  #walk() {
     const { feet } = this, done = (f, i) => f.to ? (i - f.since) / f.lasts : 1;
+    let rest = 0, wait = 1.5;
     for (let i = 0; i < this.count; i++) {
       for (const f of feet) if (f.to && done(f, i) >= 1) { f.now = f.to; f.to = null; }
+      // As if it had been put down without chance, so that chance alone never asks for a step
       const wants = feet.map(f => {
         if (f.to) return 0;
-        const spot = this.#spot(i, f.side, f.wide), far = Math.hypot(spot[0] - f.now[0], spot[1] - f.now[1]), turn = Math.abs(spot[2] - f.now[2]);
-        // Someone who stands still ends up standing straight
-        f.calm = far > .06 || turn > .25 ? f.calm + 1 / RATE : 0;
-        return Math.max(far / AWAY, turn / TURNED, f.calm > REST ? 1.01 : 0);
+        return Math.max(Math.hypot(f.now[0] - f.spotX[i], f.now[1] - f.spotZ[i]) / AWAY, Math.abs(near(f.now[2] - f.spotYaw[i])) / TURNED);
       });
-      const next = wants[0] >= wants[1] ? 0 : 1, other = feet[1 - next];
+      rest += feet[0].to || feet[1].to ? 0 : this.busy[i] / RATE;
+      let next = wants[0] >= wants[1] ? 0 : 1, much = wants[next];
+      // Who plays doesn't stand like a post: now and then a foot is put down anew, the one that carries less
+      if (much <= 1 && rest > wait) { next = feet[0].still > feet[1].still ? 0 : 1; much = 1.01; }
+      const other = feet[1 - next];
       // One foot stays on the floor, except when somebody is in a hurry
-      if (wants[next] > 1 && (!other.to || done(other, i) > (wants[next] > 2 ? .5 : .85))) {
-        const f = feet[next], lasts = Math.max(4, Math.round(RATE * (wants[next] > 2 ? STEP * .7 : STEP)));
-        Object.assign(f, { from: f.now, to: this.#spot(i + lasts, f.side, f.wide), since: i, lasts, calm: 0 });
+      if (much > 1 && !feet[next].to && (!other.to || much > 2.5 && done(other, i) > .6)) {
+        const f = feet[next], far = Math.hypot(f.now[0] - f.spotX[i], f.now[1] - f.spotZ[i]), lasts = Math.round(RATE * step(far).lasts * (.9 + chance(i) * .25)), to = this.#spot(i + lasts, f, ++f.number);
+        Object.assign(f, { from: f.now, to: [to[0], to[1], f.now[2] + near(to[2] - f.now[2])], since: i, lasts, still: 0 });
+        other.still++;
+        rest = 0; wait = 1.2 + chance(i + .5) * 2.2;
       }
       for (const f of feet) {
-        const p = f.to ? clamp(done(f, i), 0, 1) : 0, s = p * p * (3 - 2 * p), at = f.to ? f.from.map((v, k) => v + (f.to[k] - v) * s) : f.now;
-        [f.x[i], f.z[i], f.yaw[i]] = at;
-        f.up[i] = f.to ? Math.sin(p * Math.PI) * clamp(.03 + Math.hypot(f.to[0] - f.from[0], f.to[1] - f.from[1]) * .16, .03, .12) : 0;
+        // Off the heel first, then the toes, and down on the heel again
+        const p = f.to ? done(f, i) : 0, s = ease((p - .08) / .86), high = f.to ? step(Math.hypot(f.to[0] - f.from[0], f.to[1] - f.from[1])) : null;
+        [f.x[i], f.z[i], f.yaw[i]] = f.to ? f.from.map((v, k) => v + (f.to[k] - v) * s) : f.now;
+        f.up[i] = high ? Math.max(1e-6, Math.sin(clamp((p - .06) / .88, 0, 1) * Math.PI) ** 1.3 * high.up) : 0;
+        f.pitch[i] = high ? (ease(p / .39) - ease((p - .39) / .4)) * high.heel - Math.sin(clamp((p - .7) / .3, 0, 1) * Math.PI) * high.toes : 0;
       }
     }
+    for (const f of feet) f.pitch = soft(f.pitch, .02 * RATE);
   }
 
   at(time) {
-    const i = clamp(time * RATE, 0, this.count - 1.001), a = Math.floor(i), t = i - a, mix = list => list[a] + (list[a + 1] - list[a]) * t;
-    return { x: mix(this.x), z: mix(this.z), yaw: mix(this.yaw), feet: this.feet.map(f => ({ x: mix(f.x), z: mix(f.z), yaw: mix(f.yaw), up: mix(f.up) })) };
+    const i = clamp(time * RATE, 0, this.count - 1.001), a = Math.floor(i), t = i - a, mix = list => list[a] + (list[a + 1] - list[a]) * t, turn = this.turn.map(mix), l = Math.hypot(...turn) || 1;
+    return { head: { position: this.head.map(mix), rotation: turn.map(v => v / l) }, x: mix(this.x), z: mix(this.z), yaw: mix(this.yaw), bend: mix(this.bend), hips: mix(this.hips), chest: mix(this.chest), hipsTilt: this.hipsTilt.map(mix), chestTilt: this.chestTilt.map(mix),
+      feet: this.feet.map(f => ({ x: mix(f.x), z: mix(f.z), yaw: mix(f.yaw), up: mix(f.up), pitch: mix(f.pitch) })) };
   }
 }
 
 /** Without the small movements, looking as far ahead as back. */
 function soft(list, wide) {
-  const reach = Math.ceil(wide * 2.5), weights = Array.from({ length: reach * 2 + 1 }, (_, i) => Math.exp(-(((i - reach) / wide) ** 2) / 2)), all = weights.reduce((a, b) => a + b), last = list.length - 1;
-  return Float64Array.from(list, (_, i) => { let sum = 0; for (let k = -reach; k <= reach; k++) sum += list[clamp(i + k, 0, last)] * weights[k + reach]; return sum / all; });
+  // Long averages don't need every moment
+  const each = Math.max(1, Math.floor(wide / 12)), reach = Math.ceil(wide * 2.5 / each), weights = Array.from({ length: reach * 2 + 1 }, (_, i) => Math.exp(-(((i - reach) * each / wide) ** 2) / 2)), all = weights.reduce((a, b) => a + b), last = list.length - 1, made = new Float64Array(list.length);
+  for (let i = 0; i <= last; i++) { let sum = 0; for (let k = -reach; k <= reach; k++) { const at = i + k * each; sum += list[at < 0 ? 0 : at > last ? last : at] * weights[k + reach]; } made[i] = sum / all; }
+  return made;
 }
+
+// How far hair and skirts are behind, in seconds
+const LATE = .12;
+// How much longer a limb gets before it's quite straight. Without it, knees and elbows snap into place at the end
+const SOFT = .94, stretched = share => share > SOFT ? share / (SOFT + (.993 - SOFT) * Math.tanh((share - SOFT) / (.993 - SOFT))) : 1;
 
 const SIDES = [['left', -1, 0], ['right', 1, 1]];
 // Where a wrist is on a saber's handle, and how far the hand is tilted on it
@@ -133,16 +188,46 @@ export class Body {
     const between = (a, b) => size(less(rest[bones[a]].p, rest[bones[b]].p));
     this.lengths = Object.fromEntries(SIDES.map(([side]) => [side, { arm: [between(side + 'UpperArm', side + 'LowerArm'), between(side + 'LowerArm', side + 'Hand')], leg: [between(side + 'UpperLeg', side + 'LowerLeg'), between(side + 'LowerLeg', side + 'Foot')] }]));
     /** From the middle to a foot. */
-    this.wide = clamp(Math.abs(rest[bones.rightFoot].p[0] - rest[bones.leftFoot].p[0]) / 2, .04 * this.eyes, .12 * this.eyes) * 1.3;
+    this.wide = clamp(Math.abs(rest[bones.rightFoot].p[0] - rest[bones.leftFoot].p[0]) / 2 * 1.3, .095 * this.eyes, .13 * this.eyes);
+    /** From the ankle to where the toes begin. */
+    this.sole = this.eyes * .07;
     this.restP = this.p.slice(); this.restR = this.r.slice();
+    this.loose = this.#hanging();
   }
 
-  /** The steps of a whole replay, and how big the body has to be for its player. */
-  walk(headAt, end) {
-    if (!this.human) { this.steps = new Steps(headAt, end); return; }
-    const found = new Steps(headAt, end, .13);
-    this.scale = this.eyes > .05 ? clamp(found.tall / this.eyes, .05, 20) : 1;
-    this.steps = new Steps(headAt, end, clamp(this.wide * this.scale, .07, .3));
+  /** Hair, skirts and capes: rows of three or more bones on the back or the head that aren't a part of a human. */
+  #hanging() {
+    const { nodes, bones } = this, own = new Set(), below = nodes.map(() => []), found = [];
+    for (let i of [...Object.values(bones), ...Object.values(this.tracked)]) for (; i >= 0 && !own.has(i); i = nodes[i].parent) own.add(i);
+    nodes.forEach((n, i) => { if (n.parent >= 0) below[n.parent].push(i); });
+    const long = i => 1 + Math.max(0, ...below[i].map(long)), take = (i, on, soft, depth) => { found.push({ i, on, much: soft * (1 - .75 ** (depth + 1)) }); for (const k of below[i]) take(k, on, soft, depth + 1); };
+    for (const name of ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head']) if (bones[name] >= 0) for (const i of below[bones[name]])
+      if (!own.has(i) && !/eye|brow|tooth|teeth|tongue|jaw|mouth|lip|cheek|finger|breast|bust/i.test(nodes[i].name ?? '') && long(i) > 2) take(i, bones[name], name === 'head' ? .6 : .85, 0);
+    return found;
+  }
+
+  /** Lets those hang down, a moment behind the body. was: where the body's bones were LATE before. */
+  #hang(was, yaw) {
+    const { rest } = this, ways = new Map(), made = new Map();
+    for (const { i, on, much } of this.loose) {
+      if (!ways.has(on)) {
+        const now = this.#world(on), speed = less(now.p, was.get(on).p).map(v => v / LATE), fast = Math.hypot(speed[0], speed[2]), swing = .35 * Math.tanh(fast * .6) / (fast || 1), as = spin(now.r, back(rest[on].r));
+        const down = spin(between([0, -1, 0], [-speed[0] * swing, -1, -speed[2] * swing]), slerp(turned(yaw), spin(was.get(on).r, back(rest[on].r)), .25));
+        ways.set(on, [as, down]);
+      }
+      const { parent } = this.nodes[i], turn = spin(slerp(...ways.get(on), much), rest[i].r);
+      this.r[i] = spin(back(made.get(parent) ?? this.#world(parent).r), turn);
+      made.set(i, turn);
+    }
+  }
+
+  /** How the body moves in a whole replay, and how big it has to be for its player. */
+  walk(poseAt, end) {
+    if (!this.human) { this.motion = new Motion(poseAt, end); return; }
+    const heights = Array.from({ length: Math.max(2, Math.ceil(end * 10)) }, (_, i) => poseAt(i / 10).head.position[1]).sort((a, b) => a - b), tall = heights[Math.floor(heights.length * .75)];
+    // A little bigger than the player, as nobody plays with straight knees
+    this.scale = this.eyes > .05 ? clamp(tall / this.eyes * 1.018, .05, 20) : 1;
+    this.motion = new Motion(poseAt, end, clamp(this.wide * this.scale * .55, .04, .2));
   }
 
   #world(i) {
@@ -198,64 +283,80 @@ export class Body {
 
   /** pose: { head, left, right }. All nodes move, and their matrices are in the body's own size: `scale` is how much bigger it is shown. */
   pose(time, pose) {
-    const { nodes, scale, tracked } = this, own = one => ({ position: one.position.map(v => v / scale), rotation: one.rotation }), devices = { head: own(pose.head), left: own(pose.left), right: own(pose.right) }, steps = this.steps.at(time);
-    if (this.human) { this.p = this.restP.slice(); this.r = this.restR.slice(); this.#body(devices, steps); }
+    const { nodes, scale, tracked } = this, motion = this.motion.at(time), own = one => ({ position: one.position.map(v => v / scale), rotation: one.rotation }), devices = { head: own(motion.head), left: own(pose.left), right: own(pose.right) };
+    if (this.human) {
+      let was, before;
+      if (this.loose.length) {
+        before = this.motion.at(Math.max(0, time - LATE));
+        this.p = this.restP.slice(); this.r = this.restR.slice();
+        this.#torso({ ...devices, head: own(before.head) }, before);
+        was = new Map(this.loose.map(({ on }) => [on, this.#world(on)]));
+      }
+      this.p = this.restP.slice(); this.r = this.restR.slice();
+      const way = this.#torso(devices, motion), held = name => this.#held(devices, name);
+      SIDES.forEach(([side, sign, k]) => { this.#leg(side, motion.feet[k], rotate(way.hips, [0, 0, 1])); this.#arm(side, sign, held(side), way.chest); });
+      if (was) this.#hang(was, before.yaw);
+    }
     for (const name of ['head', 'left', 'right']) if (tracked[name] >= 0) { this.#turn(tracked[name], devices[name].rotation); this.#move(tracked[name], devices[name].position); }
     // What hangs below a head that has no body
-    if (tracked.body >= 0 && !this.human) { this.#turn(tracked.body, turned(steps.yaw)); this.#move(tracked.body, add(devices.head.position, rotate(devices.head.rotation, [0, -.1, 0]))); }
+    if (tracked.body >= 0 && !this.human) { this.#turn(tracked.body, turned(motion.chest)); this.#move(tracked.body, add(devices.head.position, rotate(devices.head.rotation, [0, -.1, 0]))); }
     for (let i = 0; i < nodes.length; i++) {
       const { parent } = nodes[i], own = place(this.p[i], this.r[i], this.k[i], this.matrices[i]);
       if (parent >= 0) times(this.matrices[parent], own.slice(), own);
     }
   }
 
-  #body(devices, steps) {
-    const { bones, rest, scale, tall, grips } = this, held = name => { const d = devices[name], g = grips[name]; return { p: add(d.position, rotate(d.rotation, g.position)), r: spin(d.rotation, g.rotation) }; };
-    const head = held('head'), way = turned(steps.yaw), ahead = rotate(way, [0, 0, 1]), hips = bones.hips, leg = this.lengths.left.leg[0] + this.lengths.left.leg[1];
-    // The back: the hips stay over the feet more than the head does, and go back when somebody ducks
-    const low = clamp((rest[bones.head].p[1] - head.p[1]) / leg, 0, 1.1), middle = [0, 2].map(a => steps.feet.reduce((sum, f) => sum + [f.x, 0, f.z][a] / 2 / scale, 0));
-    let over = [middle[0] * .4 + head.p[0] * .6 - ahead[0] * low * leg * .42, 0, middle[1] * .4 + head.p[2] * .6 - ahead[2] * low * leg * .42];
-    const lean = [head.p[0] - over[0], 0, head.p[2] - over[2]], most = tall * (.35 + .5 * Math.min(1, low * 1.6)), d = size(lean);
-    if (d > most) over = [head.p[0] - lean[0] * most / d, 0, head.p[2] - lean[2] * most / d];
-    const high = head.p[1] - Math.sqrt(Math.max(0, (tall * (1 - .05 * low)) ** 2 - Math.min(d, most) ** 2)), at = [over[0], Math.max(high, leg * .22), over[2]];
-    const tilt = between(rotate(way, less(rest[bones.head].p, rest[hips].p)), less(head.p, at));
-    this.#turn(hips, spin(slerp(STILL, tilt, .75), spin(way, rest[hips].r)));
+  #held(devices, name) { const d = devices[name], g = this.grips[name]; return { p: add(d.position, rotate(d.rotation, g.position)), r: spin(d.rotation, g.rotation) }; }
+
+  #torso(devices, motion) {
+    const { bones, rest, scale, tall } = this, head = this.#held(devices, 'head'), hips = bones.hips, leg = this.lengths.left.leg[0] + this.lengths.left.leg[1];
+    // The hips, as far from the head as the back allows. Softly, so that nothing stops at once
+    const lean = [head.p[0] - motion.x / scale, 0, head.p[2] - motion.z / scale], long = tall * motion.bend, most = long * .9, d = size(lean), kept = d > most * .7 ? most * (.7 + .3 * Math.tanh((d - most * .7) / (most * .3))) : d, share = d > 1e-6 ? kept / d : 1;
+    const at = [head.p[0] - lean[0] * share, Math.max(head.p[1] - Math.sqrt(long ** 2 - kept ** 2), leg * .22), head.p[2] - lean[2] * share];
+    const stand = (yaw, [x, z]) => { const l = Math.max(1, Math.hypot(x, z) / .85), u = [x / l, 0, z / l]; return spin(between([0, 1, 0], [u[0], Math.sqrt(1 - u[0] ** 2 - u[2] ** 2), u[2]]), turned(yaw)); }, pelvis = stand(motion.hips, motion.hipsTilt), chest = stand(motion.chest, motion.chestTilt);
+    this.#turn(hips, spin(pelvis, rest[hips].r));
     this.#move(hips, at);
-    // The shoulders turn with the hands, and a little with the head
-    const [left, right] = ['left', 'right'].map(name => rotate(back(way), less(devices[name].position, devices.head.position)).map(v => v * scale));
-    const twist = clamp((left[0] + right[0]) * .45 + (left[2] - right[2]) * .4 + near(yawOf(devices.head.rotation) - steps.yaw) * .25, -.6, .6), spine = this.back.filter(i => i !== bones.neck);
-    for (const i of spine) this.#turn(i, spin(turned(twist / spine.length), this.#world(i).r));
-    for (let round = 0; round < 6; round++) for (let k = this.back.length - 1; k >= 0; k--) {
+    // The back goes from the hips over the chest to the head, a part of the way with every bone
+    const top = spin(head.r, back(rest[bones.head].r)), spine = ['spine', 'chest', 'upperChest'].filter(b => bones[b] >= 0);
+    spine.forEach((name, k) => this.#turn(bones[name], spin(slerp(pelvis, chest, (k + 1) / spine.length), rest[bones[name]].r)));
+    if (bones.neck >= 0) this.#turn(bones.neck, spin(slerp(chest, top, .5), rest[bones.neck].r));
+    for (let round = 0; round < 8; round++) for (let k = this.back.length - 1; k >= 0; k--) {
       const i = this.back[k], here = this.#world(i);
-      this.#turn(i, spin(slerp(STILL, between(less(this.#world(bones.head).p, here.p), less(head.p, here.p)), k === this.back.length - 1 ? .35 : .5), here.r));
+      this.#turn(i, spin(slerp(STILL, between(less(this.#world(bones.head).p, here.p), less(head.p, here.p)), k === this.back.length - 1 ? .3 : .5), here.r));
     }
     this.#move(hips, add(this.#world(hips).p, less(head.p, this.#world(bones.head).p)));
     this.#turn(bones.head, head.r);
-    SIDES.forEach(([side, sign, k]) => { this.#leg(side, sign, steps.feet[k], ahead, way); this.#arm(side, sign, held(side), way); });
+    return { hips: turned(motion.hips), chest: turned(motion.chest) };
   }
 
-  #leg(side, sign, foot, ahead, way) {
-    const { bones, rest, scale } = this, names = [side + 'UpperLeg', side + 'LowerLeg'], lengths = this.lengths[side].leg, from = this.#world(bones[names[0]]).p, own = turned(foot.yaw - sign * .14), ankle = rest[bones[side + 'Foot']];
-    let to = [foot.x / scale, ankle.p[1] + foot.up / scale, foot.z / scale];
+  #leg(side, foot, ahead) {
+    const { bones, rest, scale } = this, names = [side + 'UpperLeg', side + 'LowerLeg'], whole = this.lengths[side].leg, from = this.#world(bones[names[0]]).p, own = turned(foot.yaw), ankle = rest[bones[side + 'Foot']];
+    // The foot turns over its toes when the heel comes up, and over the heel when the toes do
+    let pitch = foot.pitch;
+    const most = (whole[0] + whole[1]) * 1.004, over = () => { const up = Math.max(0, pitch); return add([foot.x / scale, ankle.p[1] + foot.up / scale + Math.sin(up) * this.sole, foot.z / scale], rotate(own, [0, 0, 1]), (1 - Math.cos(up)) * this.sole); };
+    let to = over();
     // On tiptoe, or in the air, when the leg isn't long enough
-    const far = size(less(to, from)), most = (lengths[0] + lengths[1]) * .998;
-    let lift = foot.up / scale;
-    if (far > most) { const before = to[1]; to = add(from, less(to, from), most / far); lift += Math.max(0, to[1] - before); }
-    const knee = unit(add(add(rotate(own, [0, 0, 1]), ahead), rotate(way, [sign * .35, 0, 0]))), turns = this.#reach(names, lengths, from, to, knee, [0, 0, 1]);
+    for (let k = 0; k < 6 && size(less(to, from)) > most && pitch < 1; k++) { pitch = Math.min(1, Math.max(0, pitch) + (size(less(to, from)) - most) / this.sole * 1.1 + .01); to = over(); }
+    const far = size(less(to, from));
+    if (far > most) to = add(from, less(to, from), most / far);
+    const longer = stretched(Math.min(far, most) / (whole[0] + whole[1])), lengths = whole.map(v => v * longer);
+    for (const name of [side + 'LowerLeg', side + 'Foot']) this.p[bones[name]] = this.restP[bones[name]].map(v => v * longer);
+    const knee = unit(add(rotate(own, [0, 0, 1]), ahead)), turns = this.#reach(names, lengths, from, to, knee, [0, 0, 1]);
     names.forEach((name, i) => this.#turn(bones[name], spin(turns[i], rest[bones[name]].r)));
-    this.#turn(bones[side + 'Foot'], spin(spin(turned(foot.yaw), around([1, 0, 0], clamp(lift / (lengths[1] * .5), 0, .9))), ankle.r));
+    this.#turn(bones[side + 'Foot'], spin(spin(turned(foot.yaw), around([1, 0, 0], clamp(pitch, -.3, 1))), ankle.r));
   }
 
   #arm(side, sign, hand, way) {
     const { bones, rest } = this, names = [side + 'UpperArm', side + 'LowerArm'], own = this.lengths[side].arm, shoulder = bones[side + 'Shoulder'];
     if (shoulder >= 0) {
-      const here = this.#world(shoulder), joint = this.#world(bones[names[0]]).p, need = clamp(size(less(hand.p, joint)) / (own[0] + own[1]) - .6, 0, .6) + (hand.p[1] > joint[1] ? .15 : 0);
+      const here = this.#world(shoulder), joint = this.#world(bones[names[0]]).p, reach = own[0] + own[1], need = .6 * ease((size(less(hand.p, joint)) / reach - .5) / .7) + .3 * ease((hand.p[1] - joint[1]) / reach);
       this.#turn(shoulder, spin(slerp(STILL, between(less(joint, here.p), less(hand.p, here.p)), need * .5), here.r));
     }
-    const from = this.#world(bones[names[0]]).p, far = size(less(hand.p, from)), longer = Math.max(1, far / ((own[0] + own[1]) * .999)), lengths = own.map(v => v * longer);
+    const from = this.#world(bones[names[0]]).p, longer = stretched(size(less(hand.p, from)) / (own[0] + own[1])), lengths = own.map(v => v * longer);
     // The hand is always at the saber, so arms that are too short grow
-    if (longer > 1) for (const name of [side + 'LowerArm', side + 'Hand']) this.p[bones[name]] = this.restP[bones[name]].map(v => v * longer);
-    const turns = this.#reach(names, lengths, from, hand.p, rotate(way, [sign * .55, -.8, -.6]), [0, 0, -1]);
+    for (const name of [side + 'LowerArm', side + 'Hand']) this.p[bones[name]] = this.restP[bones[name]].map(v => v * longer);
+    const [x, y, z] = rotate(back(way), less(hand.p, from)).map((v, k) => v / (own[0] + own[1]) * (k ? 1 : sign)), all = [1, x, y, z, x * x, y * y, z * z, x * y, x * z, y * z], [out, up, ahead] = ELBOW.map(row => row.reduce((sum, v, k) => sum + v * all[k], 0));
+    const turns = this.#reach(names, lengths, from, hand.p, rotate(way, [sign * out, up, ahead]), [0, 0, -1]);
     // A wrist can't turn on its own: the lower arm turns with it
     const after = unit(rotate(turns[1], this.after(names[1]))), q = spin(spin(hand.r, back(rest[bones[side + 'Hand']].r)), back(turns[1])), turn = near(2 * Math.atan2(dot(q, after), q[3]));
     turns[1] = spin(around(after, turn * .5), turns[1]);

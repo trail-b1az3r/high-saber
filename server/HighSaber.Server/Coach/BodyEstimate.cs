@@ -8,7 +8,7 @@ namespace HighSaber.Server.Coach;
 /// </summary>
 public sealed record BodyMovement(int Steps, double StepsPerMinute, double StepShare, int MistakesStepping, int Ducks, double Low, double Left, double Right, double Back, double Forward, double Drift, float? DriftFrom);
 
-/// <summary>Works out steps from the head the same way as the avatars in the viewer (wwwroot/hyperviewer/body.js): a foot stays where it is until the player has moved away from it.</summary>
+/// <summary>Works out steps from the head: a foot stays where it is until the player has moved away from it. Avatars in the viewer (wwwroot/hyperviewer/body.js) step more often, as they also shift from foot to foot.</summary>
 public static class BodyEstimate
 {
     const int Rate = 30;

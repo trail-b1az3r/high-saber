@@ -260,7 +260,7 @@ export class Avatar {
     });
   }
 
-  walk(headAt, end) { this.body.walk(headAt, end); this.time = null; }
+  walk(poseAt, end) { this.body.walk(poseAt, end); this.time = null; }
 
   /** root: where the player's own space is in the world. */
   add(painter, time, pose, root) {
