@@ -3,7 +3,6 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Threading.Channels;
 using HighSaber.Server.Bsrp;
 using HighSaber.Server.Data;
 using HighSaber.Server.Maps;
@@ -11,23 +10,27 @@ using HighSaber.Server.Maps;
 namespace HighSaber.Server.Scores;
 
 /// <summary>
-/// Short videos of replays, so that a shared link plays where it is pasted, such as in Discord. HyperViewer draws each picture in a
-/// browser without a screen, as fast as the processor manages and not in real time, and ffmpeg puts them together with the song.
-/// One at a time, at the lowest priority, so that whatever else the computer does comes first.
+/// Videos of replays, so that a link plays where it is pasted, such as in Discord. Those look at a link once and remember what they saw, so
+/// the videos are made ahead: first what somebody asked for, then the newest replays. HyperViewer draws each picture in a browser without a
+/// screen, on the graphics card where there is one, and ffmpeg puts them together with the song. One at a time, at the lowest priority.
 /// </summary>
 public sealed class ClipService : BackgroundService
 {
     public const int Width = 1280, Height = 720, Fps = 30;
-    const double Seconds = 30;
-    const int Keep = 300;
+    // Whole replays on a graphics card. The processor alone is many times slower, and makes only the beginning
+    const double Longest = 600, Short = 30;
+    // Where a video is pasted, a large one starts slowly or not at all
+    const double MostBits = 48e6 * 8, MostRate = 4e6, Sound = 128e3;
 
     readonly string folder, browser, ffmpeg, local;
     readonly Store store;
     readonly ReplayFiles replays;
     readonly IMapSource maps;
     readonly ILogger<ClipService> log;
-    readonly Channel<long> waiting = Channel.CreateBounded<long>(new BoundedChannelOptions(20) { FullMode = BoundedChannelFullMode.DropWrite });
-    readonly HashSet<long> queued = [];
+    readonly List<long> asked = [];
+    readonly SemaphoreSlim wake = new(0);
+    readonly bool ahead, card;
+    readonly long room;
     readonly Dictionary<long, DateTime> failed = [];
     long making;
 
@@ -42,6 +45,9 @@ public sealed class ClipService : BackgroundService
         local = $"http://127.0.0.1:{port}";
         browser = settings["Clips:Browser"] is { Length: > 0 } b ? b : Find("chromium", "chromium-browser", "google-chrome") ?? "";
         ffmpeg = settings["Clips:Ffmpeg"] is { Length: > 0 } f ? f : Find("ffmpeg") ?? "";
+        ahead = settings.GetValue("Clips:Ahead", true);
+        room = (long)(settings.GetValue("Clips:Gigabytes", 20.0) * 1e9);
+        card = settings.GetValue("Clips:GraphicsCard", Directory.Exists("/dev/dri"));
         Enabled = settings.GetValue("Clips:Enabled", true) && File.Exists(browser) && File.Exists(ffmpeg) && OperatingSystem.IsLinux();
     }
 
@@ -56,10 +62,10 @@ public sealed class ClipService : BackgroundService
     public string State(long id)
     {
         if (Has(id)) return "ready";
-        lock (queued)
+        lock (asked)
         {
             if (Interlocked.Read(ref making) == id) return "making";
-            if (queued.Contains(id)) return "waiting";
+            if (asked.Contains(id)) return "waiting";
             if (failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromHours(1)) return "failed";
         }
         return Enabled ? "none" : "off";
@@ -70,63 +76,90 @@ public sealed class ClipService : BackgroundService
     {
         string state = State(id);
         if (state != "none") return state;
-        lock (queued)
+        lock (asked)
         {
-            if (!waiting.Writer.TryWrite(id)) return "busy";
-            queued.Add(id);
+            if (asked.Count >= 20) return "busy";
+            asked.Add(id);
         }
+        wake.Release();
         return "waiting";
     }
 
+    /// <summary>The replay to make a video of now: one that was asked for, or the newest without one while there is room.</summary>
+    internal long? Next()
+    {
+        lock (asked) if (asked.Count > 0) { long first = asked[0]; asked.RemoveAt(0); return first; }
+        if (!ahead || Used() >= room) return null;
+        lock (asked) return replays.Sizes().Keys.OrderDescending().Where(id => !Has(id) && !(failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(1))).Select(id => (long?)id).FirstOrDefault();
+    }
+
+    long Used() => new DirectoryInfo(folder).EnumerateFiles().Sum(f => f.Length);
+
+    /// <summary>Whether the computer has other work. What nobody asked for can wait then.</summary>
+    static bool Busy() => File.Exists("/proc/loadavg") && double.TryParse(File.ReadAllText("/proc/loadavg").Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture, out double load) && load > Environment.ProcessorCount * .6;
+
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
-        await foreach (long id in waiting.Reader.ReadAllAsync(stop))
+        if (!Enabled) return;
+        // What a stopped server left behind
+        foreach (string left in Directory.EnumerateFiles(folder, "*.tmp")) File.Delete(left);
+        while (!stop.IsCancellationRequested)
         {
+            bool quiet; lock (asked) quiet = asked.Count == 0;
+            if (quiet && Busy() || Next() is not { } id) { await wake.WaitAsync(TimeSpan.FromSeconds(30), stop); continue; }
             Interlocked.Exchange(ref making, id);
-            lock (queued) queued.Remove(id);
             try
             {
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
-                limit.CancelAfter(TimeSpan.FromMinutes(20));
+                limit.CancelAfter(TimeSpan.FromMinutes(45));
                 var watch = Stopwatch.StartNew();
-                await MakeAsync(id, limit.Token);
+                try { await MakeAsync(id, card, limit.Token); }
+                catch (Exception e) when (card && e is not OperationCanceledException)
+                {
+                    log.LogWarning("The graphics card couldn't make the video of replay {Id}: {Why}", id, e.Message);
+                    await MakeAsync(id, false, limit.Token);
+                }
                 log.LogInformation("Made the video of replay {Id} in {Seconds:0} s", id, watch.Elapsed.TotalSeconds);
                 Tidy();
             }
             catch (Exception e) when (e is not OperationCanceledException || !stop.IsCancellationRequested)
             {
                 log.LogWarning("The video of replay {Id} couldn't be made: {Why}", id, e.Message);
-                lock (queued) failed[id] = DateTime.UtcNow;
+                lock (asked) failed[id] = DateTime.UtcNow;
             }
             finally { Interlocked.Exchange(ref making, 0); }
         }
     }
 
-    /// <summary>Only the newest are kept: they are made again when asked.</summary>
-    void Tidy()
+    /// <summary>Videos of replays that are gone go too, and the oldest when there are too many. Those are made again when asked for.</summary>
+    internal void Tidy()
     {
-        foreach (var old in new DirectoryInfo(folder).GetFiles("*.mp4").OrderByDescending(f => f.LastWriteTimeUtc).Skip(Keep))
+        long used = Used();
+        foreach (var old in new DirectoryInfo(folder).GetFiles("*.mp4").OrderBy(f => f.LastWriteTimeUtc))
         {
+            bool gone = long.TryParse(Path.GetFileNameWithoutExtension(old.Name), out long id) && !replays.Has(id);
+            if (!gone && used <= room) continue;
+            used -= old.Length;
             old.Delete();
             File.Delete(Path.ChangeExtension(old.FullName, ".jpg"));
         }
     }
 
-    async Task MakeAsync(long id, CancellationToken cancel)
+    async Task MakeAsync(long id, bool drawn, CancellationToken cancel)
     {
         var score = store.GetScore(id) ?? throw new InvalidOperationException("There is no such score.");
         var bsor = replays.Load(id)?[BsrpFile.Bsor] ?? throw new InvalidOperationException("It has no replay.");
         var (replay, _) = ReplayReader.Read(bsor);
         string mapFolder = await maps.GetFolderAsync(score.Hash, cancel) ?? throw new InvalidOperationException("The map isn't available.");
         string song = MapSceneReader.SongFile(mapFolder) ?? throw new InvalidOperationException("The map has no song.");
-        // From just before the first note, for half a minute
-        float first = replay.notes.Count > 0 ? replay.notes.Min(n => n.eventTime) : 0, last = replay.frames.Count > 0 ? replay.frames[^1].time : first + (float)Seconds;
-        double start = Math.Max(0, first - 2), length = Math.Max(1, Math.Min(Seconds, last - start));
+        // From just before the first note to the end of the run
+        float first = replay.notes.Count > 0 ? replay.notes.Min(n => n.eventTime) : 0, last = replay.frames.Count > 0 ? replay.frames[^1].time : first + (float)Short;
+        double start = Math.Max(0, first - 2), length = Math.Max(1, Math.Min(drawn ? Longest : Short, last - start));
         int frames = (int)Math.Round(length * Fps);
 
-        string profile = Directory.CreateTempSubdirectory("highsaber-clip-").FullName, part = VideoOf(id) + ".part";
+        string profile = Directory.CreateTempSubdirectory("highsaber-clip-").FullName, part = VideoOf(id) + ".tmp";
         using var chrome = Start(browser, [
-            "--headless=new", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--mute-audio", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
+            "--headless=new", .. drawn ? (string[])["--use-angle=gl-egl", "--ignore-gpu-blocklist"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], "--mute-audio", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
             $"--window-size={Width},{Height}", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", $"--user-data-dir={profile}", "about:blank"], false);
         try
         {
@@ -141,11 +174,12 @@ public sealed class ClipService : BackgroundService
                 if (ready?.StartsWith("failed") == true) throw new InvalidOperationException("The viewer said: " + ready[8..]);
                 if (DateTime.UtcNow > until) throw new TimeoutException("The viewer took too long to load.");
             }
+            int rate = (int)Math.Min(MostRate, MostBits / length - Sound);
             using var encoder = Start(ffmpeg, [
                 "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", Fps.ToString(), "-c:v", "mjpeg", "-i", "-",
                 "-ss", start.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), "-i", song,
                 "-map", "0:v", "-map", "1:a?", "-t", length.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-f", "mp4", part], true);
+                "-c:v", "libx264", "-preset", "fast", "-crf", "24", "-maxrate", rate.ToString(), "-bufsize", (rate * 2).ToString(), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-f", "mp4", part], true);
             var input = encoder.StandardInput.BaseStream;
             for (int i = 0; i < frames; i++)
             {
@@ -155,19 +189,19 @@ public sealed class ClipService : BackgroundService
                 byte[] jpeg = Convert.FromBase64String(shot["data"]!.GetValue<string>());
                 await input.WriteAsync(jpeg, cancel);
                 // The still shown before it plays: a moment into the play
-                if (i == Math.Min(frames - 1, Fps * 3)) await File.WriteAllBytesAsync(PosterOf(id) + ".part", jpeg, cancel);
+                if (i == Math.Min(frames - 1, Fps * 3)) await File.WriteAllBytesAsync(PosterOf(id) + ".tmp", jpeg, cancel);
             }
             input.Close();
             await encoder.WaitForExitAsync(cancel);
             if (encoder.ExitCode != 0) throw new InvalidOperationException("ffmpeg stopped: " + (await encoder.StandardError.ReadToEndAsync(cancel)).Trim());
-            File.Move(PosterOf(id) + ".part", PosterOf(id), true);
+            File.Move(PosterOf(id) + ".tmp", PosterOf(id), true);
             File.Move(part, VideoOf(id), true);
         }
         finally
         {
             try { chrome.Kill(true); } catch (InvalidOperationException) { }
             File.Delete(part);
-            File.Delete(PosterOf(id) + ".part");
+            File.Delete(PosterOf(id) + ".tmp");
             try { Directory.Delete(profile, true); } catch (IOException) { }
         }
     }

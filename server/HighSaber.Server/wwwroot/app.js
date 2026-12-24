@@ -21,8 +21,15 @@ const routes = [
   [/^\/events$/, 'events', events], [/^\/make(?:\?.*)?$/, 'events', make], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod], [/^\/credits$/, 'credits', credits],
 ];
 
+/** Where the page is. Plays have addresses that Discord and others can read, without the #. */
+const shared = /^\/(watch|replay|score)\/\d+(\?.*)?$/, here = () => location.hash.length > 1 ? location.hash.slice(1) : shared.test(location.pathname + location.search) ? location.pathname + location.search : '';
+let opened = null;
+
 async function open() {
-  const path = decodeURI(location.hash.slice(1)), mine = ++visit;
+  const path = decodeURI(here()), mine = ++visit;
+  opened = path;
+  // The address as it can be pasted elsewhere
+  if (location.hash.length > 1 && (shared.test(path) || location.pathname !== '/')) history.replaceState(history.state, '', shared.test(path) ? path : '/' + location.hash);
   leave?.(); leave = null;
   const [pattern, section, show] = routes.find(r => r[0].test(path)) ?? [];
   mark();
@@ -44,11 +51,13 @@ async function open() {
 }
 /** Which of the links on top is open. Your own profile is under your name, not under the ranking. */
 function mark() {
-  const path = location.hash.slice(1).split('?')[0], section = document.getElementById('me').hash === '#' + path ? 'account' : routes.find(([pattern]) => pattern.test(path))?.[1];
+  const path = here().split('?')[0], section = document.getElementById('me').hash === '#' + path ? 'account' : routes.find(([pattern]) => pattern.test(path))?.[1];
   document.querySelectorAll('.top [data-page]').forEach(a => a.dataset.page === section ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
 async function run(show, values, query) { const made = await show(...values, query); return { ...made, wide: made.wide ? 'wide' : '' }; }
 addEventListener('hashchange', open);
+// Back and forward between two of those addresses change no #
+addEventListener('popstate', () => setTimeout(() => decodeURI(here()) !== opened && open()));
 find.addEventListener('submit', e => { e.preventDefault(); go('/maps', { search: find.search.value.trim() }); find.search.blur(); });
 suggest(find.search, async text => {
   const { maps, players } = await fits(text), to = href => () => { find.search.value = ''; find.search.blur(); location.hash = href; };

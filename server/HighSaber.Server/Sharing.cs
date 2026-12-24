@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using HighSaber.Server.Data;
 
 namespace HighSaber.Server;
@@ -9,7 +11,7 @@ namespace HighSaber.Server;
 /// Links to a replay that show a card where they are pasted (Discord, Slack, X, messengers read the Open Graph tags), a page other
 /// sites can put in a frame, and oEmbed, with which sites such as Notion and WordPress make that frame from the link alone.
 /// </summary>
-public static class Sharing
+public static partial class Sharing
 {
     public const int Width = 960, Height = 540;
     const string Color = "#ff3df2";
@@ -31,46 +33,40 @@ public static class Sharing
 
     public static string Title(ScoreRow s) => $"{s.PlayerName} on {s.Song}, {Difficulty(s.Difficulty)}";
 
-    /// <summary>The page a shared link opens: tags for whoever reads it, and the way to the replay for people.</summary>
-    public static string Page(ScoreRow s, string origin, bool video = false)
+    /// <summary>
+    /// The site as a link to a play opens it. What reads pasted links runs no scripts and never sees what follows a #, so the site's own
+    /// addresses of plays have none, and the tags are in the page as it is sent. A video plays right there: Discord takes og:video from any
+    /// site when og:type is a video and there is a picture.
+    /// </summary>
+    public static string Page(ScoreRow s, string origin, string site, bool video = false)
     {
-        string watch = $"{origin}/#/watch/{s.Id}", embed = $"{origin}/embed/{s.Id}", link = $"{origin}/watch/{s.Id}", title = Title(s);
-        string description = s.Replay ? $"{Summary(s)}. Watch the replay in 3D on HighSaber." : $"{Summary(s)} on HighSaber.";
-        string where = s.Replay ? watch : $"{origin}/#/score/{s.Id}";
-        return $$"""
-            <!doctype html>
-            <html lang="en">
-            <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>{{E(title)}} - HighSaber</title>
-            <meta name="description" content="{{E(description)}}">
-            <meta name="theme-color" content="{{Color}}">
-            <meta property="og:site_name" content="HighSaber">
-            <meta property="og:type" content="video.other">
-            <meta property="og:title" content="{{E(title)}}">
-            <meta property="og:description" content="{{E(description)}}">
-            <meta property="og:url" content="{{E(link)}}">
-            <meta property="og:image" content="{{E(video ? $"{origin}/clips/{s.Id}.jpg" : s.Cover)}}">
-            {{(video ? $"<meta property=\"og:video\" content=\"{E(origin)}/clips/{s.Id}.mp4\">\n<meta property=\"og:video:secure_url\" content=\"{E(origin)}/clips/{s.Id}.mp4\">\n<meta property=\"og:video:type\" content=\"video/mp4\">\n<meta property=\"og:video:width\" content=\"1280\">\n<meta property=\"og:video:height\" content=\"720\">" : "")}}
-            <meta property="og:image:alt" content="Cover of {{E(s.Song)}}">
-            <meta name="twitter:card" content="summary_large_image">
-            <meta name="twitter:title" content="{{E(title)}}">
-            <meta name="twitter:description" content="{{E(description)}}">
-            <meta name="twitter:image" content="{{E(s.Cover)}}">
-            {{(s.Replay ? $"<meta name=\"twitter:player\" content=\"{E(embed)}\">\n<meta name=\"twitter:player:width\" content=\"{Width}\">\n<meta name=\"twitter:player:height\" content=\"{Height}\">\n<link rel=\"alternate\" type=\"application/json+oembed\" href=\"{E(origin)}/api/oembed?url={Uri.EscapeDataString(link)}\" title=\"{E(title)}\">" : "")}}
-            <link rel="canonical" href="{{E(link)}}">
-            <meta http-equiv="refresh" content="0; url={{E(where)}}">
-            <style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:12px;padding:24px;background:#100d14;color:#f3eff8;font:17px/1.5 system-ui,sans-serif;text-align:center}a{color:{{Color}}}</style>
-            </head>
-            <body>
-            <h1>{{E(title)}}</h1>
-            <p>{{E(description)}}</p>
-            <p><a href="{{E(where)}}">{{(s.Replay ? "Watch the replay" : "Open the score")}}</a></p>
-            </body>
-            </html>
-            """;
+        string embed = $"{origin}/embed/{s.Id}", link = $"{origin}/watch/{s.Id}", title = Title(s), clip = $"{origin}/clips/{s.Id}.mp4", picture = video ? $"{origin}/clips/{s.Id}.jpg" : s.Cover;
+        string description = video ? $"{Summary(s)}. Open it to watch in 3D from any side." : s.Replay ? $"{Summary(s)}. Watch the replay in 3D on HighSaber." : $"{Summary(s)} on HighSaber.";
+        var tags = new StringBuilder($"<title>{E(title)} - HighSaber</title>\n");
+        void Tag(string name, string value, string kind = "property") => tags.Append($"<meta {kind}=\"{name}\" content=\"{E(value)}\">\n");
+        Tag("description", description, "name");
+        Tag("og:site_name", "HighSaber"); Tag("og:type", video ? "video.other" : "website"); Tag("og:title", title); Tag("og:description", description); Tag("og:url", link);
+        Tag("og:image", picture); Tag("og:image:alt", video ? "The replay in HyperViewer" : $"Cover of {s.Song}");
+        if (video)
+        {
+            Tag("og:image:width", $"{Scores.ClipService.Width}"); Tag("og:image:height", $"{Scores.ClipService.Height}");
+            Tag("og:video", clip); Tag("og:video:secure_url", clip); Tag("og:video:type", "video/mp4"); Tag("og:video:width", $"{Scores.ClipService.Width}"); Tag("og:video:height", $"{Scores.ClipService.Height}");
+            Tag("twitter:player:stream", clip, "name"); Tag("twitter:player:stream:content_type", "video/mp4", "name");
+        }
+        Tag("twitter:card", video ? "player" : "summary_large_image", "name"); Tag("twitter:title", title, "name"); Tag("twitter:description", description, "name"); Tag("twitter:image", picture, "name");
+        if (s.Replay)
+        {
+            Tag("twitter:player", embed, "name"); Tag("twitter:player:width", $"{Width}", "name"); Tag("twitter:player:height", $"{Height}", "name");
+            tags.Append($"<link rel=\"alternate\" type=\"application/json+oembed\" href=\"{E(origin)}/api/oembed?url={Uri.EscapeDataString(link)}\" title=\"{E(title)}\">\n");
+        }
+        tags.Append($"<link rel=\"canonical\" href=\"{E(link)}\">\n");
+        site = OwnTags().Replace(site, "");
+        int head = site.IndexOf("</head>", StringComparison.Ordinal);
+        return site[..head] + tags + site[head..];
     }
+
+    [GeneratedRegex("""<title>.*?</title>\s*|<meta (name="description"|property="og:)[^>]*>\s*""")]
+    private static partial Regex OwnTags();
 
     /// <summary>oEmbed's answer for a link to a replay.</summary>
     public static string OEmbed(ScoreRow s, string origin, int? maxWidth, int? maxHeight)
@@ -88,12 +84,12 @@ public static class Sharing
         });
     }
 
-    /// <summary>The score a link to this site is about: /watch/12, /embed/12, /#/watch/12 or /#/score/12.</summary>
+    /// <summary>The score a link to this site is about: /watch/12, /replay/12, /score/12 or /embed/12, also after a #.</summary>
     public static long? ScoreOf(string url, string origin)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var given) || !Uri.TryCreate(origin, UriKind.Absolute, out var ours) || !string.Equals(given.Host, ours.Host, StringComparison.OrdinalIgnoreCase)) return null;
         string path = given.AbsolutePath.TrimEnd('/') + given.Fragment.TrimStart('#');
-        foreach (string start in (string[])["/watch/", "/embed/", "/score/", "//watch/", "//score/"])
+        foreach (string start in (string[])["/watch/", "/replay/", "/embed/", "/score/"])
         {
             int at = path.LastIndexOf(start, StringComparison.Ordinal);
             if (at >= 0 && long.TryParse(path[(at + start.Length)..].Split('?', '/')[0], out long id)) return id;

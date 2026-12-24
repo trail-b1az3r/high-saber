@@ -99,8 +99,8 @@ export function share(id) {
   const told = h('span.dim', { role: 'status' }), link = `${location.origin}/watch/${id}`;
   const code = `<iframe src="${location.origin}/embed/${id}" width="960" height="540" allow="fullscreen; autoplay" allowfullscreen style="border:0"></iframe>`;
   const copy = (text, done) => async () => { told.textContent = await navigator.clipboard.writeText(text).then(() => done, () => 'This browser didn\'t allow copying.'); };
-  // The video that plays where the link is pasted is made the first time someone shares it
-  const said = { ready: 'Link copied. Pasted in Discord and elsewhere, its video plays there.', making: 'Link copied. Its video for Discord is being made: a few minutes. Paste the link once it is ready, as Discord remembers what it saw first.', waiting: 'Link copied. Its video for Discord is waiting its turn: paste the link once it is ready, as Discord remembers what it saw first.' };
+  // Videos are made ahead. The one of a new play may still be on its way, and is made first when someone shares it
+  const said = { ready: 'Link copied. Pasted in Discord, the replay plays right there.', making: 'Link copied. Its video for Discord is being made, which takes a few minutes. Paste the link once it is ready: Discord remembers what it saw for about half an hour.', waiting: 'Link copied. Its video for Discord is next. Paste the link once it is ready: Discord remembers what it saw for about half an hour.' };
   const video = async () => {
     await copy(link, '')();
     if (told.textContent) return;
@@ -111,7 +111,7 @@ export function share(id) {
     const wait = setInterval(async () => {
       if (!told.isConnected) return clearInterval(wait);
       const now = (await api(`/scores/${id}/clip`).catch(() => ({ state }))).state;
-      if (now === 'ready') { clearInterval(wait); told.textContent = 'The video is ready: paste the link now and it plays in Discord.'; }
+      if (now === 'ready') { clearInterval(wait); told.textContent = 'The video is ready: paste the link now and the replay plays in Discord.'; }
       else if (now === 'failed') { clearInterval(wait); told.textContent = 'The video couldn\'t be made. The link still shows a card.'; }
       else told.textContent = said[now] ?? told.textContent;
     }, 10000);

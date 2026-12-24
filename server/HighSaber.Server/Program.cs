@@ -252,9 +252,16 @@ app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = new FileExtensi
 
 // ---- sharing replays ----
 string OriginOf(HttpContext context) => publicUrl.Length > 0 ? publicUrl.TrimEnd('/') : $"{context.Request.Scheme}://{context.Request.Host}";
-// A link that shows a card where it is pasted, and opens the replay
-app.MapGet("/watch/{id:long}", (long id, HttpContext context, Store store, ClipService clips) =>
-    store.GetScore(id) is not { } score ? Results.Redirect("/#/watch/" + id) : Results.Content(Sharing.Page(score, OriginOf(context), clips.Has(id)), "text/html; charset=utf-8"));
+// Plays have addresses without a #, so that whatever reads a pasted link sees which one it is
+string site = File.ReadAllText(Path.Combine(app.Environment.WebRootPath, "index.html"));
+foreach (string kind in (string[])["watch", "replay", "score"]) app.MapGet($"/{kind}/{{id:long}}", (long id, HttpContext context, Store store, ClipService clips) =>
+{
+    if (store.GetScore(id) is not { } score) return Results.Redirect($"/#/{kind}/{id}");
+    // Somebody is about to share it, or just did
+    if (score.Replay) clips.Ask(id);
+    context.Response.Headers.CacheControl = "no-cache";
+    return Results.Content(Sharing.Page(score, OriginOf(context), site, clips.Has(id)), "text/html; charset=utf-8");
+});
 // Videos of replays, which Discord and others play where the link is pasted
 app.MapGet("/clips/{id:long}.mp4", (long id, ClipService clips) => clips.Has(id) ? Results.File(clips.VideoOf(id), "video/mp4", enableRangeProcessing: true) : Results.NotFound());
 app.MapGet("/clips/{id:long}.jpg", (long id, ClipService clips) => File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : Results.NotFound());

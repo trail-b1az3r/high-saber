@@ -15,7 +15,7 @@ public sealed class ShareTests
     }
 
     [Fact]
-    public async Task A_shared_link_shows_a_card_and_leads_to_the_replay()
+    public async Task A_shared_link_shows_a_card_and_is_the_site()
     {
         using var app = new App();
         long id = await Played(app);
@@ -24,7 +24,11 @@ public sealed class ShareTests
         Assert.Contains("<meta property=\"og:title\" content=\"Ann on ", page);
         Assert.Contains("og:image", page);
         Assert.Contains("1 mistake", page);
-        Assert.Contains($"/#/watch/{id}", page);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "<title>"));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "property=\"og:title\""));
+        Assert.Contains("<base href=\"/\">", page);
+        Assert.Contains("src=\"app.js\"", page);
+        foreach (string kind in (string[])["score", "replay"]) Assert.Equal(page, await browser.GetStringAsync($"/{kind}/{id}"));
         Assert.Contains("application/json+oembed", page);
         // Unknown ones go to the site, which says so
         Assert.Equal(HttpStatusCode.Redirect, (await browser.GetAsync("/watch/99999")).StatusCode);
@@ -78,7 +82,9 @@ public sealed class ShareTests
         await File.WriteAllBytesAsync(Path.Combine(folder, $"{id}.jpg"), [1, 2, 3]);
         string page = await browser.GetStringAsync($"/watch/{id}");
         Assert.Contains($"<meta property=\"og:video\" content=\"http://localhost/clips/{id}.mp4\">", page);
-        Assert.Contains($"/clips/{id}.jpg", page);
+        Assert.Contains($"<meta property=\"og:image\" content=\"http://localhost/clips/{id}.jpg\">", page);
+        Assert.Contains("<meta property=\"og:type\" content=\"video.other\">", page);
+        Assert.Contains("<meta name=\"twitter:card\" content=\"player\">", page);
         var part = new HttpRequestMessage(HttpMethod.Get, $"/clips/{id}.mp4") { Headers = { Range = new(100, 199) } };
         var answer = await browser.SendAsync(part);
         Assert.Equal((HttpStatusCode.PartialContent, "video/mp4", 100L), (answer.StatusCode, answer.Content.Headers.ContentType!.MediaType, answer.Content.Headers.ContentLength));
@@ -86,8 +92,23 @@ public sealed class ShareTests
         Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/clips/999.mp4")).StatusCode);
     }
 
+    [Fact]
+    public async Task Videos_are_made_ahead_and_go_with_their_replays()
+    {
+        using var app = new App();
+        long id = await Played(app);
+        var clips = app.Services.GetRequiredService<HighSaber.Server.Scores.ClipService>();
+        Assert.Equal(id, clips.Next());
+        foreach (string file in (string[])[clips.VideoOf(id), clips.PosterOf(id), clips.VideoOf(999), clips.PosterOf(999)]) await File.WriteAllBytesAsync(file, [1]);
+        Assert.Null(clips.Next());
+        clips.Tidy();
+        Assert.True(clips.Has(id));
+        Assert.False(clips.Has(999) || File.Exists(clips.PosterOf(999)));
+    }
+
     [Theory]
     [InlineData("https://hs.test/watch/12", 12L)]
+    [InlineData("https://hs.test/replay/12?t=30", 12L)]
     [InlineData("https://hs.test/#/watch/12?t=30", 12L)]
     [InlineData("https://hs.test/embed/7", 7L)]
     [InlineData("https://other.test/watch/12", null)]

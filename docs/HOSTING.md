@@ -39,6 +39,9 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Launched` | 2026-12-23 | `true`, `false`, or the day from which it is true, such as `2026-12-23`. Maps are then only ranked through requests, also for the owner and rank admins. |
 | `Downloads` | 2026-12-24 | `true`, `false`, or the day from which everyone can download the mod from the website. Before that only the owner and admins can. The files are those in the `Downloads` folder beside the server. |
 | `Updates` | 2026-12-23 18:00 | The same for the mod bringing itself up to date. Left out, it follows `Downloads`. |
+| `Clips:Ahead` | `true` | Makes a video of every replay in the background, newest first, so that links play inside Discord. Needs `chromium` and `ffmpeg`. |
+| `Clips:Gigabytes` | 20 | How much room the videos may take. The oldest go first. |
+| `Clips:GraphicsCard` | when there is one | Without it, only the first half minute of a replay is made. |
 | `NewAccounts:FreeAbovePp` | 1700 | Accounts with only a password have the limits below, and no replays are kept, until they have more pp than this or connect Steam or BeatLeader |
 | `NewAccounts:ScoresPerHour`, `NewAccounts:AttemptsPerHour`, `NewAccounts:RequestsPerDay` | 20, 20, 3 | The most such an account can send. The headset sends the rest later |
 | `NewAccounts:PerAddress`, `NewAccounts:PerHour` | 3, 60 | How many accounts can be made from one internet address in a day, and from everywhere in an hour |
