@@ -548,16 +548,17 @@ namespace HighSaber::Leaderboard {
 
         // The icons beside the rows
         RoundBox(around, {Left, 3}, {7, 29});
-        RoundBox(around, {Left, -21}, {7, 7});
-        RoundBox(around, {Left, -29}, {7, 7});
+        // Another mod has an icon of its own below about -31
+        RoundBox(around, {Left, -20}, {6.4f, 6.4f});
+        RoundBox(around, {Left, -27}, {6.4f, 6.4f});
         up = Icon(PNG_SPRITE(up), "Better scores", 20.5f, 5, [] { Turn(page - 1); });
         scopes[0] = Icon(board->_globalLeaderboardIcon, "Everyone", 13.5f, 4.6f, [] { Choose(0); });
         me = Icon(board->_aroundPlayerLeaderboardIcon, "Your score", 6.5f, 4.6f, [] { if (mine && !attempts) Turn((mine->rank - 1) / PageSize + 1); });
         scopes[1] = Icon(board->_friendsLeaderboardIcon, "Friends", -0.5f, 4.6f, [] { Choose(1); });
         scopes[2] = Icon(Pictures::Glyph("clan"), "My clans", -7.5f, 4.2f, [] { Choose(2); });
-        down = Icon(PNG_SPRITE(down), "More scores", -14.5f, 5, [] { Turn(page + 1); });
-        kind = Icon(Pictures::Glyph("runs"), "Runs shown: All runs", -21, 4.6f, [] { if (kinds) Windows::Open(kinds); });
-        own = Icon(PNG_SPRITE(attempts), "Attempts: your best runs on this map, and every one you failed, quit or restarted. Only you see those", -29, 4.6f, [] {
+        down = Icon(PNG_SPRITE(down), "More scores", -14.2f, 4.4f, [] { Turn(page + 1); });
+        kind = Icon(Pictures::Glyph("runs"), "Runs shown: All runs", -20, 4.4f, [] { if (kinds) Windows::Open(kinds); });
+        own = Icon(PNG_SPRITE(attempts), "Attempts: your best runs on this map, and every one you failed, quit or restarted. Only you see those", -27, 4.4f, [] {
             attempts = !attempts;
             Turn(1);
         });
@@ -574,7 +575,10 @@ namespace HighSaber::Leaderboard {
         captor->enableWordWrapping = false;
         // What each modifier adds to the pp on this map
         worth = Label(around, 2.5f, {Right, -4}, {40, 8});
-        worth->enableWordWrapping = true;
+        worth->enableWordWrapping = false;
+        worth->enableAutoSizing = true;
+        worth->fontSizeMin = 1.6f;
+        worth->fontSizeMax = 2.5f;
 
         bar = Group(board->transform->Find("HeaderPanel"), "HighSaberBar");
         header = Label(bar, 4, {0, 0}, {80, 7});

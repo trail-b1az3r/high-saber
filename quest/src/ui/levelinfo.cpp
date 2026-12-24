@@ -38,7 +38,7 @@ namespace HighSaber::LevelInfo {
 
     static void Say(std::string const& text, Stars const& of = {}) {
         line->text = text;
-        signs.Show(line.unsafePtr(), of, 4);
+        signs.Show(line.unsafePtr(), of, 3.6f);
     }
 
     static void ShowEvent(std::string const& name) {
@@ -64,11 +64,12 @@ namespace HighSaber::LevelInfo {
         line->alignment = TMPro::TextAlignmentOptions::Center;
         line->raycastTarget = false;
         line->enableWordWrapping = false;
-        line->fontSizeMin = 2.4f;
+        line->fontSizeMin = 1.8f;
         line->fontSizeMax = 3.6f;
         line->enableAutoSizing = true;
         signs.panel.Place(view->transform, true);
-        Place(line->rectTransform, buttons, {-6, Row}, {40, 4.4f});
+        // From the gear to the button, which the game makes about 28 wide whatever it is told
+        Place(line->rectTransform, buttons, {-9, Row}, {38, 4.4f});
         sends = BSML::Lite::CreateUIButton(buttons->parent, "", [] { App::SetSends(!App::Sends()); });
         sends->name = "HighSaberSends";
         BSML::Lite::SetButtonTextSize(sends, 3);
