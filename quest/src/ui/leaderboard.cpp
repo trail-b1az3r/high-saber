@@ -529,7 +529,7 @@ namespace HighSaber::Leaderboard {
         RoundBox(around, {Left, 3}, {7, 29});
         RoundBox(around, {Left, -21}, {7, 7});
         RoundBox(around, {Left, -29}, {7, 7});
-        up = Icon(PNG_SPRITE(up), "Better scores", 21, 5, [] { Turn(page - 1); });
+        up = Icon(PNG_SPRITE(up), "Better scores", 20.5f, 5, [] { Turn(page - 1); });
         scopes[0] = Icon(board->_globalLeaderboardIcon, "Everyone", 13.5f, 4.6f, [] { Choose(0); });
         me = Icon(board->_aroundPlayerLeaderboardIcon, "Your score", 6.5f, 4.6f, [] { if (mine && !attempts) Turn((mine->rank - 1) / PageSize + 1); });
         scopes[1] = Icon(board->_friendsLeaderboardIcon, "Friends", -0.5f, 4.6f, [] { Choose(1); });
@@ -540,8 +540,9 @@ namespace HighSaber::Leaderboard {
             attempts = !attempts;
             Turn(1);
         });
-        askBox = RoundBox(around, {Left, 31}, {7, 7});
-        ask = Icon(Pictures::Glyph("ask"), "Ask for this map to be ranked", 31, 5, SendRequest);
+        // Between the header, which ends at about 32, and the arrow to better scores
+        askBox = RoundBox(around, {Left, 27.4f}, {7, 7});
+        ask = Icon(Pictures::Glyph("ask"), "Ask for this map to be ranked", 27.4f, 5, SendRequest);
         HideRequest();
         up->gameObject->active = false;
         down->gameObject->active = false;
