@@ -8,6 +8,7 @@ import { score } from './play.js';
 import { countries, countryName, flag, setCountry } from './places.js';
 import { bioForm } from './bio.js';
 import { make } from './make.js';
+import { countdown } from './countdown.js';
 import { suggest, songLook, playerLook, fits } from './suggest.js';
 
 const page = document.getElementById('page'), find = document.getElementById('find');
@@ -55,6 +56,7 @@ function mark() {
   document.querySelectorAll('.top [data-page]').forEach(a => a.dataset.page === section ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
 async function run(show, values, query) { const made = await show(...values, query); return { ...made, wide: made.wide ? 'wide' : '' }; }
+countdown(document.getElementById('release'));
 addEventListener('hashchange', open);
 // Back and forward between two of those addresses change no #
 addEventListener('popstate', () => setTimeout(() => decodeURI(here()) !== opened && open()));

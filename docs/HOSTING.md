@@ -39,6 +39,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Launched` | 2026-12-23 | `true`, `false`, or the day from which it is true, such as `2026-12-23`. Maps are then only ranked through requests, also for the owner and rank admins. |
 | `Downloads` | 2026-12-24 | `true`, `false`, or the day from which everyone can download the mod from the website. Before that only the owner and admins can. The files are those in the `Downloads` folder beside the server. |
 | `Updates` | 2026-12-23 18:00 | The same for the mod bringing itself up to date. Left out, it follows `Downloads`. |
+| `Countdown` | 2026-12-23 18:20 | From when every page counts down to `Downloads`. Left out, there is no countdown. |
 | `Clips:Ahead` | `true` | Makes a video of every replay in the background, newest first, so that links play inside Discord. Needs `chromium` and `ffmpeg`. |
 | `Clips:Gigabytes` | 20 | How much room the videos may take. The oldest go first. |
 | `Clips:GraphicsCard` | when there is one | Without it, only the first half minute of a replay is made. |

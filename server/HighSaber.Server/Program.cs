@@ -37,6 +37,8 @@ DateTimeOffset? From(string setting) => builder.Configuration[setting] is not { 
 var downloadsFrom = From("Downloads");
 // When the mod may bring itself up to date. Without a day of its own, together with the downloads
 var updatesFrom = string.IsNullOrEmpty(builder.Configuration["Updates"]) ? downloadsFrom : From("Updates");
+// From when the site counts down to the release, which is when the downloads open. Never without a time
+var countdownFrom = From("Countdown");
 // Lets the owner link headsets from another device, for a server without a screen
 string adminKey = builder.Configuration["AdminKey"] ?? "";
 if (adminKey.Length is > 0 and < 16) throw new InvalidOperationException("AdminKey needs at least 16 characters.");
@@ -263,8 +265,10 @@ foreach (string kind in (string[])["watch", "replay", "score"]) app.MapGet($"/{k
     return Results.Content(Sharing.Page(score, OriginOf(context), site, clips.Has(id)), "text/html; charset=utf-8");
 });
 // Videos of replays, which Discord and others play where the link is pasted
-app.MapGet("/clips/{id:long}.mp4", (long id, ClipService clips) => clips.Has(id) ? Results.File(clips.VideoOf(id), "video/mp4", enableRangeProcessing: true) : Results.NotFound());
-app.MapGet("/clips/{id:long}.jpg", (long id, ClipService clips) => File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : Results.NotFound());
+// A video can be there a minute later, so nobody on the way may keep that it isn't
+static IResult NotYet(HttpContext context) { context.Response.Headers.CacheControl = "no-store"; return Results.NotFound(); }
+app.MapGet("/clips/{id:long}.mp4", (long id, HttpContext context, ClipService clips) => clips.Has(id) ? Results.File(clips.VideoOf(id), "video/mp4", enableRangeProcessing: true) : NotYet(context));
+app.MapGet("/clips/{id:long}.jpg", (long id, HttpContext context, ClipService clips) => File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : NotYet(context));
 // What other sites put in a frame
 app.MapGet("/embed/{id:long}", (long id) => Results.Redirect($"/hyperviewer/index.html?score={id}&embed=1"));
 app.MapGet("/api/oembed", (string? url, int? maxwidth, int? maxheight, string? format, HttpContext context, Store store) =>
@@ -875,6 +879,12 @@ string downloads = Path.Combine(AppContext.BaseDirectory, "Downloads");
 bool MayDownload(HttpContext context, Store store, BeatLeaderOptions accounts) => downloadsFrom <= DateTimeOffset.UtcNow || (HeadsetOf(context, store) ?? SignedIn(context, store)) is { } id && accounts.RolesOf(id, store).Admin;
 var updates = new ModUpdates(downloads);
 bool MayUpdate(HttpContext context, Store store, BeatLeaderOptions accounts) => updatesFrom <= DateTimeOffset.UtcNow || MayDownload(context, store, accounts);
+// In seconds from now, so a clock that is wrong doesn't matter
+api.MapGet("/release", () =>
+{
+    var now = DateTimeOffset.UtcNow;
+    return countdownFrom is { } from && downloadsFrom is { } release && release > now ? new { begins = Math.Max(0, (from - now).TotalSeconds), left = (double?)(release - now).TotalSeconds } : new { begins = 0.0, left = (double?)null };
+});
 // The mod asks this when the game starts, with the version of the game
 api.MapGet("/mod", (string game, HttpContext context, Store store, BeatLeaderOptions accounts) => MayUpdate(context, store, accounts) && updates.For(game) is { } update ? Results.Ok(update) : Problem(404, "There is no mod for this version of the game."));
 api.MapGet("/downloads", (HttpContext context, Store store, BeatLeaderOptions accounts) => new

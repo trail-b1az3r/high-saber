@@ -90,7 +90,7 @@ public sealed class ClipService : BackgroundService
     {
         lock (asked) if (asked.Count > 0) { long first = asked[0]; asked.RemoveAt(0); return first; }
         if (!ahead || Used() >= room) return null;
-        lock (asked) return replays.Sizes().Keys.OrderDescending().Where(id => !Has(id) && !(failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(1))).Select(id => (long?)id).FirstOrDefault();
+        lock (asked) return replays.Sizes().Keys.OrderDescending().Where(id => !Has(id) && !store.IsAttempt(id) && !(failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(1))).Select(id => (long?)id).FirstOrDefault();
     }
 
     long Used() => new DirectoryInfo(folder).EnumerateFiles().Sum(f => f.Length);

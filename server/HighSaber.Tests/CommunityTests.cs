@@ -316,6 +316,17 @@ public sealed class CommunityTests
     }
 
     [Theory]
+    [InlineData("2999-01-01", "2020-01-01", true, true), InlineData("2999-01-01", "2998-01-01", true, false), InlineData("2999-01-01", "", false, true), InlineData("2020-01-01", "2019-01-01", false, true)]
+    public async Task The_site_counts_down_to_the_release(string downloads, string countdown, bool counts, bool already)
+    {
+        using var app = new App();
+        (app.Settings["Downloads"], app.Settings["Countdown"]) = (downloads, countdown);
+        var release = await App.Json(await app.CreateClient().GetAsync("/api/release"));
+        Assert.Equal(counts, release["left"] is not null);
+        Assert.Equal(already, (double)release["begins"]! == 0);
+    }
+
+    [Theory]
     [InlineData("1.40.8", "2020-01-01", ""), InlineData("1.40.6", "2020-01-01", ""), InlineData("1.40.8", "2999-01-01", "2020-01-01")]
     public async Task The_mod_finds_its_newest_version(string game, string downloads, string updates)
     {
