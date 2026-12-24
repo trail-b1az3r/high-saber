@@ -195,7 +195,7 @@ public class CoachTests
             }
         });
         Assert.Equal("- Swing wider.", (string?)(await App.Json(await ann.PostAsync($"/api/scores/{score["id"]}/coach", null)))["advice"]);
-        await answering;
+        await answering.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Equal(["text", "image_url", "image_url"], asked[0].AsArray().Select(p => (string?)p!["type"]));
         Assert.StartsWith("data:image/png;base64,iVBOR", (string?)asked[0][1]!["image_url"]!["url"]);
         Assert.IsType<string>(asked[1].GetValue<string>());
@@ -208,8 +208,8 @@ public class CoachTests
     {
         using var ollama = new HttpListener();
         int port = 20000 + Random.Shared.Next(20000);
-        ollama.Prefixes.Add($"http://127.0.0.1:{port}/");
-        ollama.Prefixes.Add($"http://localhost:{port}/");
+        // Any name: asked as localhost, it must answer at 127.0.0.1 also where localhost means ::1
+        ollama.Prefixes.Add($"http://*:{port}/");
         using var app = new App { Settings = { ["Coach:Ollama"] = $"http://127.0.0.1:{port}", ["Coach:Api"] = api } };
         var ann = await app.Headset("Ann");
         var score = await App.Json(await ann.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(result: i => i == 9 ? NoteEventType.miss : NoteEventType.good)))));
@@ -231,7 +231,7 @@ public class CoachTests
             context.Response.Close();
         });
         var helped = await App.Json(await ann.PostAsync(url, null));
-        await answering;
+        await answering.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Equal("- Swing wider.", (string?)helped["advice"]);
         Assert.Equal(path, called);
         // Ollama on a PC reached over Tailscale only answers to its own name
