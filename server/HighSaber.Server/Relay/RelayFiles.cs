@@ -28,7 +28,7 @@ public sealed class RelayFiles(string data, string program) : IDisposable
         void Add(FileInfo file)
         {
             string name = Path.GetRelativePath(root, file.FullName).Replace('\\', '/');
-            if (name.EndsWith(".tmp")) return;
+            if (name.EndsWith(".tmp") || name.Contains(".tmp/")) return; // Still being written
             try { files.Add(new(name, file.Length, file.LastWriteTimeUtc.Ticks, !OperatingSystem.IsWindows() && file.UnixFileMode.HasFlag(UnixFileMode.UserExecute))); }
             catch (IOException) { } // Deleted meanwhile
         }

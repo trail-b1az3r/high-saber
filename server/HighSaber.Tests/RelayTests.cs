@@ -249,6 +249,18 @@ public sealed class RelayTests : IDisposable
         }
     }
 
+    [Fact]
+    public void A_map_that_is_still_downloading_is_not_copied()
+    {
+        foreach (string name in (string[])["maps/abc/map.zip", "maps/def.123.tmp/map.zip", "replays/1.bsor.tmp"])
+        {
+            string path = Path.Combine(folder, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "x");
+        }
+        Assert.Equal(["maps/abc/map.zip"], RelayFiles.List(RelayFiles.Data, folder).Select(f => f.Name));
+    }
+
     /// <summary>What the service does before it starts the program.</summary>
     void Start(string program)
     {
