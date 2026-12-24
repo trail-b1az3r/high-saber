@@ -1,5 +1,6 @@
 // HyperViewer: shows a replay or a map in the browser, with what Vivify maps bring in their bundles.
 // ?score=12 plays a replay, ?map=hash&mode=Standard&difficulty=9 a map. &t=30 starts there. &renderer=webgl leaves WebGPU out.
+import { Avatar } from './avatar.js';
 import { Bases } from './bases.js';
 import { Events } from './events.js';
 import { Game } from './game.js';
@@ -177,9 +178,31 @@ async function start() {
   $('headset').append(...HEADSETS.map(([value, name]) => new Option(name, value)));
   $('headset').value = query.get('headset') ?? store.get('headset') ?? 'own';
   if (!$('headset').value) $('headset').value = 'own';
+  // The player's own avatar, which can be large, so it too waits for somebody who sees it
+  $('dressed').hidden = !got.scene.avatar;
+  $('avatar').checked = store.get('avatar') !== 'off';
+  $('avatar').onchange = () => { store.set('avatar', $('avatar').checked ? 'on' : 'off'); worn(); };
+  const dressed = () => {
+    const { game, shapes } = shown;
+    return game.dressing ??= (async () => {
+      note('Getting the avatar…');
+      try {
+        const response = await fetch(`/api/scores/${score.id}/avatar?v=${got.scene.avatar}`);
+        if (!response.ok) throw new Error('The avatar can\'t be loaded.');
+        const avatar = await Avatar.load(new Uint8Array(await response.arrayBuffer()), shapes);
+        avatar.walk(time => game.player.at(time).head, end);
+        game.avatar = avatar;
+        note('');
+      } catch (error) { console.warn(error); note('This player\'s avatar can\'t be shown.'); setTimeout(note, 5000, ''); }
+    })();
+  };
   const worn = async () => {
     const { game, gpu } = shown, chosen = $('headset').value, name = chosen === 'none' ? null : chosen === 'own' ? headsetOf(replay?.info.headset, score?.hmd) : chosen;
     game.outside = $('camera').value !== 'player';
+    // Nobody wears a headset over an avatar's face, unless it is asked for
+    game.dressed = Boolean(got.scene.avatar) && $('avatar').checked;
+    if (game.dressed && game.outside) await dressed();
+    if (chosen === 'own' && game.dressed && game.avatar) { game.headset = game.wears = null; return; }
     if (!name) game.headset = game.wears = null;
     if (!name || !game.outside || game.wears === name) return;
     game.wears = name;

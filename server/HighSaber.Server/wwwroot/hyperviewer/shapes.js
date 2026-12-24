@@ -222,6 +222,25 @@ void main() {
   SV_Target0 = vec4(vs_COLOR0.rgb * (light * (1.0 - 0.6 * vs_TEXCOORD2)) + (shine + vec3(edge * 0.3)) * (gleam * 3.0 + mirrored * 0.9), 0.0);
 }`);
 
+// An avatar. _Look: below how much alpha it has holes, how much of it shines by itself, whether it can be seen through
+const SKIN = program(['vec3 vs_NORMAL0', 'vec2 vs_TEXCOORD0', 'vec3 vs_TEXCOORD1'], `vec4 w = world(in_POSITION0.xyz);
+  vs_NORMAL0 = hlslcc_mtx4x4unity_ObjectToWorld[0].xyz * in_NORMAL0.x + hlslcc_mtx4x4unity_ObjectToWorld[1].xyz * in_NORMAL0.y + hlslcc_mtx4x4unity_ObjectToWorld[2].xyz * in_NORMAL0.z;
+  vs_TEXCOORD0 = in_TEXCOORD0; vs_TEXCOORD1 = w.xyz; gl_Position = seen(w);`, `uniform vec3 _WorldSpaceCameraPos;
+uniform vec4 _Color;
+uniform vec4 _Place;
+uniform vec4 _Look;
+uniform sampler2D _Picture;
+uniform float _Realistic;
+${KEPT}
+void main() {
+  vec4 c = texture(_Picture, vs_TEXCOORD0 * _Place.xy + _Place.zw) * _Color;
+  if (c.a < _Look.x) discard;
+  vec3 n = normalize(vs_NORMAL0 + vec3(0.0, 0.00001, 0.0)), v = normalize(_WorldSpaceCameraPos - vs_TEXCOORD1);
+  if (dot(n, v) < 0.0) n = -n;
+  float light = 0.5 + 0.12 * n.y + 0.42 * max(dot(n, normalize(vec3(0.35, 0.8, -0.5))), 0.0) + 0.15 * max(dot(n, normalize(vec3(-0.6, 0.3, 0.7))), 0.0);
+  SV_Target0 = vec4(kept(c.rgb * mix(light, 0.95, _Look.y)), _Look.z > 0.5 ? c.a : 0.0);
+}`);
+
 class Shape {
   points = []; normals = []; colors = []; spots = []; indices = [];
   /** Corners clockwise as seen from the front. */
@@ -254,6 +273,19 @@ export function box(x, y, z, bevel = 0) {
   return s;
 }
 
+/** A picture in every size down to a single point, or its fine lines would flicker from afar. */
+function sizesOf(seen, most) {
+  const small = Math.min(1, most / Math.max(seen.width, seen.height)), levels = [];
+  let from = seen;
+  for (let w = Math.max(1, Math.round(seen.width * small)), h = Math.max(1, Math.round(seen.height * small)); ; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) {
+    const canvas = new OffscreenCanvas(w, h), c = canvas.getContext('2d');
+    c.drawImage(from, 0, 0, w, h);
+    levels.push(canvas);
+    from = canvas;
+    if (w === 1 && h === 1) return levels;
+  }
+}
+
 const SIZE = .225;
 
 export class Shapes {
@@ -272,6 +304,17 @@ export class Shapes {
 
   /** What the headset is drawn with. */
   get worn() { return this.wornNow ??= this.paint(this.gpu.program(WORN), { ...SOLID, cull: 0 }, 2000); }
+
+  /** What a part of an avatar is drawn with. look: { picture, color, place, cut, own, clear, both } */
+  skin({ picture, color = [1, 1, 1, 1], place = [1, 1, 0, 0], cut = 0, own = 0, clear = false, both = false }) {
+    this.programs.skin ??= this.gpu.program(SKIN);
+    this.white ??= this.gpu.texture({ width: 1, height: 1, levels: [new Uint8Array([255, 255, 255, 255])] });
+    const values = { _Picture: picture ?? this.white, _Color: color, _Place: place, _Look: [cut, own, clear ? 1 : 0, 0] };
+    return { ...this.paint(this.programs.skin, { ...SOLID, cull: both ? 0 : 2, ...clear && { blend: [5, 10, 0, 10, 0, 0], write: false } }, clear ? 3000 : cut ? 2450 : 2000), get: name => values[name] };
+  }
+
+  /** A PNG or JPEG as a texture. */
+  async photo(blob) { return this.gpu.drawn(sizesOf(await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), 2048), { srgb: true, wrap: ['repeat', 'repeat'] }); }
 
   /** What is drawn with a copy of all that is behind it, taken once in a picture. */
   behind(material) { return { ...material, shader: { ...material.shader, passes: [{ grab: '_Behind' }, {}] } }; }
@@ -336,18 +379,7 @@ export class Shapes {
     known.set(key, found);
     found.ready = (async () => {
       const seen = await createImageBitmap(new Blob([Uint8Array.from(atob(file), c => c.charCodeAt(0))]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-      const small = Math.min(1, 4096 / Math.max(seen.width, seen.height)), width = Math.max(1, Math.round(seen.width * small)), height = Math.max(1, Math.round(seen.height * small));
-      // Every size down to a single point, or its fine lines would flicker from afar
-      const levels = [];
-      let from = seen;
-      for (let w = width, h = height; ; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) {
-        const canvas = new OffscreenCanvas(w, h), c = canvas.getContext('2d');
-        c.drawImage(from, 0, 0, w, h);
-        levels.push(canvas);
-        from = canvas;
-        if (w === 1 && h === 1) break;
-      }
-      found.now = this.gpu.drawn(levels, { srgb: colors });
+      found.now = this.gpu.drawn(sizesOf(seen, 4096), { srgb: colors });
     })().catch(e => console.warn('A picture of a preset can\'t be shown:', e));
     return found;
   }

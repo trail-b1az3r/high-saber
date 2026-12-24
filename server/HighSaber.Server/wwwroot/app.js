@@ -319,6 +319,31 @@ function profileForm(me, state) {
   return h('section.panel', {}, h('h2', {}, 'Your profile'), h('div.two', {}, form, h('div.stack', {}, h('span.dim', {}, 'How others see you'), preview)));
 }
 
+/** The player's own avatar. It is tried here, before it is sent, because only the viewer can read one. */
+async function avatarForm() {
+  const rows = h('div.edit', {}), status = h('p', { role: 'status' }), input = h('input', { type: 'file', accept: '.avatar,.qavatar,.vrm', hidden: true }), choose = h('button', { type: 'button', onclick: () => input.click() });
+  const show = ({ avatar }) => {
+    choose.textContent = avatar ? 'Replace avatar' : 'Add avatar';
+    rows.replaceChildren(...avatar ? [h('div.line', {}, h('span.what', {}, avatar.name), h('span.dim', {}, (avatar.bytes / 1048576).toFixed(1) + ' MB'), h('button', { type: 'button', 'aria-label': `Remove ${avatar.name}`, onclick: () => work(() => api('/account/avatar', { method: 'DELETE' }), 'Avatar removed.') }, 'Remove'))] : []);
+  };
+  const work = async (does, done, doing = '') => {
+    choose.disabled = true; status.className = ''; status.textContent = doing;
+    try { const [now, more = ''] = [await does()].flat(); show(now); status.textContent = done + more; } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+    choose.disabled = false;
+  };
+  input.addEventListener('change', () => {
+    const [file] = input.files;
+    input.value = '';
+    if (file) work(async () => {
+      if (file.size > 40 * 1048576) throw new Error('This avatar is over 40 MB.');
+      const { openAvatar, readAvatar } = await import('./hyperviewer/avatar.js'), { Body } = await import('./hyperviewer/body.js'), human = new Body(readAvatar(await openAvatar(new Uint8Array(await file.arrayBuffer())))).human;
+      return [await api('/account/avatar?name=' + encodeURIComponent(file.name), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file }), human ? '' : ' It has no arms and legs that can move, so only its head, hands and body do.'];
+    }, 'Your replays show it now.', 'Trying it…');
+  });
+  show(await api('/account/avatar'));
+  return h('section.panel', {}, h('h2', {}, 'Avatar in your replays'), h('p.dim', {}, 'Who watches your replays from behind or from the side in HyperViewer sees you as this avatar. It can be from PC (.avatar) or Quest (.qavatar or .vrm), up to 40 MB. Replays only know where your head and hands were, so the legs and steps are an estimate.'), rows, h('div.line', {}, choose, input, status));
+}
+
 /** Presets for replays that were recorded without any. The server tells what a file is for. */
 async function sabersForm() {
   const rows = h('div.edit', {}), status = h('p', { role: 'status' }), input = h('input', { type: 'file', accept: '.reesaber,.json', multiple: true, hidden: true }), choose = h('button', { type: 'button', onclick: () => input.click() }, 'Add presets');
@@ -360,7 +385,7 @@ async function account() {
   if (!state.player) { location.replace('#/signin'); return { content: null }; }
   state.links ??= [];
   const [bans, suspects] = state.roles.admin ? await Promise.all([api('/bans'), api('/suspects')]) : [[], []];
-  const sabers = await sabersForm();
+  const [sabers, avatar] = await Promise.all([sabersForm(), avatarForm()]);
   const { player: me, providers, connected } = state, status = h('p', { role: 'status' }), bar = h('progress', { 'aria-label': 'Plays brought over' }), update = h('button', {}, 'Update plays');
   let timer, gone = false;
   const show = run => {
@@ -398,7 +423,7 @@ async function account() {
   return { title: 'Your account', leave: () => { gone = true; clearTimeout(timer); }, content: [
     h('div.bar', {}, h('h1', {}, me.name), h('a.button', { href: '#/player/' + me.id }, 'See your profile'), state.links.map(l => h('a.button', { href: l.address }, l.text)), h('button', { onclick: async () => { await api('/account/signout', { method: 'POST' }); await whoAmI(); location.hash = '/'; } }, 'Sign out')),
     state.limitedUntil && h('section.panel.stack', {}, h('h2', {}, 'New account'), h('p', {}, `Until you pass ${whole(state.limitedUntil)}pp, you can send fewer scores per hour and your replays aren't kept. Scores and PP count as for everyone. Connecting Steam or BeatLeader lifts this right away.`)),
-    profileForm(me, state), sabers,
+    profileForm(me, state), sabers, avatar,
     await bioForm(me, state),
     h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), connected.steam || connected.beatLeader ? [status, bar, update] : h('p', {}, 'Connect Steam or BeatLeader to bring your plays over.')),
       h('section.panel.stack', {}, h('h2', {}, 'Ways to sign in'), providerNames.filter(([key]) => providers[key] || connected[key]).map(([key, name, path]) => h('div.line', {}, h('span', {}, name), connected[key] ? h('span.tag', {}, 'Connected') : h('a.button', { href: `/auth/${path}/start` }, 'Connect'))),

@@ -128,5 +128,5 @@ export function readTexture(texture, bundle, gpu) {
   }
   levels.push(...all[0]);
   const sides = ['repeat', 'clamp', 'mirror', 'mirror'];
-  return gpu.texture({ width, height, format: native ? kind : kind === 'bc6' ? 'rgba16f' : 'rgba8', srgb: texture.m_ColorSpace === 1 && !['r8', 'rgba16f', 'bc4', 'bc5', 'bc6'].includes(kind), levels, smooth: look.m_FilterMode !== 0, wrap: [sides[look.m_WrapU], sides[look.m_WrapV]] });
+  return gpu.texture({ width, height, format: native ? kind : kind === 'bc6' ? 'rgba16f' : 'rgba8', srgb: texture.m_ColorSpace === 1 && !['r8', 'rgba16f', 'bc4', 'bc5', 'bc6'].includes(kind), levels, smooth: look.m_FilterMode !== 0, wrap: [sides[look.m_WrapU ?? look.m_WrapMode ?? 0], sides[look.m_WrapV ?? look.m_WrapMode ?? 0]] });
 }

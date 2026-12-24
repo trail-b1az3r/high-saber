@@ -475,3 +475,69 @@ test('the pieces of the Halloween scenery a map moves are drawn where it puts th
   assert.deepEqual([ground, mist], [-4, [-5, -2]]);
   assert.equal(halloweenGround([{ id: 'Environment.[2]Ground', active: false }]), null);
 });
+
+test('feet stay where they are until the player has moved away', async () => {
+  const { Steps } = await from('body'), still = { rotation: [0, 0, 0, 1] };
+  const none = new Steps(t => ({ ...still, position: [Math.sin(t * 3) * .03, 1.7, 0] }), 20);
+  assert.ok(none.feet.every(f => f.up.every(v => v === 0)), 'swaying takes no steps');
+  // Half a metre to the right at 5 s
+  const steps = new Steps(t => ({ ...still, position: [Math.min(.5, Math.max(0, t - 5)), 1.7, 0] }), 12), [left, right] = steps.at(11).feet;
+  assert.ok(Math.abs(left.x - .37) < .07 && Math.abs(right.x - .63) < .07, `${left.x} ${right.x}`);
+  for (const f of steps.feet) for (let i = 1; i < steps.count; i++) if (!f.up[i] && !f.up[i - 1]) assert.ok(Math.abs(f.x[i] - f.x[i - 1]) < .02, 'a foot on the floor doesn\'t slide');
+  assert.deepEqual(steps.at(7.3), steps.at(7.3));
+});
+
+// A person of sticks, 1.7 m tall with the arms out, as a VRM file. Older files look the other way
+function stickVrm(newer = false) {
+  const way = newer ? -1 : 1, places = { hips: [null, 0, .95, 0], spine: ['hips', 0, .15, 0], chest: ['spine', 0, .15, 0], neck: ['chest', 0, .2, 0], head: ['neck', 0, .1, 0] };
+  for (const [side, s] of [['left', -1], ['right', 1]]) Object.assign(places, { [side + 'UpperArm']: ['chest', s * .18, .12, 0], [side + 'LowerArm']: [side + 'UpperArm', s * .28, 0, 0], [side + 'Hand']: [side + 'LowerArm', s * .25, 0, 0], [side + 'UpperLeg']: ['hips', s * .09, -.03, 0], [side + 'LowerLeg']: [side + 'UpperLeg', 0, -.42, 0], [side + 'Foot']: [side + 'LowerLeg', 0, -.42, 0] });
+  const names = Object.keys(places), nodes = names.map(name => ({ name, translation: [places[name][1] * way, places[name][2], places[name][3]], children: names.flatMap((n, i) => places[n][0] === name ? [i] : []) }));
+  nodes.forEach(n => n.children.length || delete n.children);
+  nodes.push({ name: 'skin', mesh: 0, skin: 0 });
+  // One triangle that hangs on the left hand
+  const points = new Float32Array([-.71 * way, 1.57, 0, -.75 * way, 1.57, 0, -.75 * way, 1.6, 0]), joints = new Uint8Array(12).map((_, i) => i % 4 ? 0 : 0), weights = new Float32Array(12).map((_, i) => i % 4 ? 0 : 1), hand = names.indexOf('leftHand'), bind = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, .71 * way, -1.57, 0, 1]);
+  const data = Buffer.concat([points, weights, bind, joints].map(a => Buffer.from(a.buffer))), views = [[0, 36], [36, 48], [84, 64], [148, 12]].map(([byteOffset, byteLength]) => ({ buffer: 0, byteOffset, byteLength }));
+  const human = Object.fromEntries(names.map((bone, node) => [bone, { node }]));
+  const json = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0, nodes.length - 1] }], nodes, meshes: [{ primitives: [{ attributes: { POSITION: 0, WEIGHTS_0: 1, JOINTS_0: 3 } }] }], skins: [{ joints: [hand], inverseBindMatrices: 2 }], buffers: [{ byteLength: data.length }], bufferViews: views,
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }, { bufferView: 1, componentType: 5126, count: 3, type: 'VEC4' }, { bufferView: 2, componentType: 5126, count: 1, type: 'MAT4' }, { bufferView: 3, componentType: 5121, count: 3, type: 'VEC4' }],
+    extensions: newer ? { VRMC_vrm: { humanoid: { humanBones: human } } } : { VRM: { humanoid: { humanBones: names.map((bone, node) => ({ bone, node })) } } } };
+  const text = Buffer.from(JSON.stringify(json)), padded = Buffer.concat([text, Buffer.alloc(-text.length & 3, 32)]), word = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+  return new Uint8Array(Buffer.concat([Buffer.from('glTF'), word(2), word(28 + padded.length + data.length), word(padded.length), Buffer.from('JSON'), padded, word(data.length), Buffer.from('BIN\0'), data]));
+}
+
+test('an avatar holds the sabers and stands on its feet', async () => {
+  const { openAvatar, readAvatar } = await from('avatar'), { Body } = await from('body'), { rotate } = await from('math');
+  await assert.rejects(openAvatar(new Uint8Array(100)), /no avatar/);
+  for (const newer of [false, true]) {
+    const file = stickVrm(newer), model = readAvatar(await openAvatar(file)), body = new Body(model), still = [0, 0, 0, 1], at = name => [12, 13, 14].map(k => body.matrices[model.bones[name]][k] * body.scale);
+    assert.ok(body.human);
+    // Left is left, whichever way the file looks
+    assert.ok(body.rest[model.bones.leftHand].p[0] < -.5);
+    assert.ok(model.meshes[0].points[0] < 0);
+    const pose = (y = 1.6, x = 0, reach = .35) => ({ head: { position: [x, y, 0], rotation: still }, left: { position: [x - .25, y - .5, reach], rotation: still }, right: { position: [x + .25, y - .5, reach], rotation: still } });
+    body.walk(t => pose(t > 5 && t < 7 ? .95 : 1.6).head, 12);
+    for (const [time, now] of [[1, pose()], [6, pose(.95)], [9, pose(1.6, 0, 1.4)]]) {
+      body.pose(time, now);
+      for (const [side, s] of [['left', -1], ['right', 1]]) {
+        // The wrist is a fist away from the saber's handle, also when the arm is too short
+        const far = Math.hypot(...at(side + 'Hand').map((v, k) => v - now[side].position[k]));
+        assert.ok(far < .12, `${side} hand is ${far} m away at ${time}`);
+        const foot = at(side + 'Foot'), knee = at(side + 'LowerLeg');
+        assert.ok(Math.abs(foot[1] - .08 * body.scale) < .06, `foot at ${foot[1]}`);
+        assert.ok(foot[0] * s > .05);
+        if (time === 6) assert.ok(knee[2] > foot[2] + .1, 'knees go forward in a duck');
+      }
+      const head = at('head');
+      assert.ok(Math.abs(head[1] - (now.head.position[1] - .06 * body.scale)) < .03, `head at ${head[1]}`);
+      assert.ok(body.matrices.every(m => m.every(Number.isFinite)));
+    }
+  }
+});
+
+test('hands that are closed in the mesh already are left as they are', async () => {
+  const { held } = await from('avatar'), node = { position: [0, .02, 0], rotation: [0, 0, 0, 1] }, bind = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const hand = tip => held({ nodes: Array(15).fill(node), meshes: [{ points: new Float32Array([0, tip, 0]), skin: { bones: [5, 8, 11, 14], binds: Array(4).fill(bind), joints: new Uint8Array([0, 1, 2, 3]), weights: new Float32Array([.6, .6, .6, .6]) } }] }, Array.from({ length: 15 }, (_, i) => i));
+  assert.equal(hand(.03), false);
+  assert.equal(hand(-.03), true);
+  assert.equal(held({ nodes: [], meshes: [] }, []), false);
+});

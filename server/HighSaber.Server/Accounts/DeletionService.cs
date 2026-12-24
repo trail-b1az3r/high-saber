@@ -9,7 +9,7 @@ namespace HighSaber.Server.Accounts;
 /// Deletes accounts. The name goes at once and the player is signed out everywhere; replays, pictures, presets and all else but the scores
 /// go when the next monthly batch begins. Until then, signing in with a connected Steam account brings the account back.
 /// </summary>
-public sealed class DeletionService(Store store, PasswordService passwords, ReplayFiles files, ClipService clips, SaberFiles sabers, Profiles profiles, Clans clans, BeatLeaderOptions accounts, TimeProvider time, ILogger<DeletionService> log) : BackgroundService
+public sealed class DeletionService(Store store, PasswordService passwords, ReplayFiles files, ClipService clips, SaberFiles sabers, AvatarFiles avatars, Profiles profiles, Clans clans, BeatLeaderOptions accounts, TimeProvider time, ILogger<DeletionService> log) : BackgroundService
 {
     static readonly TimeSpan Look = TimeSpan.FromMinutes(1);
 
@@ -53,6 +53,7 @@ public sealed class DeletionService(Store store, PasswordService passwords, Repl
             File.Delete(clips.PosterOf(score));
         }
         sabers.RemoveAll(player);
+        avatars.Remove(player);
         foreach (string kind in new[] { Profiles.Picture, Profiles.Banner }) profiles.Erase(player, kind);
         if (store.LedBy(player) is { } clan)
         {

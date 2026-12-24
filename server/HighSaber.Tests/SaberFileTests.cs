@@ -43,6 +43,41 @@ public sealed class SaberFileTests
     }
 
     [Fact]
+    public async Task A_player_adds_an_avatar_from_pc_or_quest()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        var browser = app.CreateClient();
+        browser.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + app.Services.GetRequiredService<Store>().AddSession(1));
+        Task<HttpResponseMessage> Put(string name, byte[] file) => browser.PutAsync("/api/account/avatar?name=" + Uri.EscapeDataString(name), new ByteArrayContent(file));
+        long id = (long)(await App.Json(await ann.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay())))))["id"]!;
+        async Task<string?> Stamp() => (string?)(await App.Json(await ann.GetAsync($"/api/scores/{id}/scene")))["avatar"];
+        Assert.Null(await Stamp());
+        Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync($"/api/scores/{id}/avatar")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().PutAsync("/api/account/avatar?name=a", new ByteArrayContent("UnityFS"u8.ToArray()))).StatusCode);
+        foreach (byte[] wrong in new[] { [], "PK no zip"u8.ToArray(), "<b>"u8.ToArray(), Zip(("manifest.json", "{}")) }) Assert.Equal(HttpStatusCode.BadRequest, (await Put("x.avatar", wrong)).StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await Put("x", new byte[AvatarFiles.MostBytes + 1])).StatusCode);
+
+        var kept = (await App.Json(await Put("../../My <Avatar>.avatar", "UnityFS from PC"u8.ToArray())))["avatar"]!;
+        Assert.Equal("My <Avatar>", (string?)kept["name"]);
+        Assert.Equal((string?)kept["stamp"], await Stamp());
+        Assert.Equal("UnityFS from PC", await ann.GetStringAsync($"/api/scores/{id}/avatar"));
+        // One each: the bundle of a Quest file takes its place
+        kept = (await App.Json(await Put("アバター" + new string('é', 60) + ".qavatar", Zip(("avatar.json", "{}"), ("quest", "UnityFS from Quest")))))["avatar"]!;
+        Assert.StartsWith("アバターé", (string?)kept["name"]);
+        Assert.Equal("UnityFS from Quest", await ann.GetStringAsync($"/api/scores/{id}/avatar"));
+        await Put("a.vrm", "glTF a person"u8.ToArray());
+        Assert.Equal("a", (string?)(await App.Json(await browser.GetAsync("/api/account/avatar")))["avatar"]!["name"]);
+        Assert.Null((await App.Json(await browser.DeleteAsync("/api/account/avatar")))["avatar"]);
+        Assert.Null(await Stamp());
+
+        // It goes with the account
+        await Put("a.vrm", "glTF a person"u8.ToArray());
+        app.Services.GetRequiredService<HighSaber.Server.Accounts.DeletionService>().Erase(1);
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(app.Data, "avatars")));
+    }
+
+    [Fact]
     public async Task A_player_adds_presets_for_replays_without_any()
     {
         using var app = new App();

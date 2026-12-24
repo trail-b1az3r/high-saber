@@ -165,6 +165,7 @@ services.AddSingleton<SignIn>();
 services.AddSingleton<AccountService>();
 services.AddSingleton<ImportService>();
 services.AddSingleton(s => new PrivateLinks(Path.Combine(data, "links.json"), s.GetRequiredService<BeatLeaderOptions>()));
+services.AddSingleton(new AvatarFiles(Path.Combine(data, "avatars")));
 services.AddSingleton(s => new SaberFiles(Path.Combine(data, "sabers"), s.GetRequiredService<ILogger<SaberFiles>>()));
 services.AddSingleton(s => new Profiles(s.GetRequiredService<Store>(), Path.Combine(data, "pictures"), s.GetRequiredService<ILogger<Profiles>>()));
 services.AddHostedService(s => s.GetRequiredService<ImportService>());
@@ -448,6 +449,22 @@ api.MapDelete("/account/reesabers/{kind}/{name}", (string kind, string name, Htt
     if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
     sabers.Remove(id, kind, name);
     return Results.Ok(sabers.Of(id));
+});
+// The avatar a player is shown with when somebody watches their replays from outside
+api.MapGet("/account/avatar", (HttpContext context, AvatarFiles avatars, Store store) => SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : Results.Ok(new { avatar = avatars.Of(id) }));
+api.MapPut("/account/avatar", async (string? name, HttpContext context, AvatarFiles avatars, Store store, PasswordService passwords, CancellationToken cancel) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    if (passwords.IsLimited(id)) return Problem(403, "Your account can't add files yet.");
+    if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = AvatarFiles.MostBytes + 1024;
+    if (context.Request.ContentLength > AvatarFiles.MostBytes || await ReadAsync(context, AvatarFiles.MostBytes, cancel) is not { } file) return Problem(413, "This avatar is over 40 MB.");
+    return avatars.Save(id, name ?? "", file) is { } wrong ? Problem(400, wrong) : Results.Ok(new { avatar = avatars.Of(id) });
+});
+api.MapDelete("/account/avatar", (HttpContext context, AvatarFiles avatars, Store store) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    avatars.Remove(id);
+    return Results.Ok(new { avatar = avatars.Of(id) });
 });
 api.MapGet("/players/{id:long}/{kind:regex(^(picture|banner)$)}", (long id, string kind, HttpContext context, Profiles profiles, Store store) =>
 {
@@ -1055,13 +1072,20 @@ run.MapGet("", (long id, HttpContext context, Store store, ReplayFiles files, Be
 run.MapGet("/clip", (long id, ClipService clips) => new { state = clips.State(id) });
 run.MapPost("/clip", (long id, HttpContext context, Store store, ClipService clips) =>
     SignedIn(context, store) is null ? Problem(401, "Sign in first.") : store.GetScore(id) is not { Replay: true } ? Problem(404, "This play has no replay.") : Results.Ok(new { state = clips.Ask(id) }));
-run.MapGet("/scene", async (long id, Store store, ScoreService scores, CancellationToken cancel) =>
+run.MapGet("/scene", async (long id, Store store, ScoreService scores, AvatarFiles avatars, CancellationToken cancel) =>
 {
     if (store.GetScore(id) is not { } score || await scores.SceneAsync(score, cancel) is not { } scene) return Problem(404, "The map isn't available.");
     // What every accuracy is worth, for the pp that counts along
     var curve = store.GetDifficulty(score.DifficultyId) is { State: "ranked" } map ? PpV1.PpCurve(score.Modifiers, map.Ratings) : [];
     // The first two are JSON already
-    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"tricks":{{JsonSerializer.Serialize(scene.Tricks, JsonSerializerOptions.Web)}},"pp":{{JsonSerializer.Serialize(curve)}}}""", "application/json");
+    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"tricks":{{JsonSerializer.Serialize(scene.Tricks, JsonSerializerOptions.Web)}},"avatar":{{JsonSerializer.Serialize(avatars.Of(score.PlayerId)?.Stamp)}},"pp":{{JsonSerializer.Serialize(curve)}}}""", "application/json");
+});
+run.MapGet("/avatar", (long id, Store store, AvatarFiles avatars, HttpContext context) =>
+{
+    if (store.GetScore(id) is not { Replay: true } score || avatars.Open(score.PlayerId) is not { } file) return Problem(404, "This player has no avatar.");
+    // Its address changes with the file
+    context.Response.Headers.CacheControl = "private, max-age=604800";
+    return Results.Stream(file, "application/octet-stream");
 });
 // A replay that breaks no rule but shouldn't stay. It goes when the next batch begins, so that it can be thought over
 IResult Removal(long id, HttpContext context, Store store, BeatLeaderOptions accounts, bool on)

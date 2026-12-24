@@ -13,16 +13,21 @@ const formats = [
 ];
 
 /** Unity's order of channels, by the names shaders use. */
-const channels = ['in_POSITION0', 'in_NORMAL0', 'in_TANGENT0', 'in_COLOR0', 'in_TEXCOORD0', 'in_TEXCOORD1', 'in_TEXCOORD2', 'in_TEXCOORD3', 'in_TEXCOORD4', 'in_TEXCOORD5', 'in_TEXCOORD6', 'in_TEXCOORD7'];
+const channels = ['in_POSITION0', 'in_NORMAL0', 'in_TANGENT0', 'in_COLOR0', 'in_TEXCOORD0', 'in_TEXCOORD1', 'in_TEXCOORD2', 'in_TEXCOORD3', 'in_TEXCOORD4', 'in_TEXCOORD5', 'in_TEXCOORD6', 'in_TEXCOORD7', 'weights', 'bones'];
 
-/** { count, attributes: name → { size, data }, indices, parts: [{ start, count }], box: { center, extent } } */
+// Before Unity 2019 formats had other numbers, with one for colours, and before 2018 channels another order
+const before2019 = [0, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], before2018 = ['in_POSITION0', 'in_NORMAL0', 'in_COLOR0', 'in_TEXCOORD0', 'in_TEXCOORD1', 'in_TEXCOORD2', 'in_TEXCOORD3', 'in_TANGENT0'];
+
+/** Meshes that bend also have `weights` and `bones` (older ones in m_Skin instead).
+ * { count, attributes: name → { size, data }, indices, parts: [{ start, count }], box: { center, extent } } */
 export function readMesh(mesh, bundle) {
   if (mesh.m_MeshCompression) throw new Error('This mesh is packed in a way that isn\'t supported.');
   const { m_VertexCount: count, m_Channels: given } = mesh.m_VertexData;
-  const bytes = mesh.m_StreamData.path ? bundle.stream(mesh.m_StreamData) : mesh.m_VertexData.m_DataSize;
+  const bytes = mesh.m_StreamData?.path ? bundle.stream(mesh.m_StreamData) : mesh.m_VertexData.m_DataSize;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), strides = [];
   // The upper half of the dimension says other things
-  const used = given.map((c, i) => ({ ...c, name: channels[i], size: c.dimension & 15 })).filter(c => c.size > 0);
+  const year = parseInt(bundle?.unity) || 2019, names = year < 2018 ? before2018 : channels;
+  const used = given.map((c, i) => ({ ...c, format: year < 2019 ? before2019[c.format] : c.format, name: names[i], size: c.dimension & 15 })).filter(c => c.size > 0);
   for (const c of used) strides[c.stream] = Math.max(strides[c.stream] ?? 0, Math.ceil((c.offset + formats[c.format][0] * c.size) / 4) * 4);
   const starts = [];
   let at = 0;
@@ -33,7 +38,7 @@ export function readMesh(mesh, bundle) {
     if (!c.name) continue;
     const [bytesEach, read] = formats[c.format], data = new Float32Array(count * c.size);
     for (let v = 0, to = 0; v < count; v++)
-      for (let i = 0, from = starts[c.stream] + v * strides[c.stream] + c.offset; i < c.size; i++, from += bytesEach) data[to++] = read(view, from);
+      for (let i = 0, from = starts[c.stream] + v * strides[c.stream] + c.offset; i < c.size; i++, from += bytesEach) data[to++] = c.name === 'bones' ? Math.round(read(view, from)) : read(view, from);
     attributes.set(c.name, { size: c.size, data });
   }
 

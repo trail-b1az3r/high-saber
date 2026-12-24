@@ -49,6 +49,9 @@ export class Game {
   /** The headset the player wears, as a mesh, and whether it is seen. */
   headset = null;
   outside = false;
+  /** The player's own avatar, and whether it is shown. */
+  avatar = null;
+  dressed = true;
   constructor({ map, replay, shapes, events, assets, sabers, tricks }) {
     this.tricks = tricks ?? null;
     Object.assign(this, { map, replay, shapes, events, assets });
@@ -272,6 +275,7 @@ export class Game {
       this.#one(painter, o, at, calm);
     }
     // Only for who looks from outside: from inside, it would be in the way
+    if (this.outside && this.avatar && this.dressed) this.avatar.add(painter, time, this.player.at(time), this.events.player(beat) ?? IDENTITY);
     if (this.outside && this.headset) { painter.tracks = []; this.#put(painter, shapes.worn, this.headset, place(pose.head.position, pose.head.rotation, ONE), new Map()); }
     this.#sabers(painter, pose, time, beat);
   }
