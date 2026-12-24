@@ -13,6 +13,9 @@ public sealed class ModUpdates(string folder)
 
     public ModUpdate? For(string game) => all.Value.FirstOrDefault(u => u.Game == game);
 
+    /// <summary>Whether a file is one the mod brings itself up to date with.</summary>
+    public bool Has(string file) => all.Value.Any(u => u.File == file);
+
     static ModUpdate? Read(string file)
     {
         using var zip = ZipFile.OpenRead(file);

@@ -307,6 +307,7 @@ public sealed class CommunityTests
     {
         using var app = new App();
         app.Settings["Downloads"] = "2999-01-01";
+        app.Settings["Updates"] = "";
         var before = await App.Json(await Browser(app).GetAsync("/api/downloads"));
         Assert.False((bool)before["open"]!);
         Assert.NotNull(before["from"]);
@@ -315,11 +316,11 @@ public sealed class CommunityTests
     }
 
     [Theory]
-    [InlineData("1.40.8"), InlineData("1.40.6")]
-    public async Task The_mod_finds_its_newest_version(string game)
+    [InlineData("1.40.8", "2020-01-01", ""), InlineData("1.40.6", "2020-01-01", ""), InlineData("1.40.8", "2999-01-01", "2020-01-01")]
+    public async Task The_mod_finds_its_newest_version(string game, string downloads, string updates)
     {
         using var app = new App();
-        app.Settings["Downloads"] = "2020-01-01";
+        (app.Settings["Downloads"], app.Settings["Updates"]) = (downloads, updates);
         var update = await App.Json(await app.CreateClient().GetAsync("/api/mod?game=" + game));
         Assert.StartsWith("0.", (string?)update["version"]);
         Assert.Equal((long)update["size"]!, (await app.CreateClient().GetByteArrayAsync("/api/downloads/" + update["file"])).Length);

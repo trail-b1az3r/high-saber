@@ -35,6 +35,8 @@ DateTimeOffset? From(string setting) => builder.Configuration[setting] is not { 
     : text.Equals("true", StringComparison.OrdinalIgnoreCase) ? DateTimeOffset.MinValue
     : DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal, out var when) ? when : throw new InvalidOperationException($"{setting} must be true, false or a time such as 2026-12-26T12:00.");
 var downloadsFrom = From("Downloads");
+// When the mod may bring itself up to date. Without a day of its own, together with the downloads
+var updatesFrom = string.IsNullOrEmpty(builder.Configuration["Updates"]) ? downloadsFrom : From("Updates");
 // Lets the owner link headsets from another device, for a server without a screen
 string adminKey = builder.Configuration["AdminKey"] ?? "";
 if (adminKey.Length is > 0 and < 16) throw new InvalidOperationException("AdminKey needs at least 16 characters.");
@@ -865,15 +867,16 @@ string downloads = Path.Combine(AppContext.BaseDirectory, "Downloads");
 // The owner and admins can try it first
 bool MayDownload(HttpContext context, Store store, BeatLeaderOptions accounts) => downloadsFrom <= DateTimeOffset.UtcNow || (HeadsetOf(context, store) ?? SignedIn(context, store)) is { } id && accounts.RolesOf(id, store).Admin;
 var updates = new ModUpdates(downloads);
+bool MayUpdate(HttpContext context, Store store, BeatLeaderOptions accounts) => updatesFrom <= DateTimeOffset.UtcNow || MayDownload(context, store, accounts);
 // The mod asks this when the game starts, with the version of the game
-api.MapGet("/mod", (string game, HttpContext context, Store store, BeatLeaderOptions accounts) => MayDownload(context, store, accounts) && updates.For(game) is { } update ? Results.Ok(update) : Problem(404, "There is no mod for this version of the game."));
+api.MapGet("/mod", (string game, HttpContext context, Store store, BeatLeaderOptions accounts) => MayUpdate(context, store, accounts) && updates.For(game) is { } update ? Results.Ok(update) : Problem(404, "There is no mod for this version of the game."));
 api.MapGet("/downloads", (HttpContext context, Store store, BeatLeaderOptions accounts) => new
 {
     from = downloadsFrom is { } day && day > DateTimeOffset.UtcNow ? day.ToUnixTimeSeconds() : (long?)null, open = MayDownload(context, store, accounts),
     files = Directory.Exists(downloads) ? Directory.EnumerateFiles(downloads, "*.qmod").Order(StringComparer.Ordinal).Select(f => new { name = Path.GetFileName(f), size = new FileInfo(f).Length }).ToArray() : [],
 });
 api.MapGet("/downloads/{name}", (string name, HttpContext context, Store store, BeatLeaderOptions accounts) =>
-    !MayDownload(context, store, accounts) || !Directory.Exists(downloads) || Directory.EnumerateFiles(downloads, "*.qmod").FirstOrDefault(f => Path.GetFileName(f) == name) is not { } file ? Problem(404, "This file isn't here.")
+    !(updates.Has(name) ? MayUpdate(context, store, accounts) : MayDownload(context, store, accounts)) || !Directory.Exists(downloads) || Directory.EnumerateFiles(downloads, "*.qmod").FirstOrDefault(f => Path.GetFileName(f) == name) is not { } file ? Problem(404, "This file isn't here.")
         : Results.File(file, "application/octet-stream", name));
 
 // A map's files never change under the same hash, so the browser can keep them
