@@ -34,7 +34,12 @@ namespace HighSaber::LevelInfo {
 
     /// The game cuts off everything a little below its buttons, and this stands there
     static void Uncut(UnityEngine::Component* thing) {
-        if (thing) for (auto graphic : thing->GetComponentsInChildren<UnityEngine::UI::MaskableGraphic*>(true)) graphic->maskable = false;
+        if (!thing) return;
+        for (auto graphic : thing->GetComponentsInChildren<UnityEngine::UI::MaskableGraphic*>(true)) {
+            graphic->maskable = false;
+            // The mask has it on its list since it was made, and only this takes it off
+            graphic->RecalculateClipping();
+        }
     }
 
     static void Say(std::string const& text, Stars const& of = {}) {

@@ -165,7 +165,6 @@ namespace HighSaber::Leaderboard {
         if (data.state == "unranked") return "This map can't be ranked";
         if (data.request == "approved") return "Approved: ranked with the next monthly batch";
         if (data.request == "declined") return data.requestAgain ? "Not ranked: a rank admin declined it" : "Not ranked: it breaks the ranking rules";
-        if (data.requests > 0) return fmt::format("Not ranked yet. {} for it", data.requests == 1 ? "1 player asked" : fmt::format("{} players asked", data.requests));
         return "Not ranked yet";
     }
 
@@ -186,7 +185,6 @@ namespace HighSaber::Leaderboard {
     /// What the square icon says about ranking this map, like BeatLeader's
     static void ShowRequest(Board const& data) {
         static constexpr char const* How = "Rank admins decide, and approved maps are ranked once a month.";
-        auto asked = data.requests == 1 ? std::string("1 player has asked for it.") : fmt::format("{} players have asked for it.", data.requests);
         Color const green{0.37f, 0.83f, 0.54f, 0.9f}, red{1, 1, 1, 0.9f};
         if (data.state == "ranked") HideRequest();
         else if (data.state == "pending") SetRequest("done", Faded, "This map is being rated right now.", false);
@@ -194,9 +192,9 @@ namespace HighSaber::Leaderboard {
         else if (data.request == "declined" && data.requestAgain) SetRequest("chains", red, fmt::format("A rank admin declined this map. It can be requested again from {}.", Format::Date(data.requestAgain)), false);
         else if (data.request == "declined") SetRequest("lock", Faded, "This map can't be ranked: it breaks the ranking rules.", false);
         else if (data.request == "approved") SetRequest("done", green, "Approved: this map is ranked with the next monthly batch.", false);
-        else if (data.requested) SetRequest("done", green, fmt::format("You asked for this map to be ranked. {} {}", asked, How), false);
+        else if (data.requested) SetRequest("done", green, fmt::format("You asked for this map to be ranked. {}", How), false);
         else if (!data.passed) SetRequest("lock", Faded, "Pass this map to vote it for ranked", false);
-        else SetRequest("ask", {1, 1, 1, 0.8f}, fmt::format("Ask for this map to be ranked. {}{}", data.requests ? asked + " " : "", How), true);
+        else SetRequest("ask", {1, 1, 1, 0.8f}, fmt::format("Ask for this map to be ranked. {}", How), true);
     }
 
     static void SendRequest() {
@@ -208,7 +206,6 @@ namespace HighSaber::Leaderboard {
             now.state = "unrequested";
             if (answer.value) {
                 now.request = "open";
-                now.requests = *answer.value;
                 now.requested = true;
                 SetHeader(Unranked(now));
             } else status->text = "<color=#FF8B7A>" + Format::Plain(answer.error, 120) + "</color>";

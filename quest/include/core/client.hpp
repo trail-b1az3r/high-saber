@@ -73,7 +73,6 @@ namespace HighSaber {
         Stars stars;
         /// open, approved or declined. Empty when nobody asked for this map to be ranked
         std::string request;
-        int requests = 0;
         bool requested = false;
         /// When a map that a rank admin declined can be asked for again. 0 for any other
         int64_t requestAgain = 0;
