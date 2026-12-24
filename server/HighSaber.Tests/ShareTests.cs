@@ -27,7 +27,7 @@ public sealed class ShareTests
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "<title>"));
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "property=\"og:title\""));
         Assert.Contains("<base href=\"/\">", page);
-        Assert.Contains("src=\"app.js\"", page);
+        Assert.Matches("src=\"/v/[0-9a-f]{12}/app\\.js\"", page);
         foreach (string kind in (string[])["score", "replay"]) Assert.Equal(page, await browser.GetStringAsync($"/{kind}/{id}"));
         Assert.Contains("application/json+oembed", page);
         // Unknown ones go to the site, which says so

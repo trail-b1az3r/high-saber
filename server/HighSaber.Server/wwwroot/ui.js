@@ -17,6 +17,12 @@ export function h(tag, props = {}, ...children) {
 
 export class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
 
+// The version of these scripts is in their address. Answers say which one the server has now
+const version = import.meta.url.match(/\/v\/(\w+)\//)?.[1];
+let updated = false;
+/** The website has changed since this page was opened. */
+export const isOld = () => updated;
+
 export async function api(path, options) {
   let response;
   try { response = await fetch('/api' + path, options); }
@@ -26,6 +32,8 @@ export async function api(path, options) {
     const { moving, seconds } = await fetch('/moving').then(r => r.json()).catch(() => ({}));
     throw new ApiError(moving ? `HighSaber is changing server. ${seconds > 0 ? `It should be back in about ${seconds} seconds.` : 'It should be back any moment.'}` : 'HighSaber\'s server is offline.', 530);
   }
+  const now = response.headers.get('X-Site-Version');
+  if (version && now && now !== version) updated = true;
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(body?.error ?? `The server answered with error ${response.status}.`, response.status);
   return body;

@@ -1,4 +1,4 @@
-import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mistakes, message, pages, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, mapLink, tabs, result, share } from './ui.js';
+import { h, api, isOld, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mistakes, message, pages, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, mapLink, tabs, result, share } from './ui.js';
 import { profile, storageOverview } from './profile.js';
 import { clans, clan, newClan, clanMap, clanTags } from './clans.js';
 import { eventBand, events, event, playlists, playlist, getMod, passwordForms, changePassword, deleteAccount, forgot, newPassword, confirmEmail, emailForm } from './community.js';
@@ -57,7 +57,7 @@ function mark() {
 }
 async function run(show, values, query) { const made = await show(...values, query); return { ...made, wide: made.wide ? 'wide' : '' }; }
 countdown(document.getElementById('release'));
-addEventListener('hashchange', open);
+addEventListener('hashchange', () => isOld() ? location.reload() : open());
 // Back and forward between two of those addresses change no #
 addEventListener('popstate', () => setTimeout(() => decodeURI(here()) !== opened && open()));
 find.addEventListener('submit', e => { e.preventDefault(); go('/maps', { search: find.search.value.trim() }); find.search.blur(); });

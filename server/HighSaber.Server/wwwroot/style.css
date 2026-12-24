@@ -200,6 +200,7 @@ button.chip[aria-pressed="true"] { background: var(--magenta); color: #1d0320; }
 .tag.event { color: var(--ground); background: var(--text); }
 .tag.sort { display: inline-flex; align-items: center; gap: 6px; }
 .tag.sort.extra { padding: 1px 6px; color: var(--dim); }
+.card .tag.sort.extra { padding: 1px 0; }
 .sign { width: 20px; height: 20px; background: currentColor; mask: var(--sign) center / contain no-repeat; }
 .tag.diff { background: var(--diff, var(--raised)); color: #160f2e; }
 .wrong { color: var(--bad); }

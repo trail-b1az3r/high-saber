@@ -212,6 +212,8 @@ if (relay != null) app.Use(async (context, next) =>
 });
 var mbs = new ModsBeforeSunday(app.Environment, publicUrl);
 app.Use(async (context, next) => { if (!mbs.Lead(context)) await next(); });
+var siteFiles = new SiteFiles(app.Environment.WebRootPath);
+app.Use(async (context, next) => { siteFiles.Lead(context); await next(); });
 app.Use(async (context, next) =>
 {
     var headers = context.Response.Headers;
@@ -225,6 +227,8 @@ app.Use(async (context, next) =>
     headers.XContentTypeOptions = "nosniff";
     // Pages, scripts and answers change with updates and new scores
     headers.CacheControl = "no-cache";
+    // A page that was open during an update loads itself again at the next click
+    if (context.Request.Path.StartsWithSegments("/api")) headers[SiteFiles.Header] = siteFiles.Version;
     try { await next(); }
     catch (RejectedException e) when (!context.Response.HasStarted) { await Problem(400, e.Message).ExecuteAsync(context); }
 });
@@ -271,6 +275,11 @@ app.Use(async (context, next) =>
         && !publicUrl.Contains("//" + movedFrom, StringComparison.OrdinalIgnoreCase)) context.Response.Redirect(publicUrl.TrimEnd('/') + "/");
     else await next();
 });
+app.Use(async (context, next) =>
+{
+    if (siteFiles.PageAt(context.Request.Path.Value) is { } page && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))) await Results.Content(page, "text/html; charset=utf-8").ExecuteAsync(context);
+    else await next();
+});
 app.UseDefaultFiles();
 app.UseStaticFiles(mbs.Files);
 // The replayer's headset is a model in plain text
@@ -281,14 +290,13 @@ app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = new FileExtensi
 // ---- sharing replays ----
 string OriginOf(HttpContext context) => publicUrl.Length > 0 ? publicUrl.TrimEnd('/') : $"{context.Request.Scheme}://{context.Request.Host}";
 // Plays have addresses without a #, so that whatever reads a pasted link sees which one it is
-string site = File.ReadAllText(Path.Combine(app.Environment.WebRootPath, "index.html"));
 foreach (string kind in (string[])["watch", "replay", "score"]) app.MapGet($"/{kind}/{{id:long}}", (long id, HttpContext context, Store store, ClipService clips) =>
 {
     if (store.GetScore(id) is not { } score) return Results.Redirect($"/#/{kind}/{id}");
     // Somebody is about to share it, or just did
     if (score.Replay) clips.Ask(id);
     context.Response.Headers.CacheControl = "no-cache";
-    return Results.Content(Sharing.Page(score, OriginOf(context), site, clips.Has(id)), "text/html; charset=utf-8");
+    return Results.Content(Sharing.Page(score, OriginOf(context), siteFiles.Main, clips.Has(id)), "text/html; charset=utf-8");
 });
 // Videos of replays, which Discord and others play where the link is pasted
 // A video can be there a minute later, so nobody on the way may keep that it isn't

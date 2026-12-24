@@ -1,3 +1,4 @@
+using HighSaber.Server;
 using System.Text.Json.Nodes;
 using System.Text.Json;
 using System.IO.Compression;
@@ -12,6 +13,30 @@ namespace HighSaber.Tests;
 public class ApiTests
 {
     static Task<HttpResponseMessage> Send(HttpClient client, byte[] file) => client.PostAsync("/api/scores", new ByteArrayContent(file));
+
+    [Fact]
+    public async Task Scripts_have_an_address_of_their_version()
+    {
+        using var app = new App();
+        var anyone = app.CreateClient();
+        string version = (await anyone.GetAsync("/api/events")).Headers.GetValues(SiteFiles.Header).Single();
+        foreach (string page in (string[])["/", "/index.html"])
+        {
+            string text = await anyone.GetStringAsync(page);
+            Assert.Contains($"src=\"/v/{version}/app.js\"", text);
+            Assert.Contains($"href=\"/v/{version}/style.css\"", text);
+        }
+        string viewer = await anyone.GetStringAsync("/hyperviewer/index.html?score=1");
+        Assert.Contains($"src=\"/v/{version}/hyperviewer/viewer.js\"", viewer);
+        Assert.Contains($"href=\"/v/{version}/hyperviewer/viewer.css\"", viewer);
+        foreach (string file in (string[])["app.js", "hyperviewer/viewer.js", "replay.js", "vendor/saira.woff2"])
+            Assert.Equal(await anyone.GetByteArrayAsync("/" + file), await anyone.GetByteArrayAsync($"/v/{version}/{file}"));
+        Assert.True((await anyone.GetAsync($"/v/{version}/app.js")).Headers.CacheControl!.NoCache);
+        // A page that is older gets today's file, but nobody may keep it as the old one
+        var old = await anyone.GetAsync("/v/000000000000/app.js");
+        Assert.Equal((HttpStatusCode.OK, true), (old.StatusCode, old.Headers.CacheControl!.NoStore));
+        Assert.Equal(HttpStatusCode.NotFound, (await anyone.GetAsync($"/v/{version}/none.js")).StatusCode);
+    }
 
     [Fact]
     public async Task A_run_is_ranked_and_can_be_watched()
