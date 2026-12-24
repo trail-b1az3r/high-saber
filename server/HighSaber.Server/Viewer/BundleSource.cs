@@ -51,6 +51,8 @@ public sealed class BundleSource(HttpClient http, ILogger<BundleSource> log)
 
     async Task<bool> FetchAsync(string folder, List<(uint Checksum, string File)> wanted)
     {
+        // Another request may have got it since this one looked
+        if (BestIn(folder) != null) return true;
         foreach (var (checksum, file) in wanted)
         {
             string temporary = Path.Combine(folder, file + "." + Guid.NewGuid().ToString("N") + ".tmp");

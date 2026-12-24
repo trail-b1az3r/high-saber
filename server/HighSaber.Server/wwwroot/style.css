@@ -93,6 +93,10 @@ button:disabled { opacity: .55; cursor: default; }
 .covers { position: absolute; inset: 0; z-index: -1; display: flex; opacity: .75; }
 .covers .cover { flex: 1; width: 0; height: 100%; border-radius: 0; }
 .covers::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #1a171df2 20%, #1a171d40); }
+.event.open .covers::after { background: linear-gradient(90deg, #1a171df2 20%, #1a171dc8 62%, #1a171d40); }
+.event .dim, .event .when { color: #d5cfdb; }
+/* On a phone the text goes across all covers */
+@media (max-width: 600px) { .covers::after, .event.open .covers::after { background: linear-gradient(90deg, #1a171de0 30%, #1a171dac); } }
 
 /* Maps: the cover, and what decides whether to play it */
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0 28px; list-style: none; margin: 0; padding: 0; }

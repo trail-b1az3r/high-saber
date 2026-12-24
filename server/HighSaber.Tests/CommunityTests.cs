@@ -289,10 +289,10 @@ public sealed class CommunityTests
     }
 
     [Fact]
-    public void The_first_event_is_better_tech_with_eight_maps()
+    public void The_first_event_is_better_tech_with_nine_maps()
     {
         var plan = Assert.Single(HighSaber.Server.Community.Events.Read(Path.Combine(AppContext.BaseDirectory, "events.json")));
-        Assert.Equal(("better tech", new DateTime(2026, 12, 31), 8), (plan.Name, plan.Starts, plan.Maps.Distinct().Count()));
+        Assert.Equal(("better tech", new DateTime(2026, 12, 31), 9), (plan.Name, plan.Starts, plan.Maps.Distinct().Count()));
     }
 
     [Theory]
