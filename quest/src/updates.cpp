@@ -1,4 +1,5 @@
 #include "updates.hpp"
+#include "core/background.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -48,7 +49,7 @@ namespace HighSaber::Updates {
         // Only from this address, over https: whoever answers here decides what runs in the game. The key goes only to who gave it.
         Server from{DefaultAddress, ""};
         if (auto linked = App::CurrentServer(); linked.address == from.address) from.token = linked.token;
-        std::thread([from] {
+        InBackground([from] {
             for (int i = 0; i < 3; i++) {
                 if (i) std::this_thread::sleep_for(std::chrono::minutes(i));
                 auto found = GetModUpdate(from, Game);
@@ -65,7 +66,7 @@ namespace HighSaber::Updates {
                 break;
             }
             looking = false;
-        }).detach();
+        });
     }
 
     std::string const& State() { return state; }

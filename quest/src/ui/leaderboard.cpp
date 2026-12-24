@@ -137,9 +137,13 @@ namespace HighSaber::Leaderboard {
         // Nobody sees it: jump to the end, so nothing runs during a song
         if (!screen || !screen->activeInHierarchy) turned = to;
         else turned = turned < to ? std::min(to, turned + step) : std::max(to, turned - step);
-        logo->transform->localScale = {1 - turned, 1 - turned, 1};
-        spinner->transform->localScale = {turned, turned, 1};
-        spinner->gameObject->active = turned > 0;
+        // Whatever is touched has its whole panel drawn anew, so nothing is that stays as it is
+        static float drawn = -1;
+        if (std::exchange(drawn, turned) != turned || spinner->gameObject->active != (turned > 0)) {
+            logo->transform->localScale = {1 - turned, 1 - turned, 1};
+            spinner->transform->localScale = {turned, turned, 1};
+            spinner->gameObject->active = turned > 0;
+        }
         if (turned > 0) {
             static float angle;
             angle = std::fmod(angle + Time::get_deltaTime() * 300, 360.0f);

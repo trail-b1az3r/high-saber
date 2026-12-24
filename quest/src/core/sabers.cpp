@@ -32,8 +32,10 @@ namespace HighSaber {
         std::error_code error;
         auto size = fs::file_size(path, error);
         if (error || size > longest) return "";
+        std::string bytes(size, '\0');
         std::ifstream file(path, std::ios::binary);
-        return {std::istreambuf_iterator<char>(file), {}};
+        if (!file.read(bytes.data(), static_cast<std::streamsize>(size))) return "";
+        return bytes;
     }
 
     std::vector<SaberPreset> FindSaberPresets(std::vector<fs::path> const& folders) {
@@ -141,6 +143,7 @@ namespace HighSaber {
         if (choice.left.empty() && choice.right.empty() && both.empty()) {
             int count = 0;
             for (auto& preset : presets) {
+                if (count > 1) break;
                 auto kind = KindOf(preset);
                 if ((kind.sabers || (!kind.notes && !kind.bombs)) && !ReadSaberPreset(preset.file).empty() && ++count == 1) both = preset.name;
             }

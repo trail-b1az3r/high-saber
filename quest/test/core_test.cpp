@@ -1,5 +1,13 @@
 // Runs the mod's own recording, upload and network code on a PC, against a real HighSaber server.
 // Built and started by test/run.sh.
+#include <sched.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <array>
+#include <future>
+#include <thread>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -7,6 +15,7 @@
 #include <fstream>
 #include <iostream>
 
+#include "core/background.hpp"
 #include "core/bsrp.hpp"
 #include "core/client.hpp"
 #include "core/draw.hpp"
@@ -253,6 +262,34 @@ static std::string StoredZip(std::vector<std::pair<std::string, std::string>> co
     return zip + list + std::string("PK\5\6", 4) + little(0, 4) + little(files.size(), 2) + little(files.size(), 2) + little(list.size(), 4) + little(at, 4) + little(0, 2);
 }
 
+/// A thread begins with the place in line and the cores of the one that made it, which on a headset is the game's own
+static void Background() {
+    cpu_set_t before, one;
+    sched_getaffinity(0, sizeof(before), &before);
+    int cores = CPU_COUNT(&before), first = 0;
+    while (!CPU_ISSET(first, &before)) first++;
+    CPU_ZERO(&one);
+    CPU_SET(first, &one);
+    std::promise<std::array<int, 3>> plain, behind;
+    std::thread([&] {
+        sched_param const high{1};
+        bool real = sched_setscheduler(0, SCHED_FIFO, &high) == 0;
+        sched_setaffinity(0, sizeof(one), &one);
+        auto now = [] {
+            cpu_set_t on;
+            sched_getaffinity(0, sizeof(on), &on);
+            return std::array{sched_getscheduler(0), CPU_COUNT(&on), getpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)))};
+        };
+        std::thread([&] { plain.set_value(now()); }).join();
+        InBackground([&] { behind.set_value(now()); });
+        Same("a plain thread takes over the game's place", plain.get_future().get()[0] == (real ? SCHED_FIFO : SCHED_OTHER), true);
+    }).join();
+    auto got = behind.get_future().get();
+    Same("background work isn't real time", got[0], SCHED_OTHER);
+    Same("it may use every core", got[1], cores);
+    Same("it stands behind the game", got[2], 10);
+}
+
 int main(int count, char** args) {
     if (count < 7) return std::cerr << "core_test <server address> <server port> <folder> <https address> <its certificate> <another certificate>\n", 2;
     std::string address = args[1];
@@ -263,6 +300,7 @@ int main(int count, char** args) {
     Same("https, unknown certificate", Http::Get(args[4], "", 5).status, 0);
     Http::Init(args[5]);
     Same("https, known certificate", Http::Get(args[4], "", 5).status, 200);
+    Background();
     Addresses();
     NewsTexts();
     NewsPlace();

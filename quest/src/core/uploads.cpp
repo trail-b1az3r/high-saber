@@ -1,9 +1,9 @@
 #include "core/uploads.hpp"
+#include "core/background.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <fstream>
-#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -72,8 +72,11 @@ namespace HighSaber {
                 return left;
             }
             bool attempt = files[i].extension() == ".bsor";
+            std::error_code sized;
             std::ifstream file(files[i], std::ios::binary);
-            std::string bytes((std::istreambuf_iterator<char>(file)), {});
+            auto size = fs::file_size(files[i], sized);
+            std::string bytes(sized ? 0 : size, '\0');
+            if (!file.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))) bytes.clear();
             file.close();
             changed({State::Sending, left, attempt ? "Saving your attempt" : "Posting your score", {}, attempt});
             auto stem = files[i].stem().string();
@@ -101,7 +104,7 @@ namespace HighSaber {
     }
 
     void Uploads::Start() {
-        std::thread([this] {
+        InBackground([this] {
             int pause = 0;
             while (true) {
                 int left = SendAll();
@@ -112,6 +115,6 @@ namespace HighSaber {
                 if (woken) pause = 0;
                 woken = false;
             }
-        }).detach();
+        });
     }
 }

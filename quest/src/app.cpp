@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <thread>
 
 #include "beatsaber-hook/shared/config/config-utils.hpp"
 #include "conditional-dependencies/shared/main.hpp"
 #include "config.hpp"
+#include "core/background.hpp"
 #include "core/http.hpp"
 #include "main.hpp"
 #include "metacore/shared/unity.hpp"
@@ -152,10 +152,10 @@ namespace HighSaber::App {
     void Changed() { for (auto& listener : listeners) listener(); }
 
     void Async(std::function<void()> work, std::function<void()> done) {
-        std::thread([work = std::move(work), done = std::move(done)] {
+        InBackground([work = std::move(work), done = std::move(done)] {
             work();
             MetaCore::Engine::ScheduleMainThread(done);
-        }).detach();
+        });
     }
 
     bool HasMod(std::string_view id) {

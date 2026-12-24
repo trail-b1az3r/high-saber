@@ -1,13 +1,13 @@
 // Records a run with the same hooks and the same data as BeatLeader's recorder.
 // Ported from BeatLeader's beatleader-qmod, src/Core/ReplayRecorder.cpp and src/Enhancers (MIT, see THIRD_PARTY.md).
 #include "recorder.hpp"
+#include "core/background.hpp"
 
 #include <sys/system_properties.h>
 
 #include <chrono>
 #include <cmath>
 #include <functional>
-#include <thread>
 #include <unordered_map>
 
 #include "GlobalNamespace/AudioTimeSyncController.hpp"
@@ -327,16 +327,15 @@ namespace HighSaber {
         }
         auto look = Look(map.environment, map.colors);
         // Packing a megabyte takes a moment: not on the game's thread
-        bool tricked = !done->tricks[0].empty() || !done->tricks[1].empty();
-        auto tricks = tricked ? Tricks(done->tricks) : std::string();
-        std::thread([replay = std::make_shared<Replay>(std::move(done->replay)), look, ending, tricks, wanted = getConfig().Sabers.GetValue()] {
-            if (!ending.empty()) return App::PostAttempt(EncodeBsor(*replay), ending);
+        InBackground([run = std::shared_ptr<Run>(std::move(done)), look, ending, wanted = getConfig().Sabers.GetValue()] {
+            auto const& replay = run->replay;
+            if (!ending.empty()) return App::PostAttempt(EncodeBsor(replay), ending);
             auto sabers = App::FindSabers(wanted);
-            std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(replay->info, sabers)}, {"BSOR", EncodeBsor(*replay)}, {"ENVR", look}};
+            std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(replay.info, sabers)}, {"BSOR", EncodeBsor(replay)}, {"ENVR", look}};
             if (!sabers.section.empty()) sections.emplace_back("REES", std::move(sabers.section));
-            if (!tricks.empty()) sections.emplace_back("TRIK", tricks);
+            if (!run->tricks[0].empty() || !run->tricks[1].empty()) sections.emplace_back("TRIK", Tricks(run->tricks));
             App::Post(WriteBsrp(sections));
-        }).detach();
+        });
     }
 
     MAKE_HOOK_MATCH(ProcessResultsSolo, &StandardLevelScenesTransitionSetupDataSO::Finish, void, StandardLevelScenesTransitionSetupDataSO* self, LevelCompletionResults* results) {
