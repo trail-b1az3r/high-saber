@@ -102,7 +102,8 @@ const WHOLE = { faces: false, mix: 0, shape: [0, 1], colors: [0, 1, 1, 1, 1], al
 export class Trail {
   constructor(shapes, part, own, pictures) {
     const band = this.band = part.band ?? WHOLE, columns = this.columns = columnsOf(band), given = p => p && pictures?.[p.file];
-    Object.assign(this, { part, still: fixed(part), mesh: shapes.band(PIECES, columns), paint: shapes.trail(part.order, band.mix, given(band.picture) && shapes.picture(given(band.picture), true), given(band.opacity) && shapes.picture(given(band.opacity), false)) });
+    Object.assign(this, { part, still: fixed(part), mesh: shapes.band(PIECES, columns), needs: [[band.picture, true], [band.opacity, false]].map(([p, colors]) => given(p) && shapes.picture(given(p), colors)) });
+    this.paint = shapes.trail(part.order, band.mix, ...this.needs);
     this.along = Array.from({ length: PIECES + 1 }, (_, i) => curveAt(part.shape, 1, i / PIECES)[0]);
     this.across = columns.map(t => curveAt(band.shape, 1, t)[0]);
     const over = columns.map(t => { const [r, g, b, a] = curveAt(band.colors, 4, t), shown = Math.max(0, Math.min(1, curveAt(band.alpha, 1, t)[0])); return [r, g, b].map(v => toLight(v) * shown).concat(a * shown); });
@@ -111,6 +112,8 @@ export class Trail {
 
   /** `poseAt` gives where the hand was at a time, `eye` is who looks. */
   show(put, time, poseAt, eye, order) {
+    // Without its pictures it would be a plain sheet of light
+    if (this.needs.some(p => p && !p.now)) return;
     const { part: { size: [long, width, end], way }, band, mesh, columns, along, across } = this, at = this.still ?? wayAt(way, time), wide = columns.length;
     const poses = along.map((_, i) => poseAt(time - i / PIECES * long)), world = (i, z) => rotate(poses[i].rotation, point(at, [0, 0, z])).map((v, n) => v + poses[i].position[n]);
     if (band.faces) {

@@ -13,7 +13,7 @@ public sealed class AccountService(Store store, IPlayerSource source, ILogger<Ac
         await one.WaitAsync(cancel);
         try
         {
-            if (store.PlayerOfAccount(provider, id) is { } known) return known;
+            if (store.PlayerOfAccount(provider, id) is { } known) return Back(known, provider);
             BeatLeaderPlayer? found;
             string? name;
             try
@@ -28,12 +28,22 @@ public sealed class AccountService(Store store, IPlayerSource source, ILogger<Ac
             // Someone else's Steam or BeatLeader account isn't a second one of the same person
             if (current is { } now && (Differs(now, provider, id) || beatLeader != null && Differs(now, SignIn.BeatLeader, beatLeader))) current = null;
             long player = (beatLeader != null ? store.PlayerOfAccount(SignIn.BeatLeader, beatLeader) : null) ?? current ?? store.AddPlayer(name ?? "Player");
+            Back(player, provider);
             store.AddAccount(provider, id, player);
             if (beatLeader != null) store.AddAccount(SignIn.BeatLeader, beatLeader, player);
             log.LogInformation("Player {Player} connected {Provider}{Linked}", player, provider, provider == SignIn.Steam ? found != null ? ", which is linked to BeatLeader" : ", which isn't linked to BeatLeader" : "");
             return player;
         }
         finally { one.Release(); }
+    }
+
+    /// <summary>Only Steam brings a deleted account back.</summary>
+    long Back(long player, string provider)
+    {
+        if (!store.IsLeaving(player)) return player;
+        if (provider != SignIn.Steam || !store.Return(player)) throw new SignInException("deleted", $"Player {player} deleted their account");
+        log.LogInformation("Player {Player} has their account back", player);
+        return player;
     }
 
     bool Differs(long player, string provider, string id) => store.AccountOf(player, provider) is { } other && other != id;

@@ -130,6 +130,7 @@ public sealed partial class Store
         AddColumn("players", "country TEXT NOT NULL DEFAULT ''");
         AddColumn("players", "countryFrom INTEGER NOT NULL DEFAULT 0");
         Run("CREATE TABLE IF NOT EXISTS bios (player INTEGER PRIMARY KEY REFERENCES players(id), html TEXT NOT NULL, css TEXT NOT NULL, js TEXT NOT NULL, at INTEGER NOT NULL)");
+        MakeDeletionTable();
         MakeClanTables();
         MakeRunTables();
         MakeEventTables();
@@ -165,6 +166,17 @@ public sealed partial class Store
         using var connection = Open();
         using var command = Command(connection, sql, values);
         return command.ExecuteNonQuery();
+    }
+
+    /// <summary>All of it or nothing.</summary>
+    void RunTogether(string sql, params (string, object?)[] values)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, sql, values);
+        command.Transaction = transaction;
+        command.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     long? Number(string sql, params (string, object?)[] values)
@@ -233,7 +245,7 @@ public sealed partial class Store
             if (Number("INSERT INTO players (name, created) VALUES ($name, $now) ON CONFLICT DO NOTHING RETURNING id", ("$name", i == 1 ? name : $"{name} {i}"), ("$now", Now)) is { } id) return id;
     }
 
-    public string? NameOf(long player) => List("SELECT name FROM players WHERE id = $id", r => r.GetString(0), ("$id", player)).FirstOrDefault();
+    public string? NameOf(long player) => List("SELECT shown FROM players WHERE id = $id", r => r.GetString(0), ("$id", player)).FirstOrDefault();
     public long? PlayerOfAccount(string provider, string id) => Number("SELECT player FROM accounts WHERE provider = $provider AND id = $id", ("$provider", provider), ("$id", id));
     public string? AccountOf(long player, string provider) => List("SELECT id FROM accounts WHERE provider = $provider AND player = $player", r => r.GetString(0), ("$provider", provider), ("$player", player)).FirstOrDefault();
 
@@ -253,7 +265,7 @@ public sealed partial class Store
     public void EndSession(string token) => Run("DELETE FROM sessions WHERE hash = $hash", ("$hash", TokenHash(token)));
 
     /// <summary>False when somebody else has the name.</summary>
-    public bool Rename(long player, string name) => Run("UPDATE OR IGNORE players SET name = $name WHERE id = $id", ("$name", name), ("$id", player)) > 0;
+    public bool Rename(long player, string name) => !IsUnknown(name) && Run("UPDATE OR IGNORE players SET name = $name WHERE id = $id", ("$name", name), ("$id", player)) > 0;
 
     public void SetLook(long player, string? bio, string? color, string? frame) =>
         Run("""
@@ -291,11 +303,11 @@ public sealed partial class Store
         ("$id", player), ("$html", page?.Html ?? ""), ("$css", page?.Css ?? ""), ("$js", page?.Js ?? ""), ("$now", Now));
     public BioPage? BioOf(long player) => List("SELECT html, css, js FROM bios WHERE player = $id", r => new BioPage(r.GetString(0), r.GetString(1), r.GetString(2)), ("$id", player)).FirstOrDefault();
     /// <summary>Counts up with each change. Null when there is none, or the player may not have one any more.</summary>
-    long? BioAt(long player, double pp) => Number("SELECT at FROM bios WHERE player = $id", ("$id", player)) is { } at && MayHaveBio(pp, player, AllRoles()) ? at : null;
+    long? BioAt(long player, double pp) => Number("SELECT at FROM bios WHERE player = $id", ("$id", player)) is { } at && !IsLeaving(player) && MayHaveBio(pp, player, AllRoles()) ? at : null;
 
     // ---- accounts with a password ----
 
-    public bool IsTaken(string name) => Number("SELECT 1 FROM players WHERE name = $name", ("$name", name)) != null;
+    public bool IsTaken(string name) => IsUnknown(name) || Number("SELECT 1 FROM players WHERE name = $name", ("$name", name)) != null;
 
     /// <summary>Null when somebody else has the name.</summary>
     public long? AddPasswordPlayer(string name, byte[] salt, byte[] hash)
@@ -317,7 +329,7 @@ public sealed partial class Store
     // ---- playlists ----
 
     const string PlaylistRows = """
-        SELECT l.id, l.player, p.name, l.name, l.about, l.changed, (SELECT COUNT(*) FROM playlistMaps m WHERE m.playlist = l.id),
+        SELECT l.id, l.player, p.shown, l.name, l.about, l.changed, (SELECT COUNT(*) FROM playlistMaps m WHERE m.playlist = l.id),
             (SELECT d.song FROM playlistMaps m JOIN difficulties d ON d.id = m.difficulty WHERE m.playlist = l.id ORDER BY m.place LIMIT 1)
         FROM playlists l JOIN players p ON p.id = l.player
         """;
@@ -416,7 +428,7 @@ public sealed partial class Store
     /// <summary>Everybody's best clear of each of these maps, out of those set from one time until before another.</summary>
     public List<(long Player, string Name, double Pp, double Accuracy)> BestBetween(List<long> maps, long from, long until) => List($"""
         SELECT player, name, pp, accuracy FROM (
-            SELECT s.player, p.name, s.pp, s.accuracy, ROW_NUMBER() OVER (PARTITION BY s.player, s.difficulty ORDER BY s.pp DESC, s.accuracy DESC, s.setAt) AS place
+            SELECT s.player, p.shown AS name, s.pp, s.accuracy, ROW_NUMBER() OVER (PARTITION BY s.player, s.difficulty ORDER BY s.pp DESC, s.accuracy DESC, s.setAt) AS place
             FROM scores s JOIN players p ON p.id = s.player WHERE s.failed = 0 AND s.rejected = 0 AND {During}
                 AND s.difficulty IN (SELECT value FROM json_each($maps)) AND s.player NOT IN {Hidden}) WHERE place = 1
         """, r => (r.GetInt64(0), r.GetString(1), r.GetDouble(2), r.GetDouble(3)), ("$from", from), ("$until", until), ("$maps", JsonSerializer.Serialize(maps)));
@@ -430,14 +442,14 @@ public sealed partial class Store
         INSERT OR IGNORE INTO endedEvents (event) VALUES ($event)
         """, ("$event", plan), ("$places", JsonSerializer.Serialize(places)));
 
-    public List<EventPlace> PlacesOf(string plan) => List($"SELECT e.player, p.name, e.pp, e.cleared, e.accuracy FROM eventPlaces e JOIN players p ON p.id = e.player WHERE e.event = $event AND e.player NOT IN {Hidden}",
+    public List<EventPlace> PlacesOf(string plan) => List($"SELECT e.player, p.shown, e.pp, e.cleared, e.accuracy FROM eventPlaces e JOIN players p ON p.id = e.player WHERE e.event = $event AND e.player NOT IN {Hidden}",
         r => new EventPlace(0, r.GetInt64(0), r.GetString(1), r.GetDouble(2), r.GetInt32(3), r.GetDouble(4)), ("$event", plan));
 
     /// <summary>The pp from which a player can have a banner of their own. Admins always can.</summary>
     public const double BannerFrom = 8005;
     bool MayHaveBanner(double pp, long player, Dictionary<long, Roles> roles) => pp >= BannerFrom || BadgeOf(player)?.Kind == "owner" || roles.GetValueOrDefault(player)?.Admin == true;
     bool MayHaveBio(double pp, long player, Dictionary<long, Roles> roles) => pp > Bios.Above || BadgeOf(player) != null || roles.GetValueOrDefault(player) is { Admin: true } or { Ranker: true } or { Manager: true };
-    public bool MayHaveBio(long player) => MayHaveBio(PpOf(player), player, AllRoles());
+    public bool MayHaveBio(long player) => !IsLeaving(player) && MayHaveBio(PpOf(player), player, AllRoles());
     public bool MayHaveBanner(long player) => MayHaveBanner(PpOf(player), player, AllRoles());
 
     public List<Player> Players()
@@ -451,9 +463,9 @@ public sealed partial class Store
         Look? Shown(long id, double pp) => looks.GetValueOrDefault(id) is { } look ? look with { Banner = MayHaveBanner(pp, id, roles) ? look.Banner : 0 } : null;
         var places = new Dictionary<string, int>();
         int PlaceIn(string country) => country == "" ? 0 : places[country] = places.GetValueOrDefault(country) + 1;
-        return List($"SELECT id, name, country FROM players WHERE id NOT IN {Hidden}", r => (Id: r.GetInt64(0), Name: r.GetString(1), Country: r.GetString(2)))
-            .Select(p => (p.Id, p.Name, p.Country, Pp: PpV1.PlayerTotal(pps[p.Id].Select(s => s.Pp)), Ranked: pps[p.Id].Where(s => s.Pp > 0).ToList())).OrderByDescending(p => p.Pp).ThenBy(p => p.Id)
-            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max(), Shown(p.Id, p.Pp), BadgeOf(p.Id), roles.GetValueOrDefault(p.Id), clans.GetValueOrDefault(p.Id), p.Country, PlaceIn(p.Country))).ToList();
+        return List($"SELECT id, shown, country, id IN (SELECT player FROM deletions) FROM players WHERE id NOT IN {Hidden}", r => (Id: r.GetInt64(0), Name: r.GetString(1), Country: r.GetBoolean(3) ? "" : r.GetString(2), Gone: r.GetBoolean(3)))
+            .Select(p => (p.Id, p.Name, p.Country, p.Gone, Pp: PpV1.PlayerTotal(pps[p.Id].Select(s => s.Pp)), Ranked: pps[p.Id].Where(s => s.Pp > 0).ToList())).OrderByDescending(p => p.Pp).ThenBy(p => p.Id)
+            .Select((p, i) => new Player(p.Id, p.Name, p.Pp, i + 1, plays.GetValueOrDefault(p.Id), p.Ranked.Count, p.Ranked.Select(s => s.Accuracy).DefaultIfEmpty().Average(), p.Ranked.Select(s => s.Pp).DefaultIfEmpty().Max(), p.Gone ? null : Shown(p.Id, p.Pp), p.Gone ? null : BadgeOf(p.Id), p.Gone ? null : roles.GetValueOrDefault(p.Id), p.Gone ? null : clans.GetValueOrDefault(p.Id), p.Country, PlaceIn(p.Country))).ToList();
     }
 
     // ---- bans and blocks ----
@@ -473,7 +485,7 @@ public sealed partial class Store
 
     /// <summary>The bans in force: all of them, or of one player.</summary>
     public List<Ban> Bans(long? player = null) => List("""
-            SELECT b.player, p.name, b.until, b.reason, j.name, b.at FROM bans b JOIN players p ON p.id = b.player LEFT JOIN players j ON j.id = b.judge
+            SELECT b.player, p.shown, b.until, b.reason, j.shown, b.at FROM bans b JOIN players p ON p.id = b.player LEFT JOIN players j ON j.id = b.judge
             WHERE (b.until = 0 OR b.until > $now) AND ($id IS NULL OR b.player = $id) ORDER BY b.at DESC
             """, r => new Ban(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetInt64(5)), ("$now", Now), ("$id", player));
 
@@ -483,7 +495,7 @@ public sealed partial class Store
         Run(block ? "INSERT OR IGNORE INTO blocks (player, blocked) VALUES ($id, $other)" : "DELETE FROM blocks WHERE player = $id AND blocked = $other", ("$id", player), ("$other", other));
 
     public bool HasBlocked(long player, long other) => Number("SELECT 1 FROM blocks WHERE player = $id AND blocked = $other", ("$id", player), ("$other", other)) != null;
-    public Dictionary<long, string> BlockedBy(long player) => List("SELECT p.id, p.name FROM blocks b JOIN players p ON p.id = b.blocked WHERE b.player = $id ORDER BY p.name", r => (r.GetInt64(0), r.GetString(1)), ("$id", player)).ToDictionary(r => r.Item1, r => r.Item2);
+    public Dictionary<long, string> BlockedBy(long player) => List("SELECT p.id, p.shown FROM blocks b JOIN players p ON p.id = b.blocked WHERE b.player = $id ORDER BY p.shown", r => (r.GetInt64(0), r.GetString(1)), ("$id", player)).ToDictionary(r => r.Item1, r => r.Item2);
 
     // ---- roles and requests ----
 
@@ -571,7 +583,7 @@ public sealed partial class Store
 
     /// <summary>Requests, those most players asked for first: of one player, or everyone's in one state. A map is in several when its difficulties are.</summary>
     public List<MapRequest> Requests(long? player, string? state = null, int most = 100) => List("""
-            SELECT r.hash, r.song, r.state, r.at, r.player, p.name, j.name, r.mode, r.name, d.state, COALESCE(d.stars, 0), (SELECT COUNT(*) FROM votes v WHERE v.hash = r.hash) AS votes, c.report FROM requests r
+            SELECT r.hash, r.song, r.state, r.at, r.player, p.shown, j.shown, r.mode, r.name, d.state, COALESCE(d.stars, 0), (SELECT COUNT(*) FROM votes v WHERE v.hash = r.hash) AS votes, c.report FROM requests r
             LEFT JOIN checks c ON c.hash = r.hash AND c.mode = r.mode AND c.name = r.name
             JOIN players p ON p.id = r.player LEFT JOIN players j ON j.id = r.judge LEFT JOIN difficulties d ON d.hash = r.hash AND d.mode = r.mode AND d.name = r.name
             WHERE ($player IS NULL OR EXISTS (SELECT 1 FROM votes v WHERE v.hash = r.hash AND v.player = $player)) AND ($state IS NULL OR r.state = $state) ORDER BY votes DESC, r.at DESC, r.rowid
@@ -727,7 +739,7 @@ public sealed partial class Store
     // ---- scores ----
 
     const string ScoreColumns = """
-        s.id, s.player, p.name, s.difficulty, d.hash, d.mode, d.name, d.song, d.stars, d.state, s.setAt, s.baseScore, s.replayMaxScore, s.accuracy,
+        s.id, s.player, p.shown, s.difficulty, d.hash, d.mode, d.name, d.song, d.stars, d.state, s.setAt, s.baseScore, s.replayMaxScore, s.accuracy,
         s.pp, s.passPp, s.accPp, s.techPp, s.modifiers, s.failed, s.misses, s.badCuts, s.bombs, s.walls, s.pauses, s.maxCombo, s.fullCombo, s.hmd, s.controller,
         (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.lengthPp, s.ending, d.maxScore, s.pausePenalty
         """;

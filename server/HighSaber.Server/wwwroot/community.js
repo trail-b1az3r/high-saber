@@ -145,7 +145,8 @@ export function addToPlaylist(m) {
 const megabytes = size => (size / 1048576).toFixed(1) + ' MB';
 export async function getMod() {
   const { from, open, files } = await api('/downloads');
-  const version = f => /1\.40\.\d+/.exec(f.name)?.[0] ?? '', kinds = [['HighSaber', 'Leaderboards, replays and your PP in the song menu.', f => f.name.startsWith('HighSaber')], ['Better Song Search', 'Finds and downloads songs, with filters for HighSaber\'s ranked maps and for artists.', f => f.name.startsWith('BetterSongSearch')]];
+  const version = f => /1\.40\.\d+/.exec(f.name)?.[0] ?? '', kinds = [['HighSaber', 'Leaderboards, replays and your PP in the song menu.', f => f.name.startsWith('HighSaber')], ['Better Song Search', 'Finds and downloads songs, with filters for HighSaber\'s ranked maps and for artists.', f => f.name.startsWith('BetterSongSearch')],
+    ['Replay4Vivify', 'Records your plays as BSRP replays, plays them back in the game with Vivify effects, and renders them as videos in H264, HEVC, AV1 or VP9.', f => f.name.startsWith('Replay4Vivify')]].filter(([, , mine]) => files.some(mine));
   return { title: 'Get the mod', content: [h('h1', {}, 'Get the mod'),
     from && h('p', {}, `The mod can be downloaded from ${momentOf(from)}.`, open && h('span.dim', {}, ' Until then only admins see these files.')),
     files.length === 0 ? message('No files yet', 'The mod for Quest shows up here.') : h('div.two', {}, kinds.map(([name, about, mine]) => h('section.panel.stack', {}, h('h2', {}, name), h('p', {}, about),
@@ -179,4 +180,23 @@ export function changePassword() {
     catch (error) { status.className = 'wrong'; status.textContent = error.message; }
     button.disabled = false;
   } }, h('label', {}, 'Old password', old), h('label', {}, 'New password, at least 10 characters', next), button, status));
+}
+
+/** Asks twice: a click first, then the username, a backslash and the password. */
+export function deleteAccount(me, state, done) {
+  const day = new Date(state.batch * 1000).toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric' }), steam = state.connected.steam, example = state.password ? me.name + '\\your password' : me.name;
+  const status = h('p.wrong', { role: 'status' }), typed = h('input', { type: state.password ? 'password' : 'text', required: true, autocomplete: 'off', spellcheck: 'false' }), button = h('button.danger', {}, 'Delete my account');
+  const seen = h('input', { type: 'checkbox', onchange: () => { typed.type = seen.checked ? 'text' : 'password'; } });
+  const close = () => { form.hidden = true; first.hidden = false; typed.value = status.textContent = ''; };
+  const form = h('form', { hidden: true, onsubmit: async e => {
+    e.preventDefault(); button.disabled = true; status.textContent = '';
+    try { await send('/account/delete', 'POST', { typed: typed.value }); return await done(); } catch (error) { status.textContent = error.message; }
+    button.disabled = false;
+  } }, h('label', {}, state.password ? 'Your username, a backslash and your password' : 'Your username', typed), h('p.dim', {}, 'Like this: ', h('code', {}, example)),
+    state.password && h('label.check', {}, seen, h('span', {}, 'Show what I type')), status, h('div.line', {}, button, h('button', { type: 'button', onclick: close }, 'Keep my account')));
+  const first = h('button.danger', { type: 'button', onclick: () => { first.hidden = true; form.hidden = false; typed.focus(); } }, 'Delete account');
+  return h('section.panel.stack', {}, h('h2', {}, 'Delete account'),
+    h('p', {}, `You are signed out everywhere and your name changes to UNKNOWN right away. Your scores stay under that name. Your replays, pictures, bio, presets and playlists are deleted with the next batch on ${day}.`),
+    h('p', {}, steam ? `Until ${day}, you can get your account back by signing in with Steam. After that it's gone for good.` : 'You can\'t get it back: only accounts connected to Steam can be recovered, until the next batch. Yours isn\'t connected.'),
+    first, form);
 }

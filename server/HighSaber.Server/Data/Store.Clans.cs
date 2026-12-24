@@ -32,7 +32,7 @@ public sealed partial class Store
     {
         var members = List("SELECT clan, player FROM clanPlayers", r => (Clan: r.GetInt64(0), Player: r.GetInt64(1))).ToLookup(m => m.Clan, m => m.Player);
         var players = Players().ToDictionary(p => p.Id);
-        return List("SELECT c.id, c.tag, c.name, c.color, c.about, c.leader, p.name, c.created, c.picture, c.outline, c.discord, c.discordName, c.discordAt, c.discordIcon IS NOT NULL FROM clans c JOIN players p ON p.id = c.leader", r =>
+        return List("SELECT c.id, c.tag, c.name, c.color, c.about, c.leader, p.shown, c.created, c.picture, c.outline, c.discord, c.discordName, c.discordAt, c.discordIcon IS NOT NULL FROM clans c JOIN players p ON p.id = c.leader", r =>
         {
             var here = members[r.GetInt64(0)].Select(m => players.GetValueOrDefault(m)).OfType<Player>().ToList();
             return new Clan(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5), r.GetString(6), r.GetInt64(7), r.GetInt64(8), here.Count,
@@ -70,6 +70,7 @@ public sealed partial class Store
 
     public void SetClanPicture(long id, bool here) => Run("UPDATE clans SET picture = CASE WHEN $here THEN MAX(picture + 1, $now) ELSE 0 END WHERE id = $id", ("$id", id), ("$here", here), ("$now", Now));
     public void SetLeader(long id, long player) => Run("UPDATE clans SET leader = $player WHERE id = $id", ("$id", id), ("$player", player));
+    public long? NextLeader(long clan) => Number("SELECT m.player FROM clanPlayers m JOIN clans c ON c.id = m.clan WHERE m.clan = $id AND m.player != c.leader AND m.player NOT IN (SELECT leader FROM clans) AND m.player NOT IN (SELECT player FROM deletions) ORDER BY m.at, m.player LIMIT 1", ("$id", clan));
     public void DeleteClan(long id) => Run("DELETE FROM clans WHERE id = $id", ("$id", id));
 
     public void AddMember(long clan, long player) => Run("INSERT OR IGNORE INTO clanPlayers (clan, player, at) VALUES ($clan, $player, $now); DELETE FROM clanWaits WHERE clan = $clan AND player = $player", ("$clan", clan), ("$player", player), ("$now", Now));
@@ -78,7 +79,7 @@ public sealed partial class Store
     /// <summary>True: invited, false: asked to join, null: neither.</summary>
     public bool? WaitOf(long clan, long player) => Number("SELECT invited FROM clanWaits WHERE clan = $clan AND player = $player", ("$clan", clan), ("$player", player)) is { } invited ? invited == 1 : null;
     public void SetWait(long clan, long player, bool invited) => Run("INSERT OR IGNORE INTO clanWaits (clan, player, invited, at) VALUES ($clan, $player, $invited, $now)", ("$clan", clan), ("$player", player), ("$invited", invited), ("$now", Now));
-    public List<(long Player, string Name, bool Invited)> Waits(long clan) => List("SELECT w.player, p.name, w.invited FROM clanWaits w JOIN players p ON p.id = w.player WHERE w.clan = $id ORDER BY w.at", r => (r.GetInt64(0), r.GetString(1), r.GetBoolean(2)), ("$id", clan));
+    public List<(long Player, string Name, bool Invited)> Waits(long clan) => List("SELECT w.player, p.shown, w.invited FROM clanWaits w JOIN players p ON p.id = w.player WHERE w.clan = $id ORDER BY w.at", r => (r.GetInt64(0), r.GetString(1), r.GetBoolean(2)), ("$id", clan));
     public List<ClanTag> InvitationsOf(long player) => List("SELECT c.id, c.tag, c.color FROM clanWaits w JOIN clans c ON c.id = w.clan WHERE w.player = $id AND w.invited = 1 ORDER BY w.at", r => new ClanTag(r.GetInt64(0), r.GetString(1), r.GetString(2)), ("$id", player));
 
     /// <summary>The best score of every clan's members on every ranked map.</summary>

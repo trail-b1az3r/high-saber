@@ -117,6 +117,9 @@ public sealed partial class Profiles(Store store, string folder, ILogger<Profile
         File.Delete(PathOf(player, kind));
     }
 
+    /// <summary>Only the file, for an account that is deleted.</summary>
+    public void Erase(long player, string kind) { if (File.Exists(PathOf(player, kind))) File.Delete(PathOf(player, kind)); }
+
     public string? FileOf(long player, string kind) => File.Exists(PathOf(player, kind)) ? PathOf(player, kind) : null;
 
     /// <summary>What a saved picture is. Its name always ends in .jpg.</summary>

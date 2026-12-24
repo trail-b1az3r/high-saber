@@ -79,6 +79,16 @@ export class WebGl {
     return { texture, at, kind, width, height, free: () => gl.deleteTexture(texture) };
   }
 
+  /** A picture from canvases, one for each size. Their dots are never read, as browsers that guard against tracking give white or noise then. */
+  drawn(canvases, { srgb = false, wrap } = {}) {
+    const { gl } = this, made = this.texture({ width: canvases[0].width, height: canvases[0].height, srgb, wrap, levels: canvases.map(() => null) });
+    gl.bindTexture(gl.TEXTURE_2D, made.texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    canvases.forEach((canvas, level) => gl.texImage2D(gl.TEXTURE_2D, level, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas));
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    return made;
+  }
+
   /** Puts the picture a video has now into a texture. */
   film({ texture }, video) {
     const { gl } = this;

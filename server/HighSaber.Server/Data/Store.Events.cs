@@ -19,7 +19,7 @@ public sealed partial class Store
             """);
     }
 
-    const string MadeColumns = "SELECT m.id, m.kind, m.slug, m.title, m.text, m.at, m.maps, m.picture, m.player, p.name FROM made m JOIN players p ON p.id = m.player";
+    const string MadeColumns = "SELECT m.id, m.kind, m.slug, m.title, m.text, m.at, m.maps, m.picture, m.player, p.shown FROM made m JOIN players p ON p.id = m.player";
     static Made ReadMade(Microsoft.Data.Sqlite.SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5),
         JsonSerializer.Deserialize<List<MapRef>>(r.GetString(6))!, r.GetInt64(7), r.GetInt64(8), r.GetString(9));
 
@@ -57,7 +57,7 @@ public sealed partial class Store
 
     /// <summary>Every clear of one difficulty in this time, from players who can be seen.</summary>
     public List<(long Player, string Name, int BaseScore, int ReplayMaxScore, string Modifiers)> ClearsBetween(long difficulty, long from, long until) => List($"""
-        SELECT s.player, p.name, s.baseScore, s.replayMaxScore, s.modifiers FROM scores s JOIN players p ON p.id = s.player
+        SELECT s.player, p.shown, s.baseScore, s.replayMaxScore, s.modifiers FROM scores s JOIN players p ON p.id = s.player
             WHERE s.difficulty = $id AND s.failed = 0 AND s.rejected = 0 AND {During} AND s.player NOT IN {Hidden}
         """, r => (r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetString(4)), ("$id", difficulty), ("$from", from), ("$until", until));
 
@@ -75,6 +75,6 @@ public sealed partial class Store
                     FROM difficulties x WHERE (x.songName LIKE $has ESCAPE '\' OR x.song ->> 'Author' LIKE $has ESCAPE '\' OR x.song ->> 'Mapper' LIKE $has ESCAPE '\')) WHERE state = 'ranked' OR plays > 0
             ) f JOIN difficulties d ON d.id = f.id WHERE f.nth = 1 ORDER BY f.place, f.plays DESC, d.stars DESC, d.id LIMIT $maps
             """, ReadDifficulty, values);
-        return (found, List($"SELECT id, name FROM players WHERE name LIKE $has ESCAPE '\\' AND id NOT IN {Hidden} ORDER BY {Place("name")}, id LIMIT $players", r => (r.GetInt64(0), r.GetString(1)), values));
+        return (found, List($"SELECT id, shown FROM players WHERE id NOT IN (SELECT player FROM deletions) AND name LIKE $has ESCAPE '\\' AND id NOT IN {Hidden} ORDER BY {Place("name")}, id LIMIT $players", r => (r.GetInt64(0), r.GetString(1)), values));
     }
 }

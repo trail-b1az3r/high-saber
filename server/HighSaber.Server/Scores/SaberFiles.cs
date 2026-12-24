@@ -71,6 +71,13 @@ public sealed class SaberFiles(string folder, ILogger<SaberFiles> log)
         lock (writing) foreach (string path in PathsOf(player, kind).Where(path => NameOf(path, player, kind) == name)) { File.Delete(path); File.Delete(CheckPath(path)); }
     }
 
+    /// <summary>All presets of an account that is deleted.</summary>
+    public void RemoveAll(long player)
+    {
+        if (!Directory.Exists(folder)) return;
+        lock (writing) foreach (string file in Directory.EnumerateFiles(folder, $"{player}-*").ToList()) File.Delete(file);
+    }
+
     // ---- the test of new sabers ----
 
     readonly HashSet<string> testing = [];

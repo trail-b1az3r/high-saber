@@ -99,6 +99,13 @@ export class WebGpu {
     return { id: ++ids, texture, kind, width, height, sampler: this.#sampler(smooth, wrap), view: texture.createView(cube ? { dimension: 'cube' } : kind === 'sampler2DArray' ? { dimension: '2d-array' } : {}), free: () => texture.destroy() };
   }
 
+  /** A picture from canvases, one for each size. Their dots are never read, as browsers that guard against tracking give white or noise then. */
+  drawn(canvases, { srgb = false, wrap } = {}) {
+    const made = this.texture({ width: canvases[0].width, height: canvases[0].height, srgb, wrap, target: true, levels: canvases.map(() => null) });
+    canvases.forEach((source, mipLevel) => this.device.queue.copyExternalImageToTexture({ source, flipY: true }, { texture: made.texture, mipLevel }, [source.width, source.height]));
+    return made;
+  }
+
   /** Puts the picture a video has now into a texture. */
   film({ texture, width, height }, video) {
     const size = [Math.min(width, video.videoWidth), Math.min(height, video.videoHeight)], copy = source => this.device.queue.copyExternalImageToTexture({ source, flipY: true }, { texture }, size);

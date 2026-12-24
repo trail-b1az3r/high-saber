@@ -329,11 +329,15 @@ test('a trail follows the hand with the size, colours and picture of its preset'
 
   const band = { faces: false, mix: 0, shape: [0, 1, 1, 1], colors: [0, 1, 1, 1, 1, .5, 1, 1, 1, 1], alpha: [0, 0, 1, 1], picture: { file: 'a', place: [1, 1, 0, 0], moves: [2, 0], sheet: [1, 1, 1, 0] }, opacity: null };
   assert.deepEqual(columnsOf(band), [0, .5, 1]);
-  const shapes = { band: (pieces, across) => ({ points: new Float32Array((pieces + 1) * across.length * 3), tints: new Float32Array((pieces + 1) * across.length * 4), save() {} }), trail: (...what) => what, picture: file => 'picture ' + file };
+  const shapes = { band: (pieces, across) => ({ points: new Float32Array((pieces + 1) * across.length * 3), tints: new Float32Array((pieces + 1) * across.length * 4), save() {} }), trail: (...what) => what, picture: file => ({ file, now: null }) };
   const part = { kind: 'trail', order: 0, size: [.5, .2, 1], shape: [0, 1, 1, 0], colors: [0, 1, 1, 1, 1, 1, 1, 1, 1, 1], alpha: [0, 1], own: false, way: [], turns: [], band };
   const trail = new Trail(shapes, part, [1, 1, 1], { a: 'b64' });
-  assert.equal(trail.paint[2], 'picture b64');
+  assert.equal(trail.paint[2].file, 'b64');
   let put;
+  // Until its picture is there it would be a sheet of light
+  trail.show((...what) => put = what, 3, t => ({ position: [t, 0, 0], rotation: [0, 0, 0, 1] }), [0, 0, -5]);
+  assert.equal(put, undefined);
+  trail.needs.forEach(p => { if (p) p.now = {}; });
   trail.show((...what) => put = what, 3, t => ({ position: [t, 0, 0], rotation: [0, 0, 0, 1] }), [0, 0, -5]);
   const points = trail.mesh.points, last = points.length - 9;
   // Begins at the hand's place now, from the tip down by its width, and ends half a second behind with nothing left of it

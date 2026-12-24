@@ -39,7 +39,7 @@ To play away from home, host it for others, or run Ayva on another PC, see [Host
 
 ## Updates of the mod
 
-Versions are `major.minor/patch.build`, such as 0.1/2.7. Files, tags and mod managers can't hold the slash, so there it is `0.1.27`. Versions before it were called r20 to r26.
+Versions are `major.minor/patch.build`, such as 0.1/2.8. Files, tags and mod managers can't hold the slash, so there it is `0.1.28`. Versions before `0.1.27` were called r20 to r26.
 
 The mod looks for a newer version when the game starts, at the address in `quest/include/config.hpp` and only over https. It puts the new library in place for the next start, and into the mod manager's own copy. If a new version doesn't reach the main menu twice, the one before it comes back. A version that needs newer other mods has to be installed by hand. Players can turn this off in the mod's page. The server offers what is in `server/HighSaber.Server/Downloads`.
 

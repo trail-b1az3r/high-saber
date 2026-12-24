@@ -208,13 +208,6 @@ export function box(x, y, z, bevel = 0) {
 
 const SIZE = .225;
 
-/** Pictures lie in memory from the bottom row up. */
-function upwards(pixels, width, height) {
-  const rows = new Uint8Array(pixels.length), line = width * 4;
-  for (let y = 0; y < height; y++) rows.set(pixels.subarray(y * line, (y + 1) * line), (height - 1 - y) * line);
-  return rows;
-}
-
 export class Shapes {
   /** ArcViewer's notes, arrows, chains and bomb. Null until loaded, or if they can't be. */
   arc = null;
@@ -223,8 +216,7 @@ export class Shapes {
     const [models, picture] = await Promise.all([fetch('arcviewer/notes.json').then(r => r.json()), fetch('arcviewer/reflection.png').then(r => r.blob()).then(b => createImageBitmap(b))]);
     const canvas = new OffscreenCanvas(picture.width, picture.height), c = canvas.getContext('2d');
     c.drawImage(picture, 0, 0);
-    const rows = upwards(c.getImageData(0, 0, picture.width, picture.height).data, picture.width, picture.height);
-    const reflection = this.gpu.texture({ width: picture.width, height: picture.height, levels: [rows], wrap: ['repeat', 'clamp'] });
+    const reflection = this.gpu.drawn([canvas], { wrap: ['repeat', 'clamp'] });
     const mesh = m => this.gpu.mesh({ attributes: new Map([['in_POSITION0', { size: 3, data: new Float32Array(m.points) }], ['in_NORMAL0', { size: 3, data: new Float32Array(m.normals) }]]), indices: new Uint32Array(m.indices) });
     const program = this.gpu.program(ARC), body = { ...this.paint(program, SOLID, 2000), get: name => name === '_Reflection' ? reflection : undefined };
     this.arc = { body, half: { ...this.paint(this.gpu.program(halved(ARC)), { ...SOLID, cull: 0 }, 2000), get: body.get }, glass: this.paint(this.gpu.program(GLASSY), GLASS, 3000), edges: this.paint(this.gpu.program(EDGES), SOLID, 2020), ...Object.fromEntries(Object.entries(models).map(([name, m]) => [name, mesh(m)])) };
@@ -283,7 +275,7 @@ export class Shapes {
     return { ...this.paint(this.programs.trail, { ...SOLID, blend: MIXES[mix] ?? MIXES[0], write: false, cull: 0 }, Math.max(3000, queue)), get: name => name === '_Picture' ? picture?.now ?? this.white : name === '_Veil' ? veil?.now ?? this.white : undefined };
   }
 
-  /** A picture of a preset, a PNG or JPEG in base64. White until it is read, and when it can't be. */
+  /** A picture of a preset, a PNG or JPEG in base64. `now` is null until it is read, and when it can't be. */
   picture(file, colors) {
     const found = { now: null }, known = this.pictures ??= new Map(), key = (colors ? 'c' : 'o') + file;
     if (known.has(key)) return known.get(key);
@@ -295,13 +287,13 @@ export class Shapes {
       const levels = [];
       let from = seen;
       for (let w = width, h = height; ; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) {
-        const canvas = new OffscreenCanvas(w, h), c = canvas.getContext('2d', { willReadFrequently: true });
+        const canvas = new OffscreenCanvas(w, h), c = canvas.getContext('2d');
         c.drawImage(from, 0, 0, w, h);
-        levels.push(upwards(c.getImageData(0, 0, w, h).data, w, h));
+        levels.push(canvas);
         from = canvas;
         if (w === 1 && h === 1) break;
       }
-      found.now = this.gpu.texture({ width, height, srgb: colors, levels });
+      found.now = this.gpu.drawn(levels, { srgb: colors });
     })().catch(e => console.warn('A picture of a preset can\'t be shown:', e));
     return found;
   }

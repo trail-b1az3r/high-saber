@@ -155,6 +155,8 @@ services.AddSingleton(s => new PrivateLinks(Path.Combine(data, "links.json"), s.
 services.AddSingleton(s => new SaberFiles(Path.Combine(data, "sabers"), s.GetRequiredService<ILogger<SaberFiles>>()));
 services.AddSingleton(s => new Profiles(s.GetRequiredService<Store>(), Path.Combine(data, "pictures"), s.GetRequiredService<ILogger<Profiles>>()));
 services.AddHostedService(s => s.GetRequiredService<ImportService>());
+services.AddSingleton<DeletionService>();
+services.AddHostedService(s => s.GetRequiredService<DeletionService>());
 services.AddSingleton<LookCarrier>();
 services.AddHostedService(s => s.GetRequiredService<LookCarrier>());
 services.AddHostedService<ReplayPacker>();
@@ -304,7 +306,7 @@ api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService import
     if (SignedIn(context, store) is not { } id || store.Players().FirstOrDefault(p => p.Id == id) is not { } player) return Results.Ok(new { player = (Player?)null, providers });
     var newAccounts = context.RequestServices.GetRequiredService<NewAccountOptions>();
     var roles = accounts.RolesOf(id, store);
-    return Results.Ok(new { player, roles, launched = accounts.Launched, password = store.HasPassword(id), limitedUntil = context.RequestServices.GetRequiredService<PasswordService>().IsLimited(id) ? newAccounts.FreeAbovePp : (double?)null, blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id),
+    return Results.Ok(new { player, roles, launched = accounts.Launched, password = store.HasPassword(id), limitedUntil = context.RequestServices.GetRequiredService<PasswordService>().IsLimited(id) ? newAccounts.FreeAbovePp : (double?)null, batch = RequestService.MonthOf(context.RequestServices.GetRequiredService<TimeProvider>(), 1).ToUnixTimeSeconds(), blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id),
         storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, mayHaveBio = store.MayHaveBio(id), bioAbove = Bios.Above, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id), owner = id == accounts.Owner, links = context.RequestServices.GetRequiredService<PrivateLinks>().For(id) });
 });
 // An account of HighSaber's own, without Steam or BeatLeader
@@ -327,6 +329,15 @@ api.MapPut("/account/password", async (PasswordChange change, HttpContext contex
     // Whoever knew the old one is out
     store.EndSessions(id);
     return Enter(context, store, id);
+});
+// Name\password, or only the name when there is no password. What is left goes with the next monthly batch
+api.MapPost("/account/delete", async (AccountDeletion wish, HttpContext context, DeletionService deletions, Store store) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    var (status, problem) = await deletions.LeaveAsync(id, wish.Typed);
+    if (problem != null) return Problem(status, problem);
+    context.Response.Cookies.Delete(SessionCookie);
+    return Results.Ok(new { });
 });
 api.MapPost("/account/import", (HttpContext context, ImportService imports, Store store) =>
     SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : imports.Start(id) ? Results.Ok(imports.StateOf(id)) : Problem(429, "Your plays were just updated. Try again in a few minutes."));
@@ -361,9 +372,9 @@ api.MapDelete("/account/reesabers/{kind}/{name}", (string kind, string name, Htt
     sabers.Remove(id, kind, name);
     return Results.Ok(sabers.Of(id));
 });
-api.MapGet("/players/{id:long}/{kind:regex(^(picture|banner)$)}", (long id, string kind, HttpContext context, Profiles profiles) =>
+api.MapGet("/players/{id:long}/{kind:regex(^(picture|banner)$)}", (long id, string kind, HttpContext context, Profiles profiles, Store store) =>
 {
-    if (profiles.FileOf(id, kind) is not { } file) return Problem(404, "There is no picture.");
+    if (store.IsLeaving(id) || profiles.FileOf(id, kind) is not { } file) return Problem(404, "There is no picture.");
     // Its address has a new number each time it changes
     context.Response.Headers.CacheControl = "public, max-age=31536000";
     return Results.File(file, Profiles.TypeOf(file));
@@ -1117,6 +1128,7 @@ static object View(Difficulty d) => new
 
 public sealed record Approval(string? Code, string? Name, string? Key = null);
 sealed record Credentials(string? Name, string? Password);
+sealed record AccountDeletion(string? Typed);
 sealed record PasswordChange(string? Old, string? Password);
 sealed record SecretLogin(string? Secret);
 sealed record RerankWish(bool Measure);

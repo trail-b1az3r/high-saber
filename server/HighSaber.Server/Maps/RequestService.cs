@@ -25,12 +25,14 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
     readonly ConcurrentDictionary<long, bool> asking = new();
 
     /// <summary>The start of this month on this PC's clock. What was approved before then is in the batch that began there, also when this PC was off that day.</summary>
-    DateTimeOffset Began => StartOf(time.GetLocalNow(), 0);
-    public DateTimeOffset Next => StartOf(time.GetLocalNow(), 1);
+    DateTimeOffset Began => MonthOf(time, 0);
+    public DateTimeOffset Next => MonthOf(time, 1);
     public bool Running => store.NextApproved(Began.ToUnixTimeSeconds()).Count > 0;
 
-    DateTimeOffset StartOf(DateTimeOffset now, int months)
+    /// <summary>When a monthly batch begins: that of this month, or of one so many months later.</summary>
+    public static DateTimeOffset MonthOf(TimeProvider time, int months)
     {
+        var now = time.GetLocalNow();
         var day = new DateTime(now.Year, now.Month, 1).AddMonths(months);
         return new(day, time.LocalTimeZone.GetUtcOffset(day));
     }

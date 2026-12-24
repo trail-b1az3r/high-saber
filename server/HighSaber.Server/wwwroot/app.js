@@ -1,7 +1,7 @@
 import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mistakes, message, pages, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, mapLink, tabs, result, share } from './ui.js';
 import { profile, storageOverview } from './profile.js';
 import { clans, clan, newClan, clanMap, clanTags } from './clans.js';
-import { eventBand, events, event, playlists, playlist, getMod, passwordForms, changePassword } from './community.js';
+import { eventBand, events, event, playlists, playlist, getMod, passwordForms, changePassword, deleteAccount } from './community.js';
 import { rules, checked } from './rules.js';
 import { map } from './map.js';
 import { score } from './play.js';
@@ -221,6 +221,7 @@ const problems = {
   refused: 'The answer didn\'t match this sign-in. Try again from this page.',
   unreachable: 'Steam or BeatLeader can\'t be reached right now. Try again in a few minutes.',
   address: 'Sign-in isn\'t set up for this address yet. The owner has to enter it as PublicUrl in HighSaber\'s settings.',
+  deleted: 'This account was deleted. Only signing in with Steam brings it back, if Steam was connected and the next monthly batch hasn\'t begun.',
   missing: 'This way to sign in isn\'t set up on this server.',
 };
 
@@ -379,7 +380,7 @@ async function account() {
     state.blocked.length > 0 && listPanel('Players you blocked', 'They can\'t open your page, plays and replays while signed in.', state.blocked, p => [h('strong', {}, p.name)], 'Unblock', p => `/players/${p.id}/block`),
     bans.length > 0 && listPanel('Banned players', null, bans, b => [h('strong', {}, b.name), h('span', {}, b.until ? 'until ' + dateOf(b.until) : 'for good'), h('span.dim', {}, [b.reason, b.by && 'by ' + b.by].filter(Boolean).join(', '))], 'Lift ban', b => `/players/${b.player}/ban`),
     state.roles.ranker && reranker(() => gone),
-    state.owner && await linksForm()] };
+    state.owner ? await linksForm() : deleteAccount(me, state, async () => { await whoAmI(); location.hash = '/'; })] };
 }
 
 /** Buttons on the account page for the owner and the players they put in. */
