@@ -90,14 +90,14 @@ export async function readMap(files, scene, { mode, difficulty }, replay) {
       read('wall', from('obstacles'), fake, o => { const [w, h, l] = o.customData?.size ?? []; return { wide: w ?? o.w ?? 1, high: h ?? o.h ?? 5, long: l, lasts: clock.seconds((o.b ?? 0) + (o.d ?? 0)) - clock.seconds(o.b ?? 0), free: Boolean(o.customData?.coordinates || o.customData?.size) }; });
       const chain = o => ({ side: o.c ?? 0, way: o.d ?? 0, angle: 0, links: o.sc ?? 3, squeeze: o.s ?? 1, end: clock.seconds(o.tb ?? 0), tx: o.customData?.tailCoordinates ? o.customData.tailCoordinates[0] + 2 : o.tx ?? 0, ty: o.customData?.tailCoordinates?.[1] ?? o.ty ?? 0 });
       read('chain', from('burstSliders'), fake, chain);
-      read('arc', from('sliders'), fake, o => ({ ...chain(o), tway: o.tc ?? 0, m: o.mu ?? 1, tm: o.tmu ?? 1 }));
+      read('arc', from('sliders'), fake, o => ({ ...chain(o), tway: o.tc ?? 0, m: o.mu ?? 1, tm: o.tmu ?? 1, mid: o.m ?? 0 }));
     }
   } else {
     for (const n of objects.notes) add('note', { time: n.t, x: n.x, y: n.y, side: n.c, way: n.d, angle: n.a, color: n.color, cut: n });
     for (const n of objects.bombs) add('bomb', { time: n.t, x: n.x, y: n.y, color: n.color, cut: n });
     for (const w of objects.walls) add('wall', { time: w.t, lasts: w.dur, x: w.x, y: w.y, wide: w.w, high: w.h, color: w.color });
     for (const c of objects.chains) add('chain', { time: c.t, end: c.tt, x: c.x, y: c.y, tx: c.tx, ty: c.ty, side: c.c, way: c.d, angle: 0, links: c.n, squeeze: c.s, color: c.color });
-    for (const a of objects.arcs) add('arc', { time: a.t, end: a.tt, x: a.x, y: a.y, tx: a.tx, ty: a.ty, side: a.c, way: a.d, tway: a.td, m: a.m, tm: a.tm, color: a.color });
+    for (const a of objects.arcs) add('arc', { time: a.t, end: a.tt, x: a.x, y: a.y, tx: a.tx, ty: a.ty, side: a.c, way: a.d, tway: a.td, m: a.m, tm: a.tm, mid: a.mid, color: a.color });
   }
   lists.sort((a, b) => a.time - b.time);
 

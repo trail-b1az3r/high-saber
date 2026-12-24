@@ -12,6 +12,7 @@ export function mirror(objects) {
     if (o.side !== undefined) o.side = 1 - o.side;
     if (o.way !== undefined) o.way = MIRRORED[o.way] ?? o.way;
     if (o.tway !== undefined) o.tway = MIRRORED[o.tway] ?? o.tway;
+    if (o.mid) o.mid = 3 - o.mid;
     if (o.angle) o.angle = -o.angle;
     if (o.cut) o.cut = { ...o.cut, x: 3 - (o.cut.x ?? 0), c: 1 - (o.cut.c ?? 0), d: MIRRORED[o.cut.d] ?? o.cut.d };
   }

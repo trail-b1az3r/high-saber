@@ -88,7 +88,7 @@ public sealed class MapObjects
 public sealed record SceneNote(float T, float X, float Y, int C, int D, float A, float[]? Color);
 public sealed record SceneWall(float T, float Dur, float X, float Y, float W, float H, float[]? Color);
 public sealed record SceneChain(float T, float Tt, float X, float Y, float Tx, float Ty, int C, int D, int N, float S, float[]? Color);
-public sealed record SceneArc(float T, float Tt, float X, float Y, float Tx, float Ty, int C, int D, int Td, float M, float Tm, float[]? Color);
+public sealed record SceneArc(float T, float Tt, float X, float Y, float Tx, float Ty, int C, int D, int Td, float M, float Tm, int Mid, float[]? Color);
 
 /// <summary>What Info.dat says about one difficulty. File names are as the map gives them.</summary>
 public sealed record MapFiles(System.Text.Json.Nodes.JsonObject Info, System.Text.Json.Nodes.JsonObject Entry, string Title, string Artist, string Mapper,

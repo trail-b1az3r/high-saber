@@ -9,9 +9,20 @@ export class Sound {
   #next = 0;
   #clicks = [];
 
+  /** Phones can put a page's sound to sleep for good while something else is on the screen. Then the next play starts with new sound. */
+  slept = false;
+  /** Told when it stops by itself. */
+  onstop = () => {};
+  #loud = 1;
+
   constructor(context, cuts) {
-    this.context = context;
     this.cuts = cuts;
+    this.length = 0;
+    this.#wire(context);
+  }
+
+  #wire(context) {
+    this.context = context;
     this.out = context.createGain();
     this.out.connect(context.destination);
     this.music = context.createGain();
@@ -19,7 +30,7 @@ export class Sound {
     this.hits = context.createGain();
     this.hits.gain.value = .35;
     this.hits.connect(this.out);
-    this.length = 0;
+    this.out.gain.value = this.#loud;
   }
 
   /** Without a song that this browser can play, the clock still runs. */
@@ -33,7 +44,7 @@ export class Sound {
     } catch { return false; }
   }
 
-  set volume(v) { this.out.gain.value = v * v; }
+  set volume(v) { this.out.gain.value = this.#loud = v * v; }
 
   #click(good) {
     // A short tick, made once
@@ -55,7 +66,11 @@ export class Sound {
   async play() {
     if (this.playing) return;
     if (this.#at >= this.length - .05) this.#at = 0;
-    await this.context.resume();
+    // Within the tap that asked for it, as phones want
+    if (this.slept) { this.context.close?.().catch(() => {}); this.#wire(new this.context.constructor()); this.slept = false; }
+    // On some phones this is never answered
+    await Promise.race([this.context.resume(), new Promise(done => setTimeout(done, 1000))]);
+    if (this.playing) return;
     this.#since = this.context.currentTime + .03;
     if (this.song && this.#at < this.song.duration) {
       this.#source = this.context.createBufferSource();
@@ -85,6 +100,8 @@ export class Sound {
   /** Called with every picture: hands over the ticks that are due soon. */
   tick() {
     if (!this.playing) return;
+    // A call came in, or the phone wants quiet
+    if (this.context.state !== 'running') { this.pause(); this.slept = true; return this.onstop(); }
     const real = t => this.#since + (t - this.#at) / this.rate, soon = this.context.currentTime + .12;
     let last = -1;
     for (; this.#next < this.cuts.length && real(this.cuts[this.#next].time) < soon; this.#next++) {

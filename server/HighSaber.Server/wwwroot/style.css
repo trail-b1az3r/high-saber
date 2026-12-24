@@ -38,6 +38,7 @@ nav a[aria-current] { color: var(--text); border-bottom-color: var(--magenta); }
 #find input { width: 100%; }
 #me { max-width: 200px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
 main { width: 100%; max-width: 1240px; margin: 0 auto; padding: 22px var(--gap) 60px; display: grid; align-content: start; gap: 28px; grid-template-columns: minmax(0, 1fr); }
+main[aria-busy=true] > [data-stay] ~ * { opacity: .5; }
 main.wide { max-width: none; padding: 0; display: block; }
 /* Content with a column beside it, as on a leaderboard site */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 36px; align-items: start; }

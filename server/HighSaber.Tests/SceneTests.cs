@@ -112,4 +112,17 @@ public sealed class SceneTests : IDisposable
         try { Assert.Null(MapSceneReader.SongFile(folder)); } finally { File.Delete(outside); }
         Assert.Null(MapSceneReader.Read(folder, "Standard", "Easy"));
     }
+
+    [Fact]
+    public void An_arc_knows_which_way_around_it_goes()
+    {
+        string root = Directory.CreateTempSubdirectory("arcs").FullName;
+        try
+        {
+            object[] arcs = [new { b = 4, x = 1, y = 0, c = 0, d = 0, mu = 1.5, tb = 6, tx = 1, ty = 2, tc = 1, tmu = 1, m = 2 }];
+            var arc = Assert.Single(MapSceneReader.Read(NoodleTests.MapIn(root, NoodleTests.Plain(), arcs: arcs), "Standard", "Expert")!.Objects.Arcs);
+            Assert.Equal((2, 0, 1, 1.5f), (arc.Mid, arc.D, arc.Td, arc.M));
+        }
+        finally { Directory.Delete(root, true); }
+    }
 }

@@ -5,6 +5,7 @@ const SHINE = { ...SOLID, blend: [5, 1, 1, 1, 0, 0], write: false, cull: 0 };
 const GLASS = { ...SOLID, blend: [5, 10, 1, 10, 0, 0], write: false, cull: 0 };
 
 import { deepened } from './glsl.js';
+import { ribbon } from './arcs.js';
 
 export const program = (varyings, vertex, fragment) => `#ifdef VERTEX
 uniform vec4 hlslcc_mtx4x4unity_ObjectToWorld[4];
@@ -27,7 +28,7 @@ ${fragment}
 
 // Realistic pictures are mapped to the screen as a film would be (stage.js), which makes white grey and colours pale. This is the way back,
 // so that a preset's light has its own colours in the end, and glows the more the brighter it is
-const KEPT = `vec3 kept(vec3 c) {
+export const KEPT = `vec3 kept(vec3 c) {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   if (_Realistic < 0.5 || l < 0.00001) return c;
   float t = min(l, 0.93), a = 2.51 - 2.43 * t, b = 0.03 - 0.59 * t;
@@ -301,6 +302,9 @@ export class Shapes {
     const program = this.gpu.program(ARC), body = { ...this.paint(program, SOLID, 2000), get: name => name === '_Reflection' ? reflection : undefined };
     this.arc = { body, half: { ...this.paint(this.gpu.program(halved(ARC)), { ...SOLID, cull: 0 }, 2000), get: body.get }, glass: this.behind(this.paint(this.gpu.program(GLASSY), { ...SOLID, write: false, cull: 0 }, 3010)), edges: this.paint(this.gpu.program(EDGES), SOLID, 3011), ...Object.fromEntries(Object.entries(models).map(([name, m]) => [name, mesh(m)])) };
   }
+
+  /** What arcs are drawn with. */
+  get ribbon() { return this.ribbonNow ??= ribbon(this); }
 
   /** What the headset is drawn with. */
   get worn() { return this.wornNow ??= this.paint(this.gpu.program(WORN), { ...SOLID, cull: 0 }, 2000); }

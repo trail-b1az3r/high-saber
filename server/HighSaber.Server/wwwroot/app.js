@@ -35,7 +35,11 @@ async function open() {
   const [pattern, section, show] = routes.find(r => r[0].test(path)) ?? [];
   mark();
   find.search.value = section === 'maps' ? new URLSearchParams(path.split('?')[1]).get('search') ?? '' : '';
-  const waiting = setTimeout(() => mine === visit && page.replaceChildren(message('Loading…')), 250);
+  // The same page, sorted another way or a page further: what was in view stays there
+  const base = path.split('?')[0], same = base === open.base ? page.querySelector('[data-stay]')?.getBoundingClientRect().top : undefined;
+  open.base = base;
+  if (same !== undefined) page.setAttribute('aria-busy', 'true');
+  const waiting = same !== undefined ? 0 : setTimeout(() => mine === visit && page.replaceChildren(message('Loading…')), 250);
   let content, title;
   try {
     if (!show) throw new Error('This page doesn\'t exist.');
@@ -48,7 +52,18 @@ async function open() {
   if (mine !== visit) { leave?.(); return; }
   document.title = title ? `${title} – HighSaber` : 'HighSaber';
   page.replaceChildren(...[content].flat().filter(Boolean));
-  scrollTo(0, 0);
+  page.removeAttribute('aria-busy');
+  const bar = same !== undefined && page.querySelector('[data-stay]');
+  if (bar) stay(bar, Math.max(same, document.querySelector('.top').offsetHeight + 12)); else scrollTo(0, 0);
+}
+/** Keeps something at its height in the window while what is above it still loads, until the player scrolls. */
+function stay(bar, top) {
+  const put = () => scrollBy({ top: bar.getBoundingClientRect().top - top, behavior: 'instant' }), look = new ResizeObserver(put), kinds = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  const end = () => { look.disconnect(); kinds.forEach(k => removeEventListener(k, end)); };
+  put();
+  look.observe(page);
+  kinds.forEach(k => addEventListener(k, end, { passive: true }));
+  setTimeout(end, 3000);
 }
 /** Which of the links on top is open. Your own profile is under your name, not under the ranking. */
 function mark() {

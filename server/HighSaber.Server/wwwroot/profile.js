@@ -75,7 +75,7 @@ export async function profile(id, query, { playRow, tabs, blockButton, rolesForm
     lists.length > 0 && h('section.main', {}, h('h2', {}, 'Playlists'), h('ul.rows', {}, lists.map(l => playlistRow(l)))),
     me.player?.badge?.kind === 'owner' && !own && rolesForm(who, me.launched),
     me.roles?.admin && !own && who.badge?.kind !== 'owner' && (!who.roles?.admin || me.player.badge?.kind === 'owner') && banForm(who),
-    h('div.bar', {}, tabs(options, sort, key => `#/player/${id}?sort=${key}`)),
+    h('div.bar', { 'data-stay': '' }, tabs(options, sort, key => `#/player/${id}?sort=${key}`)),
     sort === 'attempts' && h('p.dim', {}, 'Runs you failed, quit or restarted. Only you can see them.'),
     scores.length ? h(sort === 'attempts' ? 'ul.rows.unfinished' : 'ul.rows', {}, scores.map(s => playRow(s))) : sort === 'attempts' ? message('No attempts yet', 'Runs you fail, quit or restart with the mod show up here.') : message(sort === 'recent' ? 'No plays yet' : 'No ranked plays yet', 'Finish a map from BeatSaver to earn PP.'),
     (more || at > 1) && h('div.pages', {}, h('button', { disabled: at <= 1, onclick: () => go('/player/' + id, { sort, page: at - 1 }) }, 'Previous'), h('button', { disabled: !more, onclick: () => go('/player/' + id, { sort, page: at + 1 }) }, 'Next')),

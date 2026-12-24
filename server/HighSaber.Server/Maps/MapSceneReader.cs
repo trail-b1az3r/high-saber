@@ -148,7 +148,7 @@ public static class MapSceneReader
         {
             objects.Arcs.Add(new(T(arc, "_headTime"), T(arc, "_tailTime"), arc["_headLineIndex"].Int(), arc["_headLineLayer"].Int(),
                 arc["_tailLineIndex"].Int(), arc["_tailLineLayer"].Int(), arc["_colorType"].Int(), arc["_headCutDirection"].Int(), arc["_tailCutDirection"].Int(),
-                (float)arc["_headControlPointLengthMultiplier"].Num(1), (float)arc["_tailControlPointLengthMultiplier"].Num(1), Color(arc["_customData"])));
+                (float)arc["_headControlPointLengthMultiplier"].Num(1), (float)arc["_tailControlPointLengthMultiplier"].Num(1), arc["_sliderMidAnchorMode"].Int(), Color(arc["_customData"])));
         }
         foreach (var e in events)
         {
@@ -190,7 +190,7 @@ public static class MapSceneReader
         foreach (var arc in map["sliders"].Items())
         {
             objects.Arcs.Add(new(T(arc["b"].Num()), T(arc["tb"].Num()), arc["x"].Int(), arc["y"].Int(), arc["tx"].Int(), arc["ty"].Int(),
-                arc["c"].Int(), arc["d"].Int(), arc["tc"].Int(), (float)arc["mu"].Num(1), (float)arc["tmu"].Num(1), Color(arc["customData"])));
+                arc["c"].Int(), arc["d"].Int(), arc["tc"].Int(), (float)arc["mu"].Num(1), (float)arc["tmu"].Num(1), arc["m"].Int(), Color(arc["customData"])));
         }
 
         foreach (var e in map["basicBeatmapEvents"].Items())
@@ -292,7 +292,7 @@ public static class MapSceneReader
         {
             JsonNode? head = Data("colorNotesData", arc, "hi"), tail = Data("colorNotesData", arc, "ti"), data = Data("arcsData", arc, "ai");
             objects.Arcs.Add(new(T(arc, "hb"), T(arc, "tb"), (head?["x"]).Int(), (head?["y"]).Int(), (tail?["x"]).Int(), (tail?["y"]).Int(),
-                (head?["c"]).Int(), (head?["d"]).Int(), (tail?["d"]).Int(), (float)(data?["m"]).Num(1), (float)(data?["tm"]).Num(1), ColorOf(arc, data)));
+                (head?["c"]).Int(), (head?["d"]).Int(), (tail?["d"]).Int(), (float)(data?["m"]).Num(1), (float)(data?["tm"]).Num(1), (data?["a"]).Int(), ColorOf(arc, data)));
         }
     }
 

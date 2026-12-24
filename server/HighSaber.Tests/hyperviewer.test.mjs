@@ -541,3 +541,44 @@ test('hands that are closed in the mesh already are left as they are', async () 
   assert.equal(hand(-.03), true);
   assert.equal(held({ nodes: [], meshes: [] }, []), false);
 });
+
+test('arcs go from note to note, and around when the map says so', async () => {
+  const { along, curve, mist, strength } = await from('arcs'), far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  // From an upwards cut on the left to one to the right
+  const arc = { from: [-.3, 1], to: [.3, 1.8], long: 12, way: 0, tway: 3 }, { points, long } = along(curve(arc), 60);
+  assert.equal(points.length, 61);
+  assert.ok(far(points[0].at, [-.3, 1.225, .225]) < 1e-3, 'begins above the first note');
+  assert.ok(far(points[60].at, [.075, 1.8, 12.225]) < 1e-3, 'ends left of the last one');
+  assert.ok(points[6].at[1] > 1.6 && long > 12 && long < 15);
+  const steps = points.slice(1).map((p, i) => far(p.at, points[i].at));
+  assert.ok(Math.max(...steps) / Math.min(...steps) < 1.05, 'evenly spaced');
+  for (const p of points) { assert.ok(Math.abs(Math.hypot(...p.flat) - 1) < 1e-3 && Math.abs(Math.hypot(...p.up) - 1) < 1e-3); assert.ok(Math.abs(p.flat[0] * p.up[0] + p.flat[1] * p.up[1] + p.flat[2] * p.up[2]) < 1e-3); }
+  // Both cuts up and down in one lane: around on the side that is asked for, and only there
+  const lane = { from: [0, 1], to: [0, 1], long: 12, way: 0, tway: 1, lane: true }, middle = mid => { const { points } = along(curve({ ...lane, mid }), 60); return points[30].at[0]; };
+  assert.ok(middle(1) > 2 && middle(2) < -2 && Math.abs(middle(0)) < 1e-6);
+  assert.equal(curve({ ...lane, mid: 1, lane: false }).length, 1);
+  // Straight ahead between dots, without anything that isn't a number
+  assert.ok(along(curve({ from: [0, 1], to: [0, 1], long: 5, way: 8, tway: 8 }), 20).points.every(p => [...p.at, ...p.flat, ...p.up].every(Number.isFinite)));
+  assert.equal(strength({ since: 0, half: .5, lasts: 1 }), .5);
+  assert.equal(strength({ since: 1, half: .5, lasts: 1 }), 1.5);
+  assert.equal(strength({ since: .5, half: .5, lasts: 3, missed: .5 }), 0);
+  assert.deepEqual(mist(16).map(l => l.length), [1024, 256, 64, 16, 4]);
+});
+
+test('sound that a phone put to sleep is made anew', async () => {
+  const { Sound } = await from('sound'), node = () => ({ connect() {}, gain: { value: 1 }, playbackRate: {}, start() {}, stop() {} }), made = [];
+  class Context { state = 'running'; currentTime = 1; constructor() { made.push(this); } createGain() { return node(); } createBufferSource() { return node(); } async resume() {} async close() { this.closed = true; } }
+  const sound = new Sound(new Context(), []);
+  let told = 0;
+  sound.onstop = () => told++;
+  sound.length = 60; sound.volume = .5;
+  await sound.seek(20);
+  await sound.play();
+  made[0].currentTime = 4.03; made[0].state = 'interrupted';
+  sound.tick();
+  assert.ok(told === 1 && !sound.playing && Math.abs(sound.time - 23) < .01);
+  await sound.play();
+  assert.ok(sound.playing && made.length === 2 && made[0].closed && sound.context === made[1] && sound.out.gain.value === .25);
+  made[1].currentTime = 2.03;
+  assert.ok(Math.abs(sound.time - 24) < .01, 'goes on from where it was');
+});

@@ -27,7 +27,7 @@ export class WebGl {
     this.uniforms = gl.createBuffer();
     this.room = 0;
     this.block = Math.min(65536, gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE));
-    this.lost = new Promise(tell => canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); tell(); }));
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.problem = 'The graphics card was taken away.'; });
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   }
 

@@ -6,6 +6,7 @@ import { LANE } from './events.js';
 import { Recorded, cutsOf, match, mirror } from './play.js';
 import { Autoplay, Facing, yawed } from './human.js';
 import { Dress, Saber } from './sabers.js';
+import { along, curve, strength, strips } from './arcs.js';
 import { trickAt } from './replay.js';
 import { flown, lifeOf, seenFrom, thrown } from './debris.js';
 
@@ -46,6 +47,7 @@ export function signOf([r, g, b]) {
 
 export class Game {
   #dynamic = new Map();
+  #followed = {};
   /** The headset the player wears, as a mesh, and whether it is seen. */
   headset = null;
   outside = false;
@@ -205,7 +207,7 @@ export class Game {
     let z = plane - flight * o.njs;
     if (flight < -o.half) z = plane + o.half * o.njs + (-o.half - flight) / ARRIVE * ARRIVE_FAR;
     const rise = o.jumpY ??= this.#height(o.time), size = m?.scale ? m.scale.map(v => v * (o.kind === 'wall' ? 1 : this.small)) : [this.small, this.small, this.small];
-    let position, rotation = STILL, middle = null;
+    let position, rotation = STILL, middle = null, lane = null;
     if (o.kind === 'wall') {
       const wide = o.wide * LANE, low = o.free ? rowOf(o.y) - .15 : Math.max(0, .1 + o.y * LANE), high = o.free ? o.high * LANE : Math.min(o.high * LANE, 3.1 - low), long = o.long !== undefined && o.long !== null ? o.long * LANE : Math.max(.05, o.lasts * o.njs);
       position = [(o.x - 2) * LANE + wide / 2, low + rise, z];
@@ -223,9 +225,10 @@ export class Game {
         if (t < .5 && t > .4) o.looks = rotation;
       }
     }
+    lane = position;
     if (m) {
       const shift = m.offset?.map(v => v * LANE) ?? [0, 0, 0];
-      if (m.definite) { const lane = o.kind === 'wall' ? [position[0], position[1]] : [position[0], rowOf(o.y)]; position = [lane[0] + m.definite[0] * LANE, lane[1] + m.definite[1] * LANE, m.definite[2] * LANE]; }
+      if (m.definite) { const [x, y] = o.kind === 'wall' ? position : [position[0], rowOf(o.y)]; position = [x + m.definite[0] * LANE, y + m.definite[1] * LANE, m.definite[2] * LANE]; }
       position = position.map((v, i) => v + shift[i]);
     }
     if (o.turned) rotation = spin(turn(o.turned), rotation);
@@ -233,7 +236,7 @@ export class Game {
     let world = o.world ? turn(o.world) : null;
     if (m?.world) world = world ? spin(world, m.world) : m.world;
     if (world) { position = rotate(world, position); rotation = spin(world, rotation); }
-    return { position, rotation, scale: size, middle, world, parent: m?.parent ?? IDENTITY, shown: m?.shown ?? 1, arrow: m?.arrow ?? 1, color: m?.color ?? o.color, life };
+    return { position, rotation, scale: size, middle, world, lane, parent: m?.parent ?? IDENTITY, shown: m?.shown ?? 1, arrow: m?.arrow ?? 1, color: m?.color ?? o.color, life };
   }
 
   #put(painter, material, mesh, matrix, own, order = 0) {
@@ -271,7 +274,7 @@ export class Game {
       if (o.last < time) { o.things = null; continue; }
       if (time > o.gone) { this.#debris(painter, o, time); continue; }
       const at = this.where(o, time, beat, head);
-      if (at.shown <= 0 || o.fake && at.life > 1) continue;
+      if (at.shown <= 0 || o.fake && at.life > 1 && o.kind !== 'arc') continue;
       this.#one(painter, o, at, calm);
     }
     // Only for who looks from outside: from inside, it would be in the way
@@ -282,7 +285,7 @@ export class Game {
 
   #one(painter, o, at) {
     const { shapes } = this, base = at.color ?? this.colors[o.side] ?? [.05, .05, .06], light = lightOf(base), cutout = 1 - at.shown;
-    if (o.kind === 'arc') return this.#arc(painter, o, at, light);
+    if (o.kind === 'arc') return this.#arc(painter, o, at, base);
     const matrix = times(at.parent, place(at.position, at.rotation, at.scale));
     if (o.kind === 'wall') {
       // Walls stand on their front edge
@@ -340,21 +343,37 @@ export class Game {
     }
   }
 
-  #arc(painter, o, at, light) {
-    const pieces = 24, a = wayOf({ ...o, angle: 0 }), b = wayOf({ way: o.tway, angle: 0 });
-    if (!o.band) {
-      const long = (o.end - o.time) * o.njs, from = [0, 0, 0], to = [laneOf(o.tx) - laneOf(o.x), topOf(o.ty) - topOf(o.y), long], pull = 1.5;
-      // It leaves in the way the first note is cut, and comes in the way the last one is
-      const one = [a === null ? 0 : Math.sin(a) * pull * o.m, a === null ? 0 : -Math.cos(a) * pull * o.m, long * .2], two = [to[0] - (b === null ? 0 : Math.sin(b) * pull * o.tm), to[1] + (b === null ? 0 : Math.cos(b) * pull * o.tm), long * .8];
-      const band = o.band = this.shapes.band(pieces), way = t => [0, 1, 2].map(i => { const u = 1 - t; return u ** 3 * from[i] + 3 * u * u * t * one[i] + 3 * u * t * t * two[i] + t ** 3 * to[i]; });
-      for (let i = 0; i <= pieces; i++) {
-        const t = i / pieces, p = way(t), q = way(Math.min(1, t + .01)), r = way(Math.max(0, t - .01)), d = [q[0] - r[0], q[1] - r[1]], l = Math.hypot(...d) || 1, side = l > 1e-3 ? [-d[1] / l * .035, d[0] / l * .035] : [.035, 0], fade = Math.min(1, t * 6 + .2, (1 - t) * 6 + .2);
-        for (const s of [0, 1]) { band.points.set([p[0] + side[0] * (s ? 1 : -1), p[1] + side[1] * (s ? 1 : -1), p[2]], (i * 2 + s) * 3); band.tints.set([1, 1, 1, fade], (i * 2 + s) * 4); }
-      }
-      band.save();
-    }
-    const spot = [laneOf(o.x), topOf(o.y) + (o.jumpY ?? 0), at.position[2]];
-    this.#put(painter, this.shapes.shine, o.band, times(at.parent, place(o.tracks.length ? [at.position[0], at.position[1], at.position[2]] : spot, STILL, ONE)), new Map([['_Color', [light[0] * 1.5, light[1] * 1.5, light[2] * 1.5, .55 * at.shown]]]));
+  /** Finds the notes an arc hangs on. Those it has no note for can be at the end of a chain. */
+  #hang(o) {
+    const near = (a, time, x, y) => Math.abs(a.time - time) < .002 && a.x === x && a.y === y && !a.fake === !o.fake, notes = this.objects.filter(n => n.kind === 'note' && n.side === o.side), chained = this.map.objects.some(c => c.kind === 'chain' && c.side === o.side && Math.abs(c.end - o.time) < .002 && c.tx === o.x && c.ty === o.y);
+    const head = notes.find(n => near(n, o.time, o.x, o.y)), tail = notes.find(n => near(n, o.end, o.tx, o.ty)), long = Math.max(.0001, (o.end - o.time) * o.njs);
+    const made = along(curve({ from: [laneOf(o.x), topOf(o.y)], to: [laneOf(o.tx), topOf(o.ty)], long, way: o.way, tway: o.tway, angle: head?.angle ?? 0, tangle: tail?.angle ?? 0, m: o.m, tm: o.tm, mid: o.mid, lane: o.x === o.tx, head: Boolean(head || chained), tail: Boolean(tail) }), long >= 15 ? 160 : long >= 5 ? 90 : 50);
+    const seed = Math.sin(o.time * 12.9898 + o.end * 4.1414 + o.x * 78.233 + o.y * 39.425) * 43758.5453;
+    return { mesh: strips(this.shapes.gpu, made), long, curve: made.long, rises: o.gravity ? [topOf(o.y) - rowOf(head?.from ?? o.y), topOf(o.ty) - rowOf(tail?.from ?? o.ty)] : [0, 0], ends: [head || chained ? .4 : 1, tail ? .4 : 1], alone: !head && !chained, hit: head?.hit, pulled: Boolean(head) || !chained, shift: seed - Math.floor(seed) };
+  }
+
+  /** Where a hand has just been, which arcs follow: 0.7 along the blade, and a little behind it. */
+  #follow(side) {
+    if (this.#followed.time !== this.time) this.#followed = { time: this.time };
+    return this.#followed[side] ??= (() => {
+      const step = .02, last = Math.floor(this.time / step), spot = t => { const p = this.#pose(t)[side ? 'right' : 'left']; return rotate(p.rotation, [0, 0, .7]).map((v, i) => v + p.position[i]); };
+      let now = spot((last - 16) * step), before = now;
+      for (let k = last - 15; k <= last; k++) { const p = spot(k * step); before = now; now = now.map((v, i) => v + (p[i] - v) / 4); }
+      return before.map((v, i) => v + (now[i] - v) * (this.time / step - last));
+    })();
+  }
+
+  #arc(painter, o, at, base) {
+    const own = o.ribbon ??= this.#hang(o), { time } = this, lasts = Math.max(.0001, o.end - o.time), missed = own.hit && own.hit.event !== 'good' ? own.hit.time : null;
+    const bright = strength({ since: time - o.time, half: o.half, lasts, missed: missed === null ? null : time - missed, alone: own.alone }), clear = (base[3] ?? 1) * bright * at.shown;
+    if (clear <= 0) return;
+    // Maps can move and turn it as a whole
+    const back = at.world ? rotate([-at.world[0], -at.world[1], -at.world[2], at.world[3]], at.position) : at.position, rise = o.jumpY ?? 0;
+    const matrix = times(at.parent, times(place([0, 0, 0], at.world ?? STILL, ONE), place([back[0] - at.lane[0], back[1] - at.lane[1] + rise, back[2]], STILL, ONE)));
+    const pulled = own.pulled && time < o.end && time >= (missed === null ? own.hit?.time ?? o.time : missed + 1.3), saber = pulled ? point(inverse(matrix), this.#follow(o.side)) : [0, 0, 1000];
+    const run = v => v - Math.floor(v);
+    this.#put(painter, this.shapes.ribbon, own.mesh, matrix, new Map([['_Color', [...lightOf(base.slice(0, 3).map(v => v * bright)).slice(0, 3), clear]], ['_Saber', [...saber, pulled ? 1 : 0]], ['_Flight', [time - o.time + o.half, o.njs, o.half, own.long]],
+      ['_Rise', [...own.rises, own.curve, o.tracks.length || at.world ? 0 : 1]], ['_Ends', [...own.ends, own.shift, 1]], ['_Run', [run(time * 1.8), run(time * .17), 0, 0]]]));
   }
 
   /** A saber thrown or spun by a trick mod is where the recording saw it, not in the hand */

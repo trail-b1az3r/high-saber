@@ -276,14 +276,16 @@ async function start() {
     else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') sound.seek(sound.time + (e.code === 'ArrowLeft' ? -5 : 5));
   });
   // A page that isn't looked at shouldn't sing
-  document.addEventListener('visibilitychange', () => { if (document.hidden && sound.playing) { sound.pause(); button(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { sound.slept = true; if (sound.playing) sound.pause(); } button(); wake(); });
+  addEventListener('pageshow', e => { if (e.persisted) { sound.slept = true; button(); wake(); } });
+  sound.onstop = () => { button(); wake(); };
 
   // ---- every picture ----
   let before = 0, last = -1, slow = 0, seen = 0, busy = false;
   const draw = now => {
     if (busy) return;
     const { stage, events, canvas, assets, gpu } = shown, time = filming ? filmTime : sound.time, delta = Math.min(.1, Math.max(0, time - (last < 0 ? time : last)));
-    if (gpu.problem && gpu.name === 'WebGPU') return again();
+    if (gpu.problem) return again();
     last = time;
     size(canvas);
     if (stage.fit()) events.forget();
@@ -323,18 +325,23 @@ async function start() {
     if (!filming && before && now - before < 250) { slow += now - before; if (++seen === 90) { if (slow / seen > 26 && detail > .45) detail *= .8; seen = slow = 0; } }
     before = now;
   };
+  let stops = [];
   const again = async () => {
-    shown.films.free();
-    // WebGPU can go away, for example when the driver restarts. WebGL 2 shows the same
+    // The graphics card can be taken away: by a phone that shows something else, or when the driver restarts. Then all of it is made anew
     busy = true;
-    console.warn('WebGPU stopped:', shown.gpu.problem);
-    const from = sound.time;
+    console.warn(shown.gpu.name + ' stopped:', shown.gpu.problem);
+    const from = sound.time, now = performance.now();
+    stops = [...stops.filter(t => now - t < 30000), now];
+    if (stops.length > 3) { sound.pause(); return fail(new Error('This device stops drawing again and again. Try simple graphics.')); }
+    // Too much for it, perhaps
+    if (stops.length > 1) detail *= .7;
+    try { shown.films.free(); } catch { /* Gone with the rest */ }
     try { const next = await build({ ...got, files }, 'webgl'); next.map = map; next.bases.play(game, qounters, played.notes, sound.length); shown = next; graphics(); worn(); before = 0; } catch (error) { sound.pause(); return fail(error); }
     if (Math.abs(sound.time - from) > 5) await sound.seek(from);
     $('loading').hidden = true;
     busy = false;
   };
-  const loop = now => { try { draw(now); } catch (error) { sound.pause(); return fail(error); } requestAnimationFrame(loop); };
+  const loop = now => { try { draw(now); } catch (error) { if (!shown.gpu.problem && !shown.gpu.gl?.isContextLost()) { sound.pause(); return fail(error); } shown.gpu.problem ??= error.message; } requestAnimationFrame(loop); };
   await sound.seek(+query.get('t') || 0);
   $('loading').hidden = true;
   if (!filming) await sound.play().catch(() => {});

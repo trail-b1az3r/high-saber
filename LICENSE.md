@@ -17,7 +17,7 @@ They contain or build on code that is under GPL 3.0.
 
 | Part | Why |
 |---|---|
-| `server/HighSaber.Server/wwwroot/hyperviewer`, apart from `naga` and `bcdec`, and `server/arcviewer` | HyperViewer uses [ArcViewer](https://github.com/AllPoland/ArcViewer)'s notes, walls and environments, with shaders and rules after ArcViewer's |
+| `server/HighSaber.Server/wwwroot/hyperviewer`, apart from `naga` and `bcdec`, and `server/arcviewer` | HyperViewer uses [ArcViewer](https://github.com/AllPoland/ArcViewer)'s notes, walls and environments, with shaders and rules after ArcViewer's, and arcs after [BeatLeader-Replayer](https://github.com/BeatLeader/BeatLeader-Replayer)'s |
 | `server/HighSaber.Server/wwwroot/replayer` and `server/replayer` | [BeatLeader-Replayer](https://github.com/BeatLeader/BeatLeader-Replayer) and the changes made to it. GPL 3.0 or later |
 | `server/HighSaber.Server/wwwroot/icons/beatleader-replay.svg` | An icon of [beatleader-website](https://github.com/BeatLeader/beatleader-website) |
 
