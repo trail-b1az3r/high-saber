@@ -1,13 +1,13 @@
 {
   "$schema": "https://raw.githubusercontent.com/QuestPackageManager/QPM.Package/refs/heads/main/qpm.shared.schema.json",
   "config": {
-    "version": "0.1.27",
+    "version": "0.1.28",
     "sharedDir": "shared",
     "dependenciesDir": "extern",
     "info": {
       "name": "HighSaber",
       "id": "highsaber",
-      "version": "0.1.27",
+      "version": "0.1.28",
       "url": "https://github.com/trail-b1az3r/high-saber",
       "additionalData": {
         "overrideSoName": "libhighsaber.so",

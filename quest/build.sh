@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 # qpm only writes it while restoring
 version=$(sed -n 's/^  "version": "\(.*\)",/\1/p' qpm.json)
 sed -i "s/^set(MOD_VERSION .*/set(MOD_VERSION \"${version:?}\")/" qpm_defines.cmake
+sed -i "/\"id\": \"highsaber\"/,/\"version\"/s/\"version\": \".*\"/\"version\": \"$version\"/" qpm.shared.json
 if [ -f ndkpath.txt ]; then ANDROID_NDK_HOME=$(cat ndkpath.txt); export ANDROID_NDK_HOME; fi
 : "${ANDROID_NDK_HOME:?Set it to the folder of the Android NDK, or run: qpm ndk resolve -d}"
 
