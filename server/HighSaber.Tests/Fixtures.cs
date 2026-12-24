@@ -173,6 +173,9 @@ public sealed class App : WebApplicationFactory<Program>
     {
         base.Dispose(disposing);
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        if (disposing && Directory.Exists(root)) Directory.Delete(root, true);
+        // Something may still be writing its last file
+        for (int left = 5; disposing && Directory.Exists(root); left--)
+            try { Directory.Delete(root, true); }
+            catch (IOException) when (left > 0) { Thread.Sleep(100); }
     }
 }
