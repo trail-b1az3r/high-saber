@@ -620,6 +620,17 @@ public sealed partial class Store
     public bool HasMap(string hash) =>
         List("SELECT id FROM difficulties WHERE hash = $hash LIMIT 1", r => r.GetInt64(0), ("$hash", hash.ToLowerInvariant())).Count > 0;
 
+    /// <summary>Songs of the game that came from its list: only those name their pack.</summary>
+    public List<Difficulty> ListedSongs() => List($"SELECT {DifficultyColumns} FROM difficulties d WHERE LENGTH(hash) <> 40 AND state IN ('ranked', 'rated') AND COALESCE(json_extract(song, '$.Pack'), '') <> ''", ReadDifficulty);
+
+    /// <summary>Forgets a difficulty, unless somebody played it or put it in a playlist.</summary>
+    public bool Forget(long id)
+    {
+        if (Number("SELECT EXISTS (SELECT 1 FROM scores WHERE difficulty = $id) OR EXISTS (SELECT 1 FROM playlistMaps WHERE difficulty = $id)", ("$id", id)) != 0) return false;
+        Run("DELETE FROM sheets WHERE difficulty = $id; DELETE FROM eventRatings WHERE difficulty = $id; DELETE FROM difficulties WHERE id = $id", ("$id", id));
+        return true;
+    }
+
     public Difficulty? GetDifficulty(long id) => List($"SELECT {DifficultyColumns} FROM difficulties d WHERE id = $id", ReadDifficulty, ("$id", id)).FirstOrDefault();
 
     /// <summary>Rank: it is to be rated. Otherwise a new one waits until somebody requests it.</summary>

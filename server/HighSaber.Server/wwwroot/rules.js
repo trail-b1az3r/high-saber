@@ -97,8 +97,8 @@ export async function rules() {
       'Tech maps with long or unusual swings, such as poodles, pauls and dot spam.',
       'A poodle counts as 5 notes at most for the stars, however many it has: notes for one hand less than 45 milliseconds apart, more than five in a row. The score counts all of them. Streams, inlines, sliders and stacks count in full. A map with fewer than 20 notes left can\'t be rated.'])),
     h('section.main', {}, h('h2', {}, 'Songs from the game'), list([
-      'The songs of Original Soundtrack 1 to 7 and 9 are ranked and give PP.',
-      'Original Soundtrack 8, the other free songs and all songs you can buy have stars and leaderboards, but give no PP.',
+      'The free songs are ranked and give PP, except Original Soundtrack 8.',
+      'Original Soundtrack 8 and the songs you can buy have stars and leaderboards, but give no PP.',
       'A bought song gets its stars from the first full clear that somebody sends.'])),
     h('section.main', {}, h('h2', {}, 'No doubles of one color'), h('p', {}, 'Two notes of the same color at the same moment must lie along the swing. Side by side with both arrows down, one swing can\'t go through both. One note for each hand at once is fine.'),
       h('div.pictures', {}, picture('Side by side', false, [12, 33], [54, 33]), picture('One above the other', true, [33, 10], [33, 54]))),

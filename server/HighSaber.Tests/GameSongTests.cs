@@ -25,15 +25,14 @@ public sealed class GameSongTests
         Fixtures.Replay(notes: notes, hash: song, result: i => i == 3 ? missed : NoteEventType.good);
 
     [Fact]
-    public void Volumes_give_pp_and_the_rest_does_not()
+    public void Free_songs_give_pp_except_the_8th_volume()
     {
         var songs = new GameSongs("");
-        Assert.Equal(527, songs.All.Count());
-        Assert.Equal(["OST 1", "OST 2", "OST 3", "OST 4", "OST 5", "OST 6", "OST 7", "OST 9"], songs.All.Where(m => m.State == "ranked").Select(m => m.Song.Pack).Distinct().Order());
-        Assert.Equal(["Camellia", "Extras", "OST 8"], songs.All.Where(m => m.State == "rated").Select(m => m.Song.Pack).Distinct().Order());
+        Assert.Equal(492, songs.All.Count());
+        Assert.Equal(["Camellia", "Extras", "OST 1", "OST 2", "OST 3", "OST 4", "OST 5", "OST 6", "OST 7"], songs.All.Where(m => m.State == "ranked").Select(m => m.Song.Pack).Distinct().Order());
+        Assert.Equal(["OST 8"], songs.All.Where(m => m.State == "rated").Select(m => m.Song.Pack).Distinct().Order());
         Assert.Equal(6, songs.All.Where(m => m.Song.Pack == "OST 8").Select(m => m.Song.Hash).Distinct().Count());
-        // What BeatLeader says of a song it rated with the formula of today
-        Assert.Equal(11.04, songs.Find("flameblade", "Standard", "ExpertPlus")!.Map.Ratings["none"].Stars, .05);
+        Assert.Equal(9.25, songs.Find("worldwideweb", "Standard", "ExpertPlus")!.Map.Ratings["none"].Stars, .05);
         Assert.All(songs.All, m => Assert.True(m.Map is { Njs: > 0, MaxScore: > 0, Notes: > 0 } && m.Map.Ratings["none"].Stars is > 2 and < 14 && m.Map.Ratings["SF"].Stars > m.Map.Ratings["none"].Stars, m.Song.Name + m.Difficulty));
     }
 
@@ -59,6 +58,12 @@ public sealed class GameSongTests
         Assert.Empty((await App.Json(await headset.GetAsync("/api/pp/Starlight/Standard/Expert")))["pp"]!.AsArray());
         Assert.True((double)(await App.Json(await headset.GetAsync("/api/pp/Starlight/Standard/Expert?modifiers=SF")))["rating"]!["stars"]! > (double)rated["stars"]!);
         Assert.Equal(HttpStatusCode.NotFound, (await headset.GetAsync("/api/leaderboard/Starlight/Standard/Expert/curve")).StatusCode);
+        // A song whose place in the list changes takes its scores along
+        var crab = app.Services.GetRequiredService<GameSongs>().Find("crabrave", "Standard", "Expert")!;
+        map = store.AddDifficulty("crabrave", "Standard", "Expert", crab.Song);
+        store.SetRating(map.Id, "rated", crab.Song, crab.Map);
+        Assert.Equal("rated", store.GetDifficulty(map.Id)!.State);
+        Assert.Equal("ranked", (await app.Services.GetRequiredService<RankingService>().EnsureRatedAsync(store.GetDifficulty(map.Id)!, default)).State);
         // Notes of another map
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(headset, Run("BeatSaber"))).StatusCode);
     }
@@ -93,6 +98,29 @@ public sealed class GameSongTests
         Assert.Equal(HttpStatusCode.OK, (await Send(second, Run("Believer"), info)).StatusCode);
         var third = await app.Headset("Third");
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(third, Run("Believer", Fixtures.Notes / 2), info)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Songs_that_left_the_list_go_and_played_ones_give_no_pp()
+    {
+        using var app = new App();
+        var headset = await app.Headset("Ray");
+        var store = app.Services.GetRequiredService<Store>();
+        await Send(headset, Run("Believer"), new { njs = 14, bpm = 120, duration = 75 });
+        var crab = new GameSongs("").Find("crabrave", "Standard", "Expert")!;
+        var played = store.FindDifficulty("believer", "Standard", "Expert")!;
+        store.SetRating(played.Id, "ranked", played.Song with { Pack = "OST 9" }, crab.Map);
+        var other = store.AddDifficulty("crabrave", "Standard", "Expert", crab.Song);
+        store.SetRating(other.Id, "ranked", crab.Song, crab.Map);
+
+        Assert.Equal([played.Id, other.Id], store.ListedSongs().Select(m => m.Id).Order());
+        Assert.False(store.Forget(played.Id));
+        Assert.True(store.Forget(other.Id));
+        Assert.Null(store.GetDifficulty(other.Id));
+        var after = await app.Services.GetRequiredService<RankingService>().EnsureRatedAsync(store.GetDifficulty(played.Id)!, default);
+        Assert.Equal(("unrated", ""), (after.State, after.Song.Pack));
+        Assert.All(store.ScoresOf(played.Id), s => Assert.Equal(0, s.Pp));
+        Assert.Empty(store.ListedSongs());
     }
 
     [Fact]

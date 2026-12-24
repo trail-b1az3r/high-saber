@@ -104,11 +104,16 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
                 Rescore(store.GetDifficulty(map.Id)!);
             }
         }
-        else if (map.State is "rated" or "unrated")
+        // Rated from a run, or not at all yet. With a pack it was in the list before
+        else if (map.State is "rated" or "unrated" && map.Song.Pack == "")
         {
             if (force) store.KeepRating(map.Id);
         }
-        else store.SetRating(map.Id, "unrated", map.Song, null);
+        else
+        {
+            store.SetRating(map.Id, "unrated", map.Song with { Pack = "" }, null);
+            Rescore(store.GetDifficulty(map.Id)!);
+        }
         return store.GetDifficulty(map.Id)!;
     }
 
@@ -143,6 +148,9 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
     /// <summary>Puts the songs in the list on the server, and gives them what it says today.</summary>
     async Task AddSongsAsync(CancellationToken stopping)
     {
+        // What left the list
+        foreach (var map in store.ListedSongs().Where(m => songs.Find(m.Hash, m.Mode, m.Name) == null))
+            if (!store.Forget(map.Id)) await EnsureRatedAsync(map, stopping);
         foreach (var song in songs.All) await EnsureRatedAsync(store.AddDifficulty(song.Song.Hash, song.Mode, song.Difficulty, song.Song), stopping);
     }
 

@@ -28,7 +28,7 @@ export async function score(id) {
       h('div.line', {}, difficultyTag(s.difficulty, s.mode), starsTag(s.stars, s.state), typeTag(m), s.modifiers && h('span.tag', {}, s.modifiers.replaceAll(',', ' '))),
       h('div.line.who', {}, avatar(s.playerId, s.playerName, pages?.looks[s.playerId]), h('a', { href: '#/player/' + s.playerId }, s.playerName), clanTags(more.clans), h('span.dim', {}, ago(s.setAt))),
       gear && h('p.dim', {}, gear)),
-      dial(s), h('div.worth', {}, s.failed ? h('strong', {}, ended(s)) : s.pp > 0 ? h('strong.much', {}, pp(s.pp)) : h('strong', {}, 'No PP'), !s.failed && s.rank > 0 && h('span', {}, `#${whole(s.rank)}${pages ? ` of ${whole(pages.total)}` : ''}`), h('span.dim', {}, whole(s.baseScore) + ' points'))),
+      dial(s), h('div.worth', {}, s.failed ? h('strong', {}, ended(s)) : s.pp > 0 ? h('strong.much', {}, pp(s.pp)) : s.state !== 'rated' && h('strong', {}, 'No PP'), !s.failed && s.rank > 0 && h('span', {}, `#${whole(s.rank)}${pages ? ` of ${whole(pages.total)}` : ''}`), h('span.dim', {}, whole(s.baseScore) + ' points'))),
     replay && h('div.line', {}, viewersOf(s.hash).map(([path, name, icon]) => h('a.button', { href: `#/${path}/${s.id}` }, h('img', { src: icon, alt: '', width: 22, height: 22 }), `Watch in ${name}`)), bsrp && h('a.button', { href: `/api/scores/${s.id}/replay.bsrp`, download: true }, 'Save BSRP'), h('a.button', { href: `/api/scores/${s.id}/replay.bsor`, download: true }, 'Save BSOR'), own && !s.failed && toggle(more.pinned, 'Pin to profile', 'Unpin', `/scores/${s.id}/pin`)),
     replay && share(s.id),
     replay && more.removal != null && removal(s.id, more.removal),

@@ -166,7 +166,7 @@ namespace HighSaber::Leaderboard {
     }
 
     static void SetStars(std::string const& state, Stars const& stars) {
-        SetHeader(state == "ranked" ? "Ranked: " + Format::StarRating(stars) : Format::StarRating(stars) + "   <color=#B0A8D6>gives no pp</color>", stars);
+        SetHeader((state == "ranked" ? "Ranked: " : "") + Format::StarRating(stars), stars);
     }
 
     static std::string Unranked(Board const& data) {
@@ -296,7 +296,7 @@ namespace HighSaber::Leaderboard {
             // As BeatLeader's FormatPlayerScore
             size_t clans = std::min<size_t>(3, s.clans.size());
             auto text = fmt::format("{}{}<pos=40%>{}   {} {} <size=60%>{}</size>", Format::Plain(s.player, 22 - clans * 3), clans ? fmt::format("  <size={}%>{}</size>", 100 - clans * 10, Format::Clans(s.clans, clans)) : "",
-                s.pp > 0 ? Format::Pp(s.pp) : "<color=#B0A8D6>no pp</color>", Format::Accuracy(s.accuracy), Results(s), Format::Ago(s.setAt));
+                s.pp > 0 ? Format::Pp(s.pp) : data.state == "rated" ? "" : "<color=#B0A8D6>no pp</color>", Format::Accuracy(s.accuracy), Results(s), Format::Ago(s.setAt));
             board->_scores->Add(LeaderboardTableView::ScoreData::New_ctor(s.baseScore, text, s.rank, false));
         }
         ShowRows(page * data.pageSize < data.total);

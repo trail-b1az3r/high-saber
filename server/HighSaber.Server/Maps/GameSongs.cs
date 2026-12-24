@@ -11,7 +11,7 @@ public sealed record GameMap(string Mode, string Difficulty, string State, SongI
 /// <summary>
 /// The free songs of Beat Saber, from gamesongs.json: names, counts and ratings, none of the game's own files.
 /// The ratings are the ones BeatLeader publishes, with its formula of today where its own are from an older one.
-/// The volumes of the soundtrack give pp, except the 8th. A song of the game that isn't in the list is one somebody bought, see <see cref="ReplayChart"/>.
+/// They give pp, except the 8th volume of the soundtrack. The 9th isn't here: no game version with it can run mods yet. A song of the game that isn't in the list is one somebody bought, see <see cref="ReplayChart"/>.
 /// </summary>
 public sealed class GameSongs
 {
