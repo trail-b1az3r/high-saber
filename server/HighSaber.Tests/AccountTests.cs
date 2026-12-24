@@ -160,8 +160,10 @@ public sealed class AccountTests : IDisposable
         await Finish(browser, await SteamAnswer(browser));
         var look = await Look(browser, l => (long?)l?["picture"] > 0);
         Assert.Equal("Hi, I'm Ann Tech & speed", (string?)look!["bio"]);
-        // Their country as well
-        Assert.Equal("DE", app.Services.GetRequiredService<HighSaber.Server.Data.Store>().Players().First(p => p.Look?.Bio == "Hi, I'm Ann Tech & speed").Country);
+        // Their country as well, which is saved after the picture
+        string Country() => app.Services.GetRequiredService<HighSaber.Server.Data.Store>().Players().First(p => p.Look?.Bio == "Hi, I'm Ann Tech & speed").Country;
+        for (int i = 0; i < 100 && Country() == ""; i++) await Task.Delay(50);
+        Assert.Equal("DE", Country());
         long id = (long)(await App.Json(await browser.GetAsync("/api/account")))["player"]!["id"]!;
         var picture = await browser.GetAsync($"/api/players/{id}/picture");
         Assert.Equal("image/png", picture.Content.Headers.ContentType!.MediaType);
