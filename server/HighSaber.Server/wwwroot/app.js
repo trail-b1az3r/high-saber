@@ -1,7 +1,7 @@
 import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mistakes, message, pages, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, mapLink, tabs, result, share } from './ui.js';
 import { profile, storageOverview } from './profile.js';
 import { clans, clan, newClan, clanMap, clanTags } from './clans.js';
-import { eventBand, events, event, playlists, playlist, getMod, passwordForms, changePassword, deleteAccount } from './community.js';
+import { eventBand, events, event, playlists, playlist, getMod, passwordForms, changePassword, deleteAccount, forgot, newPassword, confirmEmail, emailForm } from './community.js';
 import { rules, checked } from './rules.js';
 import { map } from './map.js';
 import { score } from './play.js';
@@ -17,7 +17,7 @@ let leave = null, visit = 0;
 const routes = [
   [/^\/?$/, 'home', home], [/^\/maps(?:\?.*)?$/, 'maps', maps], [/^\/players(?:\?.*)?$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
   [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/replay\/(\d+)(?:\?.*)?$/, 'maps', replay], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
-  [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/request$/, 'maps', request], [/^\/rules$/, 'maps', rules], [/^\/requests(?:\?.*)?$/, 'requests', requests],
+  [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/forgot$/, 'account', forgot], [/^\/password\/(\w+)$/, 'account', newPassword(async () => { await whoAmI(); location.hash = '/account'; })], [/^\/email\/(\w+)$/, 'account', confirmEmail], [/^\/request$/, 'maps', request], [/^\/rules$/, 'maps', rules], [/^\/requests(?:\?.*)?$/, 'requests', requests],
   [/^\/clans$/, 'clans', clans], [/^\/clans\/new$/, 'clans', newClan], [/^\/clans\/map(?:\?.*)?$/, 'clans', clanMap], [/^\/clan\/(\d+)$/, 'clans', clan],
   [/^\/events$/, 'events', events], [/^\/make(?:\?.*)?$/, 'events', make], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod], [/^\/credits$/, 'credits', credits],
 ];
@@ -237,13 +237,13 @@ const problems = {
 };
 
 async function signin(query) {
-  const { player: me, providers } = await whoAmI(), until = +query.get('until'), problem = query.get('problem') === 'banned' ? `This account is banned${until ? ' until ' + new Date(until * 1000).toLocaleString('en', { dateStyle: 'long', timeStyle: 'short' }) : ''}.` : problems[query.get('problem')];
+  const { player: me, providers, mails } = await whoAmI(), until = +query.get('until'), problem = query.get('problem') === 'banned' ? `This account is banned${until ? ' until ' + new Date(until * 1000).toLocaleString('en', { dateStyle: 'long', timeStyle: 'short' }) : ''}.` : problems[query.get('problem')];
   if (me && !problem) { location.replace('#/account'); return { content: null }; }
   return { title: 'Sign in', content: [h('h1', {}, 'Sign in'), problem && message('That didn\'t work', problem),
     h('section.panel.stack', {}, h('p', {}, 'Your BeatLeader plays come with you. HighSaber gives them its own stars, PP and ranks.'),
       h('div.line', {}, providerNames.filter(([key]) => providers[key]).map(([, name, path]) => h('a.button.primary', { href: `/auth/${path}/start` }, 'Sign in with ' + name))),
       h('p.dim', {}, 'With Steam, this works if BeatLeader knows your Steam account. HighSaber never sees your password there.')),
-    passwordForms(async () => { await whoAmI(); location.hash = '/account'; })] };
+    passwordForms(async () => { await whoAmI(); location.hash = '/account'; }, mails)] };
 }
 
 /** Cuts the middle out of a picture and makes it small. This also drops what a camera hides in it, such as the place. */
@@ -386,6 +386,7 @@ async function account() {
     h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), connected.steam || connected.beatLeader ? [status, bar, update] : h('p', {}, 'Connect Steam or BeatLeader to bring your plays over.')),
       h('section.panel.stack', {}, h('h2', {}, 'Ways to sign in'), providerNames.filter(([key]) => providers[key] || connected[key]).map(([key, name, path]) => h('div.line', {}, h('span', {}, name), connected[key] ? h('span.tag', {}, 'Connected') : h('a.button', { href: `/auth/${path}/start` }, 'Connect'))),
         state.password && changePassword(), h('a.button', { href: '#/link' }, 'Link a headset'))),
+    emailForm(state),
     h('section.panel.stack', {}, h('h2', {}, 'Your HighSaber secret'), h('p', {}, 'Type this in the mod to link your Quest: open HighSaber in the left menu and choose Use my secret. Anyone who has it can post scores as you, so keep it to yourself.'),
       h('div.line', {}, secret, reveal, copy, renew), told),
     state.blocked.length > 0 && listPanel('Players you blocked', 'They can\'t open your page, plays and replays while signed in.', state.blocked, p => [h('strong', {}, p.name)], 'Unblock', p => `/players/${p.id}/block`),

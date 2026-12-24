@@ -45,7 +45,7 @@ public sealed partial class Store
 
     /// <summary>Removes everything about a player but their scores. Clans they led have to be handled before.</summary>
     public void Erase(long player) => RunTogether("""
-        DELETE FROM accounts WHERE player = $id; DELETE FROM passwords WHERE player = $id; DELETE FROM sessions WHERE player = $id;
+        DELETE FROM accounts WHERE player = $id; DELETE FROM passwords WHERE player = $id; DELETE FROM emails WHERE player = $id; DELETE FROM emailLinks WHERE player = $id; DELETE FROM sessions WHERE player = $id;
         DELETE FROM secretTokens WHERE player = $id; DELETE FROM tokens WHERE player = $id; DELETE FROM secrets WHERE player = $id; DELETE FROM wantedImports WHERE player = $id;
         DELETE FROM looks WHERE player = $id; DELETE FROM carried WHERE player = $id; DELETE FROM bios WHERE player = $id; DELETE FROM roles WHERE player = $id;
         DELETE FROM friends WHERE player = $id OR friend = $id; DELETE FROM blocks WHERE player = $id OR blocked = $id;

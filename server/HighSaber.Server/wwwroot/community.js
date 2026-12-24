@@ -158,19 +158,63 @@ export async function getMod() {
 
 // ---- accounts with a password ----
 
-export function passwordForms(done) {
+export function passwordForms(done, mails) {
   const form = (label, path, fresh) => {
     const status = h('p.wrong', { role: 'status' }), button = h('button' + (fresh ? '.primary' : ''), {}, label);
-    const name = h('input', { name: 'username', required: true, maxlength: 36, autocomplete: 'username' }), password = h('input', { type: 'password', name: 'password', required: true, minlength: fresh ? 10 : null, maxlength: 200, autocomplete: fresh ? 'new-password' : 'current-password' });
+    const name = h('input', { name: 'username', required: true, maxlength: fresh ? 36 : 100, autocomplete: 'username' }), password = h('input', { type: 'password', name: 'password', required: true, minlength: fresh ? 10 : null, maxlength: 200, autocomplete: fresh ? 'new-password' : 'current-password' });
     return h('form', { onsubmit: async e => {
       e.preventDefault(); button.disabled = true; status.textContent = '';
       try { await send(path, 'POST', { name: name.value, password: password.value }); await done(); }
       catch (error) { status.textContent = error.message; }
       button.disabled = false;
-    } }, h('label', {}, 'Name', name), h('label', {}, fresh ? 'Password, at least 10 characters' : 'Password', password), button, status);
+    } }, h('label', {}, mails && !fresh ? 'Name or email' : 'Name', name), h('label', {}, fresh ? 'Password, at least 10 characters' : 'Password', password), button, status);
   };
-  return h('div.two', {}, h('section.panel', {}, h('h2', {}, 'Create an account'), form('Create account', '/account/signup', true), h('p.dim', {}, 'New accounts can send fewer scores per hour, and their replays aren\'t kept, until they pass 1,700pp or connect Steam or BeatLeader. There is no email, so nobody can reset a lost password: keep it safe.')),
-    h('section.panel', {}, h('h2', {}, 'Sign in with a password'), form('Sign in', '/account/signin', false)));
+  return h('div.two', {}, h('section.panel', {}, h('h2', {}, 'Create an account'), form('Create account', '/account/signup', true), h('p.dim', {}, 'New accounts can send fewer scores per hour, and their replays aren\'t kept, until they pass 1,700pp or connect Steam or BeatLeader. ' + (mails ? 'Keep your password safe: only accounts with an email can get a new one.' : 'There is no email, so nobody can reset a lost password: keep it safe.'))),
+    h('section.panel', {}, h('h2', {}, 'Sign in with a password'), form('Sign in', '/account/signin', false), mails && h('div.line', {}, h('a.button', { href: '#/forgot' }, 'I forgot my password'))));
+}
+
+/** A form of one page: what it asks for, and what it says when that worked. */
+function askForm(label, inputs, act) {
+  const status = h('p', { role: 'status' }), button = h('button.primary', {}, label);
+  return h('form.panel.stack.ask', { onsubmit: async e => {
+    e.preventDefault(); button.disabled = true; status.className = ''; status.textContent = '';
+    try { status.textContent = await act() ?? ''; } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+    button.disabled = false;
+  } }, inputs, h('div.line', {}, button), status);
+}
+
+export async function forgot() {
+  const address = h('input', { type: 'email', name: 'email', required: true, maxlength: 254, autocomplete: 'email' });
+  return { title: 'Forgotten password', content: [h('h1', {}, 'Choose a new password'), askForm('Send the link', [h('p', {}, 'If this email belongs to an account, a link to choose a new password goes there. It works for an hour.'), h('label', {}, 'Email', address)],
+    async () => { await send('/account/email/forgot', 'POST', { address: address.value }); return 'If an account has this email, the link is on its way. Look in the spam folder too.'; })] };
+}
+
+export function newPassword(done) {
+  return async key => {
+    const password = h('input', { type: 'password', name: 'password', required: true, minlength: 10, maxlength: 200, autocomplete: 'new-password' });
+    return { title: 'New password', content: [h('h1', {}, 'Choose a new password'), askForm('Save and sign in', [h('label', {}, 'New password, at least 10 characters', password), h('p.dim', {}, 'Other browsers are signed out.')],
+      async () => { await send('/account/email/password', 'POST', { key, password: password.value }); await done(); })] };
+  };
+}
+
+export async function confirmEmail(key) {
+  return { title: 'Confirm your email', content: [h('h1', {}, 'Confirm your email'), askForm('Confirm', [h('p', {}, 'After this you can sign in with your email, and get a new password if you forget yours.')],
+    async () => { await send('/account/email/confirm', 'POST', { key }); return 'Confirmed. You can sign in with it now.'; })] };
+}
+
+/** Where a player adds, changes or removes their email. */
+export function emailForm(state) {
+  if (!state.mails || (!state.email && !state.mayHaveEmail)) return null;
+  let has = state.email;
+  const address = h('input', { type: 'email', name: 'email', required: true, maxlength: 254, autocomplete: 'email' }), password = h('input', { type: 'password', name: 'password', required: true, autocomplete: 'current-password' }), status = h('p', { role: 'status' }), button = h('button', {}, 'Send the link');
+  const act = async (what, done) => { status.className = ''; status.textContent = ''; try { await what(); status.textContent = done; return true; } catch (error) { status.className = 'wrong'; status.textContent = error.message; } };
+  const shown = h('div.line', { hidden: !has }, h('span', {}, has ?? ''), h('button', { type: 'button', onclick: async () => { if (await act(() => send('/account/email', 'DELETE', {}), 'Removed.')) { has = null; shown.hidden = true; } } }, 'Remove'));
+  return h('section.panel.stack', {}, h('h2', {}, 'Your email'), h('p.dim', {}, 'To sign in with, and to get a new password if you forget yours. Nobody else sees it.'), shown,
+    state.mayHaveEmail && h('form.stack', { onsubmit: async e => {
+      e.preventDefault(); button.disabled = true;
+      if (await act(() => send('/account/email', 'PUT', { address: address.value, password: password.value }), 'A link is on its way. Open it to confirm this email.')) password.value = '';
+      button.disabled = false;
+    } }, h('label', {}, has ? 'New email' : 'Email', address), state.password && h('label', {}, 'Your password', password), h('div.line', {}, button)), status);
 }
 
 export function changePassword() {

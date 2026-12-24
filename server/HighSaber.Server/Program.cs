@@ -156,6 +156,10 @@ services.AddHttpClient("discord", c =>
     c.DefaultRequestHeaders.UserAgent.ParseAdd("HighSaber/0.1");
 });
 services.AddSingleton<IDiscord, Discord>();
+services.AddSingleton(builder.Configuration.GetSection("Mail").Get<MailOptions>() ?? new());
+services.AddSingleton<IMailer, CloudflareMailer>();
+services.AddSingleton(s => ActivatorUtilities.CreateInstance<EmailService>(s, publicUrl));
+services.AddSingleton<MailboxDoor>();
 services.AddSingleton<SignIn>();
 services.AddSingleton<AccountService>();
 services.AddSingleton<ImportService>();
@@ -338,11 +342,12 @@ var api = app.MapGroup("/api");
 api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService imports, Store store, BeatLeaderOptions accounts) =>
 {
     var providers = new { steam = signIn.Has(SignIn.Steam), beatLeader = signIn.Has(SignIn.BeatLeader) };
-    if (SignedIn(context, store) is not { } id || store.Players().FirstOrDefault(p => p.Id == id) is not { } player) return Results.Ok(new { player = (Player?)null, providers });
+    bool mails = context.RequestServices.GetRequiredService<EmailService>().Ready;
+    if (SignedIn(context, store) is not { } id || store.Players().FirstOrDefault(p => p.Id == id) is not { } player) return Results.Ok(new { player = (Player?)null, providers, mails });
     var newAccounts = context.RequestServices.GetRequiredService<NewAccountOptions>();
     var roles = accounts.RolesOf(id, store);
     return Results.Ok(new { player, roles, launched = accounts.Launched, password = store.HasPassword(id), limitedUntil = context.RequestServices.GetRequiredService<PasswordService>().IsLimited(id) ? newAccounts.FreeAbovePp : (double?)null, batch = RequestService.MonthOf(context.RequestServices.GetRequiredService<TimeProvider>(), 1).ToUnixTimeSeconds(), blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id),
-        storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, mayHaveBio = store.MayHaveBio(id), bioAbove = Bios.Above, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id), owner = id == accounts.Owner, links = context.RequestServices.GetRequiredService<PrivateLinks>().For(id) });
+        storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, mayHaveBio = store.MayHaveBio(id), bioAbove = Bios.Above, mails, email = store.EmailOf(id), mayHaveEmail = store.MayHaveEmail(id), emailAbove = Store.EmailAbove, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id), owner = id == accounts.Owner, links = context.RequestServices.GetRequiredService<PrivateLinks>().For(id) });
 });
 // An account of HighSaber's own, without Steam or BeatLeader
 api.MapPost("/account/signup", async (Credentials wish, HttpContext context, PasswordService passwords, Store store) =>
@@ -353,18 +358,42 @@ api.MapPost("/account/signup", async (Credentials wish, HttpContext context, Pas
 });
 api.MapPost("/account/signin", async (Credentials wish, HttpContext context, PasswordService passwords, Store store) =>
 {
-    var (player, status, problem) = await passwords.SignInAsync(wish.Name, wish.Password, AddressOf(context));
+    var (player, status, problem) = await passwords.SignInAsync(wish.Name, wish.Password, AddressOf(context), byEmail: true);
     return player is not { } known ? Problem(status, problem!) : store.BanOf(known) != null ? Problem(403, "This account is banned.") : Enter(context, store, known);
 });
 api.MapPut("/account/password", async (PasswordChange change, HttpContext context, PasswordService passwords, Store store) =>
 {
     if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
     var (status, problem) = await passwords.ChangeAsync(id, change.Old, change.Password);
-    if (problem != null) return Problem(status, problem);
-    // Whoever knew the old one is out
-    store.EndSessions(id);
-    return Enter(context, store, id);
+    return problem != null ? Problem(status, problem) : Enter(context, store, id);
 });
+// The player's own email, to sign in with and for a forgotten password. Only when this server can send mail
+var email = api.MapGroup("/account/email").AddEndpointFilter(async (call, next) => call.HttpContext.RequestServices.GetRequiredService<EmailService>().Ready ? await next(call) : Problem(404, "This server doesn't send mail."));
+email.MapPut("", async (EmailWish wish, HttpContext context, EmailService emails, Store store) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    var (status, problem) = await emails.AskAsync(id, wish.Address, wish.Password);
+    return problem != null ? Problem(status, problem) : Results.Ok(new { });
+});
+email.MapDelete("", (HttpContext context, Store store) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    store.RemoveEmail(id);
+    return Results.Ok(new { });
+});
+email.MapPost("/confirm", (EmailLink link, EmailService emails) => emails.Confirm(link.Key) is { } problem ? Problem(403, problem) : Results.Ok(new { }));
+email.MapPost("/forgot", (EmailWish wish, HttpContext context, EmailService emails) => emails.Forgot(wish.Address, AddressOf(context)) is { Problem: { } problem } no ? Problem(no.Status, problem) : Results.Ok(new { }));
+email.MapPost("/password", async (EmailLink link, HttpContext context, EmailService emails, Store store) =>
+{
+    var (player, status, problem) = await emails.ResetAsync(link.Key, link.Password);
+    return player is { } known ? Enter(context, store, known) : Problem(status, problem!);
+});
+// The owner's mailbox, see cloudflare/mail
+string mailbox = builder.Configuration["Mailbox"] ?? (Uri.TryCreate(publicUrl, UriKind.Absolute, out var home) && home.Scheme == "https" ? "https://mail." + home.Host : "");
+api.MapGet("/mailbox", (HttpContext context, Store store, BeatLeaderOptions accounts, MailboxDoor door) =>
+    mailbox.Length == 0 ? Problem(404, "This server has no mailbox.") : SignedIn(context, store) is not { } id ? Results.Redirect("/#/signin") : id != accounts.Owner ? Problem(403, "Only the owner of this server can open the mailbox.")
+        : Results.Redirect($"{mailbox.TrimEnd('/')}/enter?code={door.Open()}"));
+api.MapPost("/mailbox/check", (EmailLink link, MailboxDoor door) => door.Knows(link.Key) ? Results.Ok(new { owner = true }) : Problem(403, "This code isn't known."));
 // Name\password, or only the name when there is no password. What is left goes with the next monthly batch
 api.MapPost("/account/delete", async (AccountDeletion wish, HttpContext context, DeletionService deletions, Store store) =>
 {
@@ -1174,6 +1203,8 @@ public sealed record Approval(string? Code, string? Name, string? Key = null);
 sealed record Credentials(string? Name, string? Password);
 sealed record AccountDeletion(string? Typed);
 sealed record PasswordChange(string? Old, string? Password);
+sealed record EmailWish(string? Address, string? Password);
+sealed record EmailLink(string? Key, string? Password);
 sealed record SecretLogin(string? Secret);
 sealed record RerankWish(bool Measure);
 // Without hours: for good

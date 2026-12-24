@@ -59,7 +59,7 @@ public sealed class PasswordService(Store store, RateLimits limits, NewAccountOp
         finally { busy.Release(); }
     }
 
-    static string? Wrong(string password) => password.Length is < Shortest or > Longest ? $"Choose a password of {Shortest} to {Longest} characters." : null;
+    internal static string? Wrong(string password) => password.Length is < Shortest or > Longest ? $"Choose a password of {Shortest} to {Longest} characters." : null;
     static string In(TimeSpan wait) => wait.TotalMinutes < 1.5 ? "in a minute" : wait.TotalMinutes < 90 ? $"in {Math.Ceiling(wait.TotalMinutes):F0} minutes" : $"in {Math.Ceiling(wait.TotalHours):F0} hours";
 
     public async Task<(long? Player, int Status, string? Problem)> SignUpAsync(string? name, string? password, string address)
@@ -77,25 +77,41 @@ public sealed class PasswordService(Store store, RateLimits limits, NewAccountOp
         return (player, 200, null);
     }
 
-    public async Task<(long? Player, int Status, string? Problem)> SignInAsync(string? name, string? password, string address)
+    public async Task<(long? Player, int Status, string? Problem)> SignInAsync(string? name, string? password, string address, bool byEmail = false)
     {
         name = (name ?? "").Trim();
         if (name.Length > 100 || password is not { Length: > 0 and <= Longest }) return (null, 403, "The name or the password is wrong.");
         if ((limits.Take("signin:" + address, 20, TimeSpan.FromMinutes(15)) ?? limits.Take("signin:" + address + ":" + name.ToLowerInvariant(), 8, TimeSpan.FromMinutes(15))) is { } wait) return (null, 429, $"That was tried too often. Try again {In(wait)}.");
-        var known = store.PasswordOf(name);
+        // An address first: somebody could have it as their name
+        var known = byEmail && name.Contains('@') && store.PlayerOfEmail(name) is { } mailed ? store.PasswordOf(mailed) : store.PasswordOf(name);
         // As slow for a name that doesn't exist, so that nobody finds out which do
         bool right = CryptographicOperations.FixedTimeEquals(await HashAsync(password, known?.Salt ?? NoSalt), known?.Hash ?? new byte[HashBytes]);
         return known is { } found && right ? (found.Player, 200, null) : (null, 403, "The name or the password is wrong.");
     }
 
+    /// <summary>Whether this is the player's password.</summary>
+    public async Task<(int Status, string? Problem)> CheckAsync(long player, string? password)
+    {
+        var (_, status, problem) = store.HasPassword(player) ? await SignInAsync(store.NameOf(player), password, "change:" + player) : (null, 400, "This account has no password.");
+        return (status, status == 403 ? "The password is wrong." : problem);
+    }
+
     public async Task<(int Status, string? Problem)> ChangeAsync(long player, string? old, string? password)
     {
-        var (_, status, problem) = store.HasPassword(player) ? await SignInAsync(store.NameOf(player), old, "change:" + player) : (null, 400, "This account has no password.");
+        var (status, problem) = await CheckAsync(player, old);
         if (problem != null) return (status, status == 403 ? "The old password is wrong." : problem);
         if (Wrong(password ?? "") is { } wrong) return (400, wrong);
-        byte[] salt = RandomNumberGenerator.GetBytes(SaltBytes);
-        store.SetPassword(player, salt, await HashAsync(password!, salt));
+        await SetAsync(player, password!);
         return (200, null);
+    }
+
+    /// <summary>Gives the player this password and signs them out everywhere. Whoever knew the old one is out.</summary>
+    public async Task SetAsync(long player, string password)
+    {
+        byte[] salt = RandomNumberGenerator.GetBytes(SaltBytes);
+        store.SetPassword(player, salt, await HashAsync(password, salt));
+        store.ForgetEmailLinks(player);
+        store.EndSessions(player);
     }
 
     /// <summary>Whether this player still has the limits of a new account.</summary>

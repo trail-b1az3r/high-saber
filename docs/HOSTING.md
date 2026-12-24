@@ -214,6 +214,23 @@ It needs [your own domain](#with-your-own-domain) and a private network between 
 - `Relay:AfterSeconds` (60) and `Relay:EverySeconds` (60) change the times.
 - The backup holds everything the main server has, also password hashes. Only use a PC you trust.
 
+## Email
+
+**Emails on accounts.** The owner, admins and players over 5,000pp can put their own email on their account, sign in with it, and get a new password when they forgot theirs. Nothing about it is shown until your server can send mail:
+
+1. Add your domain in Cloudflare under Email Service, Email Sending. Sending to anyone needs the Workers Paid plan; the free plan only sends to addresses you verified there.
+2. Make an API token that may send email.
+3. Set `Mail:Account` (your Cloudflare account ID), `Mail:Token` and `Mail:From` (such as `no-reply@example.com`), and `PublicUrl` with https. `Mail:PerDay` (200) limits how many mails go out in a day.
+
+**A mailbox for yourself.** `cloudflare/mail` is a Worker that takes the mails of one address, forwards them to your own inbox and shows them on a page that only the owner of the HighSaber server can open. It works on the free plan.
+
+1. Put your address, domain and server into `cloudflare/mail/wrangler.toml` and run `npx wrangler deploy` there.
+2. Turn on Email Routing for the domain, verify your own inbox as a destination address, and add a rule that sends your address to the Worker `highsaber-mail`.
+3. Run `npx wrangler secret put FORWARD_TO` with your own inbox.
+
+- To sign in, the page asks HighSaber whether you are its owner. HighSaber expects the page at `https://mail.` and your domain; set `Mailbox` if it is elsewhere. While HighSaber is off, a link can be mailed to your inbox instead.
+- Some mail providers refuse mail from domains that are only a few days old. Mails that can't be forwarded stay on the page as a whole, with their files, for the newest 100.
+
 ## Tailscale
 
 [Tailscale](https://tailscale.com/download) is a private network between your own devices, free for personal use.

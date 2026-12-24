@@ -1,0 +1,22 @@
+# A mailbox for one address of the domain, which only its owner can open. See docs/HOSTING.md
+name = "highsaber-mail"
+main = "index.js"
+compatibility_date = "2026-12-01"
+routes = [{ pattern = "mail.highsaber.ing", custom_domain = true }]
+
+# FORWARD_TO is the owner's own inbox. It is a secret, not written here: npx wrangler secret put FORWARD_TO
+[vars]
+ADDRESS = "rayla@highsaber.ing"
+# The HighSaber server whose owner may open the mailbox
+HOME = "https://highsaber.ing"
+
+[[send_email]]
+name = "MAIL"
+
+[[durable_objects.bindings]]
+name = "BOX"
+class_name = "Box"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Box"]

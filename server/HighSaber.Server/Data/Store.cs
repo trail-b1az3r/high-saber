@@ -137,6 +137,7 @@ public sealed partial class Store
         AddColumn("players", "countryFrom INTEGER NOT NULL DEFAULT 0");
         Run("CREATE TABLE IF NOT EXISTS bios (player INTEGER PRIMARY KEY REFERENCES players(id), html TEXT NOT NULL, css TEXT NOT NULL, js TEXT NOT NULL, at INTEGER NOT NULL)");
         MakeDeletionTable();
+        MakeEmailTables();
         MakeClanTables();
         MakeRunTables();
         MakeEventTables();
@@ -325,6 +326,7 @@ public sealed partial class Store
 
     public void SetPassword(long player, byte[] salt, byte[] hash) => Run("INSERT OR REPLACE INTO passwords (player, salt, hash) VALUES ($id, $salt, $hash)", ("$id", player), ("$salt", salt), ("$hash", hash));
     public bool HasPassword(long player) => Number("SELECT 1 FROM passwords WHERE player = $id", ("$id", player)) != null;
+    public (long Player, byte[] Salt, byte[] Hash)? PasswordOf(long player) => NameOf(player) is { } name ? PasswordOf(name) : null;
     public (long Player, byte[] Salt, byte[] Hash)? PasswordOf(string name) => List("SELECT p.id, w.salt, w.hash FROM players p JOIN passwords w ON w.player = p.id WHERE p.name = $name",
         r => ((long, byte[], byte[])?)(r.GetInt64(0), r.GetFieldValue<byte[]>(1), r.GetFieldValue<byte[]>(2)), ("$name", name)).FirstOrDefault();
 
