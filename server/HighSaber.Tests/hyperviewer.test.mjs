@@ -535,6 +535,33 @@ function stickVrm(newer = false) {
   return new Uint8Array(Buffer.concat([Buffer.from('glTF'), word(2), word(28 + padded.length + data.length), word(padded.length), Buffer.from('JSON'), padded, word(data.length), Buffer.from('BIN\0'), data]));
 }
 
+test('with Advanced+ a jump leaves the floor and walking takes a step for each bob', async () => {
+  const { Motion } = await from('body'), up = (m, t) => m.at(t).feet.map(f => f.up);
+  // Crouches at 4.5 s, flies for half a second from 5 s and gives way at the landing
+  const dip = (u, long, deep) => u > 0 && u < long ? -deep * Math.sin(Math.PI * u / long) : 0, high = t => 1.7 + (t >= 5 && t <= 5.5 ? 4.905 * (t - 5) * (5.5 - t) : dip(t - 4.45, .55, .2) + dip(t - 5.5, .45, .15));
+  const jump = player(t => [0, high(t), 0]), flies = new Motion(jump, 10, .2, 0, true), stays = new Motion(jump, 10);
+  assert.equal(flies.jumps.length, 1);
+  assert.ok(Math.min(...up(flies, 5.25)) > .03 && Math.min(...up(stays, 5.25)) < .01, 'only Advanced+ takes both feet off the floor');
+  assert.ok([4, 6.5].every(t => Math.min(...up(flies, t)) < 1e-6));
+  // Walks 1.2 m/s for 6 s, with 2 steps a second. The head is lowest when a foot comes down
+  const walk = player(t => { const u = Math.min(6, Math.max(0, t - 2)); return [Math.sin(u * Math.PI * 2) * .02, 1.7 - Math.cos(u * Math.PI * 4) * .02, u * 1.2]; }), walks = new Motion(walk, 10, .2, 0, true), lands = walks.feet.map(f => Array.from(f.up).flatMap((v, i, all) => i && all[i - 1] > 0 && !(v > 0) ? [i] : []).filter(i => i > 2.5 / 10 * walks.count && i < 7.5 / 10 * walks.count));
+  assert.ok(lands.every(l => l.length >= 4 && l.length <= 6), lands.map(l => l.length).join());
+  const order = lands.flatMap((l, k) => l.map(i => [i, k])).sort((a, b) => a[0] - b[0]).map(([, k]) => k);
+  assert.ok(order.every((k, i) => !i || k !== order[i - 1]), 'left and right take turns');
+  for (let t = 0; t < 10; t += .05) for (const f of walks.at(t).feet) assert.ok(Math.hypot(f.x - walk(t).head.position[0], f.z - walk(t).head.position[2]) < .9, 'legs reach the feet');
+});
+
+test('a VRM\'s triangles face outwards', async () => {
+  const { readAvatar } = await from('avatar');
+  // The file\'s triangle faces the front of the avatar, which is the far side for one kind and the near side for the other
+  for (const newer of [false, true]) {
+    const { meshes: [{ points: p, indices }], bones, nodes } = readAvatar(stickVrm(newer)), [a, b, c] = Array.from(indices, i => i * 3), file = [-.71, -.75, -.75].map(x => x * (newer ? -1 : 1)), before = Math.sign((file[1] - file[0]) * .03);
+    // Unity\'s way round: a mirrored file has its triangles turned as well
+    assert.equal(Math.sign((p[b] - p[a]) * (p[c + 1] - p[a + 1]) - (p[b + 1] - p[a + 1]) * (p[c] - p[a])), newer ? before : -before);
+    assert.ok(nodes.every(n => n.parent < nodes.length) && bones.head >= 0);
+  }
+});
+
 test('wrists turn and bend no further than a person\'s, however the saber is turned', async () => {
   const { readAvatar } = await from('avatar'), { Body } = await from('body'), { rotate, spin } = await from('math'), model = readAvatar(stickVrm()), body = new Body(model), back = ([x, y, z, w]) => [-x, -y, -z, w], spun = (axis, a) => [...axis.map(v => v * Math.sin(a / 2)), Math.cos(a / 2)];
   // The sabers go round and round, and over

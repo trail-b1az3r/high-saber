@@ -42,9 +42,9 @@ export function yawOf(rotation) {
  * Hips, back and feet are where they were on real people who held head and hands like that.
  */
 export class Motion {
-  /** poseAt: time → { head, left, right }. narrow: the least from the middle to a foot, in metres. */
-  constructor(poseAt, end, narrow = .07, sole = .11) {
-    this.sole = sole;
+  /** poseAt: time → { head, left, right }. narrow: the least from the middle to a foot, in metres. advanced: with jumps, a real walk and a body that has weight. */
+  constructor(poseAt, end, narrow = .07, sole = .11, advanced = false) {
+    this.sole = sole; this.narrow = narrow;
     const count = this.count = Math.max(2, Math.ceil(end * RATE) + 1), list = () => new Float64Array(count), poses = Array.from({ length: count }, (_, i) => poseAt(i / RATE));
     const head = [list(), list(), list()], turn = [list(), list(), list(), list()], neck = [list(), list(), list()], yaw = list(), known = Object.fromEntries(KNOWN.map(name => [name, list()]));
     /** How high the eyes are when the player stands. */
@@ -95,12 +95,61 @@ export class Motion {
       f.now = this.#spot(0, f, 0);
       return f;
     });
+    if (advanced) { this.jumps = this.#jumps(); this.#paces(); }
     this.#walk();
+    if (advanced) this.#weight(work);
+  }
+
+  /** Every time the player was off the floor. A head only falls that fast when nothing holds it. */
+  #jumps() {
+    const { count, tall } = this, high = soft(this.head[1], .03 * RATE), found = [], pull = i => (high[i + 1] - 2 * high[i] + high[i - 1]) * RATE * RATE, speed = i => (high[Math.min(count - 1, i + 1)] - high[Math.max(0, i - 1)]) * RATE / 2;
+    for (let i = 1; i < count - 1; i++) {
+      if (pull(i) > -5) continue;
+      let last = i;
+      while (last < count - 2 && pull(last + 1) < -5) last++;
+      // Up at first, down in the end, and from about where the player stands: ducking quickly begins the other way
+      const from = i - 1, to = last + 1, top = Math.max(...high.subarray(from, to + 1));
+      if (to - from > .16 * RATE && to - from < 1.2 * RATE && speed(i) > .6 && speed(last) < -.5 && top > tall * 1.02 && top - (high[from] + high[to]) / 2 > .03) found.push({ from, to, rise: high.slice(from, to + 1).map((v, k) => Math.max(0, v - high[from] - (high[to] - high[from]) * k / (to - from))), hard: Math.min(3, -speed(to)) });
+      i = last;
+    }
+    return found;
+  }
+
+  /** How fast the player goes somewhere, and whether they walk on the spot. */
+  #paces() {
+    const { count, tall } = this, [x, z] = [soft(this.x, .22 * RATE), soft(this.z, .22 * RATE)], at = (l, i) => l[clamp(i, 0, count - 1)], pace = Float64Array.from({ length: count }, (_, i) => Math.hypot(at(x, i + 1) - at(x, i - 1), at(z, i + 1) - at(z, i - 1)) * RATE / 2);
+    this.pace = soft(pace, .12 * RATE);
+    // A head is lowest when a foot comes down in front, on real people to a twentieth of a second. So where it goes up and down like a clock, the steps are known
+    const slow = soft(this.head[1], .3 * RATE), bob = soft(this.head[1], .04 * RATE).map((v, i) => v - slow[i]), lows = [], run = [];
+    for (let i = 1; i < count - 1; i++) if (bob[i] < -.0025 * tall && bob[i] <= bob[i - 1] && bob[i] < bob[i + 1] && !(lows.length && i - lows.at(-1) < .2 * RATE)) lows.push(i);
+    this.beats = [];
+    const close = () => { if (run.length >= (this.pace[run[0]] > .32 ? 3 : 5)) this.beats.push(run.slice()); run.length = 0; };
+    lows.forEach((i, k) => {
+      const free = !this.jumps.some(j => i > j.from - 12 && i < j.to + 12), last = run.at(-1), gap = i - last, walks = this.pace[i] > .32, high = k ? Math.max(...bob.subarray(lows[k - 1], i)) - bob[i] : 0;
+      if (run.length && !(free && gap < .85 * RATE && high > (walks ? .006 : .012) * tall && (run.length < 2 || Math.abs(gap - (last - run.at(-2))) < (walks ? .4 : .25) * gap))) close();
+      if (free) run.push(i);
+    });
+    close();
+  }
+
+  /** Weight: hips and chest swing on a little after they stop, and everything gives way when the feet come down. */
+  #weight(work) {
+    const { count } = this, swing = (list, hard, damp, much) => {
+      let at = list[0], speed = 0; const made = new Float64Array(count), h = 1 / RATE;
+      for (let i = 0; i < count; i++) { for (let k = 0; k < 2; k++) { speed += ((list[i] - at) * hard * hard - 2 * damp * hard * speed) * h / 2; at += speed * h / 2; } made[i] = list[i] + (at - list[i]) * much; }
+      return made;
+    };
+    this.hips = swing(this.hips, 17, .5, .75); this.chest = swing(this.chest, 13, .42, .7);
+    this.hipsTilt = this.hipsTilt.map(l => swing(l, 15, .5, .7)); this.chestTilt = this.chestTilt.map(l => swing(l, 12, .42, .7));
+    const give = new Float64Array(count), hit = (i, much, long) => { for (let k = 0; k < long * 5 && i + k < count; k++) give[i + k] += much * k / long * Math.exp(1 - k / long); };
+    for (const { to, hard } of this.jumps) hit(to, .022 * hard, .1 * RATE);
+    for (const f of this.feet) for (let i = 1; i < count; i++) if (f.up[i - 1] > 0 && !f.up[i]) hit(i, Math.min(.012, .004 + .006 * this.pace[i]), .05 * RATE);
+    this.bend = this.bend.map((v, i) => Math.max(.62, v - Math.min(.1, give[i])));
   }
 
   /** Where a foot belongs at a time. Nobody puts it in the same place twice. */
-  #spot(i, f, number) {
-    const k = Math.min(this.count - 1, i), seed = number * 2 + (f.side > 0), much = .07 + .1 * this.busy[k], c = Math.cos(this.yaw[k]), s = Math.sin(this.yaw[k]);
+  #spot(i, f, number, plain = false) {
+    const k = Math.min(this.count - 1, i), seed = number * 2 + (f.side > 0), much = plain ? .02 : .07 + .1 * this.busy[k], c = Math.cos(this.yaw[k]), s = Math.sin(this.yaw[k]);
     // Now a little before the other, now behind it, and never closer together
     const across = (chance(seed) - .3) * much * f.side, ahead = ((number & 1 ? .5 : -.5) * .7 + (chance(seed + .37) - .5) * .6) * much * 1.3;
     return [f.spotX[k] + across * c + ahead * s, f.spotZ[k] + ahead * c - across * s, f.spotYaw[k] + (chance(seed + .71) - .5) * .2];
@@ -110,8 +159,18 @@ export class Motion {
     this.sway = [new Float64Array(this.count), new Float64Array(this.count)];
     const { feet } = this, done = (f, i) => f.to ? (i - f.since) / f.lasts : 1;
     let rest = 0, wait = .8;
+    const { jumps = [], pace, beats = [] } = this, strides = new Map(beats.flatMap(this.#marks, this));
+    let jump = 0, landed = -99, last = 0;
     for (let i = 0; i < this.count; i++) {
-      for (const f of feet) if (f.to && done(f, i) >= 1) { f.now = f.to; f.to = null; }
+      for (const f of feet) if (f.to && done(f, i) >= 1) { f.now = f.to; f.to = null; landed = i; last = feet.indexOf(f); }
+      if (jump < jumps.length && i >= jumps[jump].to) jump++;
+      const flight = jumps[jump] && i >= jumps[jump].from ? jumps[jump] : null;
+      if (flight && i === flight.from) for (const f of feet) {
+        const to = this.#spot(flight.to, f, ++f.number);
+        Object.assign(f, { from: f.to ? f.from.map((v, k) => v + (f.to[k] - v) * ease((done(f, i) - .08) / .86)) : f.now, since: i, lasts: flight.to - flight.from, still: 0, stride: null });
+        f.to = [to[0], to[1], f.from[2] + near(to[2] - f.from[2])];
+        rest = 0;
+      }
       // As if it had been put down without chance, so that chance alone never asks for a step
       const wants = feet.map(f => {
         if (f.to) return 0;
@@ -120,14 +179,37 @@ export class Motion {
       rest += feet[0].to || feet[1].to ? 0 : this.busy[i] / RATE;
       this.sway[0][i] = this.sway[1][i] = 0;
       feet.forEach((f, k) => { if (f.to) { const other = feet[1 - k].now; for (const a of [0, 1]) this.sway[a][i] += (other[a] - f.from[a]) * .13; } });
-      let next = wants[0] >= wants[1] ? 0 : 1, much = wants[next];
+      let next = wants[0] >= wants[1] ? 0 : 1, much = wants[next], stride = null;
+      if (pace && !flight) {
+        const soon = jumps[jump] ? jumps[jump].from - i : Infinity, beat = strides.get(i);
+        if (beat) { next = beat.foot; much = feet[next].to ? 0 : 10; stride = beat; }
+        else if (pace[i] > .32) {
+          // One foot after the other, as often as people do at that speed, and put down so far ahead that the body is over it halfway through
+          const each = RATE * .58 * clamp(pace[i], .5, 4) ** -.6, fast = clamp((pace[i] - 1.8) / 1, 0, 1);
+          const behind = feet.map(f => Math.hypot(f.now[0] - this.x[i], f.now[1] - this.z[i])), left = Math.max(...behind) > .36 * this.tall;
+          next = feet[0].to || feet[1].to ? next : left ? +(behind[1] > behind[0]) : 1 - last;
+          if (landed < 0 || i - landed > each * 2) { const c = Math.cos(this.yaw[i]), s = Math.sin(this.yaw[i]), k = Math.min(this.count - 1, i + 12), side = (this.x[k] - this.x[i]) * c - (this.z[k] - this.z[i]) * s; if (Math.abs(side) > .04) next = side > 0 ? 1 : 0; }
+          much = feet[next].to || !fast && feet[1 - next].to || i - landed < 2 ? 0 : 9;
+          stride = { lasts: Math.round(each * (.94 + .5 * fast)), ahead: each * (.44 - .28 * fast), up: 0 };
+        } 
+        // No step that is still on its way when a jump or a known one begins
+        const lasts = stride?.lasts ?? 14;
+        if (soon < lasts + 3 || !beat && much > 1 && this.#marked(strides, i, lasts)) much = 0;
+        if (!beat && this.#marked(strides, i, 24)) rest = 0;
+      }
       // Who plays doesn't stand like a post: now and then a foot is put down anew, the one that carries less
-      if (much <= 1 && rest > wait) { next = feet[0].still > feet[1].still ? 0 : 1; much = 1.01; }
+      if (much <= 1 && rest > wait && !flight) { next = feet[0].still > feet[1].still ? 0 : 1; much = 1.01; }
       const other = feet[1 - next];
       // One foot stays on the floor, except when somebody is in a hurry
-      if (much > 1 && !feet[next].to && (!other.to || much > 2.5 && done(other, i) > .6)) {
-        const f = feet[next], far = Math.hypot(f.now[0] - f.spotX[i], f.now[1] - f.spotZ[i]), lasts = Math.round(RATE * step(far).lasts * (.9 + chance(i) * .25)), to = this.#spot(i + lasts, f, ++f.number);
-        Object.assign(f, { from: f.now, to: [to[0], to[1], f.now[2] + near(to[2] - f.now[2])], since: i, lasts, still: 0 });
+      if (much > 1 && !flight && !feet[next].to && (!other.to || much === 10 || much > 2.5 && done(other, i) > .6)) {
+        const f = feet[next], far = Math.hypot(f.now[0] - f.spotX[i], f.now[1] - f.spotZ[i]), lasts = stride?.lasts ?? Math.round(RATE * step(far).lasts * (.9 + chance(i) * .25)), to = this.#spot(i + lasts + Math.round(stride?.ahead ?? 0), f, ++f.number, Boolean(stride));
+        if (pace) {
+          // No further from the body than legs go
+          const k = Math.min(this.count - 1, i + lasts), x = to[0] - this.x[k], z = to[1] - this.z[k], reach = Math.min(1, .34 * this.tall / Math.hypot(x, z));
+          to[0] = this.x[k] + x * reach; to[1] = this.z[k] + z * reach;
+        }
+        if (stride) this.#apart(to, other.to ?? other.now, f, i);
+        Object.assign(f, { stride, from: f.now, to: [to[0], to[1], f.now[2] + near(to[2] - f.now[2])], since: i, lasts, still: 0 });
         other.still++;
         rest = 0; wait = .3 + chance(i + .5) * .8;
       }
@@ -135,7 +217,14 @@ export class Motion {
         // Off the heel first, then the toes, and down on the heel again
         const p = f.to ? done(f, i) : 0, s = ease((p - .08) / .86), high = f.to ? step(Math.hypot(f.to[0] - f.from[0], f.to[1] - f.from[1])) : null;
         [f.x[i], f.z[i], f.yaw[i]] = f.to ? f.from.map((v, k) => v + (f.to[k] - v) * s) : f.now;
-        f.up[i] = high ? Math.max(1e-6, Math.sin(clamp((p - .06) / .88, 0, 1) * Math.PI) ** 1.3 * high.up) : 0;
+        f.up[i] = high ? Math.max(1e-6, Math.sin(clamp((p - .06) / .88, 0, 1) * Math.PI) ** 1.3 * Math.max(high.up, f.stride?.up ?? 0)) : 0;
+        if (flight) {
+          // In the air: as high as the body is, with the legs drawn up a little and the toes down
+          const t = (i - flight.from) / (flight.to - flight.from), up = flight.rise[i - flight.from];
+          [f.x[i], f.z[i], f.yaw[i]] = f.from.map((v, k) => v + (f.to[k] - v) * t);
+          f.up[i] = Math.max(1e-6, up + Math.min(.12, up * .5) * Math.sin(t * Math.PI)); f.pitch[i] = .62 - .3 * Math.sin(t * Math.PI);
+          continue;
+        }
         const free = f.to ? 0 : this.#free(i, f);
         if (free > 0) {
           // Without weight on it, a foot comes up on its toes and turns on them to where the player goes
@@ -149,6 +238,31 @@ export class Motion {
     // While one foot is up, the hips are more above the other
     const [x, z] = this.sway.map(l => soft(l, .13 * RATE));
     this.x = this.x.map((v, i) => v + x[i]); this.z = this.z.map((v, i) => v + z[i]);
+  }
+
+  /** The steps for a row of moments at which a foot comes down: when each lifts → which one, how long and how far ahead of the body. */
+  #marks(row) {
+    // Somebody who starts or stops walking takes a step more than the head shows
+    const ends = [row[0] - (row[1] - row[0]), row.at(-1) + row.at(-1) - row.at(-2)], clear = i => i > -20 && i < this.count && !(this.jumps ?? []).some(j => i > j.from - 12 && i < j.to + 12) && !this.beats.some(b => b !== row && b[0] <= i && b.at(-1) >= i);
+    row = [...clear(ends[0]) ? [Math.max(0, ends[0])] : [], ...row, ...clear(ends[1]) ? [ends[1]] : []];
+    // The body goes over to the foot that has come down. Now and then somebody takes two steps with the same one
+    const { count } = this, over = i => { const a = Math.max(0, i - 6), b = Math.min(count - 1, i + 6), c = Math.cos(this.yaw[i]), s = Math.sin(this.yaw[i]), far = k => { const w = Math.round(.3 * RATE), n = Math.max(0, k - w), m = Math.min(count - 1, k + w); return (this.head[0][n] + this.head[0][m]) / 2 * c - (this.head[2][n] + this.head[2][m]) / 2 * s; }, at = k => this.head[0][k] * c - this.head[2][k] * s - far(k); return clamp((at(b) - at(a)) / .03, -1, 1); };
+    let costs = [0, 0]; const came = [];
+    for (const i of row) { const o = over(i), next = [0, 1].map(f => { const own = f ? -o : o, same = costs[f] + 2.5, other = costs[1 - f]; return [Math.min(same, other) + own, same < other ? f : 1 - f]; }); costs = next.map(n => n[0]); came.push(next.map(n => n[1])); }
+    const feet = []; for (let k = row.length - 1, f = costs[0] < costs[1] ? 0 : 1; k >= 0; f = came[k][f], k--) feet[k] = f;
+    return row.slice(1).flatMap((to, k) => {
+      const from = row[k], each = to - from, fast = clamp((this.pace[to] - 1.8) / 1, 0, 1), land = to - Math.round(5 * fast), walks = clamp(this.pace[to] / .5, 0, 1), start = Math.max(0, from + 1 - Math.round(each * .85 * fast));
+      return [[start, { foot: feet[k + 1], lasts: Math.max(8, land - start), ahead: each * (.44 - .28 * fast), up: walks < 1 ? clamp(.03 + .14 * each / RATE, .05, .13) * (1 - walks) : 0 }]];
+    });
+  }
+
+  /** Whether the steps of the next moments are known. */
+  #marked(strides, i, long) { for (let k = i; k < i + long; k++) if (strides.has(k)) return true; return false; }
+
+  /** Feet don't cross: who goes to the side puts one foot next to the other. */
+  #apart(to, other, f, i) {
+    const c = Math.cos(this.yaw[i]), s = Math.sin(this.yaw[i]), across = ((to[0] - other[0]) * c - (to[1] - other[1]) * s) * f.side, missing = this.narrow * 1.3 - across;
+    if (missing > 0) { to[0] += missing * f.side * c; to[1] -= missing * f.side * s; }
   }
 
   /** How little of the weight a standing foot carries: 0 for its half or more, up to 1. */
@@ -237,6 +351,7 @@ export class Body {
     this.cloth = used ? new Cloth({ nodes, rest, bones, own: this.#own(), used, around, eyes: this.eyes }) : null;
     if (!this.cloth?.points.length) this.cloth = null;
     this.moves = true;
+    this.advanced = false;
   }
 
   /** The bones of a human and all above them. */
@@ -279,7 +394,7 @@ export class Body {
     const heights = Array.from({ length: Math.max(2, Math.ceil(end * 10)) }, (_, i) => poseAt(i / 10).head.position[1]).sort((a, b) => a - b), tall = heights[Math.floor(heights.length * .75)];
     // A little bigger than the player, as nobody plays with straight knees
     this.scale = this.eyes > .05 ? clamp(tall / this.eyes * 1.018, .05, 20) : 1;
-    this.motion = new Motion(poseAt, end, clamp(this.wide * this.scale * .55, .04, .2), this.sole * this.scale);
+    this.motion = new Motion(poseAt, end, clamp(this.wide * this.scale * .55, .04, .2), this.sole * this.scale, this.advanced);
     this.arms = this.#plan(poseAt, end);
   }
 
@@ -334,8 +449,24 @@ export class Body {
         const held = spin(spin(w.turn, spin(around(axis, twist), around(unit(cross(axis, to)), bend * less))), back(restHand)), hold = spin(back(moments[i].pose[side].rotation), held), same = i && holds.reduce((sum, l, k) => sum + l[i - 1] * hold[k], 0) < 0 ? -1 : 1;
         hold.forEach((v, k) => { holds[k][i] = v * same; });
       });
+      if (this.advanced) this.#loosely(ways, hands, from, upper, rate);
       return { rate, count, twist: soft(Float64Array.from(all, w => eased(w.twist, 1.1, 1.55)), .035 * rate), ways: ways.map(l => soft(l, .045 * rate)), holds: holds.map(l => soft(l, .035 * rate)) };
     });
+  }
+
+  /** An elbow has weight: it falls behind when the arm is thrown, and swings on when it stops. */
+  #loosely(ways, hands, from, upper, rate) {
+    const count = hands.length, middle = [0, 1, 2].map(k => soft(Float64Array.from({ length: count }, (_, i) => (hands[i][k] + from[i][k]) / 2), .06 * rate)), h = 1 / rate / 4, hard = 15, much = .12 / upper;
+    let at = ways.map(l => l[0]), speed = [0, 0, 0];
+    for (let i = 0; i < count; i++) {
+      const a = Math.max(0, i - 1), b = Math.min(count - 1, i + 1), long = Math.hypot(...ways.map(l => l[i])) || 1;
+      for (let s = 0; s < 4; s++) for (let k = 0; k < 3; k++) {
+        const thrown = clamp((middle[k][b] - 2 * middle[k][i] + middle[k][a]) * rate * rate, -40, 40);
+        speed[k] += ((ways[k][i] / long - at[k]) * hard * hard - thrown * much - 1.1 * hard * speed[k]) * h; at[k] += speed[k] * h;
+      }
+      const dir = unit(less(hands[i], from[i])), way = add(at, dir, -dot(at, dir)), l = size(way);
+      if (l > .2) way.forEach((v, k) => { ways[k][i] = v / l * long; });
+    }
   }
 
   /** Where an elbow points, when the hand is that far from the shoulder. */
@@ -484,6 +615,9 @@ export class Body {
     const knee = unit(add(rotate(own, [0, 0, 1]), ahead)), turns = this.#reach(names, lengths, from, to, knee, [0, 0, 1]);
     names.forEach((name, i) => this.#turn(bones[name], spin(turns[i], rest[bones[name]].r)));
     this.#turn(bones[side + 'Foot'], spin(spin(turned(foot.yaw), around([1, 0, 0], clamp(pitch, -.3, 1))), ankle.r));
+    // Toes stay on the floor while the heel comes up, and hang down in the air
+    const toes = bones[side + 'Toes'];
+    if (this.advanced && toes >= 0) this.#turn(toes, spin(spin(own, around([1, 0, 0], clamp(pitch, -.3, 1) * clamp((foot.up - .02) / .06, 0, .7))), rest[toes].r));
   }
 
   #arm(side, sign, hand) {

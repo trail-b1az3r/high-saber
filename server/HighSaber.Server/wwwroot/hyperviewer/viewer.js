@@ -164,9 +164,10 @@ async function start() {
   if (query.has('embed')) { $('home').href = `/#/${score ? 'score/' + score.id : 'maps'}`; $('home').hidden = false; }
   for (const id of ['hits', 'counters']) { $(id).checked = store.get(id) !== 'off'; $(id).onchange = () => { store.set(id, $(id).checked ? 'on' : 'off'); $('qounters').hidden = !$('counters').checked; }; }
   $('qounters').hidden = !$('counters').checked;
-  // Graphics: simple, or closer to the game with glow, film-like colours, game-like notes and walls, and full resolution
-  const graphics = () => { realistic = $('graphics').value === 'realistic'; shown.stage.realistic = realistic; shown.stage.glow = realistic ? Math.max(shown.stage.ownGlow, shown.own ? .4 : .8) : shown.stage.ownGlow; if (game.avatar && game.avatar.physics !== realistic) game.avatar.physics = realistic; };
-  $('graphics').value = (query.get('graphics') ?? store.get('graphics')) === 'realistic' ? 'realistic' : 'simple';
+  // Graphics: simple, or closer to the game with glow, film-like colours, game-like notes and walls, and full resolution. Advanced+ is realistic with avatars whose whole bodies have weight, jump and walk
+  const graphics = () => { realistic = $('graphics').value !== 'simple'; shown.stage.realistic = realistic; shown.stage.glow = realistic ? Math.max(shown.stage.ownGlow, shown.own ? .4 : .8) : shown.stage.ownGlow; if (game.avatar && game.avatar.physics !== realistic) game.avatar.physics = realistic; if (game.avatar) game.avatar.advanced = $('graphics').value === 'advanced'; };
+  $('graphics').value = query.get('graphics') ?? store.get('graphics') ?? 'simple';
+  if (!$('graphics').value) $('graphics').value = 'simple';
   $('graphics').onchange = () => { store.set('graphics', $('graphics').value); graphics(); };
   graphics();
   // Mirrors draw much of the picture twice, so they are only there when wanted
@@ -205,6 +206,7 @@ async function start() {
         // Another one was chosen in the meantime
         if (game.dressing !== now) { avatar.free(); return; }
         avatar.physics = realistic;
+        avatar.advanced = $('graphics').value === 'advanced';
         avatar.walk(time => game.player.at(time), end);
         game.avatar = avatar;
         note('');

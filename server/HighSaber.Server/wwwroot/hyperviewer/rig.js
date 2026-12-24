@@ -63,6 +63,53 @@ function beside(p, a, b) {
   return t < .05 || t > .95 ? null : Math.hypot(...p.map((v, i) => v - a[i] - d[i] * t));
 }
 
+/** Adds what a body needs to roll its feet and to turn its lower arms, when its maker didn't: toes, and a bone that turns with the wrist. */
+export function joints(model) {
+  const { nodes, bones, meshes } = model, matrices = standing(model), spot = i => [matrices[i][12], matrices[i][13], matrices[i][14]], made = [], below = i => nodes.flatMap((n, k) => n.parent === i ? [k] : []);
+  if (!(bones.head >= 0)) return made;
+  const tall = spot(bones.head)[1];
+  /** share: how much of what a corner has from the bone the new one gets. */
+  const split = (from, name, at, share) => {
+    const m = inverse(matrices[from]), i = nodes.length, slots = [];
+    for (const mesh of meshes) {
+      const { skin } = mesh, old = skin?.weights ? Array.from(skin.bones).indexOf(from) : -1;
+      if (old < 0 || !skin.binds[old]) continue;
+      const places = corners(mesh, matrices), { joints: j, weights: w } = skin;
+      let slot = -1;
+      for (let v = 0; v < mesh.count; v++) for (let k = 0; k < 4; k++) {
+        if (j[v * 4 + k] !== old || !(w[v * 4 + k] > 0)) continue;
+        const much = share([places[v * 3], places[v * 3 + 1], places[v * 3 + 2]]);
+        if (!(much > .02)) continue;
+        // Into an empty place, or the one that counts least
+        let empty = -1; for (let q = 0; q < 4; q++) if (q !== k && !(w[v * 4 + q] > .02)) empty = q;
+        if (much < .98 && empty < 0) continue;
+        if (slot < 0) { slot = skin.bones.length; skin.bones = [...skin.bones, i]; skin.binds = [...skin.binds, null]; slots.push([skin, slot, times(matrices[from], skin.binds[old])]); }
+        if (much >= .98) { j[v * 4 + k] = slot; break; }
+        const all = w[v * 4 + k]; w[v * 4 + k] = all * (1 - much); j[v * 4 + empty] = slot; w[v * 4 + empty] = all * much;
+        break;
+      }
+    }
+    if (!slots.length) return -1;
+    nodes.push({ name, parent: from, position: [0, 1, 2].map(k => m[k] * at[0] + m[k + 4] * at[1] + m[k + 8] * at[2] + m[k + 12]), ...upright(matrices[from]), shown: true, added: true });
+    matrices[i] = place(at, [0, 0, 0, 1], [1, 1, 1]);
+    for (const [skin, slot, whole] of slots) skin.binds[slot] = times(inverse(matrices[i]), whole);
+    made.push(name);
+    return i;
+  };
+  for (const side of ['left', 'right']) {
+    const foot = bones[side + 'Foot'], arm = bones[side + 'LowerArm'], hand = bones[side + 'Hand'], soft = t => { const p = clamp(t, 0, 1); return p * p * (3 - 2 * p); };
+    if (foot >= 0 && !(bones[side + 'Toes'] >= 0)) {
+      const own = below(foot).find(i => /toe|ball/i.test(nodes[i].name ?? '')), [x, , z] = spot(foot), line = z + .075 * tall;
+      bones[side + 'Toes'] = own ?? split(foot, side + ' toes', [x, .012 * tall, line], p => soft((p[2] - line) / (.03 * tall) + .5));
+    }
+    if (arm >= 0 && hand >= 0 && !below(arm).some(i => /twist|roll/i.test(nodes[i].name ?? ''))) {
+      const a = spot(arm), b = spot(hand), d = b.map((v, i) => v - a[i]), l = d.reduce((s, v) => s + v * v, 0);
+      if (l > 0) split(arm, side + ' arm twist', a.map((v, i) => v + d[i] * .6), p => soft((d.reduce((s, v, i) => s + v * (p[i] - a[i]), 0) / l - .3) / .6));
+    }
+  }
+  return made;
+}
+
 /** Adds bones for the cloth that has none. The meshes keep their old bending as skin.plain, for when nothing moves by itself. */
 export function rig(model) {
   const { nodes, bones, meshes } = model;

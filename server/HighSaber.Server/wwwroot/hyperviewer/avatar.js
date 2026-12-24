@@ -3,7 +3,7 @@
 import { Body } from './body.js';
 import { lightOf, inverse, place, rotate, times } from './math.js';
 import { readMesh } from './mesh.js';
-import { carried, rig } from './rig.js';
+import { carried, joints, rig } from './rig.js';
 import { readTexture, ready } from './picture.js';
 import { Bundle, Kind } from './unity.js';
 import { unzip } from './unpack.js';
@@ -27,6 +27,7 @@ export function readAvatar(bytes) {
   const model = readModel(bytes);
   for (const side of Object.keys(model.fingers)) model.fingers[side] = held(model, model.fingers[side]) ? null : model.fingers[side];
   if (model.bones.hips >= 0) {
+    joints(model);
     /** What had no bones and got some. */
     model.rigged = rig(model);
     Object.assign(model, carried(model));
@@ -67,7 +68,7 @@ function readModel(bytes) {
 // ---- Unity ----
 
 // In the order Unity keeps them
-const BONES = ['hips', 'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg', 'leftFoot', 'rightFoot', 'spine', 'chest', 'upperChest', 'neck', 'head', 'leftShoulder', 'rightShoulder', 'leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm', 'leftHand', 'rightHand'];
+const BONES = ['hips', 'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg', 'leftFoot', 'rightFoot', 'spine', 'chest', 'upperChest', 'neck', 'head', 'leftShoulder', 'rightShoulder', 'leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm', 'leftHand', 'rightHand', 'leftToes', 'rightToes'];
 
 export function fromBundle(bundle) {
   const root = bundle.asset('assets/_customavatar.prefab') ?? bundle.of(Kind.GameObject).find(o => /^_?customavatar$/i.test(o.m_Name));
@@ -224,6 +225,8 @@ export function fromVrm(bytes) {
           skin: skin && JOINTS_0 !== undefined ? { bones: skin.joints.map(j => number.get(j) ?? at), binds, joints: Uint16Array.from(corner(JOINTS_0)), weights: corner(WEIGHTS_0) } : null });
       }
       const mesh = shared.get(key);
+      // Turning one axis round turns every triangle inside out
+      for (let k = 0; k + 2 < faces.length; k += 3) [faces[k], faces[k + 1]] = [faces[k + 1], faces[k]];
       mesh.pieces.push(faces);
       mesh.parts.push({ start: mesh.total, count: faces.length, look: part.material ?? 0 });
       mesh.total += faces.length;
@@ -270,7 +273,11 @@ export class Avatar {
   get physics() { return this.body.moves; }
   set physics(on) { this.body.moves = on; this.time = null; if (this.body.cloth) this.body.cloth.time = null; }
 
-  walk(poseAt, end) { this.body.walk(poseAt, end); this.time = null; }
+  /** Whether the whole body has weight, jumps and walks for real. Worked out anew for the whole replay when it changes. */
+  get advanced() { return this.body.advanced; }
+  set advanced(on) { if (this.body.advanced === on) return; this.body.advanced = on; if (this.body.poseAt) this.walk(this.body.poseAt, this.end); }
+
+  walk(poseAt, end) { this.end = end; this.body.walk(poseAt, end); this.time = null; }
 
   /** root: where the player's own space is in the world. */
   add(painter, time, pose, root) {
