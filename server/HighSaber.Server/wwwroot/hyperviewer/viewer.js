@@ -178,30 +178,40 @@ async function start() {
   $('headset').append(...HEADSETS.map(([value, name]) => new Option(name, value)));
   $('headset').value = query.get('headset') ?? store.get('headset') ?? 'own';
   if (!$('headset').value) $('headset').value = 'own';
-  // The player's own avatar, which can be large, so it too waits for somebody who sees it
-  $('dressed').hidden = !got.scene.avatar;
-  $('avatar').checked = store.get('avatar') !== 'off';
-  $('avatar').onchange = () => { store.set('avatar', $('avatar').checked ? 'on' : 'off'); worn(); };
-  const dressed = () => {
+  // Avatars can be large, so they too wait for somebody who sees them. Signed-in viewers can put one of their own in place of the player's
+  const mine = replay && score && !query.has('film') ? await fetch('/api/account/avatars').then(r => r.ok ? r.json() : [], () => []) : [];
+  if (!got.scene.avatar) $('avatar').options[0].remove();
+  $('avatar').append(...mine.map(one => new Option(`Yours: ${one.name}`, one.stamp)));
+  $('dressed').hidden = !got.scene.avatar && !mine.length;
+  $('avatar').value = store.get('avatar') ?? 'player';
+  if (!$('avatar').value) $('avatar').value = got.scene.avatar ? 'player' : 'none';
+  $('avatar').onchange = () => { store.set('avatar', $('avatar').value); worn(); };
+  const dressed = chosen => {
     const { game, shapes } = shown;
-    return game.dressing ??= (async () => {
+    if (game.dressing?.chosen === chosen) return game.dressing.done;
+    game.avatar?.free();
+    game.avatar = null;
+    const now = game.dressing = { chosen };
+    return now.done = (async () => {
       note('Getting the avatar…');
       try {
-        const response = await fetch(`/api/scores/${score.id}/avatar?v=${got.scene.avatar}`);
+        const response = await fetch(chosen === 'player' ? `/api/scores/${score.id}/avatar?v=${got.scene.avatar}` : `/api/account/avatars/${chosen}`);
         if (!response.ok) throw new Error('The avatar can\'t be loaded.');
         const avatar = await Avatar.load(new Uint8Array(await response.arrayBuffer()), shapes);
+        // Another one was chosen in the meantime
+        if (game.dressing !== now) { avatar.free(); return; }
         avatar.walk(time => game.player.at(time).head, end);
         game.avatar = avatar;
         note('');
-      } catch (error) { console.warn(error); note('This player\'s avatar can\'t be shown.'); setTimeout(note, 5000, ''); }
+      } catch (error) { console.warn(error); if (game.dressing === now) { note('This avatar can\'t be shown.'); setTimeout(note, 5000, ''); } }
     })();
   };
   const worn = async () => {
     const { game, gpu } = shown, chosen = $('headset').value, name = chosen === 'none' ? null : chosen === 'own' ? headsetOf(replay?.info.headset, score?.hmd) : chosen;
     game.outside = $('camera').value !== 'player';
     // Nobody wears a headset over an avatar's face, unless it is asked for
-    game.dressed = Boolean(got.scene.avatar) && $('avatar').checked;
-    if (game.dressed && game.outside) await dressed();
+    game.dressed = $('avatar').value !== 'none';
+    if (game.dressed && game.outside) await dressed($('avatar').value);
     if (chosen === 'own' && game.dressed && game.avatar) { game.headset = game.wears = null; return; }
     if (!name) game.headset = game.wears = null;
     if (!name || !game.outside || game.wears === name) return;

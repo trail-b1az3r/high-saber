@@ -11,24 +11,25 @@ namespace HighSaber.Server.Scores;
 
 /// <summary>
 /// Videos of replays, so that a link plays where it is pasted, such as in Discord. Those look at a link once and remember what they saw, so
-/// the videos are made ahead: first what somebody asked for, then the newest replays. HyperViewer draws each picture in a browser without a
+/// every replay needs one before its link is pasted. A whole replay takes minutes, so each first gets a video of its beginning, and whole ones
+/// take their places afterwards. A link that is pasted even sooner gets the song with its cover, which takes a second (StillAsync). HyperViewer draws each picture in a browser without a
 /// screen, on the graphics card where there is one, and ffmpeg puts them together with the song. One at a time, at the lowest priority.
 /// </summary>
 public sealed class ClipService : BackgroundService
 {
     public const int Width = 1280, Height = 720, Fps = 30;
     // Whole replays on a graphics card. The processor alone is many times slower, and makes only the beginning
-    const double Longest = 600, Short = 30;
+    const double Longest = 600, Short = 30, Beginning = 15;
     // Where a video is pasted, a large one starts slowly or not at all
     const double MostBits = 48e6 * 8, MostRate = 4e6, Sound = 128e3;
 
-    readonly string folder, browser, ffmpeg, local;
+    readonly string folder, stills, browser, ffmpeg, local;
     readonly Store store;
     readonly ReplayFiles replays;
     readonly IMapSource maps;
     readonly ILogger<ClipService> log;
     readonly List<long> asked = [];
-    readonly SemaphoreSlim wake = new(0);
+    readonly SemaphoreSlim wake = new(0), drawing = new(2);
     readonly bool ahead, card;
     readonly long room;
     readonly Dictionary<long, DateTime> failed = [];
@@ -41,14 +42,16 @@ public sealed class ClipService : BackgroundService
     {
         folder = Path.Combine(data, "clips");
         Directory.CreateDirectory(folder);
+        // Beside the others, as they needn't be copied to a second server
+        stills = Path.Combine(data, "stills");
         (this.store, this.replays, this.maps, this.log) = (store, replays, maps, log);
         local = $"http://127.0.0.1:{port}";
         browser = settings["Clips:Browser"] is { Length: > 0 } b ? b : Find("chromium", "chromium-browser", "google-chrome") ?? "";
-        ffmpeg = settings["Clips:Ffmpeg"] is { Length: > 0 } f ? f : Find("ffmpeg") ?? "";
+        ffmpeg = !settings.GetValue("Clips:Enabled", true) ? "" : settings["Clips:Ffmpeg"] is { Length: > 0 } f ? f : Find("ffmpeg") ?? "";
         ahead = settings.GetValue("Clips:Ahead", true);
         room = (long)(settings.GetValue("Clips:Gigabytes", 20.0) * 1e9);
         card = settings.GetValue("Clips:GraphicsCard", Directory.Exists("/dev/dri"));
-        Enabled = settings.GetValue("Clips:Enabled", true) && File.Exists(browser) && File.Exists(ffmpeg) && OperatingSystem.IsLinux();
+        Enabled = File.Exists(browser) && File.Exists(ffmpeg) && OperatingSystem.IsLinux();
     }
 
     static string? Find(params string[] names) =>
@@ -57,6 +60,13 @@ public sealed class ClipService : BackgroundService
     public string VideoOf(long id) => Path.Combine(folder, $"{id}.mp4");
     public string PosterOf(long id) => Path.Combine(folder, $"{id}.jpg");
     public bool Has(long id) => File.Exists(VideoOf(id));
+    /// <summary>Beside a video that is only the beginning, until the whole one is made.</summary>
+    string MarkOf(long id) => Path.Combine(folder, $"{id}.beginning");
+    public bool Whole(long id) => Has(id) && !File.Exists(MarkOf(id));
+    public string StillOf(long id) => Path.Combine(stills, $"{id}.mp4");
+
+    /// <summary>What a link can play now, as the end of the video's address, which differs so that nobody keeps the shorter one. Null: nothing.</summary>
+    public string? Playable(long id) => Whole(id) ? "" : Has(id) ? "?v=beginning" : File.Exists(StillOf(id)) ? "?v=still" : null;
 
     /// <summary>ready, making, waiting, failed, or off when this computer can't make videos.</summary>
     public string State(long id)
@@ -74,23 +84,31 @@ public sealed class ClipService : BackgroundService
     /// <summary>Asks for a video of a replay. The state after asking.</summary>
     public string Ask(long id)
     {
-        string state = State(id);
-        if (state != "none") return state;
+        if (!Enabled || Whole(id)) return State(id);
         lock (asked)
         {
-            if (asked.Count >= 20) return "busy";
-            asked.Add(id);
+            bool known = asked.Contains(id) || Interlocked.Read(ref making) == id || failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromHours(1);
+            if (!known && asked.Count >= 20) return Has(id) ? "ready" : "busy";
+            if (!known) { asked.Add(id); wake.Release(); }
         }
-        wake.Release();
-        return "waiting";
+        return State(id);
     }
 
-    /// <summary>The replay to make a video of now: one that was asked for, or the newest without one while there is room.</summary>
-    internal long? Next()
+    /// <summary>
+    /// The replay to make a video of now. Those without any come first, as their links play nothing of the run: what was asked for, then the newest.
+    /// Then whole videos, in the same order, while there is room. Attempts that weren't finished only get their beginning, unless asked for.
+    /// </summary>
+    internal (long Id, bool Beginning)? Next()
     {
-        lock (asked) if (asked.Count > 0) { long first = asked[0]; asked.RemoveAt(0); return first; }
-        if (!ahead || Used() >= room) return null;
-        lock (asked) return replays.Sizes().Keys.OrderDescending().Where(id => !Has(id) && !store.IsAttempt(id) && !(failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(1))).Select(id => (long?)id).FirstOrDefault();
+        lock (asked)
+        {
+            asked.RemoveAll(Whole);
+            if (asked.Find(id => !Has(id)) is > 0 and var first) return (first, true);
+            var able = !ahead || Used() >= room ? [] : replays.Sizes().Keys.OrderDescending().Where(id => !Whole(id) && !(failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(1))).ToList();
+            if (able.Where(id => !Has(id)).OrderBy(id => store.IsAttempt(id)).FirstOrDefault() is > 0 and var missing) return (missing, true);
+            if (asked.Count > 0) return (asked[0], false);
+            return able.Find(id => !store.IsAttempt(id)) is > 0 and var next ? (next, false) : null;
+        }
     }
 
     long Used() => new DirectoryInfo(folder).EnumerateFiles().Sum(f => f.Length);
@@ -106,26 +124,26 @@ public sealed class ClipService : BackgroundService
         while (!stop.IsCancellationRequested)
         {
             bool quiet; lock (asked) quiet = asked.Count == 0;
-            if (quiet && Busy() || Next() is not { } id) { await wake.WaitAsync(TimeSpan.FromSeconds(30), stop); continue; }
+            if (quiet && Busy() || Next() is not var (id, beginning)) { await wake.WaitAsync(TimeSpan.FromSeconds(30), stop); continue; }
             Interlocked.Exchange(ref making, id);
             try
             {
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
                 limit.CancelAfter(TimeSpan.FromMinutes(45));
                 var watch = Stopwatch.StartNew();
-                try { await MakeAsync(id, card, limit.Token); }
+                try { await MakeAsync(id, card, beginning, limit.Token); }
                 catch (Exception e) when (card && e is not OperationCanceledException)
                 {
                     log.LogWarning("The graphics card couldn't make the video of replay {Id}: {Why}", id, e.Message);
-                    await MakeAsync(id, false, limit.Token);
+                    await MakeAsync(id, false, beginning, limit.Token);
                 }
-                log.LogInformation("Made the video of replay {Id} in {Seconds:0} s", id, watch.Elapsed.TotalSeconds);
+                log.LogInformation("Made the {What} video of replay {Id} in {Seconds:0} s", Whole(id) ? "whole" : "first", id, watch.Elapsed.TotalSeconds);
                 Tidy();
             }
             catch (Exception e) when (e is not OperationCanceledException || !stop.IsCancellationRequested)
             {
                 log.LogWarning("The video of replay {Id} couldn't be made: {Why}", id, e.Message);
-                lock (asked) failed[id] = DateTime.UtcNow;
+                lock (asked) { failed[id] = DateTime.UtcNow; asked.Remove(id); }
             }
             finally { Interlocked.Exchange(ref making, 0); }
         }
@@ -142,10 +160,12 @@ public sealed class ClipService : BackgroundService
             used -= old.Length;
             old.Delete();
             File.Delete(Path.ChangeExtension(old.FullName, ".jpg"));
+            File.Delete(Path.ChangeExtension(old.FullName, ".beginning"));
         }
+        if (Directory.Exists(stills)) foreach (string still in Directory.EnumerateFiles(stills, "*.mp4")) if (long.TryParse(Path.GetFileNameWithoutExtension(still), out long id) && (Has(id) || !replays.Has(id))) File.Delete(still);
     }
 
-    async Task MakeAsync(long id, bool drawn, CancellationToken cancel)
+    async Task MakeAsync(long id, bool drawn, bool beginning, CancellationToken cancel)
     {
         var score = store.GetScore(id) ?? throw new InvalidOperationException("There is no such score.");
         var bsor = replays.Load(id)?[BsrpFile.Bsor] ?? throw new InvalidOperationException("It has no replay.");
@@ -156,7 +176,7 @@ public sealed class ClipService : BackgroundService
         string song = silent ? "" : MapSceneReader.SongFile(mapFolder) ?? throw new InvalidOperationException("The map has no song.");
         // From just before the first note to the end of the run
         float first = replay.notes.Count > 0 ? replay.notes.Min(n => n.eventTime) : 0, last = replay.frames.Count > 0 ? replay.frames[^1].time : first + (float)Short;
-        double start = Math.Max(0, first - 2), length = Math.Max(1, Math.Min(drawn ? Longest : Short, last - start));
+        double start = Math.Max(0, first - 2), whole = Math.Max(1, Math.Min(drawn ? Longest : Short, last - start)), length = beginning ? Math.Min(Beginning, whole) : whole;
         int frames = (int)Math.Round(length * Fps);
 
         string profile = Directory.CreateTempSubdirectory("highsaber-clip-").FullName, part = VideoOf(id) + ".tmp";
@@ -197,7 +217,9 @@ public sealed class ClipService : BackgroundService
             await encoder.WaitForExitAsync(cancel);
             if (encoder.ExitCode != 0) throw new InvalidOperationException("ffmpeg stopped: " + (await encoder.StandardError.ReadToEndAsync(cancel)).Trim());
             File.Move(PosterOf(id) + ".tmp", PosterOf(id), true);
+            if (length < whole) await File.WriteAllTextAsync(MarkOf(id), "", cancel);
             File.Move(part, VideoOf(id), true);
+            if (length >= whole) File.Delete(MarkOf(id));
         }
         finally
         {
@@ -206,6 +228,48 @@ public sealed class ClipService : BackgroundService
             File.Delete(PosterOf(id) + ".tmp");
             try { Directory.Delete(profile, true); } catch (IOException) { }
         }
+    }
+
+    /// <summary>The song with its cover, for a link that is read before the replay has a video. False when that can't be made, or not in time.</summary>
+    public async Task<bool> StillAsync(long id, string logo, CancellationToken cancel)
+    {
+        if (Has(id) || File.Exists(StillOf(id))) return true;
+        if (!File.Exists(ffmpeg) || store.GetScore(id) is not { } score) return false;
+        string part = StillOf(id) + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        limit.CancelAfter(TimeSpan.FromSeconds(6));
+        try
+        {
+            await drawing.WaitAsync(limit.Token);
+            try
+            {
+                Directory.CreateDirectory(stills);
+                string? map = GameSongs.Is(score.Hash) ? null : await maps.GetFolderAsync(score.Hash, limit.Token), song = map == null ? null : MapSceneReader.SongFile(map);
+                string cover = map == null ? logo : MapSceneReader.Inside(map, MapSceneReader.Find(map, score.Mode, score.Difficulty)?.Cover) ?? logo;
+                double start = 0;
+                if (song != null && replays.Load(id)?[BsrpFile.Bsor] is { } bsor && ReplayReader.Read(bsor).Item1 is { notes.Count: > 0 } replay) start = Math.Max(0, replay.notes.Min(n => n.eventTime) - 2);
+                string size = $"{Width}:{Height}";
+                var info = new ProcessStartInfo(ffmpeg) { UseShellExecute = false };
+                // The cover in the middle, and large and blurred behind it. It is drawn once, and then repeated
+                foreach (string a in (string[])["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", cover, .. song == null ? (string[])[] : ["-ss", start.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), "-i", song],
+                    "-filter_complex", $"[0:v]split[a][b];[a]scale={size}:force_original_aspect_ratio=increase,crop={size},boxblur=40:3,eq=brightness=-0.15[back];[b]scale=480:480:force_original_aspect_ratio=decrease[front];[back][front]overlay=(W-w)/2:(H-h)/2,format=yuv420p,loop=loop=-1:size=1:start=0,fps=5[v]",
+                    "-map", "[v]", .. song == null ? (string[])[] : ["-map", "1:a:0"], "-t", Beginning.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-f", "mp4", part]) info.ArgumentList.Add(a);
+                using var program = Process.Start(info)!;
+                try { await program.WaitForExitAsync(limit.Token); }
+                catch (OperationCanceledException) { program.Kill(true); throw; }
+                if (program.ExitCode != 0) return false;
+                File.Move(part, StillOf(id), true);
+                return true;
+            }
+            finally { drawing.Release(); }
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !cancel.IsCancellationRequested)
+        {
+            log.LogWarning("The song and cover of replay {Id} couldn't be put together: {Why}", id, e.Message);
+            return false;
+        }
+        finally { if (Directory.Exists(stills)) File.Delete(part); }
     }
 
     /// <summary>A program at the lowest priority.</summary>

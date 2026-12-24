@@ -58,6 +58,8 @@ function mark() {
 async function run(show, values, query) { const made = await show(...values, query); return { ...made, wide: made.wide ? 'wide' : '' }; }
 countdown(document.getElementById('release'));
 addEventListener('hashchange', () => isOld() ? location.reload() : open());
+// Nobody who reads a pasted link sees what is after its #, so a link to a play that is about to be copied loses it
+for (const kind of ['contextmenu', 'dragstart']) addEventListener(kind, e => { const link = e.target.closest?.('a[href^="#/"]'), path = link?.getAttribute('href').slice(1); if (path && shared.test(path)) link.href = path; }, true);
 // Back and forward between two of those addresses change no #
 addEventListener('popstate', () => setTimeout(() => decodeURI(here()) !== opened && open()));
 find.addEventListener('submit', e => { e.preventDefault(); go('/maps', { search: find.search.value.trim() }); find.search.blur(); });
@@ -322,13 +324,16 @@ function profileForm(me, state) {
 /** The player's own avatar. It is tried here, before it is sent, because only the viewer can read one. */
 async function avatarForm() {
   const rows = h('div.edit', {}), status = h('p', { role: 'status' }), input = h('input', { type: 'file', accept: '.avatar,.qavatar,.vrm', hidden: true }), choose = h('button', { type: 'button', onclick: () => input.click() });
-  const show = ({ avatar }) => {
-    choose.textContent = avatar ? 'Replace avatar' : 'Add avatar';
-    rows.replaceChildren(...avatar ? [h('div.line', {}, h('span.what', {}, avatar.name), h('span.dim', {}, (avatar.bytes / 1048576).toFixed(1) + ' MB'), h('button', { type: 'button', 'aria-label': `Remove ${avatar.name}`, onclick: () => work(() => api('/account/avatar', { method: 'DELETE' }), 'Avatar removed.') }, 'Remove'))] : []);
+  const show = list => {
+    choose.textContent = 'Add avatar';
+    choose.hidden = list.length > 1;
+    rows.replaceChildren(...list.map(one => h('div.line', {}, h('span.what', {}, one.name), h('span.dim', {}, (one.bytes / 1048576).toFixed(1) + ' MB'),
+      list.length > 1 && (one.picked ? h('span.dim', {}, 'In your replays') : h('button', { type: 'button', 'aria-label': `Show ${one.name} in your replays`, onclick: () => work(() => api(`/account/avatars/${one.stamp}/pick`, { method: 'PUT' }), 'Your replays show it now.') }, 'Use in replays')),
+      h('button', { type: 'button', 'aria-label': `Remove ${one.name}`, onclick: () => work(() => api(`/account/avatars/${one.stamp}`, { method: 'DELETE' }), 'Avatar removed.') }, 'Remove'))));
   };
   const work = async (does, done, doing = '') => {
     choose.disabled = true; status.className = ''; status.textContent = doing;
-    try { const [now, more = ''] = [await does()].flat(); show(now); status.textContent = done + more; } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
+    try { const { now, more = '' } = await does().then(got => Array.isArray(got) ? { now: got } : got); show(now); status.textContent = done + more; } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
     choose.disabled = false;
   };
   input.addEventListener('change', () => {
@@ -337,11 +342,11 @@ async function avatarForm() {
     if (file) work(async () => {
       if (file.size > 40 * 1048576) throw new Error('This avatar is over 40 MB.');
       const { openAvatar, readAvatar } = await import('./hyperviewer/avatar.js'), { Body } = await import('./hyperviewer/body.js'), human = new Body(readAvatar(await openAvatar(new Uint8Array(await file.arrayBuffer())))).human;
-      return [await api('/account/avatar?name=' + encodeURIComponent(file.name), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file }), human ? '' : ' It has no arms and legs that can move, so only its head, hands and body do.'];
-    }, 'Your replays show it now.', 'Trying it…');
+      return { now: await api('/account/avatars?name=' + encodeURIComponent(file.name), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file }), more: human ? '' : ' It has no arms and legs that can move, so only its head, hands and body do.' };
+    }, 'Avatar added.', 'Trying it…');
   });
-  show(await api('/account/avatar'));
-  return h('section.panel', {}, h('h2', {}, 'Avatar in your replays'), h('p.dim', {}, 'Who watches your replays from behind or from the side in HyperViewer sees you as this avatar. It can be from PC (.avatar) or Quest (.qavatar or .vrm), up to 40 MB. Replays only know where your head and hands were, so the legs and steps are an estimate.'), rows, h('div.line', {}, choose, input, status));
+  show(await api('/account/avatars'));
+  return h('section.panel', {}, h('h2', {}, 'Your avatars'), h('p.dim', {}, 'Who watches your replays from behind or from the side in HyperViewer sees you as your avatar. You can also choose yours under Show when you watch others. Add up to two, from PC (.avatar) or Quest (.qavatar or .vrm), 40 MB each. Replays only know where your head and hands were, so the legs and steps are an estimate.'), rows, h('div.line', {}, choose, input, status));
 }
 
 /** Presets for replays that were recorded without any. The server tells what a file is for. */

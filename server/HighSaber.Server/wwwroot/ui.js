@@ -112,7 +112,8 @@ export function share(id) {
   const code = `<iframe src="${location.origin}/embed/${id}" width="960" height="540" allow="fullscreen; autoplay" allowfullscreen style="border:0"></iframe>`;
   const copy = (text, done) => async () => { told.textContent = await navigator.clipboard.writeText(text).then(() => done, () => 'This browser didn\'t allow copying.'); };
   // Videos are made ahead. The one of a new play may still be on its way, and is made first when someone shares it
-  const said = { ready: 'Link copied. Pasted in Discord, the replay plays right there.', making: 'Link copied. Its video for Discord is being made, which takes a few minutes. Paste the link once it is ready: Discord remembers what it saw for about half an hour.', waiting: 'Link copied. Its video for Discord is next. Paste the link once it is ready: Discord remembers what it saw for about half an hour.' };
+  const soon = 'Pasted now, Discord plays the song with its cover. To play the replay itself, wait about a minute before you paste it.';
+  const said = { ready: 'Link copied. Pasted in Discord, the replay plays right there.', making: 'Link copied. Its video is being made. ' + soon, waiting: 'Link copied. Its video is next. ' + soon };
   const video = async () => {
     await copy(link, '')();
     if (told.textContent) return;
@@ -124,9 +125,9 @@ export function share(id) {
       if (!told.isConnected) return clearInterval(wait);
       const now = (await api(`/scores/${id}/clip`).catch(() => ({ state }))).state;
       if (now === 'ready') { clearInterval(wait); told.textContent = 'The video is ready: paste the link now and the replay plays in Discord.'; }
-      else if (now === 'failed') { clearInterval(wait); told.textContent = 'The video couldn\'t be made. The link still shows a card.'; }
+      else if (now === 'failed') { clearInterval(wait); told.textContent = 'The video couldn\'t be made. The link still plays the song with its cover.'; }
       else told.textContent = said[now] ?? told.textContent;
-    }, 20000);
+    }, 10000);
   };
   return h('div.line.share', {}, h('button', { type: 'button', onclick: video }, 'Copy link'),
     h('button', { type: 'button', onclick: copy(code, 'Embed code copied. It shows the replay on another website.') }, 'Copy embed code'), told);

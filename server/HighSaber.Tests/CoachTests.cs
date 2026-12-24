@@ -80,6 +80,7 @@ public class CoachTests
         // Ayva gets it as a line, and is told that it is an estimate
         string asked = CoachService.Prompt(Report(_ => NoteEventType.good) with { Body = moved });
         Assert.Contains("the feet are only estimated", asked);
+        Assert.True(new CoachOptions().BodyFrom >= new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero));
         Assert.Contains("Ducks: 1. The lowest the head went was 50 cm", asked);
         Assert.DoesNotContain("How the body moved", CoachService.Prompt(Report(_ => NoteEventType.good) with { Body = null }));
     }

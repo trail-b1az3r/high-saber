@@ -49,30 +49,53 @@ public sealed class SaberFileTests
         var ann = await app.Headset("Ann");
         var browser = app.CreateClient();
         browser.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + app.Services.GetRequiredService<Store>().AddSession(1));
-        Task<HttpResponseMessage> Put(string name, byte[] file) => browser.PutAsync("/api/account/avatar?name=" + Uri.EscapeDataString(name), new ByteArrayContent(file));
+        Task<HttpResponseMessage> Put(string name, byte[] file) => browser.PutAsync("/api/account/avatars?name=" + Uri.EscapeDataString(name), new ByteArrayContent(file));
         long id = (long)(await App.Json(await ann.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay())))))["id"]!;
         async Task<string?> Stamp() => (string?)(await App.Json(await ann.GetAsync($"/api/scores/{id}/scene")))["avatar"];
         Assert.Null(await Stamp());
         Assert.Equal(HttpStatusCode.NotFound, (await ann.GetAsync($"/api/scores/{id}/avatar")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().PutAsync("/api/account/avatar?name=a", new ByteArrayContent("UnityFS"u8.ToArray()))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().PutAsync("/api/account/avatars?name=a", new ByteArrayContent("UnityFS"u8.ToArray()))).StatusCode);
         foreach (byte[] wrong in new[] { [], "PK no zip"u8.ToArray(), "<b>"u8.ToArray(), Zip(("manifest.json", "{}")) }) Assert.Equal(HttpStatusCode.BadRequest, (await Put("x.avatar", wrong)).StatusCode);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await Put("x", new byte[AvatarFiles.MostBytes + 1])).StatusCode);
 
-        var kept = (await App.Json(await Put("../../My <Avatar>.avatar", "UnityFS from PC"u8.ToArray())))["avatar"]!;
-        Assert.Equal("My <Avatar>", (string?)kept["name"]);
-        Assert.Equal((string?)kept["stamp"], await Stamp());
+        async Task<JsonArray> Added(string name, byte[] file) => (await App.Json(await Put(name, file))).AsArray();
+        var kept = await Added("../../My <Avatar>.avatar", "UnityFS from PC"u8.ToArray());
+        Assert.Equal(("My <Avatar>", await Stamp(), true), ((string?)kept[0]!["name"], (string?)kept[0]!["stamp"], (bool)kept[0]!["picked"]!));
         Assert.Equal("UnityFS from PC", await ann.GetStringAsync($"/api/scores/{id}/avatar"));
-        // One each: the bundle of a Quest file takes its place
-        kept = (await App.Json(await Put("アバター" + new string('é', 60) + ".qavatar", Zip(("avatar.json", "{}"), ("quest", "UnityFS from Quest")))))["avatar"]!;
-        Assert.StartsWith("アバターé", (string?)kept["name"]);
+        // A second one, from the bundle in a Quest file. Replays stay with the first until the other is picked
+        kept = await Added("アバター" + new string('é', 60) + ".qavatar", Zip(("avatar.json", "{}"), ("quest", "UnityFS from Quest")));
+        Assert.StartsWith("アバターé", (string?)kept[1]!["name"]);
+        Assert.Equal((string?)kept[0]!["stamp"], await Stamp());
+        string second = (string)kept[1]!["stamp"]!;
+        Assert.Equal(HttpStatusCode.OK, (await browser.PutAsync($"/api/account/avatars/{second}/pick", null)).StatusCode);
+        Assert.Equal(second, await Stamp());
         Assert.Equal("UnityFS from Quest", await ann.GetStringAsync($"/api/scores/{id}/avatar"));
-        await Put("a.vrm", "glTF a person"u8.ToArray());
-        Assert.Equal("a", (string?)(await App.Json(await browser.GetAsync("/api/account/avatar")))["avatar"]!["name"]);
-        Assert.Null((await App.Json(await browser.DeleteAsync("/api/account/avatar")))["avatar"]);
+        // Not a third, but a newer file of the same name
+        Assert.Equal(HttpStatusCode.BadRequest, (await Put("a.vrm", "glTF a person"u8.ToArray())).StatusCode);
+        kept = await Added("My <Avatar>.avatar", "UnityFS newer"u8.ToArray());
+        Assert.Equal(2, kept.Count);
+        Assert.Equal(second, await Stamp());
+
+        // Who watches gets their own files, and nobody else does
+        string first = (string)kept.Single(a => (string?)a!["stamp"] != second)!["stamp"]!;
+        Assert.Equal("UnityFS newer", await browser.GetStringAsync("/api/account/avatars/" + first));
+        await app.Headset("Bob");
+        var other = app.CreateClient();
+        foreach (var expected in new[] { HttpStatusCode.Unauthorized, HttpStatusCode.NotFound })
+        {
+            Assert.Equal(expected, (await other.GetAsync("/api/account/avatars/" + first)).StatusCode);
+            other.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + app.Services.GetRequiredService<Store>().AddSession(2));
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PutAsync($"/api/account/avatars/{first}/pick", null)).StatusCode);
+        // Without the picked one, replays show the one that is left
+        Assert.Single((await App.Json(await browser.DeleteAsync("/api/account/avatars/" + second))).AsArray());
+        Assert.Equal(first, await Stamp());
+        Assert.Empty((await App.Json(await browser.DeleteAsync("/api/account/avatars/" + first))).AsArray());
         Assert.Null(await Stamp());
 
         // It goes with the account
         await Put("a.vrm", "glTF a person"u8.ToArray());
+        await browser.PutAsync($"/api/account/avatars/{await Stamp()}/pick", null);
         app.Services.GetRequiredService<HighSaber.Server.Accounts.DeletionService>().Erase(1);
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(app.Data, "avatars")));
     }

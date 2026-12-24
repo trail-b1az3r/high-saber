@@ -61,7 +61,7 @@ public sealed record CoachReport
     static readonly string[] Directions = ["up", "down", "left", "right", "up-left", "up-right", "down-left", "down-right", "dot"];
     static readonly double[] DirectionAngles = [90, -90, 180, 0, 135, 45, -135, -45];
 
-    public static CoachReport Build(Replay replay, ScoreStatistic statistic, ScoreRow score, Difficulty map, List<ScoreRow> best, List<ScoreRow> worst, Heard? heard = null)
+    public static CoachReport Build(Replay replay, ScoreStatistic statistic, ScoreRow score, Difficulty map, List<ScoreRow> best, List<ScoreRow> worst, Heard? heard = null, bool body = true)
     {
         var notes = replay.notes.Where(n => n.eventType != NoteEventType.bomb).Select(n => (Event: n, Note: new NoteParams(n.noteID, n.eventType)))
             .Where(n => n.Note.colorType is 0 or 1).OrderBy(n => n.Event.eventTime).ToList();
@@ -99,7 +99,7 @@ public sealed record CoachReport
                 Angles(offsets.leftSaberLocalRotation), Values(offsets.rightSaberLocalPosition), Angles(offsets.rightSaberLocalRotation)),
             AccuracyGraph = Thin(statistic.scoreGraphTracker.graph, 60), Mistakes = mistakes,
             Best = [.. best.Take(BestPlays).Select(Summary)], Worst = [.. worst.Take(WorstPlays).Select(Summary)], Findings = [],
-            Body = BodyEstimate.Of(replay.frames, [.. notes.Where(n => n.Event.eventType != NoteEventType.good).Select(n => n.Event.eventTime)]),
+            Body = !body ? null : BodyEstimate.Of(replay.frames, [.. notes.Where(n => n.Event.eventType != NoteEventType.good).Select(n => n.Event.eventTime)]),
             Music = heard == null ? null : new(Round(heard.Tempo, 1), [.. heard.Sections.Take(40).Select(s =>
             {
                 var inside = notes.Where(n => n.Event.eventTime >= s.Start && n.Event.eventTime < s.End).ToList();

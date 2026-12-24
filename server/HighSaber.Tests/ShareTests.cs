@@ -110,12 +110,36 @@ public sealed class ShareTests
     }
 
     [Fact]
+    public async Task A_link_pasted_before_there_is_a_video_plays_the_song()
+    {
+        using var app = new App();
+        long id = await Played(app);
+        Directory.CreateDirectory(Path.Combine(app.Data, "stills"));
+        await File.WriteAllBytesAsync(app.Services.GetRequiredService<HighSaber.Server.Scores.ClipService>().StillOf(id), new byte[300]);
+        var discord = app.CreateClient();
+        discord.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)");
+        string page = await discord.GetStringAsync($"/watch/{id}");
+        Assert.Contains($"<meta property=\"og:video\" content=\"http://localhost/clips/{id}.mp4?v=still\">", page);
+        Assert.DoesNotContain($"/clips/{id}.jpg", page);
+        var answer = await discord.GetAsync($"/clips/{id}.mp4?v=still");
+        Assert.Equal((300L, true), (answer.Content.Headers.ContentLength, answer.Headers.CacheControl!.NoStore));
+    }
+
+    [Fact]
     public async Task Videos_are_made_ahead_and_go_with_their_replays()
     {
         using var app = new App();
         long id = await Played(app);
         var clips = app.Services.GetRequiredService<HighSaber.Server.Scores.ClipService>();
-        Assert.Equal(id, clips.Next());
+        Assert.Equal((id, true), clips.Next());
+        // The beginning is there, so the whole one is next, and the link says that it can change
+        await File.WriteAllBytesAsync(clips.VideoOf(id), [1]);
+        string mark = Path.ChangeExtension(clips.VideoOf(id), ".beginning");
+        await File.WriteAllTextAsync(mark, "");
+        Assert.Equal((id, false), clips.Next());
+        Assert.Contains($"/clips/{id}.mp4?v=beginning\"", await app.CreateClient().GetStringAsync($"/watch/{id}"));
+        Assert.Contains("no-store", (await app.CreateClient().GetAsync($"/clips/{id}.mp4?v=beginning")).Headers.CacheControl!.ToString());
+        File.Delete(mark);
         foreach (string file in (string[])[clips.VideoOf(id), clips.PosterOf(id), clips.VideoOf(999), clips.PosterOf(999)]) await File.WriteAllBytesAsync(file, [1]);
         Assert.Null(clips.Next());
         clips.Tidy();

@@ -44,7 +44,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Limits:Visitors` | 10 | Requests a minute for each internet address that isn't signed in. |
 | `Limits:Players` | 35 | Requests a minute for each account, on the site and in the mod together. |
 | `Limits:Calls`, `Limits:Seconds` | 12, 4 | Opening a page makes several calls, and that counts as one request: up to 12 calls within 4 seconds. With 1, every call counts. |
-| `Clips:Ahead` | `true` | Makes a video of every replay in the background, newest first, so that links play inside Discord. Needs `chromium` and `ffmpeg`. |
+| `Clips:Ahead` | `true` | Makes a video of every replay in the background, newest first, so that links play inside Discord: first the beginning of each, then whole ones. A link pasted before that plays the song with its cover. Needs `chromium` and `ffmpeg`. |
 | `Clips:Gigabytes` | 20 | How much room the videos may take. The oldest go first. |
 | `Clips:GraphicsCard` | when there is one | Without it, only the first half minute of a replay is made. |
 | (files) | none | `trailer.mp4` and `trailer.jpg` in the data folder are the video at `/trailer`, which plays inside Discord too. |
@@ -254,7 +254,7 @@ The coach is called Ayva: **A**ssistant for **Y**our **V**R **A**ccuracy. It mea
 
 This repository has the bridge to the model, not the model. `server/HighSaber.Server/Coach` measures the run (`CoachReport`, `CoachFindings`), draws the pictures (`ReplayPictures`), writes the question and checks the answer (`CoachService`). Any model works if a server offers it at `/v1/chat/completions` (llama.cpp, vLLM, LM Studio) or as Ollama does: set `Coach__Address` and `Coach__Model`, and `Coach__Api=ollama` for Ollama. The coach is still called Ayva. If the model can't see, set `Coach__Pictures=false`, which saves a try. Without a model, Ayva shows the measured findings alone.
 
-The question also says how the body moved: ducks, drift and an estimate of the steps (`BodyEstimate`), worked out from the head the same way as the legs of avatars in HyperViewer.
+The question also says how the body moved: ducks, drift and an estimate of the steps (`BodyEstimate`), worked out from the head the same way as the legs of avatars in HyperViewer. That starts in January 2027; `Coach__BodyFrom` sets another time.
 
 To work on what Ayva says, run any small model that can see pictures in one of those servers and point `Coach__Address` at it. The question it gets is in `CoachService`.
 

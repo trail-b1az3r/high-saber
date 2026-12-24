@@ -292,18 +292,26 @@ app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = new FileExtensi
 // ---- sharing replays ----
 string OriginOf(HttpContext context) => publicUrl.Length > 0 ? publicUrl.TrimEnd('/') : $"{context.Request.Scheme}://{context.Request.Host}";
 // Plays have addresses without a #, so that whatever reads a pasted link sees which one it is
-foreach (string kind in (string[])["watch", "replay", "score"]) app.MapGet($"/{kind}/{{id:long}}", (long id, HttpContext context, Store store, ClipService clips) =>
+foreach (string kind in (string[])["watch", "replay", "score"]) app.MapGet($"/{kind}/{{id:long}}", async (long id, HttpContext context, Store store, ClipService clips, CancellationToken cancel) =>
 {
     if (store.GetScore(id) is not { } score) return Results.Redirect($"/#/{kind}/{id}");
     // Somebody is about to share it, or just did
     if (score.Replay) clips.Ask(id);
+    // Whoever makes a card of the link looks only once, so it waits a moment for something to play. People don't have to
+    if (score.Replay && clips.Playable(id) == null && System.Text.RegularExpressions.Regex.IsMatch(context.Request.Headers.UserAgent.ToString(), "bot|facebookexternalhit|preview|embed", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        await clips.StillAsync(id, Path.Combine(app.Environment.WebRootPath ?? "", "logo.webp"), cancel);
     context.Response.Headers.CacheControl = "no-cache";
-    return Results.Content(Sharing.Page(score, OriginOf(context), siteFiles.Main, clips.Has(id)), "text/html; charset=utf-8");
+    return Results.Content(Sharing.Page(score, OriginOf(context), siteFiles.Main, clips.Playable(id)), "text/html; charset=utf-8");
 });
 // Videos of replays, which Discord and others play where the link is pasted
 // A video can be there a minute later, so nobody on the way may keep that it isn't
 static IResult NotYet(HttpContext context) { context.Response.Headers.CacheControl = "no-store"; return Results.NotFound(); }
-app.MapGet("/clips/{id:long}.mp4", (long id, HttpContext context, ClipService clips) => clips.Has(id) ? Results.File(clips.VideoOf(id), "video/mp4", enableRangeProcessing: true) : NotYet(context));
+app.MapGet("/clips/{id:long}.mp4", (long id, HttpContext context, ClipService clips) =>
+{
+    // A better one takes the place of these soon
+    if (!clips.Whole(id)) context.Response.Headers.CacheControl = "no-store";
+    return clips.Playable(id) == null ? Results.NotFound() : Results.File(clips.Has(id) ? clips.VideoOf(id) : clips.StillOf(id), "video/mp4", enableRangeProcessing: true);
+});
 app.MapGet("/clips/{id:long}.jpg", (long id, HttpContext context, ClipService clips) => File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : NotYet(context));
 // The trailer, if this server has one: trailer.mp4 and trailer.jpg in its data folder
 foreach (var (kind, type) in new[] { ("mp4", "video/mp4"), ("jpg", "image/jpeg") })
@@ -450,22 +458,33 @@ api.MapDelete("/account/reesabers/{kind}/{name}", (string kind, string name, Htt
     sabers.Remove(id, kind, name);
     return Results.Ok(sabers.Of(id));
 });
-// The avatar a player is shown with when somebody watches their replays from outside
-api.MapGet("/account/avatar", (HttpContext context, AvatarFiles avatars, Store store) => SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : Results.Ok(new { avatar = avatars.Of(id) }));
-api.MapPut("/account/avatar", async (string? name, HttpContext context, AvatarFiles avatars, Store store, PasswordService passwords, CancellationToken cancel) =>
+// The avatars a player can be shown with when somebody watches a replay from outside: in their own replays the picked one, and in others' any that they choose
+api.MapGet("/account/avatars", (HttpContext context, AvatarFiles avatars, Store store) => SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : Results.Ok(avatars.Of(id)));
+api.MapPut("/account/avatars", async (string? name, HttpContext context, AvatarFiles avatars, Store store, PasswordService passwords, CancellationToken cancel) =>
 {
     if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
     if (passwords.IsLimited(id)) return Problem(403, "Your account can't add files yet.");
     if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = AvatarFiles.MostBytes + 1024;
     if (context.Request.ContentLength > AvatarFiles.MostBytes || await ReadAsync(context, AvatarFiles.MostBytes, cancel) is not { } file) return Problem(413, "This avatar is over 40 MB.");
-    return avatars.Save(id, name ?? "", file) is { } wrong ? Problem(400, wrong) : Results.Ok(new { avatar = avatars.Of(id) });
+    return avatars.Save(id, name ?? "", file) is { } wrong ? Problem(400, wrong) : Results.Ok(avatars.Of(id));
 });
-api.MapDelete("/account/avatar", (HttpContext context, AvatarFiles avatars, Store store) =>
+api.MapGet("/account/avatars/{stamp}", (string stamp, HttpContext context, AvatarFiles avatars, Store store) =>
+    SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : AvatarFile(context, avatars.Open(id, stamp)));
+api.MapPut("/account/avatars/{stamp}/pick", (string stamp, HttpContext context, AvatarFiles avatars, Store store) =>
+    SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : avatars.Pick(id, stamp) ? Results.Ok(avatars.Of(id)) : Problem(404, "This avatar isn't there anymore."));
+api.MapDelete("/account/avatars/{stamp}", (string stamp, HttpContext context, AvatarFiles avatars, Store store) =>
 {
     if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
-    avatars.Remove(id);
-    return Results.Ok(new { avatar = avatars.Of(id) });
+    avatars.Remove(id, stamp);
+    return Results.Ok(avatars.Of(id));
 });
+IResult AvatarFile(HttpContext context, Stream? file)
+{
+    if (file == null) return Problem(404, "This avatar isn't there anymore.");
+    // Its address changes with the file
+    context.Response.Headers.CacheControl = "private, max-age=604800";
+    return Results.Stream(file, "application/octet-stream");
+}
 api.MapGet("/players/{id:long}/{kind:regex(^(picture|banner)$)}", (long id, string kind, HttpContext context, Profiles profiles, Store store) =>
 {
     if (store.IsLeaving(id) || profiles.FileOf(id, kind) is not { } file) return Problem(404, "There is no picture.");
@@ -1078,15 +1097,10 @@ run.MapGet("/scene", async (long id, Store store, ScoreService scores, AvatarFil
     // What every accuracy is worth, for the pp that counts along
     var curve = store.GetDifficulty(score.DifficultyId) is { State: "ranked" } map ? PpV1.PpCurve(score.Modifiers, map.Ratings) : [];
     // The first two are JSON already
-    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"tricks":{{JsonSerializer.Serialize(scene.Tricks, JsonSerializerOptions.Web)}},"avatar":{{JsonSerializer.Serialize(avatars.Of(score.PlayerId)?.Stamp)}},"pp":{{JsonSerializer.Serialize(curve)}}}""", "application/json");
+    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"tricks":{{JsonSerializer.Serialize(scene.Tricks, JsonSerializerOptions.Web)}},"avatar":{{JsonSerializer.Serialize(avatars.Shown(score.PlayerId))}},"pp":{{JsonSerializer.Serialize(curve)}}}""", "application/json");
 });
 run.MapGet("/avatar", (long id, Store store, AvatarFiles avatars, HttpContext context) =>
-{
-    if (store.GetScore(id) is not { Replay: true } score || avatars.Open(score.PlayerId) is not { } file) return Problem(404, "This player has no avatar.");
-    // Its address changes with the file
-    context.Response.Headers.CacheControl = "private, max-age=604800";
-    return Results.Stream(file, "application/octet-stream");
-});
+    AvatarFile(context, store.GetScore(id) is { Replay: true } score ? avatars.Open(score.PlayerId, avatars.Shown(score.PlayerId)) : null));
 // A replay that breaks no rule but shouldn't stay. It goes when the next batch begins, so that it can be thought over
 IResult Removal(long id, HttpContext context, Store store, BeatLeaderOptions accounts, bool on)
 {

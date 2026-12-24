@@ -38,18 +38,20 @@ public static partial class Sharing
     /// addresses of plays have none, and the tags are in the page as it is sent. A video plays right there: Discord takes og:video from any
     /// site when og:type is a video and there is a picture.
     /// </summary>
-    public static string Page(ScoreRow s, string origin, string site, bool video = false)
+    public static string Page(ScoreRow s, string origin, string site, string? plays = null)
     {
-        string embed = $"{origin}/embed/{s.Id}", link = $"{origin}/watch/{s.Id}", title = Title(s), clip = $"{origin}/clips/{s.Id}.mp4", picture = video ? $"{origin}/clips/{s.Id}.jpg" : s.Cover;
-        string description = video ? $"{Summary(s)}. Open it to watch in 3D from any side." : s.Replay ? $"{Summary(s)}. Watch the replay in 3D on HighSaber." : $"{Summary(s)} on HighSaber.";
+        // Until a replay has a video, its song plays with the cover
+        bool video = plays != null, still = plays == "?v=still";
+        string embed = $"{origin}/embed/{s.Id}", link = $"{origin}/watch/{s.Id}", title = Title(s), clip = $"{origin}/clips/{s.Id}.mp4{plays}", picture = video && !still ? $"{origin}/clips/{s.Id}.jpg" : still && s.Cover.Length == 0 ? origin + "/icon.png" : s.Cover;
+        string description = video && !still ? $"{Summary(s)}. Open it to watch in 3D from any side." : s.Replay ? $"{Summary(s)}. Watch the replay in 3D on HighSaber." : $"{Summary(s)} on HighSaber.";
         var tags = new StringBuilder($"<title>{E(title)} - HighSaber</title>\n");
         void Tag(string name, string value, string kind = "property") => tags.Append($"<meta {kind}=\"{name}\" content=\"{E(value)}\">\n");
         Tag("description", description, "name");
         Tag("og:site_name", "HighSaber"); Tag("og:type", video ? "video.other" : "website"); Tag("og:title", title); Tag("og:description", description); Tag("og:url", link);
-        Tag("og:image", picture); Tag("og:image:alt", video ? "The replay in HyperViewer" : $"Cover of {s.Song}");
+        Tag("og:image", picture); Tag("og:image:alt", video && !still ? "The replay in HyperViewer" : $"Cover of {s.Song}");
         if (video)
         {
-            Tag("og:image:width", $"{Scores.ClipService.Width}"); Tag("og:image:height", $"{Scores.ClipService.Height}");
+            if (!still) { Tag("og:image:width", $"{Scores.ClipService.Width}"); Tag("og:image:height", $"{Scores.ClipService.Height}"); }
             Tag("og:video", clip); Tag("og:video:secure_url", clip); Tag("og:video:type", "video/mp4"); Tag("og:video:width", $"{Scores.ClipService.Width}"); Tag("og:video:height", $"{Scores.ClipService.Height}");
             Tag("twitter:player:stream", clip, "name"); Tag("twitter:player:stream:content_type", "video/mp4", "name");
         }

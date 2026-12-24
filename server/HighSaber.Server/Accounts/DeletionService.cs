@@ -53,7 +53,7 @@ public sealed class DeletionService(Store store, PasswordService passwords, Repl
             File.Delete(clips.PosterOf(score));
         }
         sabers.RemoveAll(player);
-        avatars.Remove(player);
+        avatars.RemoveAll(player);
         foreach (string kind in new[] { Profiles.Picture, Profiles.Banner }) profiles.Erase(player, kind);
         if (store.LedBy(player) is { } clan)
         {
