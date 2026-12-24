@@ -42,7 +42,10 @@ public sealed class GameSongTests
         using var app = Listed();
         var headset = await app.Headset("Ray");
         var store = app.Services.GetRequiredService<Store>();
-        for (int i = 0; i < 200 && store.FindDifficulty("starlight", "Standard", "Easy")?.State != "rated"; i++) await Task.Delay(100);
+        // All of them: they are saved one after another
+        var waiting = app.Services.GetRequiredService<GameSongs>().All.ToList();
+        for (int i = 0; i < 300 && waiting.RemoveAll(m => store.FindDifficulty(m.Song.Hash, m.Mode, m.Difficulty)?.State == m.State) >= 0 && waiting.Count > 0; i++) await Task.Delay(100);
+        Assert.Empty(waiting);
 
         var ranked = (await App.Json(await headset.GetAsync("/api/leaderboard/BeatSaber/Standard/Expert")))["map"]!;
         Assert.Equal(("ranked", "Beat Saber", "OST 1"), ((string?)ranked["state"], (string?)ranked["song"]!["name"], (string?)ranked["song"]!["pack"]));
