@@ -5,13 +5,19 @@ on:
   pull_request:
 permissions:
   contents: read
+# Only the newest push of a branch is worth testing
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   server:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 10.0.x }
-      - run: dotnet test server/HighSaber.slnx
+      # A test that hangs is named after two minutes and ends the run
+      - run: dotnet test server/HighSaber.slnx --logger "console;verbosity=normal" --blame-hang-timeout 2m --blame-hang-dump-type none
       - run: node --test server/HighSaber.Tests/hyperviewer.test.mjs cloudflare/moving.test.mjs
       - run: docker build -t highsaber .
