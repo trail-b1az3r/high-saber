@@ -165,7 +165,7 @@ async function start() {
   for (const id of ['hits', 'counters']) { $(id).checked = store.get(id) !== 'off'; $(id).onchange = () => { store.set(id, $(id).checked ? 'on' : 'off'); $('qounters').hidden = !$('counters').checked; }; }
   $('qounters').hidden = !$('counters').checked;
   // Graphics: simple, or closer to the game with glow, film-like colours, game-like notes and walls, and full resolution
-  const graphics = () => { realistic = $('graphics').value === 'realistic'; shown.stage.realistic = realistic; shown.stage.glow = realistic ? Math.max(shown.stage.ownGlow, shown.own ? .4 : .8) : shown.stage.ownGlow; };
+  const graphics = () => { realistic = $('graphics').value === 'realistic'; shown.stage.realistic = realistic; shown.stage.glow = realistic ? Math.max(shown.stage.ownGlow, shown.own ? .4 : .8) : shown.stage.ownGlow; if (game.avatar && game.avatar.physics !== realistic) game.avatar.physics = realistic; };
   $('graphics').value = (query.get('graphics') ?? store.get('graphics')) === 'realistic' ? 'realistic' : 'simple';
   $('graphics').onchange = () => { store.set('graphics', $('graphics').value); graphics(); };
   graphics();
@@ -204,6 +204,7 @@ async function start() {
         const avatar = await Avatar.load(new Uint8Array(await response.arrayBuffer()), shapes);
         // Another one was chosen in the meantime
         if (game.dressing !== now) { avatar.free(); return; }
+        avatar.physics = realistic;
         avatar.walk(time => game.player.at(time), end);
         game.avatar = avatar;
         note('');

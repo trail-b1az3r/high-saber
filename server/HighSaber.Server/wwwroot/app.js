@@ -226,6 +226,7 @@ function credits() {
     ['BeatLeader Replayer', 'https://github.com/BeatLeader/BeatLeader-Replayer', 'The BeatLeader viewer for replays. GPL 3.0 or later.', ['replayer/SOURCE.txt', 'Source and changes']],
     ['ArcViewer', 'https://github.com/AllPoland/ArcViewer', 'Its notes, walls and environments, with their lights, in HyperViewer. GPL 3.0.', ['hyperviewer/arcviewer/SOURCE.txt', 'Source and changes']],
     ['Carnegie Mellon Motion Capture Database', 'http://mocap.cs.cmu.edu', 'Recordings of real people. The bodies of avatars in HyperViewer move by numbers measured from them. The database was created with funding from NSF EIA-0196217.'],
+    ['AIST++ Dance Motion Dataset', 'https://google.github.io/aistplusplus_dataset/', 'Dances of 24 people by Google, from the AIST Dance Video Database. The same numbers are measured from them too. CC BY 4.0.'],
     ['BeatSaber Web Replays', 'https://github.com/BeatLeader/BeatSaber-Web-Replays', 'The BeatLeader viewer for browsers without WebGPU. MIT.', ['webreplays/SOURCE.txt', 'Source and changes']],
     ['BeatLeader', 'https://github.com/BeatLeader', 'Ratings, map analyzer, parser, replay format, parts of the mod and several icons. MIT, and GPL 3.0 for the replay icon.'],
     ['game-icons.net', 'https://game-icons.net', 'Icons for some map types. CC BY 3.0.'],
@@ -357,8 +358,8 @@ async function avatarForm() {
     input.value = '';
     if (file) work(async () => {
       if (file.size > 40 * 1048576) throw new Error('This avatar is over 40 MB.');
-      const { openAvatar, readAvatar } = await import('./hyperviewer/avatar.js'), { Body } = await import('./hyperviewer/body.js'), human = new Body(readAvatar(await openAvatar(new Uint8Array(await file.arrayBuffer())))).human;
-      return { now: await api('/account/avatars?name=' + encodeURIComponent(file.name), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file }), more: human ? '' : ' It has no arms and legs that can move, so only its head, hands and body do.' };
+      const { openAvatar, readAvatar } = await import('./hyperviewer/avatar.js'), { Body } = await import('./hyperviewer/body.js'), model = readAvatar(await openAvatar(new Uint8Array(await file.arrayBuffer()))), body = new Body(model), loose = body.human && body.cloth?.kinds, moves = loose ? [loose.has('hair') && 'hair', (loose.has('cloth') || loose.has('skirt')) && 'clothes', loose.has('short') && 'small parts'].filter(Boolean) : [];
+      return { now: await api('/account/avatars?name=' + encodeURIComponent(file.name), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file }), more: !body.human ? ' It has no arms and legs that can move, so only its head, hands and body do.' : moves.length ? ` Its ${new Intl.ListFormat('en').format(moves)} move by themselves in realistic graphics.` + (model.rigged?.length ? ` The ${new Intl.ListFormat('en').format(model.rigged)} had no bones for that, so HighSaber added some.` : '') : '' };
     }, 'Avatar added.', 'Trying it…');
   });
   show(await api('/account/avatars'));

@@ -3,6 +3,7 @@
 import { Body } from './body.js';
 import { lightOf, inverse, place, rotate, times } from './math.js';
 import { readMesh } from './mesh.js';
+import { carried, rig } from './rig.js';
 import { readTexture, ready } from './picture.js';
 import { Bundle, Kind } from './unity.js';
 import { unzip } from './unpack.js';
@@ -25,6 +26,11 @@ export async function openAvatar(bytes) {
 export function readAvatar(bytes) {
   const model = readModel(bytes);
   for (const side of Object.keys(model.fingers)) model.fingers[side] = held(model, model.fingers[side]) ? null : model.fingers[side];
+  if (model.bones.hips >= 0) {
+    /** What had no bones and got some. */
+    model.rigged = rig(model);
+    Object.assign(model, carried(model));
+  }
   return model;
 }
 
@@ -256,9 +262,13 @@ export class Avatar {
     this.time = null;
     this.meshes = model.meshes.map(mesh => {
       const { count, points, normals = null, spots, indices, skin, node, parts } = mesh, attributes = new Map([['in_POSITION0', { size: 3, data: points.slice() }], ['in_NORMAL0', { size: 3, data: normals?.slice() ?? new Float32Array(count * 3) }], ['in_TEXCOORD0', { size: 2, data: spots ?? new Float32Array(count * 2) }]]);
-      return { node, points, normals, skin: skin && { ...skin, now: new Float32Array(skin.bones.length * 16) }, drawn: gpu.mesh({ attributes, indices }), moved: new Map([...attributes].slice(0, 2)), parts: parts.map(p => ({ start: p.start, count: p.count, material: materials[p.look] })) };
+      return { node, points, normals, skin: skin && { ...skin, now: new Float32Array(skin.bones.length * 16) }, plain: skin?.plain && { ...skin.plain, now: new Float32Array(skin.plain.bones.length * 16) }, drawn: gpu.mesh({ attributes, indices }), moved: new Map([...attributes].slice(0, 2)), parts: parts.map(p => ({ start: p.start, count: p.count, material: materials[p.look] })) };
     });
   }
+
+  /** Whether hair and clothes move by themselves. */
+  get physics() { return this.body.moves; }
+  set physics(on) { this.body.moves = on; this.time = null; if (this.body.cloth) this.body.cloth.time = null; }
 
   walk(poseAt, end) { this.body.walk(poseAt, end); this.time = null; }
 
@@ -268,7 +278,7 @@ export class Avatar {
     if (this.time !== time) {
       this.time = time;
       body.pose(time, pose);
-      for (const mesh of this.meshes) if (mesh.skin) { bend(mesh, body.matrices); gpu.move(mesh.drawn, mesh.moved); }
+      for (const mesh of this.meshes) if (mesh.skin) { bend(mesh, body.matrices, this.physics ? mesh.skin : mesh.plain ?? mesh.skin); gpu.move(mesh.drawn, mesh.moved); }
     }
     const whole = times(root, place([0, 0, 0], [0, 0, 0, 1], [body.scale, body.scale, body.scale]));
     painter.tracks = [];
@@ -284,7 +294,7 @@ export class Avatar {
 const NONE = new Map();
 
 /** Every corner follows its bones. */
-function bend({ points, normals, skin: { bones, binds, weights, joints, now }, moved }, matrices) {
+function bend({ points, normals, moved }, matrices, { bones, binds, weights, joints, now }) {
   const one = new Float32Array(16), to = moved.get('in_POSITION0').data, ways = moved.get('in_NORMAL0').data;
   bones.forEach((bone, i) => { if (binds[i]) now.set(times(matrices[bone], binds[i], one), i * 16); });
   for (let v = 0, p = 0, w = 0; p < points.length; v++, p += 3, w += 4) {
