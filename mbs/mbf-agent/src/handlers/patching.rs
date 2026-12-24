@@ -36,6 +36,7 @@ pub(super) fn handle_patch(
     allow_no_core_mods: bool,
     override_core_mod_url: Option<String>,
     vr_splash_path: Option<String>,
+    skip_crc_check: bool,
 ) -> Result<Response> {
     let app_info =
         super::mod_status::get_app_info()?.ok_or(anyhow!("Cannot patch when app not installed"))?;
@@ -52,6 +53,7 @@ pub(super) fn handle_patch(
         repatch,
         device_pre_v51,
         vr_splash_path.as_deref(),
+        skip_crc_check,
         &res_cache,
     ).context("Modding the game");
 

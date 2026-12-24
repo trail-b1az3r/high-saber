@@ -112,6 +112,10 @@ pub enum RequestEnum {
         allow_no_core_mods: bool,
         // If this is true, libovrplatformloader.so will be replaced with the old version to make the game work on quest 1
         device_pre_v51: bool,
+        // MBS: If this is true, downgrading goes on when the game's files don't have the CRC-32 that the diffs were made for.
+        // Only set by the emergency switch in the settings.
+        #[serde(default)]
+        skip_crc_check: bool,
         // If not null, this specifies a core mod JSON to use instead of the default core mods source.
         // This is useful for developers testing a core mod update.
         override_core_mod_url: Option<String>,

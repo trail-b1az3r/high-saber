@@ -9,7 +9,9 @@ import '@fontsource/roboto/700.css';
 
 import { updateBackgroundVisibility } from "./AnimatedBackground";
 
-export const SourceUrl: string = "https://github.com/Lauriethefish/ModsBeforeFriday";
+// MBS: where the source of this changed version is, and that of the original
+export const SourceUrl: string = "https://github.com/trail-b1az3r/high-saber/tree/main/mbs";
+export const OriginalUrl: string = "https://github.com/Lauriethefish/ModsBeforeFriday";
 
 const root = ReactDOM.createRoot(
   document.getElementById('root') as HTMLElement

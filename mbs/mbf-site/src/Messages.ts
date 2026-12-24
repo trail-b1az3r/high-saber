@@ -14,7 +14,9 @@ export interface Patch {
     device_pre_v51: boolean,
     // Path to a file containing the splash image, as a PNG
     vr_splash_path: string | null,
-    remodding: boolean
+    remodding: boolean,
+    // MBS: goes on when the CRC-32 of the game's files is not the expected one
+    skip_crc_check: boolean
 }
 
 export interface FixPlayerData {

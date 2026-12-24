@@ -8,7 +8,7 @@ These are under [MIT](LICENSE-MIT):
 
 | Part | |
 |---|---|
-| `server/HighSaber.Server/wwwroot`, apart from `hyperviewer` and `replayer` | The website |
+| `server/HighSaber.Server/wwwroot`, apart from `hyperviewer`, `replayer` and `mbs` | The website |
 | `server/HighSaber.Server/Ratings` | The scoring algorithm: pp, star ratings, patterns, stamina, modifiers and pauses |
 
 ## Under GPL 3.0
@@ -22,6 +22,14 @@ They contain or build on code that is under GPL 3.0.
 | `server/HighSaber.Server/wwwroot/icons/beatleader-replay.svg` | An icon of [beatleader-website](https://github.com/BeatLeader/beatleader-website) |
 
 The website shows both viewers in frames of their own.
+
+## Under AGPL 3.0
+
+| Part | Why |
+|---|---|
+| `mbs` and `server/HighSaber.Server/wwwroot/mbs`, which is built from it | Mods Before Sunday is a changed version of [ModsBeforeFriday](https://github.com/Lauriethefish/ModsBeforeFriday), which is under [AGPL 3.0](mbs/LICENSE) |
+
+It is a program of its own, shown at an address of its own.
 
 ## Under their authors' licenses
 

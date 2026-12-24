@@ -42,7 +42,12 @@
 	stroke: rgb(80, 0, 0);
 	fill: rgb(120, 0, 0);
 }
-.red-block path,ellipse {
+.block ellipse {
+	stroke-width: 4px;
+	stroke: rgb(0, 97, 255);
+	fill: rgb(185, 186, 255);
+}
+.red-block path, .red-block ellipse {
 	stroke: rgb(255, 0, 0);
 	fill: rgb(255, 232, 232);
 }

@@ -1,0 +1,40 @@
+.testBuilds {
+    width: min(40rem, 95%);
+    padding: 10px;
+    box-sizing: border-box;
+    align-self: center;
+}
+
+.testBuilds > label {
+    font-weight: bold;
+}
+
+.testBuilds > p {
+    margin: 8px 0 0;
+    font-size: smaller;
+}
+
+.testBuildsRow {
+    display: flex;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.testBuildsRow > select {
+    flex: 1;
+    min-width: 0;
+    padding: 8px;
+    border: 0;
+    border-radius: 10px;
+    background-color: #444444;
+    color: white;
+    font: inherit;
+}
+
+.testBuildsRow > .installMod {
+    margin: 0;
+}
+
+.testBuildsRow > .installMod > img {
+    width: 24px;
+}

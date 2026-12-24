@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { VersionedModRepo, ModRepoMod, loadRepo } from "../ModsRepo";
 import { ModRepoCard } from "./ModRepoCard";
 import { gt as semverGt } from "semver";
+import { loadOwnMods, TestBuild } from "../OwnMods";
+import { TestBuilds } from "./TestBuilds";
 import { Mod } from "../Models";
 import { Log } from "../Logging";
 import '../css/ModRepoBrowser.css';
@@ -22,6 +24,8 @@ export function ModRepoBrowser(props: ModRepoBrowserProps) {
     const [attempt, setAttempt] = useState(0);
     const [flagged, setFlagged] = useState([] as ModDisplayInfo[]);
 
+    const [testBuilds, setTestBuilds] = useState({ builds: [] as TestBuild[], missing: [] as string[] });
+
     // Removes a mod from the list of flagged mods
     function unflag(displayInfo: ModDisplayInfo) {
         setFlagged(flagged.filter(mod => mod.mod.id != displayInfo.mod.id))
@@ -32,8 +36,8 @@ export function ModRepoBrowser(props: ModRepoBrowserProps) {
             Log.debug("Loading mods");
 
             try {
-                const gameRepo = await loadRepo(gameVersion);
-                const globalRepo = (await loadRepo("global"));
+                const [gameRepo, globalRepo, ownMods] = await Promise.all([loadRepo(gameVersion), loadRepo("global"), loadOwnMods(gameVersion)]);
+                setTestBuilds(ownMods);
 
                 // Iterate and mark all global mods as global.
                 for (const packages of Object.values(globalRepo)) {
@@ -43,6 +47,11 @@ export function ModRepoBrowser(props: ModRepoBrowserProps) {
                 }
 
                 const combinedRepo = { ...globalRepo, ...gameRepo };
+
+                // MBS: add our mods. If the list has one of them already, the newest version of both is shown.
+                for (const [id, versions] of Object.entries(ownMods.repo)) {
+                    combinedRepo[id] = { ...combinedRepo[id], ...versions };
+                }
 
                 // Initially flag outdated mods for update
                 // NB: Currently this means that we prepare the mod repo for display twice, i.e. once just after
@@ -91,6 +100,8 @@ export function ModRepoBrowser(props: ModRepoBrowserProps) {
                     {flagged.length} {flagged.length > 1 ? "mods" : "mod"}
                     <img src={hasFlaggedNewMods ? DownloadIcon : UpdateIcon} alt="A download icon" />
                 </button>}
+
+            <TestBuilds {...testBuilds} onInstall={mod => onDownload([mod])} />
 
             <div className="mod-list fadeIn">
                 {prepareModRepoForDisplay(latestVersions(modRepo), props.existingMods).map(displayInfo => 

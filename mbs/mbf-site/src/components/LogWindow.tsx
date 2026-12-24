@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import '../css/LogWindow.css';
-import '../fonts/Consolas.ttf';
 import AlertTriangle from '../icons/alert-triangle.svg';
 import AlertCircle from '../icons/alert-circle.svg';
 import { Log, useLogStore } from '../Logging';

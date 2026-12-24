@@ -17,7 +17,7 @@ import { OperationModals } from './components/OperationModals';
 import { OpenLogsButton } from './components/OpenLogsButton';
 import { CopyableCommand } from './components/CopyableCommand';
 import { isViewingOnIos, isViewingOnLinux, isViewingOnMobile, isViewingOnWindows, usingOculusBrowser } from './platformDetection';
-import { SourceUrl } from '.';
+import { OriginalUrl, SourceUrl } from '.';
 import { isPreV51Sdk, useDeviceStore } from './DeviceStore';
 
 type NoDeviceCause = "NoDeviceSelected" | "DeviceInUse";
@@ -187,8 +187,8 @@ function ChooseDevice() {
 
 // I might regret this
 function AskLaurie() {
-  return <p>If you can't fix the issue, PLEASE hit up <code>Lauriethefish</code> on Discord for further support. We're working on fixing connection/driver issues
-  right now and can only do so with <i>your help!</i></p>
+  return <p>If you can't fix the issue, try <a href="https://mbf.bsquest.xyz" target="_blank" rel="noopener noreferrer">ModsBeforeFriday</a>.
+  If it works there, tell us on <a href="https://github.com/trail-b1az3r/high-saber/issues" target="_blank" rel="noopener noreferrer">HighSaber's GitHub page</a>.</p>
 }
 
 function DeviceInUse() {
@@ -218,13 +218,13 @@ function Title() {
       <span className="title">ods</span>
       <span className="initial">B</span>
       <span className="title">efore</span>
-      <span className="initial">F</span>
-      <span className="title">riday</span>
+      <span className="initial">S</span>
+      <span className="title">unday</span>
       <span className="initial">!</span>
       <p className="williamGay">william gay</p>
     </h1>
-    <a href={SourceUrl} target="_blank" rel="noopener noreferrer" className="mobileOnly">Source Code</a>
     <p>The easiest way to install custom songs for Beat Saber on Quest!</p>
+    <p>A changed version of <a href={OriginalUrl} target="_blank" rel="noopener noreferrer">ModsBeforeFriday</a>, with Vivify, Replay4Vivify and HighSaber. <a href={SourceUrl} target="_blank" rel="noopener noreferrer">Source code</a></p>
   </>
 }
 
@@ -305,11 +305,11 @@ function App() {
 function OculusBrowserMessage() {
   return <div className="container mainContainer">
     <h1>Quest Browser Detected</h1>
-    <p>MBF has detected that you're trying to use the built-in Quest browser.</p>
-    <p>Unfortunately, <b>you cannot use the MBF website on the device you are attempting to mod.</b></p>
+    <p>MBS has detected that you're trying to use the built-in Quest browser.</p>
+    <p>Unfortunately, <b>you cannot use the MBS website on the device you are attempting to mod.</b></p>
     <DevicesSupportingModding />
 
-    <p>(MBF can be used on a Quest if you install a chromium browser, however this can only be used to mod <b>another Quest headset</b>, connected via USB.)</p>
+    <p>(MBS can be used on a Quest if you install a chromium browser, however this can only be used to mod <b>another Quest headset</b>, connected via USB.)</p>
   </div>
 }
 
@@ -317,7 +317,7 @@ function UnsupportedMessage() {
   return <div className='container mainContainer'>
     {isViewingOnIos() ? <>
       <h1>iOS is not supported</h1>
-      <p>MBF has detected that you're trying to use it from an iOS device. Unfortunately, Apple does not allow WebUSB, which MBF needs to be able to interact with the Quest.</p>
+      <p>MBS has detected that you're trying to use it from an iOS device. Unfortunately, Apple does not allow WebUSB, which MBS needs to be able to interact with the Quest.</p>
       <DevicesSupportingModding />
 
       <p>.... and one of the following supported browsers:</p>
@@ -368,7 +368,7 @@ function NoCompatibleDevices() {
     <h3>No compatible devices?</h3>
 
     <p>
-      To use MBF, you must enable developer mode so that your Quest is accessible via USB.
+      To use MBS, you must enable developer mode so that your Quest is accessible via USB.
       <br />Follow the <a href="https://developer.oculus.com/documentation/native/android/mobile-device-setup/?locale=en_GB" target="_blank" rel="noopener noreferrer">official guide</a> -
       you'll need to create a new organisation and enable USB debugging.
     </p>

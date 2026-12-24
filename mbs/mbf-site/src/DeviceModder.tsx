@@ -1,4 +1,5 @@
 import { Adb } from '@yume-chan/adb';
+import { useEmergency } from "./Emergency";
 import { getDowngradedManifest, loadModStatus, patchApp, quickFix } from "./Agent";
 import { ReactNode, useEffect, useState } from 'react';
 import { ModLoader, ModStatus } from './Messages';
@@ -100,7 +101,7 @@ export function DeviceModder(props: DeviceModderProps) {
             <OpenLogsButton />
             <h1>No internet</h1>
             <p>It seems as though <b>your Quest</b> has no internet connection.</p>
-            <p>To mod Beat Saber, MBF needs to download files such as a mod loader and several essential mods.
+            <p>To mod Beat Saber, MBS needs to download files such as a mod loader and several essential mods.
                 <br />This occurs on your Quest's connection. Please make sure that WiFi is enabled, then refresh the page.</p>
         </div>
     }  else if (!(modStatus.core_mods.supported_versions.includes(modStatus.app_info.version)) && !isDeveloperUrl) {
@@ -154,7 +155,7 @@ function NoObb({ quit }: { quit: () => void }) {
 
      return <div className="container mainContainer">
         <h1>OBB not present</h1>
-        <p>MBF has detected that the OBB file, which contains asset files required for Beat Saber to load, is not present in the installation.</p>
+        <p>MBS has detected that the OBB file, which contains asset files required for Beat Saber to load, is not present in the installation.</p>
         <p>This means your installation is corrupt. You will need to uninstall Beat Saber with the button below, and reinstall the latest version from the Meta store.</p>
         <button onClick={async () => {
             if (!device) return;
@@ -264,7 +265,7 @@ function UpdateInfo({ modStatus, quit }: { modStatus: ModStatus, quit: () => voi
             <ol>
                 <li>Uninstall Beat Saber with the button below.</li>
                 <li>Reinstall Beat Saber in your headset.</li>
-                <li>Open back up MBF to mod the version you just installed.</li>
+                <li>Open back up MBS to mod the version you just installed.</li>
             </ol>
             <button onClick={async () => {
                 if (!device) return;
@@ -298,6 +299,7 @@ function PatchingMenu(props: PatchingMenuProps) {
     const [versionOverridden, setVersionOverridden] = useState(false);
 
     const { onCompleted, modStatus, initialDowngradingTo } = props;
+    const skipCrc = useEmergency(state => state.skipCrc);
     const { device, devicePreV51 } = useDeviceStore((state) => ({ device: state.device, devicePreV51: state.devicePreV51 }));
     const androidSdkVersion = useDeviceStore(state => state.androidSdkVersion);
     const [downgradingTo, setDowngradingTo] = useState(initialDowngradingTo);
@@ -360,6 +362,8 @@ function PatchingMenu(props: PatchingMenuProps) {
                     setVersionSelectOpen(false);
                 }} />
             
+            {skipCrc && downgradingTo !== null && <p className="warning">The CRC check is off. You can turn it back on under "Emergency" in the settings.</p>}
+
             <h2 className='warning'>READ CAREFULLY</h2>
             <p>Mods and custom songs are not supported by Beat Games. You may experience bugs and crashes that you wouldn't in a vanilla game.</p>
             <div>
@@ -414,9 +418,9 @@ function PatchingAdvancedOptions({ downgradeVersions, onConfirm, isVisible }:
 
     return <Modal isVisible={isVisible}>
         <h2>Choose a different game version</h2>
-        <p>Using this menu, you can make MBF downgrade to a version other than the latest moddable version.</p>
+        <p>Using this menu, you can make MBS downgrade to a version other than the latest moddable version.</p>
         <p>This is not recommended, and you should only do it if there are specific mods you wish to use that aren't available on the latest version.</p>
-        <p><b>Please note that MBF is not capable of modding Beat Saber 1.28 or lower.</b></p>
+        <p><b>Please note that MBS is not capable of modding Beat Saber 1.28 or lower.</b></p>
         <p>Click a version then confirm the downgrade:</p>
         <SelectableList options={downgradeVersions} choiceSelected={choice => setSelected(choice)} />
         <br/>
@@ -438,7 +442,7 @@ function VersionSupportedMessage({ version, requestedVersionChange, canChooseAno
             <p className="warning">Mod development mode engaged: bypassing version check.
             This will not help you unless you are a mod developer!</p> : <>
             <p>Your app has version {trimGameVersion(version)}, which is supported by mods! {canChooseAnotherVersion && <ClickableLink onClick={requestedVersionChange}>(choose another version)</ClickableLink>}</p>
-            <p>To get your game ready for custom songs, ModsBeforeFriday will next patch your Beat Saber app and install some essential mods.
+            <p>To get your game ready for custom songs, MBS will next patch your Beat Saber app and install some essential mods.
             Once this is done, you will be able to manage your custom songs <b>inside the game.</b></p>
         </>}
     </>
@@ -458,11 +462,11 @@ function DowngradeMessage({ toVersion,
         <h1>{devicePreV51 ? "Update" : "Downgrade"} and set up mods</h1>
         {wasUserSelected ? (<><p>You have decided to change to a version older than the latest moddable version. <b>Only do this if you know why you want to!</b> <ClickableLink onClick={requestedResetToDefault}>(reverse decision)</ClickableLink></p></>)
         : devicePreV51 ? (<>
-            <p>MBF has detected that you're running on a Quest 1. To get the latest mods, MBF will automatically update Beat Saber to the latest moddable version ({trimGameVersion(toVersion)}).
-                Even though Meta only officially supports Quest 1 up to Beat Saber v1.36.2, MBF can patch version  {trimGameVersion(toVersion)} so it still works!
+            <p>MBS has detected that you're running on a Quest 1. To get the latest mods, MBS will automatically update Beat Saber to the latest moddable version ({trimGameVersion(toVersion)}).
+                Even though Meta only officially supports Quest 1 up to Beat Saber v1.36.2, MBS can patch version  {trimGameVersion(toVersion)} so it still works!
             </p>
         </>) : <>
-                <p>MBF has detected that your version of Beat Saber doesn't support mods!</p>
+                <p>MBS has detected that your version of Beat Saber doesn't support mods!</p>
                 <p>Fortunately for you, your version can be downgraded automatically to the latest moddable version: {trimGameVersion(toVersion)} {canChooseAnotherVersion && <ClickableLink onClick={requestedVersionChange}>(choose another version)</ClickableLink>}</p>
             </>}
         </>
@@ -481,8 +485,8 @@ function NotSupported({ version, quit }: { version: string, quit: () => void }) 
         <h1>Unsupported Version</h1>
         <p className='warning'>Read this message in full before asking for help if needed!</p>
 
-        {/* Some legacy versions can be modded but MBF does not support anything on the old Unity version*/}
-        <p>You have Beat Saber v{trimGameVersion(version)} installed, but this version has no support for {isLegacy ? "modding with MBF" : "mods"}!</p>
+        {/* Some legacy versions can be modded but MBS does not support anything on the old Unity version*/}
+        <p>You have Beat Saber v{trimGameVersion(version)} installed, but this version has no support for {isLegacy ? "modding with MBS" : "mods"}!</p>
         {isLegacy && <>
             <p>While your version might work with other modding tools, it is <b>very strongly recommended</b> that you uninstall Beat Saber and update
         to the latest moddable version.</p>
@@ -491,7 +495,7 @@ function NotSupported({ version, quit }: { version: string, quit: () => void }) 
         </>}
 
         {!isLegacy && <>
-            <p>Normally, MBF would attempt to downgrade (un-update) your Beat Saber version to a version with mod support, but this is only possible if you have the latest version of Beat Saber installed.</p>
+            <p>Normally, MBS would attempt to downgrade (un-update) your Beat Saber version to a version with mod support, but this is only possible if you have the latest version of Beat Saber installed.</p>
             <p>Please uninstall Beat Saber using the button below, then reinstall the latest version of Beat Saber using the Meta store.</p>
         </>}
 
@@ -505,7 +509,7 @@ function NotSupported({ version, quit }: { version: string, quit: () => void }) 
 }
 
 
-// Works out if the passed Beat Saber version is legacy (QuestLoader - not MBF supported), i.e. v1.28.0 or less.
+// Works out if the passed Beat Saber version is legacy (QuestLoader - not MBS supported), i.e. v1.28.0 or less.
 function isVersionLegacy(version: string): boolean {
     const sem_version = version.split('_')[0];
     return semverLte(sem_version, "1.28.0");
@@ -517,7 +521,7 @@ function NoDiffAvailable({ version }: { version: string }) {
         <p className='warning'>You must READ this message IN FULL.</p>
 
         <p>You have Beat Saber v{trimGameVersion(version)}, which has no support for mods.</p>
-        <p>MBF is designed to downgrade (un-update) your Beat Saber version to a version with mod support <b>but the necessary patches have not yet been generated,</b> as a Beat Saber update has only just been released.</p>
+        <p>MBS is designed to downgrade (un-update) your Beat Saber version to a version with mod support <b>but the necessary patches have not yet been generated,</b> as a Beat Saber update has only just been released.</p>
         <p>Patch generation needs manual input and <b>will happen as soon as the author of MBF is available</b>, which will take from 30 minutes to 24 hours.</p>
         <p>In the meantime, you can use the <b>Legacy Branch</b> for downgrading!</p>
         <ol>
@@ -539,7 +543,7 @@ function IncompatibleLoader(props: IncompatibleLoaderProps) {
 
     return <div className='container mainContainer'>
         <h1>Incompatible Modloader</h1>
-        <p>Your app is patched with {loader === 'QuestLoader' ? "the QuestLoader" : "an unknown"} modloader, which isn't supported by MBF.</p>
+        <p>Your app is patched with {loader === 'QuestLoader' ? "the QuestLoader" : "an unknown"} modloader, which isn't supported by MBS.</p>
         <p>You will need to uninstall your app and reinstall the latest vanilla version so that the app can be re-patched with Scotland2.</p>
         <p>Do not be alarmed! Your custom songs will not be lost.</p>
 
@@ -561,7 +565,7 @@ function IncompatibleAlreadyModded({ quit, installedVersion }: {
         <h1>Incompatible Version Patched</h1>
 
         <p>Your Beat Saber app has a modloader installed, but the game version ({trimGameVersion(installedVersion)}) has no support for mods!</p>
-        <p>To fix this, uninstall Beat Saber and reinstall the latest version. MBF can then downgrade this automatically to the latest moddable version.</p>
+        <p>To fix this, uninstall Beat Saber and reinstall the latest version. MBS can then downgrade this automatically to the latest moddable version.</p>
 
         <button onClick={async () => {
             if (!device) return;

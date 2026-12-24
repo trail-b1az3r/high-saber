@@ -114,14 +114,14 @@ function ModTools({ quit, modStatus, setModStatus }: {
         />
         <ModToolButton
           text="Uninstall Beat Saber"
-          description="Uninstalls the game: this will remove all mods and quit MBF."
+          description="Uninstalls the game: this will remove all mods and quit MBS."
           onClick={async () => {
             if (!device) return;
             if (
                 !(await confirm(
                     "Uninstall Beat Saber?",
                     <>
-                        <p>This will uninstall Beat Saber, remove all mods, and quit MBF. You will need to reinstall the game from the Meta store.</p>
+                        <p>This will uninstall Beat Saber, remove all mods, and quit MBS. You will need to reinstall the game from the Meta store.</p>
                         <p>Are you sure you want to continue?</p>
                     </>
                 ))

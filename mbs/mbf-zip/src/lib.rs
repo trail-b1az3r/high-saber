@@ -49,6 +49,20 @@ pub fn crc_of_stream(mut stream: impl Read) -> Result<u32> {
     }
 }
 
+// MBS: Only calculates the CRC-32 of what is written to it.
+struct CrcWriter<'a>(crc::Digest<'a, u32>);
+
+impl Write for CrcWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Calculates the CRC-32 hash of a slice. (using the same CRC algorithm as in ZIP files)
 pub fn crc_bytes(bytes: &[u8]) -> u32 {
     let mut digest = ZIP_CRC.digest();
@@ -246,6 +260,25 @@ impl<T: Read + Seek> ZipFile<T> {
         };
 
         Ok(())
+    }
+
+    /// MBS: Gives the names of the entries whose contents cannot be read, or do not match their CRC-32.
+    pub fn damaged_entries(&mut self) -> Vec<String> {
+        let expected: Vec<(String, u32)> = self
+            .entries
+            .iter()
+            .filter(|(_, header)| header.compressed_len > 0) // Folders and empty files
+            .map(|(name, header)| (name.clone(), header.crc32))
+            .collect();
+
+        expected
+            .into_iter()
+            .filter(|(name, crc)| {
+                let mut contents = CrcWriter(ZIP_CRC.digest());
+                self.read_file_contents(name, &mut contents).is_err() || contents.0.finalize() != *crc
+            })
+            .map(|(name, _)| name)
+            .collect()
     }
 
     /// Copies all entries in this ZIP file into `dst_archive`. For each entry, the path is the same in both archives.

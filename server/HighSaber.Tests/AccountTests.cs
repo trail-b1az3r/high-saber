@@ -380,6 +380,25 @@ public sealed class AccountTests : IDisposable
     }
 
     [Fact]
+    public async Task Mods_Before_Sunday_has_a_name_of_its_own_and_nothing_else_of_HighSaber()
+    {
+        app.Settings["PublicUrl"] = "https://scores.example";
+        var mbs = Browser("http://mbs.scores.example");
+        var front = await mbs.GetAsync("/");
+        Assert.Contains("Mods Before Sunday", await front.Content.ReadAsStringAsync());
+        Assert.Contains("https://mods.bsquest.xyz", front.Headers.GetValues("Content-Security-Policy").Single());
+        // The program it puts on the headset
+        var agent = await mbs.GetAsync("/mbf-agent");
+        Assert.Equal("application/octet-stream", agent.Content.Headers.ContentType!.MediaType);
+        Assert.Equal((byte[])[0x7f, (byte)'E', (byte)'L', (byte)'F'], (await agent.Content.ReadAsByteArrayAsync())[..4]);
+        Assert.Contains("GNU AFFERO GENERAL PUBLIC LICENSE", await mbs.GetStringAsync("/LICENSE.txt"));
+        Assert.Contains("\"files\"", await mbs.GetStringAsync("/api/downloads"));
+        foreach (string hidden in (string[])["/api/news", "/api/account", "/app.js", "/api/downloads/x.qmod", "/../app.js", "/hyperviewer/index.html"]) Assert.Equal(HttpStatusCode.NotFound, (await mbs.GetAsync(hidden)).StatusCode);
+        var led = await Browser("http://scores.example").GetAsync("/mbs/");
+        Assert.Equal("https://mbs.scores.example/", led.Headers.Location?.ToString());
+    }
+
+    [Fact]
     public async Task Side_sites_can_have_a_program_of_their_own_and_requests_go_nowhere_else()
     {
         var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateSlimBuilder();

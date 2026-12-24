@@ -4,6 +4,7 @@ import { Request, Response, LogMsg, ModStatus, Mods, FixedPlayerData, ImportResu
 import { AGENT_SHA1 } from './agent_manifest';
 import { toast } from 'react-toastify';
 import { Log } from './Logging';
+import { useEmergency } from './Emergency';
 import { gameId, ignorePackageId } from './game_info';
 
 const AgentPath: string = "/data/local/tmp/mbf-agent";
@@ -373,11 +374,12 @@ export async function patchApp(device: Adb,
       override_core_mod_url: CORE_MOD_OVERRIDE_URL,
       device_pre_v51: device_pre_v51,
       remodding,
-      vr_splash_path: splashPath
+      vr_splash_path: splashPath,
+      skip_crc_check: useEmergency.getState().skipCrc
   }) as Patched;
 
   if(response.did_remove_dlc) {
-    toast.warning("MBF (temporarily) deleted installed DLC while downgrading your game. To get them back, FIRST restart your headset THEN download the DLC in-game.",
+    toast.warning("MBS (temporarily) deleted installed DLC while downgrading your game. To get them back, FIRST restart your headset THEN download the DLC in-game.",
         { autoClose: false })
   }
 

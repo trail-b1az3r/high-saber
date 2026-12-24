@@ -41,6 +41,7 @@ pub fn mod_beat_saber(
     manifest_only: bool,
     device_pre_v51: bool,
     vr_splash_path: Option<&str>,
+    skip_crc_check: bool,
     res_cache: &ResCache,
 ) -> Result<bool> {
     let libunity_path = if manifest_only {
@@ -79,7 +80,7 @@ pub fn mod_beat_saber(
             &to_version,
             temp_path,
             &temp_apk_path,
-            obb_backups, res_cache).context("Downgrading game")?;
+            obb_backups, skip_crc_check, res_cache).context("Downgrading game")?;
     }
 
     patch_and_reinstall(

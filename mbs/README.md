@@ -1,3 +1,21 @@
+# Mods Before Sunday (MBS)
+
+A changed version of [ModsBeforeFriday](https://github.com/Lauriethefish/ModsBeforeFriday) (MBF) by Lauriethefish and its contributors, shown at https://mbs.highsaber.ing. MBF's authors don't make or support it.
+Like MBF, it is under the AGPL 3.0: see [LICENSE](LICENSE). It started from MBF's commit `b930612653caae6048590a0df3e2b128bdac04e3`, without its workflow, its `ya-webadb` submodule (which `build.sh` fetches) and the font Consolas.
+
+Changed for HighSaber in December 2026:
+
+- The list of mods also has Vivify, Replay4Vivify and HighSaber, read from their releases, and a menu of nightly and dev builds of Vivify and VTR (`mbf-site/src/OwnMods.ts`). The rest is MBF's list, read each time from where MBF has it.
+- The background has HighSaber's colour and more kinds of notes, drawn for MBS after custom notes in Vivify maps (`mbf-site/src/FallingNotes.ts`).
+- The settings have an emergency switch that lets a downgrade go on when the game's files don't have the expected CRC-32. The result is then checked for damage before the installed game is replaced (`mbf-agent/src/downgrading.rs`).
+- The name, texts and icon.
+
+`./build.sh` builds it and puts it in `server/HighSaber.Server/wwwroot/mbs`, which HighSaber's server shows at `mbs.` under its own name. The agent's tests: `cargo test --manifest-path mbf-agent/Cargo.toml`.
+
+What follows is MBF's own description.
+
+---
+
 # This page is the ModsBeforeFriday source code
 # [CLICK HERE FOR THE MODDING APP](https://lauriethefish.github.io/ModsBeforeFriday/)
 

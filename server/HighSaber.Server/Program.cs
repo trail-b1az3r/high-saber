@@ -210,6 +210,8 @@ if (relay != null) app.Use(async (context, next) =>
     context.Response.Headers.RetryAfter = "20";
     await Problem(503, "This site is moving to its other server. Try again in a moment.").ExecuteAsync(context);
 });
+var mbs = new ModsBeforeSunday(app.Environment, publicUrl);
+app.Use(async (context, next) => { if (!mbs.Lead(context)) await next(); });
 app.Use(async (context, next) =>
 {
     var headers = context.Response.Headers;
@@ -218,6 +220,7 @@ app.Use(async (context, next) =>
     if (context.Request.Path.StartsWithSegments("/hyperviewer")) headers.ContentSecurityPolicy = "default-src 'self'; connect-src 'self' blob:; media-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors " + (context.Request.Query.ContainsKey("embed") ? "*" : "'self'");
     else if (context.Request.Path.StartsWithSegments(ReplayerFiles.Root)) headers.ContentSecurityPolicy = replayer.Policy;
     else if (context.Request.Path.StartsWithSegments(ReplayerFiles.Old)) headers.ContentSecurityPolicy = replayer.OldPolicy;
+    else if (context.Request.Path.StartsWithSegments(ModsBeforeSunday.Root)) headers.ContentSecurityPolicy = ModsBeforeSunday.Policy;
     else headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' https://*.beatsaver.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
     headers.XContentTypeOptions = "nosniff";
     // Pages, scripts and answers change with updates and new scores
@@ -269,6 +272,7 @@ app.Use(async (context, next) =>
     else await next();
 });
 app.UseDefaultFiles();
+app.UseStaticFiles(mbs.Files);
 // The replayer's headset is a model in plain text
 app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = new FileExtensionContentTypeProvider { Mappings = { [".obj"] = "text/plain" } } });
 

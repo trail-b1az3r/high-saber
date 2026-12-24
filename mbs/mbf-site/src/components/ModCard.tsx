@@ -24,7 +24,7 @@ function CoreModWarning(props: { mod: Mod }) {
     return <>
         <p className="warning">{props.mod.name} is a <em>core mod</em>.</p>
         <p>
-            These mods are automatically installed and managed by MBF. Removing or disabling them will most likely <b>prevent
+            These mods are automatically installed and managed by MBS. Removing or disabling them will most likely <b>prevent
             your custom songs from loading</b> or have other <b>unforseen consequences.</b>
         </p>
         <p className="warning">

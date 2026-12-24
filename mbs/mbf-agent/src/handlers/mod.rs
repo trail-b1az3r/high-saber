@@ -41,6 +41,7 @@ pub fn handle_request(request: Request) -> Result<Response> {
             device_pre_v51,
             override_core_mod_url,
             vr_splash_path,
+            skip_crc_check,
         } => patching::handle_patch(
             downgrade_to,
             remodding,
@@ -49,6 +50,7 @@ pub fn handle_request(request: Request) -> Result<Response> {
             allow_no_core_mods,
             override_core_mod_url,
             vr_splash_path,
+            skip_crc_check,
         ),
         RequestEnum::GetDowngradedManifest { version } => {
             patching::handle_get_downgraded_manifest(version)

@@ -15,7 +15,7 @@
 .editableList > input[type=text] {
     background-color: transparent;
     color: white;
-    font-family: Consolas;
+    font-family: Consolas, monospace;
     border-color: transparent;
     font-size: 15px;
     width: 100%;

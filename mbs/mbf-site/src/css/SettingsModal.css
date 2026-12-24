@@ -1,0 +1,33 @@
+/* MBS: the emergency part of the settings, which is easy to overlook on purpose */
+.emergency {
+    margin-top: 20px;
+    border-top: 1px solid #222222;
+    padding-top: 8px;
+    font-size: small;
+}
+
+.emergency .collapsibleTitle h3 {
+    font-size: small;
+    font-weight: normal;
+    color: #777777;
+}
+
+.emergency .hiddenButton {
+    display: block;
+    margin: 12px 0 4px auto;
+    padding: 2px;
+    background: none;
+    color: #1a1a1a;
+    font-size: 9px;
+    font-weight: normal;
+}
+
+.emergency .hiddenButton:hover {
+    background: none;
+    color: #2c2c2c;
+}
+
+/* Found with the keyboard, it can be seen */
+.emergency .hiddenButton:focus-visible {
+    color: #E5E5E5;
+}
