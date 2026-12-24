@@ -14,7 +14,7 @@ using RatingAPI.Pp;
 
 namespace HighSaber.Server.Maps;
 
-public sealed record SongInfo(string Hash, string Key, string Name, string Author, string Mapper, string Cover, double Bpm, double Duration);
+public sealed record SongInfo(string Hash, string Key, string Name, string Author, string Mapper, string Cover, double Bpm, double Duration, string Pack = "");
 
 public sealed record RatedMap(int MaxScore, int Notes, double Njs, Dictionary<string, SpeedRating> Ratings, MapSheet? Sheet = null);
 

@@ -288,7 +288,7 @@ namespace HighSaber {
                 if (m.value.IsNumber()) b.modifiers.emplace_back(m.name.GetString(), m.value.GetDouble());
             return b;
         });
-        if (answer.value) answer.value->played = answer.value->state == "ranked" ? StarsWith(server, hash, mode, difficulty, modifiers, answer.value->stars) : answer.value->stars;
+        if (answer.value) answer.value->played = answer.value->state == "ranked" || answer.value->state == "rated" ? StarsWith(server, hash, mode, difficulty, modifiers, answer.value->stars) : answer.value->stars;
         return answer;
     }
 

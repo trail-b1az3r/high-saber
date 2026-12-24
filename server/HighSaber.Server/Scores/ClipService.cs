@@ -150,8 +150,10 @@ public sealed class ClipService : BackgroundService
         var score = store.GetScore(id) ?? throw new InvalidOperationException("There is no such score.");
         var bsor = replays.Load(id)?[BsrpFile.Bsor] ?? throw new InvalidOperationException("It has no replay.");
         var (replay, _) = ReplayReader.Read(bsor);
-        string mapFolder = await maps.GetFolderAsync(score.Hash, cancel) ?? throw new InvalidOperationException("The map isn't available.");
-        string song = MapSceneReader.SongFile(mapFolder) ?? throw new InvalidOperationException("The map has no song.");
+        // The game's own songs have no files here, so their videos are silent
+        bool silent = GameSongs.Is(score.Hash);
+        string mapFolder = silent ? "" : await maps.GetFolderAsync(score.Hash, cancel) ?? throw new InvalidOperationException("The map isn't available.");
+        string song = silent ? "" : MapSceneReader.SongFile(mapFolder) ?? throw new InvalidOperationException("The map has no song.");
         // From just before the first note to the end of the run
         float first = replay.notes.Count > 0 ? replay.notes.Min(n => n.eventTime) : 0, last = replay.frames.Count > 0 ? replay.frames[^1].time : first + (float)Short;
         double start = Math.Max(0, first - 2), length = Math.Max(1, Math.Min(drawn ? Longest : Short, last - start));
@@ -177,8 +179,8 @@ public sealed class ClipService : BackgroundService
             int rate = (int)Math.Min(MostRate, MostBits / length - Sound);
             using var encoder = Start(ffmpeg, [
                 "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", Fps.ToString(), "-c:v", "mjpeg", "-i", "-",
-                "-ss", start.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), "-i", song,
-                "-map", "0:v", "-map", "1:a?", "-t", length.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
+                .. silent ? (string[])[] : ["-ss", start.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), "-i", song],
+                "-map", "0:v", .. silent ? (string[])[] : ["-map", "1:a?"], "-t", length.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
                 "-c:v", "libx264", "-preset", "fast", "-crf", "24", "-maxrate", rate.ToString(), "-bufsize", (rate * 2).ToString(), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-f", "mp4", part], true);
             var input = encoder.StandardInput.BaseStream;
             for (int i = 0; i < frames; i++)

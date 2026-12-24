@@ -16,6 +16,7 @@
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 #endif
 #include "GlobalNamespace/BeatmapDifficulty.hpp"
+#include "GlobalNamespace/BeatmapBasicData.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapObjectManager.hpp"
 #include "GlobalNamespace/BeatmapObjectSpawnController.hpp"
@@ -139,6 +140,8 @@ namespace HighSaber {
 
     struct Run {
         Replay replay;
+        /// Of the map. The server has no other way to know them for songs that came with the game
+        float njs = 0, bpm = 0, duration = 0;
         std::vector<Trick> tricks[2];
         struct Visual visuals[2];
         int looked = 0;
@@ -244,7 +247,8 @@ namespace HighSaber {
         return buffer.GetString();
     }
 
-    static std::string Details(Replay const& replay, App::Sabers const& sabers) {
+    static std::string Details(Run const& run, App::Sabers const& sabers) {
+        auto const& replay = run.replay;
         auto const& info = replay.info;
         rapidjson::StringBuffer buffer;
         rapidjson::Writer writer(buffer);
@@ -258,6 +262,7 @@ namespace HighSaber {
         writer.Key("difficulty"); writer.String(info.difficulty.c_str());
         writer.Key("modifiers"); writer.String(info.modifiers.c_str());
         writer.Key("pauses"); writer.Int(LongPauses(replay));
+        for (auto [name, value] : {std::pair{"njs", run.njs}, std::pair{"bpm", run.bpm}, std::pair{"duration", run.duration}}) if (std::isfinite(value)) { writer.Key(name); writer.Double(value); }
         // Why a replay has no sabers
         if (!sabers.presets.empty() && sabers.section.empty()) { writer.Key("sabers"); writer.String(fmt::format("none of {} presets named in {} files", sabers.presets.size(), sabers.settings).c_str()); }
         writer.EndObject();
@@ -334,6 +339,14 @@ namespace HighSaber {
         info.songName = static_cast<std::string>(map.level->songName);
         info.mapper = static_cast<std::string>(map.level->songAuthorName);
         info.difficulty = DifficultyName(map.key.difficulty);
+        done->bpm = map.level->beatsPerMinute;
+        done->duration = map.level->songDuration;
+#ifdef BEAT_SABER_1_45_3
+        auto basics = map.level->GetDifficultyBeatmapData(map.key);
+#else
+        auto basics = map.level->GetDifficultyBeatmapData(map.key.beatmapCharacteristic, map.key.difficulty);
+#endif
+        if (basics) done->njs = basics->noteJumpMovementSpeed;
         info.mode = ModeName(map.key);
         info.environment = map.environment;
         info.modifiers = Recorder::Modifiers(map.modifiers, results->energy);
@@ -351,7 +364,7 @@ namespace HighSaber {
             auto const& replay = run->replay;
             if (!ending.empty()) return App::PostAttempt(EncodeBsor(replay), ending);
             auto sabers = App::FindSabers(wanted);
-            std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(replay, sabers)}, {"BSOR", EncodeBsor(replay)}, {"ENVR", look}};
+            std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(*run, sabers)}, {"BSOR", EncodeBsor(replay)}, {"ENVR", look}};
             if (!sabers.section.empty()) sections.emplace_back("REES", std::move(sabers.section));
             if (!run->tricks[0].empty() || !run->tricks[1].empty()) sections.emplace_back("TRIK", Tricks(run->tricks));
             App::Post(WriteBsrp(sections));

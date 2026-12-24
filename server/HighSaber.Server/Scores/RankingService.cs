@@ -9,7 +9,7 @@ namespace HighSaber.Server.Scores;
 public sealed record RerankState(string Step, int Done, int Total);
 
 /// <summary>Keeps difficulties rated and the pp of their scores up to date.</summary>
-public sealed class RankingService(Store store, IMapSource source, MapRater rater, ReplayFiles files, RuleService rules, ILogger<RankingService> log) : BackgroundService
+public sealed class RankingService(Store store, IMapSource source, MapRater rater, ReplayFiles files, RuleService rules, GameSongs songs, ILogger<RankingService> log) : BackgroundService
 {
     static readonly TimeSpan RetryEvery = TimeSpan.FromMinutes(5);
     /// <summary>So many maps in a row without an answer: BeatSaver is down or wants a break.</summary>
@@ -44,6 +44,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
         try
         {
             difficulty = store.GetDifficulty(difficulty.Id)!;
+            if (GameSongs.Is(difficulty.Hash)) return Settle(difficulty, force);
             bool due = difficulty.State == "pending" || force
                 || difficulty.State == "unranked" && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - difficulty.CheckedAt > RecheckUnranked;
             // The rules' answer never changes, so there is no need to download it again
@@ -87,6 +88,64 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
         finally { gate.Release(); }
     }
 
+    /// <summary>Gives a song of the game what the list says. One that isn't in it keeps what a run said, or waits for one.</summary>
+    Difficulty Settle(Difficulty map, bool force)
+    {
+        if (rules.IsRemoved(map)) return map;
+        if (songs.Find(map.Hash, map.Mode, map.Name) is { } known)
+        {
+            if (map.State == known.State && map.Song == known.Song && map.MaxScore == known.Map.MaxScore && Math.Abs(map.Stars - known.Map.Ratings["none"].Stars) < .001)
+            {
+                if (force) store.KeepRating(map.Id);
+            }
+            else
+            {
+                store.SetRating(map.Id, known.State, known.Song, known.Map);
+                Rescore(store.GetDifficulty(map.Id)!);
+            }
+        }
+        else if (map.State is "rated" or "unrated")
+        {
+            if (force) store.KeepRating(map.Id);
+        }
+        else store.SetRating(map.Id, "unrated", map.Song, null);
+        return store.GetDifficulty(map.Id)!;
+    }
+
+    /// <summary>
+    /// Rates a song of the game that isn't in the list from the notes of a whole run, as only its owners have the files. Such songs never give pp, so there
+    /// is nothing to win with a made-up run. Until a second player has cleared it, a run with other notes corrects it.
+    /// </summary>
+    public async Task<Difficulty> LearnAsync(Difficulty map, long player, ReplayDecoder.Replay replay, byte[]? details, int maxScore, string modifiers, CancellationToken cancel)
+    {
+        // No Arrows hides which way the notes go
+        if (!GameSongs.Is(map.Hash) || songs.Find(map.Hash, map.Mode, map.Name) != null || rules.IsRemoved(map) || modifiers.Contains("NA")) return map;
+        var gate = locks.GetOrAdd(map.Id, _ => new(1));
+        await gate.WaitAsync(cancel);
+        try
+        {
+            map = store.GetDifficulty(map.Id)!;
+            if (map.MaxScore > 0 && (IsWholeMap(maxScore, map.MaxScore) || store.Leaderboard(map.Id).Count(s => s.PlayerId != player) > 1)) return map;
+            using var chart = new ReplayChart(replay, details, map.Mode, map.Name);
+            var rated = await Task.Run(() => rater.Rate(chart.Folder, map.Mode, map.Name), cancel);
+            if (rated == null) return map;
+            var song = map.Song with { Bpm = chart.Bpm, Duration = chart.Duration > 0 ? chart.Duration : replay.notes.Max(n => n.spawnTime) };
+            // What counts is the score that was possible in the run. The sheet would only know the walls and bombs that were hit
+            store.SetRating(map.Id, rated.Ratings.ContainsKey("none") ? "rated" : "unrated", song, rated with { MaxScore = maxScore, Sheet = null });
+            map = store.GetDifficulty(map.Id)!;
+            Rescore(map);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning(e, "{Hash} {Mode} {Difficulty} could not be rated from a run", map.Hash, map.Mode, map.Name); }
+        finally { gate.Release(); }
+        return map;
+    }
+
+    /// <summary>Puts the songs in the list on the server, and gives them what it says today.</summary>
+    async Task AddSongsAsync(CancellationToken stopping)
+    {
+        foreach (var song in songs.All) await EnsureRatedAsync(store.AddDifficulty(song.Song.Hash, song.Mode, song.Difficulty, song.Song), stopping);
+    }
+
     /// <summary>What BeatSaver knows about the song of a map that isn't to be rated yet.</summary>
     public async Task<Difficulty> EnsureNamedAsync(Difficulty difficulty, CancellationToken cancel)
     {
@@ -124,6 +183,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             try
             {
                 Unrank();
+                await AddSongsAsync(stopping);
                 ApplyFormula(stopping);
                 await MeasureAsync(stopping);
                 files.DeleteLeftovers();
@@ -166,7 +226,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             {
                 // It may have been rated since the list was made
                 var map = store.GetDifficulty(old[i].Id)!;
-                if (map.State != "ranked") continue;
+                if (!map.HasStars) continue;
                 store.SetFormula(map.Id, PpV1.Refresh(map.Ratings, map.Notes, map.Song.Duration));
                 Rescore(store.GetDifficulty(map.Id)!);
             }

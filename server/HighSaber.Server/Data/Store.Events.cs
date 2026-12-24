@@ -70,9 +70,9 @@ public sealed partial class Store
         // Ranked or played, as on the page of all maps
         var found = List($"""
             SELECT {DifficultyColumns} FROM (
-                SELECT id, place, plays, ROW_NUMBER() OVER (PARTITION BY hash ORDER BY state <> 'ranked', stars DESC, id) AS nth FROM (
+                SELECT id, place, plays, ROW_NUMBER() OVER (PARTITION BY hash ORDER BY state NOT IN ('ranked', 'rated'), stars DESC, id) AS nth FROM (
                     SELECT x.id, x.hash, x.state, x.stars, {Place("x.songName")} AS place, (SELECT COUNT(*) FROM scores s JOIN difficulties o ON o.id = s.difficulty WHERE o.hash = x.hash AND s.failed = 0 AND s.rejected = 0) AS plays
-                    FROM difficulties x WHERE (x.songName LIKE $has ESCAPE '\' OR x.song ->> 'Author' LIKE $has ESCAPE '\' OR x.song ->> 'Mapper' LIKE $has ESCAPE '\')) WHERE state = 'ranked' OR plays > 0
+                    FROM difficulties x WHERE (x.songName LIKE $has ESCAPE '\' OR x.song ->> 'Author' LIKE $has ESCAPE '\' OR x.song ->> 'Mapper' LIKE $has ESCAPE '\')) WHERE state IN ('ranked', 'rated') OR plays > 0
             ) f JOIN difficulties d ON d.id = f.id WHERE f.nth = 1 ORDER BY f.place, f.plays DESC, d.stars DESC, d.id LIMIT $maps
             """, ReadDifficulty, values);
         return (found, List($"SELECT id, shown FROM players WHERE id NOT IN (SELECT player FROM deletions) AND name LIKE $has ESCAPE '\\' AND id NOT IN {Hidden} ORDER BY {Place("name")}, id LIMIT $players", r => (r.GetInt64(0), r.GetString(1)), values));

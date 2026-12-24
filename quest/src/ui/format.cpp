@@ -18,7 +18,12 @@ namespace HighSaber {
         if (!key.beatmapCharacteristic) return "";
 #endif
         auto id = static_cast<std::string>(key.levelId);
-        if (!id.starts_with(prefix)) return "";
+        // Songs from the game have no hash: their name stands for them
+        if (!id.starts_with(prefix)) {
+            if (id.size() > 100) return "";
+            for (char& c : id) if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '_';
+            return id;
+        }
         id = id.substr(prefix.size());
         return id.size() == 40 && std::all_of(id.begin(), id.end(), [](unsigned char c) { return std::isxdigit(c); }) ? id : "";
     }

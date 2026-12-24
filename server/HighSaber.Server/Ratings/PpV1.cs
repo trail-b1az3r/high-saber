@@ -73,6 +73,9 @@ public static class PpV1
         (0.051, 0.033), // repetition
     ];
 
+    /// <summary>For a map whose patterns nobody has measured: nothing is added or taken away.</summary>
+    public static PatternProfile Typical { get; } = new(Reference[0].Typical, Reference[1].Typical, Reference[2].Typical, Reference[3].Typical, Reference[4].Typical);
+
     // How far one spread above typical moves each rating
     static readonly double[] PassWeights = [0.010, 0, 0, 0.020, 0];
     static readonly double[] TechWeights = [0.020, 0.015, 0, 0, -0.015];

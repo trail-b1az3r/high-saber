@@ -190,6 +190,12 @@ public sealed class EventMaps(Store store, Events events, IMapSource source, Map
     {
         foreach (var map in events.All.Where(e => events.StateOf(e) != "over").SelectMany(events.MapsOf).Where(m => m.State is not ("ranked" or "pending")).DistinctBy(m => m.Id).Where(m => store.EventRatingOf(m.Id) == null).ToList())
         {
+            if (GameSongs.Is(map.Hash))
+            {
+                // Measured already, or once somebody has cleared it
+                if (map.State == "rated") store.SetEventRating(map.Id, map.MaxScore, map.Ratings);
+                continue;
+            }
             bool had = source.HasFolder(map.Hash);
             RatedMap? rated = null;
             try { if (await source.GetFolderAsync(map.Hash, cancel) is { } folder) rated = await Task.Run(() => rater.Rate(folder, map.Mode, map.Name), cancel); }

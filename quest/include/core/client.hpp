@@ -70,7 +70,7 @@ namespace HighSaber {
     };
 
     struct Board {
-        /// ranked, unranked, pending or unrequested
+        /// ranked, rated (stars without pp), unranked, unrated, pending or unrequested
         std::string state;
         Stars stars;
         /// The same with the modifiers that were asked for

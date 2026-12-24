@@ -106,6 +106,7 @@ services.AddSingleton(s => new BundleSource(s.GetRequiredService<IHttpClientFact
 services.AddSingleton(s => new MapRater(s.GetRequiredService<ILoggerFactory>()) { Off = relay?.Options.Backup == true });
 services.AddSingleton<MapSheets>();
 services.AddSingleton(builder.Configuration.GetSection("Ranking").Get<RankingOptions>() ?? new());
+services.AddSingleton(s => new GameSongs(s.GetRequiredService<RankingOptions>().GameSongs));
 services.AddSingleton<RuleService>();
 services.AddSingleton<RankingService>();
 services.AddHostedService(s => s.GetRequiredService<RankingService>());
@@ -588,7 +589,7 @@ api.MapGet("/pp/{hash}/{mode}/{difficulty}", (string hash, string mode, string d
     if (modifiers?.Length > 100) return Problem(400, "These modifiers don't exist.");
     if (scores.Look(player, hash, mode, difficulty) is not { } map) return Problem(404, "This map isn't ranked.");
     bool ranked = map.State == "ranked";
-    var rating = ranked ? PpV1.With(modifiers ?? "", map.Ratings) : null;
+    var rating = ranked || map.State == "rated" ? PpV1.With(modifiers ?? "", map.Ratings) : null;
     return Results.Ok(new { map.State, pp = ranked ? PpV1.PpCurve(modifiers ?? "", map.Ratings) : [], rating = rating == null ? null : new { rating.Stars, rating.Pass, rating.Acc, rating.Tech } });
 });
 // The headset asks before it sends a finished run: only one that beats the player's best is sent

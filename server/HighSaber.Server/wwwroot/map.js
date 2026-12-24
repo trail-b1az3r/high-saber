@@ -1,5 +1,5 @@
 // The page of a difficulty: its leaderboard, what it asks for, and what it is worth.
-import { h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, colors, starsTag, typeTag, accuracyTag, accuracyColor, cover, glow, mapLink, mistakes, message, pages, triangle, avatar, badge, playButton, rank, result, figure } from './ui.js';
+import { hasStars, ofGame, h, api, whole, percent, pp, clock, ago, difficultyTag, difficultyName, colors, starsTag, typeTag, accuracyTag, accuracyColor, cover, glow, mapLink, mistakes, message, pages, triangle, avatar, badge, playButton, rank, result, figure } from './ui.js';
 import { clanTags, standing } from './clans.js';
 import { addToPlaylist } from './community.js';
 import { brokenRules } from './rules.js';
@@ -47,22 +47,23 @@ export const scoreRow = (s, looks, clans, badges, here) => h('li.row.score' + (h
 export async function map(hash, mode, difficulty, query) {
   const at = +(query.get('page') ?? 1), kind = query.get('kind') ?? '', view = query.get('scope') ?? '', scope = ['friends', 'clan'].includes(view) ? view : '';
   const path = `/leaderboard/${encodeURIComponent(hash)}/${encodeURIComponent(mode)}/${difficulty}`;
-  const board = await api(path + '?' + new URLSearchParams({ page: at, kind, scope })), m = board.map, none = m.ratings.none, ranked = m.state === 'ranked';
+  const board = await api(path + '?' + new URLSearchParams({ page: at, kind, scope })), m = board.map, none = m.ratings.none, ranked = m.state === 'ranked', own = ofGame(m.hash);
   const link = change => mapLink(m) + '?' + new URLSearchParams(Object.entries({ kind, scope: view, ...change }).filter(([, v]) => v));
   const views = [['', 'Everyone'], ['friends', 'Friends'], ['clan', 'My clans'], ...ranked ? [['clans', 'Clan ranking']] : [], ['graph', 'Graph']];
-  const facts = h('div.stack.facts', {}, h('p.dim', { role: 'status' }, 'Reading the map…'));
+  // The files of the game's own songs are only on the headset
+  const facts = h('div.stack.facts', {}, !own && h('p.dim', { role: 'status' }, 'Reading the map…'));
   const graphs = h('div.stack.graphs');
-  api(path + '/sheet').then(got => sheet(m, got, facts, graphs), error => facts.replaceChildren(h('p.dim', {}, error.message)));
+  if (!own) api(path + '/sheet').then(got => sheet(m, got, facts, graphs), error => facts.replaceChildren(h('p.dim', {}, error.message)));
   const song = [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', ');
   return { title: m.song.name, content: [
     h('section.hero.maphero', {}, glow(m.song.cover), cover(m.song.cover), h('div.what', {}, h('h1', {}, m.song.name || m.hash), h('p.dim', {}, song),
-      h('div.line', {}, starsTag(m.stars, m.state), typeTag(m), difficultyTag(m.difficulty, m.mode), board.event && h('a.tag.event', { href: '#/event/' + board.event.id }, 'Event map: ' + board.event.name)),
-      h('div.line', {}, h('a.button.primary', { href: `#/look/${m.hash}/${encodeURIComponent(m.mode)}/${m.difficulty}` }, 'Preview map'),
+      h('div.line', {}, starsTag(m.stars, m.state), typeTag(m), difficultyTag(m.difficulty, m.mode), own && h('span.tag', {}, m.song.pack || 'Game song'), board.event && h('a.tag.event', { href: '#/event/' + board.event.id }, 'Event map: ' + board.event.name)),
+      !own && h('div.line', {}, h('a.button.primary', { href: `#/look/${m.hash}/${encodeURIComponent(m.mode)}/${m.difficulty}` }, 'Preview map'),
         /^[0-9a-f]{1,8}$/i.test(m.song.key) && h('a.button', { href: 'https://beatsaver.com/maps/' + m.song.key, target: '_blank', rel: 'noreferrer' }, 'Open on BeatSaver'), ranked && addToPlaylist(m)))),
-    h('div.levels', { role: 'group', 'aria-label': 'Difficulties' }, board.others.map(o => h('a', { href: mapLink({ ...m, ...o }), 'aria-current': o.mode === m.mode && o.difficulty === m.difficulty && 'true', vars: { '--diff': colors[o.difficulty] ?? 'var(--dim)' } }, difficultyName(o.difficulty) + (o.mode === 'Standard' ? '' : ' ' + o.mode), h('span', {}, o.state === 'ranked' ? o.stars.toFixed(2) + '★' : 'Unranked')))),
+    h('div.levels', { role: 'group', 'aria-label': 'Difficulties' }, board.others.map(o => h('a', { href: mapLink({ ...m, ...o }), 'aria-current': o.mode === m.mode && o.difficulty === m.difficulty && 'true', vars: { '--diff': colors[o.difficulty] ?? 'var(--dim)' } }, difficultyName(o.difficulty) + (o.mode === 'Standard' ? '' : ' ' + o.mode), h('span', {}, hasStars(o.state) ? o.stars.toFixed(2) + '★' : 'Unranked')))),
     h('div.split.board', {},
       h('div.main', {},
-        m.state === 'unrequested' ? board.broken ? brokenRules(board.broken) : notRequested(m, board.request) : board.broken ? brokenRules(board.broken) : !ranked && message(m.state === 'pending' ? 'Waiting for BeatSaver' : 'This map is unranked', m.state === 'pending' ? 'The map is rated as soon as BeatSaver can be reached. The scores are safe.' : 'It isn\'t on BeatSaver, or it is too short to rate.'),
+        own ? !ranked && message('This song gives no PP', m.state === 'rated' ? 'It has stars and a leaderboard, but scores on it don\'t count for anyone\'s PP.' : 'The first full clear gives it its stars.') : m.state === 'unrequested' ? board.broken ? brokenRules(board.broken) : notRequested(m, board.request) : board.broken ? brokenRules(board.broken) : !ranked && message(m.state === 'pending' ? 'Waiting for BeatSaver' : 'This map is unranked', m.state === 'pending' ? 'The map is rated as soon as BeatSaver can be reached. The scores are safe.' : 'It isn\'t on BeatSaver, or it is too short to rate.'),
         h('div.bar.boardbar', {}, h('div.tabs', {}, views.map(([key, name]) => h('a', { href: link({ scope: key }), 'aria-current': key === view && 'true' }, name))),
           !['clans', 'graph'].includes(view) && (board.total > 0 || kind) && h('label.inline', {}, 'Runs', h('select', { onchange: e => { location.hash = link({ kind: e.target.value }); } }, [['', 'All runs'], ...board.event ? [['event', 'Set during the event']] : [], ['nomods', 'No modifiers'], ['nopause', 'No pauses'], ['scpm', 'Small notes and pro mode']].map(([value, name]) => h('option', { value, selected: value === kind }, name))))),
         view === 'clans' ? standing(board.standing) ?? message('No clan has played this yet', 'The clan whose players\' scores are worth the most PP together holds the map.')
@@ -70,7 +71,7 @@ export async function map(hash, mode, difficulty, query) {
           h('ul.rows', {}, board.scores.map(s => scoreRow(s, board.looks, board.clans, board.badges, s.id === board.mine?.id)),
             board.mine && !board.scores.some(s => s.id === board.mine.id) && scoreRow(board.mine, board.looks, board.clans, board.badges, true)),
           board.total === 0 && (kind || scope) && message('No such scores yet', kind === 'event' ? board.event?.state === 'soon' ? 'The event hasn\'t started. Runs from before it don\'t count.' : 'Nobody has cleared this map during the event yet.' : scope === 'friends' ? 'Add friends on their profiles to compare with them.' : 'Choose other runs or players above.'),
-          board.total === 0 && !kind && !scope && message('Nobody has cleared this yet', ranked ? 'Its stars are ready. The first clear takes rank 1.' : 'The first clear shows up here.'),
+          board.total === 0 && !kind && !scope && message('Nobody has cleared this yet', hasStars(m.state) ? 'Its stars are ready. The first clear takes rank 1.' : 'The first clear shows up here.'),
           pages(at, board.pageSize, board.total, p => { location.hash = link({ page: p }); }), ownRuns(m)],
         graphs, ranked && worth(m, path)),
       h('aside', {}, h('section.panel.song', {}, none && triangle(none), h('dl.figures', {}, m.song.duration > 0 && figure('Length', clock(m.song.duration)), m.song.bpm > 0 && figure('BPM', Math.round(m.song.bpm)), m.notes > 0 && figure('Notes', whole(m.notes)), m.njs > 0 && figure('Jump speed', m.njs), m.effort && estimate('Calories', kcalText(m.effort.kcal)), m.effort && estimate('Energy', kjText(m.effort.kcal))), facts),
@@ -80,7 +81,7 @@ export async function map(hash, mode, difficulty, query) {
           h('dl.figures', {}, figure('BeatLeader v4.1', none.baseStars.toFixed(2) + '★'), figure('With patterns and objects', none.stars.toFixed(2) + '★'),
             none.stamina > 0 && figure('Stamina', none.stamina.toFixed(2)), none.length > 0 && figure('Song length', none.length.toFixed(2)),
             [['SS', 'Slower'], ['FS', 'Faster'], ['SF', 'Super fast']].filter(([key]) => m.ratings[key]).map(([key, name]) => figure(name, m.ratings[key].stars.toFixed(2) + '★'))),
-          h('p.dim', {}, patternText(none)), objectText(none.objects) && h('p.dim', {}, objectText(none.objects)))))] };
+          h('p.dim', {}, m.song.pack ? 'BeatLeader measured this song. Its patterns count as typical.' : patternText(none)), objectText(none.objects) && h('p.dim', {}, objectText(none.objects)))))] };
 }
 
 const estimate = (name, value) => h('div', { title: 'What one play burns, roughly, for somebody of 70 kg' }, h('dt', {}, name), h('dd', {}, value));

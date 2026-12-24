@@ -93,8 +93,8 @@ namespace HighSaber::Leaderboard {
     static int page = 1, asked;
     /// The board shows the player's own runs instead of everybody's best
     static bool attempts;
-    /// The ranked map in the header, to give its stars again when a modifier is switched
-    struct Rated { Server server; std::string hash, mode, difficulty; Stars stars; };
+    /// The map in the header when it has stars, to give its stars again when a modifier is switched
+    struct Rated { Server server; std::string hash, mode, difficulty, state; Stars stars; };
     static std::optional<Rated> rated;
 
     /// What the icons at the side choose from. They stay as they are from map to map
@@ -107,8 +107,9 @@ namespace HighSaber::Leaderboard {
         static bool const installed = App::HasMod("bl") || App::HasMod("BeatLeader") || App::HasMod("ScoreSaber");
         return installed;
     }
-    static bool IsCustom() { return board && !MapHash(board->_beatmapKey).empty(); }
-    static bool Shown() { return IsCustom() && (getConfig().ShowPanel.GetValue() || !Others_Installed()); }
+    /// Maps HighSaber has a leaderboard for
+    static bool HasBoard() { return board && !MapHash(board->_beatmapKey).empty(); }
+    static bool Shown() { return HasBoard() && (getConfig().ShowPanel.GetValue() || !Others_Installed()); }
 
     static void Clean() {
         rows.clear();
@@ -164,7 +165,13 @@ namespace HighSaber::Leaderboard {
         signs.Show(header.unsafePtr(), of, 4.6f, true);
     }
 
+    static void SetStars(std::string const& state, Stars const& stars) {
+        SetHeader(state == "ranked" ? "Ranked: " + Format::StarRating(stars) : Format::StarRating(stars) + "   <color=#B0A8D6>gives no pp</color>", stars);
+    }
+
     static std::string Unranked(Board const& data) {
+        // A song from the game that isn't in the server's list
+        if (data.state == "unrated") return "Rated after the first clear";
         if (data.state == "pending") return "Rating this map…";
         if (data.state == "unranked") return "This map can't be ranked";
         if (data.request == "approved") return "Approved: ranked with the next monthly batch";
@@ -190,7 +197,7 @@ namespace HighSaber::Leaderboard {
     static void ShowRequest(Board const& data) {
         static constexpr char const* How = "Rank admins decide, and approved maps are ranked once a month.";
         Color const green{0.37f, 0.83f, 0.54f, 0.9f}, red{1, 1, 1, 0.9f};
-        if (data.state == "ranked") HideRequest();
+        if (HasStars(data.state) || data.state == "unrated") HideRequest();
         else if (data.state == "pending") SetRequest("done", Faded, "This map is being rated right now.", false);
         else if (data.state == "unranked") SetRequest("lock", Faded, "This map can't be ranked: it breaks the ranking rules.", false);
         else if (data.request == "declined" && data.requestAgain) SetRequest("chains", red, fmt::format("A rank admin declined this map. It can be requested again from {}.", Format::Date(data.requestAgain)), false);
@@ -271,7 +278,7 @@ namespace HighSaber::Leaderboard {
     }
 
     static void Fill(Board const& data, int tries) {
-        if (data.state == "ranked") SetHeader("Ranked: " + Format::StarRating(data.played), data.played);
+        if (HasStars(data.state)) SetStars(data.state, data.played);
         else SetHeader(Unranked(data));
         ShowRequest(data);
         captor->text = data.captor ? fmt::format("<size=80%><color=#B0A8D6>Captured by</color></size>\n{}{}", Format::Clans({data.captor->tag}), Format::Plain(data.captor->name, 22)) : "";
@@ -303,7 +310,7 @@ namespace HighSaber::Leaderboard {
         if (!rated || attempts || !Shown() || !screen) return;
         static int changes;
         App::Async<Stars>([of = *rated, modifiers = Modifiers::Chosen()] { return StarsWith(of.server, of.hash, of.mode, of.difficulty, modifiers, of.stars); }, [ask = asked, change = ++changes](Stars& stars) {
-            if (ask == asked && change == changes && rated && Shown() && screen) SetHeader("Ranked: " + Format::StarRating(stars), stars);
+            if (ask == asked && change == changes && rated && Shown() && screen) SetStars(rated->state, stars);
         });
     }
 
@@ -332,8 +339,8 @@ namespace HighSaber::Leaderboard {
                 if (answer.value && attempts) FillAttempts(*answer.value);
                 else if (answer.value) {
                     Fill(*answer.value, tries);
-                    if (answer.value->state != "ranked") return;
-                    rated = Rated{server, hash, mode, difficulty, answer.value->stars};
+                    if (!HasStars(answer.value->state)) return;
+                    rated = Rated{server, hash, mode, difficulty, answer.value->state, answer.value->stars};
                     // Switched while this was on its way
                     if (Modifiers::Chosen() != modifiers) ShowModified();
                 }
@@ -594,7 +601,7 @@ namespace HighSaber::Leaderboard {
     /// Hides or brings back what the game and other mods show in this place
     static void TakeOver(bool ours) {
         // The button to bring HighSaber back stays
-        if (screen) screen->active = ours || (toggle && IsCustom());
+        if (screen) screen->active = ours || (toggle && HasBoard());
         if (around) around->gameObject->active = ours;
         if (bar) bar->gameObject->active = ours;
         if (!ours) signs.panel.Close();
@@ -645,7 +652,7 @@ namespace HighSaber::Leaderboard {
         bool ours = Shown();
         if (!ours) Refresh(self, showLoading, clear);
         bool fresh = !screen;
-        if (ours || IsCustom()) Build();
+        if (ours || HasBoard()) Build();
         if (fresh && screen) LoadPlayer();
         TakeOver(ours);
         if (!ours) return;

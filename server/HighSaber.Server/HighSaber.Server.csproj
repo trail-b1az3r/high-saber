@@ -15,6 +15,7 @@
     <Content Update="events.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="EventPictures\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="news.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="gamesongs.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="unranked.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Downloads\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="start.sh" CopyToPublishDirectory="PreserveNewest" />

@@ -1,4 +1,4 @@
-import { h, api, isOld, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mistakes, message, pages, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, mapLink, tabs, result, share } from './ui.js';
+import { h, api, isOld, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mistakes, message, pages, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, hasStars, ofGame, mapLink, tabs, result, share } from './ui.js';
 import { profile, storageOverview } from './profile.js';
 import { clans, clan, newClan, clanMap, clanTags } from './clans.js';
 import { eventBand, events, event, playlists, playlist, getMod, passwordForms, changePassword, deleteAccount, forgot, newPassword, confirmEmail, emailForm } from './community.js';
@@ -156,7 +156,7 @@ async function players(query) {
 function player(id, query) { return profile(id, query, { playRow, tabs, blockButton, rolesForm, banForm }); }
 
 const playRow = (s, by) => h('li.row.play', {}, cover(s.cover),
-  h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.song || s.hash)), h('div.sub', {}, [by, difficultyName(s.difficulty), s.state === 'ranked' && s.stars.toFixed(2) + '★', s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
+  h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.song || s.hash)), h('div.sub', {}, [by, difficultyName(s.difficulty), hasStars(s.state) && s.stars.toFixed(2) + '★', s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
   h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), h('span.right.dim.extra', {}, whole(s.baseScore)), playButton(s));
 
 /** HyperViewer, over the whole page. */
@@ -195,6 +195,7 @@ async function watch(id, query) {
 async function replay(id, query) {
   const { score, replay: there } = await api('/scores/' + id), title = `Replay: ${score.song}`;
   if (!there) throw new Error('This play has no replay.');
+  if (ofGame(score.hash)) return watch(id, query);
   const map = new URL(`/api/maps/${encodeURIComponent(score.hash)}/files.zip`, location), run = new URL(`/api/scores/${id}/replay.bsor`, location), start = +query.get('t') > 0 && { time: Math.round(+query.get('t') * 1000) };
   // Firefox on Linux is one of the browsers without WebGPU, and some have it but find no graphics card for it. BeatLeader's older viewer does with WebGL
   const modern = await navigator.gpu?.requestAdapter().catch(() => null);

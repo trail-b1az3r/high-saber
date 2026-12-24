@@ -29,13 +29,14 @@ public sealed record MapFilter(string Search = "", string Sort = "", string Diff
 
 public sealed record OtherDifficulty(string Mode, string Difficulty, double Stars, string State);
 
-/// <summary>State: "ranked", "unranked" (not on BeatSaver, or too few notes) "pending" (is about to be rated) or "unrequested" (nobody who may rank it has looked at it, and no request was approved).</summary>
+/// <summary>State: "ranked", "rated" (a song of the game that has stars but gives no pp), "unrated" (one nobody has cleared yet), "unranked" (not on BeatSaver, or too few notes) "pending" (is about to be rated) or "unrequested" (nobody who may rank it has looked at it, and no request was approved).</summary>
 public sealed record Difficulty(long Id, string Hash, string Mode, string Name, string State, int MaxScore, int Notes, double Njs,
     double Stars, Dictionary<string, SpeedRating> Ratings, long CheckedAt, SongInfo Song)
 {
     /// <summary>"tech", "speed", "acc" or "stamina". Null while it isn't ranked.</summary>
-    public string? Type => State == "ranked" && Ratings.TryGetValue("none", out var rating) ? MapTypes.Of(rating) : null;
-    public List<MapSign> Signs => State == "ranked" && Ratings.TryGetValue("none", out var rating) ? MapTypes.Signs(rating) : [];
+    public bool HasStars => State is "ranked" or "rated";
+    public string? Type => HasStars && Ratings.TryGetValue("none", out var rating) ? MapTypes.Of(rating) : null;
+    public List<MapSign> Signs => HasStars && Ratings.TryGetValue("none", out var rating) ? MapTypes.Signs(rating) : [];
 }
 
 /// <summary>Whether a score counts. Only the first one does; the numbers are stored.</summary>
@@ -668,7 +669,7 @@ public sealed partial class Store
 
     /// <summary>Rated with an older pp formula.</summary>
     public List<Difficulty> OldFormula() =>
-        List($"SELECT {DifficultyColumns} FROM difficulties d WHERE state = 'ranked' AND formula <> $formula", ReadDifficulty, ("$formula", PpV1.FormulaVersion));
+        List($"SELECT {DifficultyColumns} FROM difficulties d WHERE state IN ('ranked', 'rated') AND formula <> $formula", ReadDifficulty, ("$formula", PpV1.FormulaVersion));
 
     public void SetFormula(long id, Dictionary<string, SpeedRating> ratings) =>
         Run("UPDATE difficulties SET formula = $formula, stars = $stars, ratings = $ratings WHERE id = $id", ("$formula", PpV1.FormulaVersion),
@@ -685,8 +686,8 @@ public sealed partial class Store
     {
         string order = filter.Sort switch { "stars" => "d.stars DESC", "easiest" => "d.stars", "played" => "players DESC", "new" => "d.checked DESC", _ => "latest DESC" };
         // SQLite puts maps without plays last when sorting downwards
-        string where = "(d.songName LIKE $search ESCAPE '\\' OR d.song LIKE $search ESCAPE '\\') AND (d.state = 'ranked' OR s.id IS NOT NULL)"
-            + (filter.Sort == "easiest" || filter.From != null || filter.To != null ? " AND d.state = 'ranked'" : "")
+        string where = "(d.songName LIKE $search ESCAPE '\\' OR d.song LIKE $search ESCAPE '\\') AND (d.state IN ('ranked', 'rated') OR s.id IS NOT NULL)"
+            + (filter.Sort == "easiest" || filter.From != null || filter.To != null ? " AND d.state IN ('ranked', 'rated')" : "")
             + (filter.From != null ? " AND d.stars >= $from" : "") + (filter.To != null ? " AND d.stars <= $to" : "")
             + (filter.Difficulty.Length > 0 ? " AND d.name = $difficulty" : "") + (filter.Played ? " AND s.id IS NOT NULL" : "");
         var values = new List<(string, object?)> { ("$search", "%" + filter.Search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%") };
@@ -703,7 +704,7 @@ public sealed partial class Store
     /// <summary>The map's rated or played difficulties, itself included, from easy to hard.</summary>
     public List<OtherDifficulty> OtherDifficulties(Difficulty map) =>
         List("""
-            SELECT d.mode, d.name, d.stars, d.state FROM difficulties d WHERE d.hash = $hash AND (d.state = 'ranked' OR d.id = $id OR EXISTS (SELECT 1 FROM scores s WHERE s.difficulty = d.id AND s.rejected = 0 AND s.failed = 0))
+            SELECT d.mode, d.name, d.stars, d.state FROM difficulties d WHERE d.hash = $hash AND (d.state IN ('ranked', 'rated') OR d.id = $id OR EXISTS (SELECT 1 FROM scores s WHERE s.difficulty = d.id AND s.rejected = 0 AND s.failed = 0))
             ORDER BY d.mode <> 'Standard', d.mode, CASE d.name WHEN 'Easy' THEN 1 WHEN 'Normal' THEN 2 WHEN 'Hard' THEN 3 WHEN 'Expert' THEN 4 ELSE 5 END
             """, r => new OtherDifficulty(r.GetString(0), r.GetString(1), r.GetDouble(2), r.GetString(3)), ("$hash", map.Hash), ("$id", map.Id));
 

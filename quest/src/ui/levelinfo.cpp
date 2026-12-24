@@ -92,13 +92,13 @@ namespace HighSaber::LevelInfo {
 
     static void Show(Stars const& stars) {
         auto const& board = shown->board;
-        auto text = board.state == "ranked" ? Format::StarRating(stars) : "<color=#B0A8D6>Not ranked</color>";
+        auto text = HasStars(board.state) ? Format::StarRating(stars) : board.state == "unrated" ? "<color=#B0A8D6>Not rated yet</color>" : "<color=#B0A8D6>Not ranked</color>";
         if (board.mine) text += fmt::format("   <color=#B0A8D6>Best</color> {} {}", Format::Accuracy(board.mine->accuracy), board.mine->pp > 0 ? Format::Pp(board.mine->pp) : "");
         Say(text, stars);
     }
 
     static void ShowModified() {
-        if (!line || !shown || shown->board.state != "ranked") return;
+        if (!line || !shown || !HasStars(shown->board.state)) return;
         int ask = ++asked;
         App::Async<Stars>([of = *shown, modifiers = Modifiers::Chosen()] { return StarsWith(of.server, of.hash, of.mode, of.difficulty, modifiers, of.board.stars); }, [=](Stars& stars) {
             if (ask == asked && line && shown) Show(stars);

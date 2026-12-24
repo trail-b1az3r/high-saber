@@ -70,9 +70,12 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         {
             // What the replay calls the song, until BeatSaver says it
             store.AddDifficulty(hash, mode, difficulty, new(hash, "", "", "", "", "", 0, 0), rank);
-            map = store.NameSong(hash, mode, difficulty, new(hash, "", Shorten(info.songName), "", Shorten(info.mapper), "", 0, 0));
+            // Of the game's own songs, the mod says who made the music
+            bool own = GameSongs.Is(hash);
+            map = store.NameSong(hash, mode, difficulty, new(hash, "", Shorten(info.songName), own ? Shorten(info.mapper) : "", own ? "" : Shorten(info.mapper), "", 0, 0));
         }
-        map = map.State == "unrequested" ? await ranking.EnsureNamedAsync(map, cancel) : await ranking.EnsureRatedAsync(map, cancel);
+        map = map.State == "unrequested" && !GameSongs.Is(hash) ? await ranking.EnsureNamedAsync(map, cancel) : await ranking.EnsureRatedAsync(map, cancel);
+        if (!failed && score <= max) map = await ranking.LearnAsync(map, player, replay, file[BsrpFile.Info], max, modifiers, cancel);
         var (accuracy, pp, validity) = RankingService.Judge(map, score, max, modifiers, failed);
         if (validity == Validity.NotWhole) throw new RejectedException("The replay doesn't cover the whole map.");
 
@@ -184,6 +187,15 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         {
             // Never what the upload brought: the server's own reading of the map
             file[BsrpFile.Lights] = file[BsrpFile.MapObjects] = null;
+            if (GameSongs.Is(map.Hash))
+            {
+                // Nobody but the player has the map, so what is seen is what the run says
+                using var chart = new ReplayChart(ReplayReader.Read(file[BsrpFile.Bsor]!).Replay, file[BsrpFile.Info], map.Mode, map.Name, map.Njs, map.Song.Bpm);
+                if (MapSceneReader.Read(chart.Folder, map.Mode, map.Name) is not { } seen) return false;
+                file[BsrpFile.Lights] = JsonSerializer.SerializeToUtf8Bytes(seen.Lights, Json);
+                file[BsrpFile.MapObjects] = JsonSerializer.SerializeToUtf8Bytes(seen.Objects, Json);
+                return true;
+            }
             if (await source.GetFolderAsync(map.Hash, cancel) is not { } folder || MapSceneReader.Read(folder, map.Mode, map.Name) is not { } scene) return false;
             file[BsrpFile.Lights] = JsonSerializer.SerializeToUtf8Bytes(scene.Lights, Json);
             file[BsrpFile.MapObjects] = JsonSerializer.SerializeToUtf8Bytes(scene.Objects, Json);

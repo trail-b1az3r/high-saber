@@ -60,7 +60,10 @@ async function gather() {
   // The server has to have the map first
   if (!id) learn(await ask('/habits').catch(() => null));
   const scene = await ask(id ? `/scores/${id}/scene` : where), megabytes = v => (v / 1048576).toFixed(1);
-  const [files, replay] = await Promise.all([mapFiles(what.hash, (got, size) => { $('progress').value = size ? got / size : 0; say(`Downloading the map, ${megabytes(got)}${size ? ' of ' + megabytes(size) : ''} MB`); }), id ? recording() : null]);
+  // Songs from the game aren't here. What the server read from the replay is enough to show the notes
+  what.own = !/^[0-9a-f]{40}$/i.test(what.hash);
+  const stub = new Map([['info.dat', async () => new TextEncoder().encode('{}')]]);
+  const [files, replay] = await Promise.all([what.own ? stub : mapFiles(what.hash, (got, size) => { $('progress').value = size ? got / size : 0; say(`Downloading the map, ${megabytes(got)}${size ? ' of ' + megabytes(size) : ''} MB`); }), id ? recording() : null]);
   return { what, score, scene, files, replay };
 }
 
@@ -145,7 +148,7 @@ async function start() {
   say('Getting the song ready…');
   await breathe();
   const heard = await sound.load(await map.song?.(), end);
-  if (!heard) note('This browser can\'t play the song of this map.');
+  if (!heard) note(got.what.own ? 'Songs from the game play without music here.' : 'This browser can\'t play the song of this map.');
   else if (calm && shown.own) note('This map brings its own scenery, which can still flash with calm lights.');
   else if (map.problems.size) note([...map.problems][0]);
   setTimeout(note, 8000, '');

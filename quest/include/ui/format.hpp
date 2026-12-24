@@ -7,6 +7,8 @@
 
 namespace HighSaber {
     /// The hash of a custom map, empty for the game's own songs and maps in the making
+    /// Whether a map has stars. "rated" ones, songs from the game, have them without giving pp
+    inline bool HasStars(std::string const& state) { return state == "ranked" || state == "rated"; }
     std::string MapHash(GlobalNamespace::BeatmapKey const& key);
     std::string DifficultyName(GlobalNamespace::BeatmapDifficulty difficulty);
     std::string ModeName(GlobalNamespace::BeatmapKey const& key);

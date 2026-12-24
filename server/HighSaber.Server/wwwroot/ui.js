@@ -56,7 +56,11 @@ export const colors = { Easy: '#5fd38a', Normal: '#6fc3ff', Hard: '#ff9d57', Exp
 export const difficultyName = d => d === 'ExpertPlus' ? 'Expert+' : d;
 export const difficultyTag = (difficulty, mode) =>
   h('span.tag.diff', { vars: { '--diff': colors[difficulty] ?? '' } }, difficultyName(difficulty) + (mode && mode !== 'Standard' ? ' ' + mode : ''));
-export const starsTag = (stars, state) => h('span.tag' + (state === 'ranked' ? '.stars' : '.dim'), {}, state === 'ranked' ? stars.toFixed(2) + '★' : state === 'pending' ? 'Rating…' : 'Unranked');
+/** A song that comes with the game or was bought in it has a name where maps have a hash. Its files are only on the headset. */
+export const ofGame = hash => !/^[0-9a-f]{40}$/i.test(hash);
+/** "rated" maps have stars but give no pp. */
+export const hasStars = state => state === 'ranked' || state === 'rated';
+export const starsTag = (stars, state) => h('span.tag' + (hasStars(state) ? '.stars' : '.dim'), {}, hasStars(state) ? stars.toFixed(2) + '★' : state === 'pending' ? 'Rating…' : 'Unranked');
 const typeAbout = { rattlesnake: 'Unusual angles and patterns', cobra: 'Unusual angles and patterns, and hard ones', penguin: 'Clean, precise cuts, at an easy level', seal: 'Clean, precise cuts', snail: 'Regular patterns at a low speed', turtle: 'Regular patterns at a moderate speed', rabbit: 'Fast swings', cheetah: 'Very fast swings', camel: 'Fast and long: made to tire you out', linear: 'Straight up and down, with few turns', bombs: 'Bombs that force resets', fitbeat: 'Walls to duck under' };
 const typeIcon = sign => h('i.sign', { vars: { '--sign': `url(/types/${sign.icon}.png)` } });
 /** What a ranked map asks for most, then what else is special about it. */
@@ -128,9 +132,11 @@ export function share(id) {
     h('button', { type: 'button', onclick: copy(code, 'Embed code copied. It shows the replay on another website.') }, 'Copy embed code'), told);
 }
 
-export const viewers = [['replay', 'BeatLeader viewer', 'icons/beatleader-replay.svg'], ['watch', 'HyperViewer', 'icons/note.svg']];
+const viewers = [['replay', 'BeatLeader viewer', 'icons/beatleader-replay.svg'], ['watch', 'HyperViewer', 'icons/note.svg']];
+/** BeatLeader's viewer can't do without the files of the map. */
+export const viewersOf = hash => ofGame(hash) ? viewers.filter(([path]) => path === 'watch') : viewers;
 /** Opens a play's replay straight from a list. */
-export const playButton = s => h('span.watchit', {}, s.replay && viewers.map(([path, name, icon]) => h('a', { href: `#/${path}/${s.id}`, title: `Watch in ${name}`, 'aria-label': `Watch the replay of ${s.song || s.hash}, ${s.playerName}, in ${name}` }, h('img', { src: icon, alt: '', width: 22, height: 22 }))));
+export const playButton = s => h('span.watchit', {}, s.replay && viewersOf(s.hash).map(([path, name, icon]) => h('a', { href: `#/${path}/${s.id}`, title: `Watch in ${name}`, 'aria-label': `Watch the replay of ${s.song || s.hash}, ${s.playerName}, in ${name}` }, h('img', { src: icon, alt: '', width: 22, height: 22 }))));
 
 export const go = (path, query) => { location.hash = path + '?' + new URLSearchParams(query); };
 export const rank = r => h('span.rank' + (['', '.first', '.second', '.third'][r] ?? ''), {}, '#' + r);
@@ -138,7 +144,7 @@ export const rank = r => h('span.rank' + (['', '.first', '.second', '.third'][r]
 export const send = (path, method, body) => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 export const mapCard = ({ map: m, players, more = '' }) => h('li.card', {}, cover(m.song.cover), h('div.about', {}, h('a.title', { href: mapLink(m) + more }, m.song.name || m.hash),
-  h('span.dim', {}, [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', ')), h('div.tags', {}, starsTag(m.stars, m.state), typeTag(m), difficultyTag(m.difficulty, m.mode))),
+  h('span.dim', {}, [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', ')), h('div.tags', {}, starsTag(m.stars, m.state), m.state === 'rated' && h('span.tag.dim', {}, 'No PP'), typeTag(m), difficultyTag(m.difficulty, m.mode))),
   h('div.foot', {}, m.song.duration > 0 && h('span', {}, clock(m.song.duration)), players != null && h('span', {}, players === 0 ? 'Not played' : players === 1 ? '1 player' : players + ' players')));
 
 export const playlistRow = (l, by) => h('li.row.listed', {}, cover(l.cover), h('div', {}, h('div.title', {}, h('a', { href: '#/playlist/' + l.id }, l.name)), h('div.sub', {}, [by && 'By ' + l.playerName, l.about].filter(Boolean).join(', '))), h('span.right.dim', {}, l.maps === 1 ? '1 map' : l.maps + ' maps'));
@@ -148,6 +154,6 @@ export const tabs = (options, chosen, href) => h('div.tabs', {}, options.map(([k
 const endings = { failed: 'Failed', quit: 'Quit', restart: 'Restarted' };
 export const ended = s => (endings[s.ending] ?? 'Failed') + (s.reached > 0 ? ` at ${Math.round(s.reached * 100)}%` : '');
 
-export const result = s => s.failed ? h('span.tag.wrong', { title: 'How much of the map was played' }, ended(s)) : s.state === 'ranked' ? h('span.tag.pp', {}, pp(s.pp)) : h('span.tag.dim', {}, s.state === 'pending' ? 'Rating…' : 'Unranked');
+export const result = s => s.failed ? h('span.tag.wrong', { title: 'How much of the map was played' }, ended(s)) : s.state === 'ranked' ? h('span.tag.pp', {}, pp(s.pp)) : h('span.tag.dim', {}, s.state === 'rated' ? 'No PP' : s.state === 'pending' ? 'Rating…' : 'Unranked');
 
 export const figure = (name, value) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
