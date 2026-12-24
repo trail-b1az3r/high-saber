@@ -2,7 +2,7 @@
 // Maps that move things themselves (Noodle Extensions, Chroma, Vivify) are read here from their own file, with everything they say.
 import { Clock, LANE } from './events.js';
 import { json } from './load.js';
-import { isBare } from './scenery.js';
+import { hiddenKinds, isBare } from './scenery.js';
 import { Points, SIZES } from './values.js';
 
 const TURNS = new Set(['localRotation', 'offsetWorldRotation']);
@@ -111,5 +111,6 @@ export async function readMap(files, scene, { mode, difficulty }, replay) {
 
   const bundle = [...files.keys()].filter(f => f.endsWith('.vivify')).sort((a, b) => b.includes('2021') - a.includes('2021'))[0];
   const environment = info.environmentNames?.[entry.environmentNameIdx ?? 0] ?? info._environmentNames?.[entry._environmentNameIdx ?? 0] ?? info._environmentName;
-  return { info, entry, environment, bpm, clock, custom, objects: lists, lights, special: Boolean(special), problems, bundle: bundle ? files.get(bundle) : null, bare: isBare((Array.isArray(custom.environment) ? custom.environment : []).filter(Boolean)), song: files.get((info._songFilename ?? info.audio?.songFilename ?? '').toLowerCase()) };
+  const changed = (Array.isArray(custom.environment) ? custom.environment : []).filter(Boolean);
+  return { info, entry, environment, bpm, clock, custom, objects: lists, lights, special: Boolean(special), problems, bundle: bundle ? files.get(bundle) : null, bare: isBare(changed), hidden: hiddenKinds(changed, environment), song: files.get((info._songFilename ?? info.audio?.songFilename ?? '').toLowerCase()) };
 }

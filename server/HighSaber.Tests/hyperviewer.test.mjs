@@ -361,9 +361,11 @@ test('a video whose picture is not ready yet does not stop the replay', async ()
 });
 
 test('the halves of a cut note fly apart and away', async () => {
-  const { flown, lifeOf, thrown } = await from('debris');
+  const { flown, lifeOf, seenFrom, thrown } = await from('debris');
   assert.deepEqual([lifeOf(.01), lifeOf(.5), lifeOf(9)], [.2, .55, 2]);
   const cut = { normal: [1, 0, 0], swing: [0, -1, 0], speed: 20, moves: [0, 0, -10], height: 1, next: .5, seed: 3 }, note = { position: [0, 1, 1], rotation: [0, 0, 0, 1], normal: [1, 0, 0] }, parts = thrown(cut);
+  // Right before the eyes they would hide everything else
+  assert.deepEqual([.4, .8, 1.3, 3].map(z => seenFrom([0, 1.7, 0], [0, 1.7, z])), [0, 0, 1, 1]);
   // Both begin as the whole note
   for (const part of parts) near([...Object.values(flown(part, note, 0)).flat()], [0, 1, 1, 0, 0, 0, 1]);
   const [right, left] = parts.map(part => flown(part, note, .2));
@@ -374,4 +376,48 @@ test('the halves of a cut note fly apart and away', async () => {
   // High ones aren't pushed down, and a replay looks the same every time
   assert.ok(thrown({ ...cut, height: 1.8 })[0].speed[1] > -.3);
   assert.deepEqual(thrown(cut), parts);
+});
+
+test('light groups follow chunks, seeds and limits', async () => {
+  const { angleOf, chosen, stepsOf } = await from('groups'), f = { type: 1, p0: 1, p1: 0, reverse: false, chunks: 0, random: 0, seed: 0, limit: 0 };
+  assert.deepEqual(stepsOf({ ...f, chunks: 2 }, 6), [[0, 1, 2], [3, 4, 5]]);
+  assert.deepEqual(stepsOf({ ...f, chunks: 4 }, 6).flat(), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(chosen({ ...f, limit: .5 }, 6), [0, 1, 2]);
+  const mixed = chosen({ ...f, random: 2, seed: 7 }, 12);
+  assert.deepEqual(mixed, chosen({ ...f, random: 2, seed: 7 }, 12));
+  assert.notDeepEqual(mixed, chosen({ ...f, random: 2, seed: 8 }, 12));
+  assert.deepEqual([...mixed].sort((a, b) => a - b), chosen(f, 12));
+  // Some of them by chance, in their own order
+  const some = chosen({ ...f, random: 3, seed: 7, limit: .5 }, 12);
+  assert.equal(some.length, 6);
+  assert.deepEqual(some, [...some].sort((a, b) => a - b));
+  const line = [{ t: 1, v: 350, ease: 0 }, { t: 2, v: 10, ease: 0, direction: 0 }];
+  assert.equal(angleOf(line, 0), null);
+  near([angleOf(line, 1), angleOf(line, 1.5), angleOf(line, 3)], [350, angleOf(line, 1.5), 10]);
+  // The short way over 360, unless it says the other one
+  assert.ok(angleOf(line, 1.999) > 350);
+  assert.ok(angleOf([line[0], { ...line[1], direction: 2 }], 1.999) < 20);
+});
+
+test('colours are the environment\'s, under the map\'s own', async () => {
+  const { colorsFor } = await from('stages'), first = colorsFor('DefaultEnvironment');
+  assert.deepEqual(colorsFor('SomethingNewEnvironment'), first);
+  assert.notDeepEqual(colorsFor('KDAEnvironment'), first);
+  const own = colorsFor('KDAEnvironment', { envLeft: [1, 2, 3] }, null);
+  assert.deepEqual(own.envLeft, [1, 2, 3]);
+  assert.equal(own.envLeftBoost, undefined);
+});
+
+test('pieces a map takes away are found, and its mirrors show what is above them', async () => {
+  const { hiddenKinds, isBare } = await from('scenery'), { mirrored } = await from('math'), { environmentFor } = await import('../HighSaber.Server/wwwroot/hyperviewer/arcviewer/environment.js');
+  const off = (id, lookupMethod = 'Contains') => ({ id, lookupMethod, active: false });
+  assert.deepEqual([...hiddenKinds([off('Window')], 'DefaultEnvironment')], ['windows']);
+  assert.ok(hiddenKinds([off('SmallTrackLaneRing\\(Clone\\)$', 'Regex')], 'DefaultEnvironment').has('small'));
+  assert.equal(hiddenKinds([off('(', 'Regex')], 'DefaultEnvironment').size, 0);
+  assert.ok(isBare([off('Environment', 'EndsWith')]) && !isBare([off('Window')]));
+  assert.deepEqual(['Dragons2Environment', 'Panic2Environment', 'WeaveEnvironment'].map(environmentFor).slice(0, 2), ['Dragons', 'Panic']);
+  const view = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1.7, 0, 1]), projection = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -.1, 0]);
+  const seen = mirrored({ position: [1, 1.7, 2], view, projection }, 0);
+  near(seen.position, [1, -1.7, 2]);
+  assert.ok([...seen.projection].every(Number.isFinite));
 });

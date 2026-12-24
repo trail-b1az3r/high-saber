@@ -23,6 +23,7 @@ import { Bundle } from './unity.js';
 import { live, slerp } from './values.js';
 import { Films } from './film.js';
 import { loadEnvironment } from './arcviewer/environment.js';
+import { colorsFor } from './stages.js';
 import { openReplay } from '../replay.js';
 
 // Filming: the server steps through the replay a picture at a time, for a video
@@ -71,7 +72,7 @@ async function build({ what, scene, files, replay }, renderer) {
   const gpu = await openGpu($('canvas'), renderer), stage = new Stage(gpu), shapes = new Shapes(gpu), map = await readMap(files, scene, { mode: what.mode, difficulty: what.difficulty }, replay);
   // ArcViewer's notes and walls. Without them, its own
   await shapes.arcviewer().catch(e => console.warn('ArcViewer\'s notes aren\'t here:', e));
-  map.lights.colors = { ...map.lights.colors, ...scene.played };
+  map.lights.colors = colorsFor(map.environment, map.lights.colors, scene.played);
   let assets = null;
   if (map.bundle && map.special) {
     say('Reading the map\'s own things…');
@@ -80,10 +81,10 @@ async function build({ what, scene, files, replay }, renderer) {
   }
   // Without its bundle, the map's prefabs and effects have nothing to show
   const custom = assets ? map.custom : { ...map.custom, customEvents: map.custom.customEvents?.filter(e => ['AnimateTrack', 'AssignPathAnimation', 'AssignTrackParent', 'AssignPlayerToTrack'].includes(e.t)) };
-  const bases = new Bases(map.clock, map.lights.colors, replay), events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers, tricks: scene.tricks }), lights = new Lights(map.lights, scene.played, map.bpm), scenery = new Scenery(shapes, custom, events, lights);
+  const bases = new Bases(map.clock, map.lights.colors, replay), events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers, tricks: scene.tricks }), lights = new Lights(map.lights, scene.played, map.bpm, map.environment), scenery = new Scenery(shapes, custom, events, lights);
   // A map that brings its own scenery, or takes the game's away, stands alone
   const alone = map.bare || Boolean(assets) && !events.empty;
-  const place = alone ? null : await loadEnvironment(gpu, shapes, map.environment, lights).catch(e => { console.warn('ArcViewer\'s environment isn\'t here:', e); return null; });
+  const place = alone ? null : await loadEnvironment(gpu, shapes, map.environment, lights, map.hidden).catch(e => { console.warn('ArcViewer\'s environment isn\'t here:', e); return null; });
   if (assets) {
     const { wanted } = events;
     assets.depths.push(...events.depths);
@@ -163,6 +164,11 @@ async function start() {
   $('graphics').value = (query.get('graphics') ?? store.get('graphics')) === 'realistic' ? 'realistic' : 'simple';
   $('graphics').onchange = () => { store.set('graphics', $('graphics').value); graphics(); };
   graphics();
+  // Mirrors draw much of the picture twice, so they are only there when wanted
+  const mirrors = () => { shown.stage.mirrors = $('mirrors').checked; };
+  $('mirrors').checked = (query.get('mirrors') ?? store.get('mirrors')) === 'on';
+  $('mirrors').onchange = () => { store.set('mirrors', $('mirrors').checked ? 'on' : 'off'); mirrors(); };
+  mirrors();
   $('seek').max = sound.length;
   $('calm').checked = calm;
   $('volume').value = store.get('volume') ?? .7;
@@ -235,6 +241,7 @@ async function start() {
       live.time = time;
       const { things, blits, ...more } = events.update(beat, stage.painter);
       eye = game.carried(eyeAt($('camera').value, game.player, replay?.times.length ? replay : null, time), beat);
+      game.eye = eye.position;
       if (now) shown.films.show(things, sound.playing ? +$('speed').value : 0);
       // Calm: no effects over the whole picture, which is where the flashing is
       const effects = blits.filter(b => !calm || !b.to.includes('_Main')).map(b => ({ ...b, material: b.asset ? assets?.materialAt(b.asset) : null })).filter(b => b.material || !b.asset);

@@ -6,10 +6,33 @@ import { turn } from './values.js';
 
 const LIGHTS = new Set(['OpaqueLight', 'TransparentLight']), MOST = 6000, MOST_CORNERS = 400000, ONE = [1, 1, 1], NOWHERE = [0, 0, 0, 0];
 
-/** Whether a map takes most of the game's scenery away. */
+const goneOf = environment => environment.filter(e => !e.geometry && !e.duplicate && (e.active === false || [e.position, e.localPosition].some(p => p?.some?.(v => Math.abs(v) > 500)) || e.scale?.some?.(v => Math.abs(v) < 1e-3)));
+
+/** Whether a map stands alone: it takes the whole scenery of the game away, or much of it to build its own. */
 export function isBare(environment) {
-  const gone = environment.filter(e => !e.geometry && !e.duplicate && (e.active === false || [e.position, e.localPosition].some(p => p?.some?.(v => Math.abs(v) > 500)) || e.scale?.some?.(v => Math.abs(v) < 1e-3)));
-  return gone.length >= 5 || gone.some(e => /^[\W]*(\w*environment)?[\W]*$/i.test(e.id ?? ''));
+  const gone = goneOf(environment);
+  return gone.length >= 5 && environment.some(e => e.geometry) || gone.some(e => /^[\W]*(\w*environment)?[\W]*$/i.test(e.id ?? '') || /^\w+Environment\.\[\d+\]Environment$/.test(e.id ?? ''));
+}
+
+// What the pieces of an environment are called in the game. Kinds as server/arcviewer/environments.py has them
+const NAMES = { small: ['SmallTrackLaneRing(Clone)', 'TrackLaneRing(Clone)', 'LightsTrackLaneRing(Clone)', 'Panels4TrackLaneRing(Clone)', 'PairLaserTrackLaneRing(Clone)', 'PanelLightTrackLaneRing(Clone)'], big: ['BigTrackLaneRing(Clone)', 'BigCenterLightTrackLaneRing(Clone)'],
+  turning: ['RotatingLasersPair'], back: ['FrontLights'], bottom: ['DoubleColorLaser', 'BottomPairLasers'], neon: ['NeonTubeL', 'NeonTubeR', 'NeonTube', 'GlowLineL', 'GlowLineR'], windows: ['Window'], lasers: ['Laser'], track: ['TrackConstruction', 'TrackMirror'], side: ['BackColumns', 'Construction', 'MainStructure'], player: ['PlayersPlace'] };
+const RINGS = new Set(['small', 'big']), PLACES = 50;
+
+/** The kinds of the game's own pieces that a map takes away. Its names for them can hold places in the scene, which aren't known here, so each is tried. */
+export function hiddenKinds(environment, name) {
+  const gone = new Set(), own = String(name ?? 'DefaultEnvironment');
+  const tests = [...new Map(goneOf(environment).filter(e => typeof e.id === 'string' && e.id).map(e => [`${e.lookupMethod}\n${e.id}`, e])).values()].slice(0, 500).map(({ id, lookupMethod: how }) => {
+    if (how === 'Regex') { try { const r = new RegExp(id); return path => r.test(path); } catch { return () => false; } }
+    return how === 'Contains' ? path => path.includes(id) : how === 'StartsWith' ? path => path.startsWith(id) : how === 'EndsWith' ? path => path.endsWith(id) : path => path === id;
+  });
+  if (!tests.length) return gone;
+  for (const [kind, names] of Object.entries(NAMES)) {
+    const ring = RINGS.has(kind), found = Array.from({ length: PLACES }, (_, n) => names.some(called => { const path = ring ? `GameCore.[${n}]${called}` : `${own}.[0]Environment.[${n}]${called}`; return tests.some(t => t(path)); })).filter(Boolean).length;
+    // One ring of many can go without the others
+    if (found >= (ring ? 8 : 1)) gone.add(kind);
+  }
+  return gone;
 }
 
 /** Its shapes, with materials looked up by name. */

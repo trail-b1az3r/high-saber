@@ -269,6 +269,10 @@ foreach (string kind in (string[])["watch", "replay", "score"]) app.MapGet($"/{k
 static IResult NotYet(HttpContext context) { context.Response.Headers.CacheControl = "no-store"; return Results.NotFound(); }
 app.MapGet("/clips/{id:long}.mp4", (long id, HttpContext context, ClipService clips) => clips.Has(id) ? Results.File(clips.VideoOf(id), "video/mp4", enableRangeProcessing: true) : NotYet(context));
 app.MapGet("/clips/{id:long}.jpg", (long id, HttpContext context, ClipService clips) => File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : NotYet(context));
+// The trailer, if this server has one: trailer.mp4 and trailer.jpg in its data folder
+foreach (var (kind, type) in new[] { ("mp4", "video/mp4"), ("jpg", "image/jpeg") })
+    app.MapGet($"/trailer.{kind}", (HttpContext context) => File.Exists(Path.Combine(data, "trailer." + kind)) ? Results.File(Path.Combine(data, "trailer." + kind), type, enableRangeProcessing: true) : NotYet(context));
+app.MapGet("/trailer", (HttpContext context) => File.Exists(Path.Combine(data, "trailer.mp4")) ? Results.Content(Sharing.Trailer(OriginOf(context)), "text/html; charset=utf-8") : Results.Redirect("/"));
 // What other sites put in a frame
 app.MapGet("/embed/{id:long}", (long id) => Results.Redirect($"/hyperviewer/index.html?score={id}&embed=1"));
 app.MapGet("/api/oembed", (string? url, int? maxwidth, int? maxheight, string? format, HttpContext context, Store store) =>

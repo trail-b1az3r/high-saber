@@ -14,6 +14,7 @@
 | `song-search/` | A fork of [BetterSongSearchQuest](https://github.com/bsq-ports/BetterSongSearchQuest) 2.2.13 for Beat Saber 1.40.8 | MIT, `song-search/LICENSE` |
 | `Replay4Vivify` in `server/HighSaber.Server/Downloads`, offered on the site | A program of its own: [its source](https://github.com/trail-b1az3r/vivify-quest/tree/main/replay4vivify), after [Replay4Vivify](https://github.com/donoigabriel6-a11y/Replay4Vivify) by GRFN and [Replay](https://github.com/Metalit/Replay) by Metalit | Neither of those two states a licence. Those of the parts added since are in `THIRD-PARTY.md` in the file |
 | `server/HighSaber.Server/wwwroot/hyperviewer/arcviewer` | [ArcViewer](https://github.com/AllPoland/ArcViewer): note, chain and bomb meshes, its note reflection picture and its environments, converted from its project (`server/arcviewer` turns the environments into JSON). HyperViewer shows them with shaders and rules after ArcViewer's, so HyperViewer is under GPL 3.0 too | GPL 3.0, `LICENSE` there. `SOURCE.txt` says what was changed |
+| `server/HighSaber.Server/wwwroot/hyperviewer/stages.js` | Colours and light groups of every environment, from [BeatSaber-Deno](https://github.com/KivalEvan/BeatSaber-Deno) (`server/arcviewer/stages.mjs` turns them into the file) | MIT, below |
 | `server/HighSaber.Server/wwwroot/replayer` | [BeatLeader-Replayer](https://github.com/BeatLeader/BeatLeader-Replayer), built by `server/replayer/build.sh` with `highsaber.patch`. A program of its own, shown in a frame | GPL 3.0 or later, `LICENSE.txt` there. `SOURCE.txt` next to it tells visitors where the source is |
 | `server/HighSaber.Server/wwwroot/icons/beatleader-replay.svg` | The replay icon of [beatleader-website](https://github.com/BeatLeader/beatleader-website) | GPL 3.0 |
 | `server/HighSaber.Server/wwwroot/vendor/gifenc.js` | [gifenc](https://github.com/mattdesl/gifenc) | MIT, in the file |
@@ -27,6 +28,32 @@ HighSaber isn't affiliated with BeatLeader, ScoreSaber or Beat Games.
 MIT License
 
 Copyright (c) 2022 BeatLeader
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## BeatSaber-Deno
+
+```
+MIT License
+
+Copyright (c) 2021 Kival Evan
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

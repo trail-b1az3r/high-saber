@@ -130,6 +130,13 @@ def look(g):
             file = guid[x['m_Texture']['guid']]; pictures[os.path.basename(file)] = file
             out[n] = [os.path.basename(file)[:-4], num(x['m_Scale']['x']), num(x['m_Scale']['y']), num(x['m_Offset']['x']), num(x['m_Offset']['y'])]
     looks[key] = out
+# What a piece is, from where it is in the scene: maps take away the game's own things by such kinds (Scenery in HyperViewer)
+KINDS = [('BigRings', 'big'), ('Rings', 'small'), ('RotatingLasers', 'turning'), ('BackLasers', 'back'), ('BottomLasers', 'bottom'), ('TrackLasers', 'bottom'), ('Wires', 'neon'), ('Windows', 'windows'), ('Lasers', 'lasers'), ('Track', 'track'), ('Platform', 'side')]
+def kind(path):
+    for n in reversed(path):
+        for part, k in KINDS:
+            if n == part or part == 'Wires' and n.endswith('Wires') and n in ('SideWires', 'TrackWires', 'CeilingWires', 'FloorWires'): return k
+    return 'side'
 # ---- one environment ----
 def scene(name):
     objs = load(f'_Scenes/Environments/{name}Environment.unity'); of = {}
@@ -165,8 +172,8 @@ def scene(name):
                 if h: dark[h[1]['m_GameObject']['fileID']] = [num(h[1][k]) for k in ('intensity', 'brightnessCap', 'falloff', 'falloffSteepness')]
         elif s not in ('MainSceneAutoLoad.cs', 'OcclusionMarker.cs'): print('  script', s)
     unknown = set()
-    def walk(i, frame, m, zoom):
-        t = tr[i]; go = t['m_GameObject']['fileID']; g = objs[go][1]
+    def walk(i, frame, m, zoom, path=()):
+        t = tr[i]; go = t['m_GameObject']['fileID']; g = objs[go][1]; path += (g['m_Name'],)
         if not g['m_IsActive']: return
         move = {**turners.get(i, {}), **rings.get(go, {}), **({'zoom': zoom} if zoom else {})}
         if move:
@@ -183,14 +190,14 @@ def scene(name):
                 continue
             s = shape(filt[0]['m_Mesh']); mat = os.path.basename(guid.get(d['m_Materials'][0].get('guid'), '?'))[:-4]
             if not s: unknown.add('mesh ' + str(filt[0]['m_Mesh'])); continue
-            it = {'on': frame, 'shape': s, 'm': columns(m), 'look': mat}
+            it = {'on': frame, 'shape': s, 'm': columns(m), 'look': mat, 'is': kind(path)}
             if ri in cores: it['light'] = cores[ri]
             if ri in glows: it['light'] = glows[ri]; it['glow'] = 1
             look(d['m_Materials'][0].get('guid'))
             if it['shape'] == 'cube' and 'light' not in it and mat not in ('Platform', 'DiffusePlatform'): unknown.add(mat)
             items.append(it)
         z = zooms.get(go)
-        for k, c in enumerate(kids.get(i, [])): walk(c, frame, m, [z, k] if z is not None else None)
+        for k, c in enumerate(kids.get(i, [])): walk(c, frame, m, [z, k] if z is not None else None, path)
     for r in kids.get(0, []): walk(r, -1, ONE, None)
     looks = {}
     for it in items: looks[(it['look'], 'light' in it, 'glow' in it, it['shape'])] = looks.get((it['look'], 'light' in it, 'glow' in it, it['shape']), 0) + 1

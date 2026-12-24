@@ -1,6 +1,6 @@
 // The picture itself: the world, then the map's effects over it, then the glow, then the screen.
 import { Frame } from './gpu.js';
-import { evenly, facing, lens, lightOf, viewFrom } from './math.js';
+import { evenly, facing, lens, lightOf, mirrored, viewFrom } from './math.js';
 import { Painter } from './scene.js';
 
 const flat = body => `#ifdef VERTEX
@@ -80,6 +80,8 @@ export class Stage {
   glow = 0;
   /** Film-like colours and a stronger glow */
   realistic = false;
+  /** The floor of the game's own scenery mirrors what is above it */
+  mirrors = false;
   /** Shows the game's own scenery, not a map's, which decides itself what glows */
   game = true;
 
@@ -197,6 +199,23 @@ export class Stage {
     painter.globals.set('unity_SpecCube0', this.cube.texture).set('unity_SpecCube0_HDR', [1, 1, 0, 0]).set('unity_SpecCube0_ProbePosition', [...probe.position, 0]);
   }
 
+  /** What the floor mirrors, for the floor to look up (arcviewer/environment.js). Half as fine as the picture. */
+  #floor(place, eye, seconds, delta, fill) {
+    const { gpu, frame, painter } = this, { width, height } = gpu.canvas, level = place?.floor ?? 0, g = painter.globals;
+    if (!place || !this.mirrors || eye.position[1] <= level + .05) { g.set('_MirrorPlace', [0, 0, 0, 0]); return; }
+    const w = Math.max(2, width >> 1), h = Math.max(2, height >> 1), to = this.#keep('mirror', () => gpu.target(w, h, { depth: true, many: true }));
+    this.dark ??= gpu.texture({ width: 1, height: 1, levels: [new Uint8Array([0, 0, 0, 255])] });
+    const camera = mirrored({ position: eye.position, view: viewFrom(eye.position, eye.rotation), projection: lens(eye.angle, width / height, this.near, this.far) }, level), air = g.get('_Bloomfog');
+    // The light in the air is mirrored by the floor's own rules already
+    g.set('_Bloomfog', this.dark).set('_MirrorPlace', [0, 0, 0, 0]);
+    painter.camera({ ...camera, width: w, height: h, near: this.near, far: this.far });
+    painter.time(seconds, delta);
+    painter.tracks = [];
+    fill(painter);
+    painter.paint(() => {}, frame.pass(to, [0, 0, 0, 0]));
+    g.set('_Bloomfog', air).set('_Mirror', to.texture).set('_MirrorPlace', [1 / w, 1 / h, 1, level]);
+  }
+
   /**
    * eye: { position, rotation, angle }. fill(painter) adds what there is. probe: a reflection probe, or null.
    * place: the environment around, or null.
@@ -211,6 +230,7 @@ export class Stage {
     place?.fog(this, eye);
     this.#eyes(things, seconds, delta, fill);
     this.#reflect(probe, seconds, delta, clear, fill);
+    this.#floor(place, eye, seconds, delta, fill);
     painter.camera({ position: eye.position, view: viewFrom(eye.position, eye.rotation), projection: lens(eye.angle, width / height, this.near, this.far), width, height, near: this.near, far: this.far });
     painter.time(seconds, delta);
     const colour = c => c && [...lightOf(c).slice(0, 3), c[3] ?? 0];

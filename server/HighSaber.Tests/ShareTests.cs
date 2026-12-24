@@ -35,6 +35,23 @@ public sealed class ShareTests
     }
 
     [Fact]
+    public async Task The_trailer_plays_where_its_link_is_pasted()
+    {
+        using var app = new App();
+        var browser = app.CreateClient(new() { AllowAutoRedirect = false });
+        Assert.Equal("/", (await browser.GetAsync("/trailer")).Headers.Location!.ToString());
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/trailer.mp4")).StatusCode);
+        File.WriteAllText(Path.Combine(app.Data, "trailer.mp4"), "a video");
+        string page = await browser.GetStringAsync("/trailer");
+        Assert.Contains("<meta property=\"og:type\" content=\"video.other\">", page);
+        Assert.Contains("<meta property=\"og:video\" content=\"http://localhost/trailer.mp4\">", page);
+        Assert.Contains("<video src=\"/trailer.mp4\"", page);
+        using var part = new HttpRequestMessage(HttpMethod.Get, "/trailer.mp4") { Headers = { Range = new(2, 6) } };
+        var answer = await browser.SendAsync(part);
+        Assert.Equal((HttpStatusCode.PartialContent, "video"), (answer.StatusCode, await answer.Content.ReadAsStringAsync()));
+    }
+
+    [Fact]
     public async Task Other_sites_can_frame_the_viewer_but_not_the_rest()
     {
         using var app = new App();

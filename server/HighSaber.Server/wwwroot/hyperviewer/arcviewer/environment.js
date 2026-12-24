@@ -4,7 +4,8 @@ import { inverse, lens, lightOf, place, times, viewFrom, volume } from '../math.
 import { turn } from '../values.js';
 import { program, SOLID } from '../shapes.js';
 
-const LIKE = { CrabRave: 'Monstercat' }, KNOWN = ['Default', 'Origins', 'Triangle', 'Nice', 'BigMirror', 'Dragons', 'KDA', 'Monstercat', 'Panic', 'Timbaland', 'FitBeat', 'LinkinPark', 'Kaleidoscope'];
+// Newer ones that ArcViewer hasn't built get the one they came from
+const LIKE = { CrabRave: 'Monstercat', Monstercat2: 'Monstercat', Dragons2: 'Dragons', Panic2: 'Panic', LinkinPark2: 'LinkinPark', Multiplayer: 'Origins' }, KNOWN = ['Default', 'Origins', 'Triangle', 'Nice', 'BigMirror', 'Dragons', 'KDA', 'Monstercat', 'Panic', 'Timbaland', 'FitBeat', 'LinkinPark', 'Kaleidoscope'];
 /** Which of the environments stands for a map's. */
 export function environmentFor(name) {
   const plain = String(name ?? '').replace(/Environment$/, ''), as = LIKE[plain] ?? plain;
@@ -123,6 +124,8 @@ uniform vec4 _DarkFalloffs[3];
 uniform sampler2D _MainTex;
 uniform sampler2D _Bump;
 uniform sampler2D _Gloss;
+uniform sampler2D _Mirror;
+uniform vec4 _MirrorPlace;
 float reached(vec3 v, vec3 origin, vec3 way, vec4 falloff) {
   vec3 to = v - origin, on = way * clamp(dot(to, way), -falloff.x, falloff.x);
   float d = max(length(on - to), 0.001), f = d / falloff.z;
@@ -148,6 +151,14 @@ void main() {
   c += textureLod(_Bloomfog, vec2(at.x, at.y + up * flatly * 0.25), 0.0).rgb * _Look.y * max(1.0 - flatly, 0.0) * gloss;
   c += (_Sky.rgb * max(n.y, 0.0) + (_Sky.rgb + _Ground.rgb) * 0.5 * (1.0 - abs(n.y)) + _Ground.rgb * max(-n.y, 0.0)) * _Look.x;
   if (_Has.x > 0.5) c = mix(c * pow(texture(_MainTex, vs_TEXCOORD0 * _PicturePlace.xy + _PicturePlace.zw).rgb, vec3(2.2)), c, clamp(away / _Far.x, 0.001, 1.0));
+  // The floor mirrors what stands on it: seen from below, the other way round (Stage), the clearer the flatter one looks
+  float level = _MirrorPlace.z * step(0.9, normalize(vs_NORMAL0).y) * (1.0 - smoothstep(0.1, 0.3, abs(vs_TEXCOORD1.y - _MirrorPlace.w)));
+  if (level > 0.0) {
+    vec2 spot = vec2(1.0 - screen.x, screen.y) + (n.xz - normalize(vs_NORMAL0).xz) * 0.03, s = _MirrorPlace.xy;
+    vec3 m = textureLod(_Mirror, spot, 0.0).rgb * 0.36 + (textureLod(_Mirror, spot + s * vec2(1.3, 0.6), 0.0).rgb + textureLod(_Mirror, spot + s * vec2(-1.3, -0.6), 0.0).rgb + textureLod(_Mirror, spot + s * vec2(-0.6, 1.3), 0.0).rgb + textureLod(_Mirror, spot + s * vec2(0.6, -1.3), 0.0).rgb) * 0.16;
+    float slant = 1.0 - clamp(flatly, 0.0, 1.0);
+    c = c * (1.0 - 0.5 * level) + min(m, vec3(4.0)) * level * (0.3 + 0.5 * slant * slant) * mix(0.6, 1.0, gloss);
+  }
   c += _LaserColor.rgb * _LaserColor.a;
   float f = foggy(vs_TEXCOORD1);
   SV_Target0 = vec4(mix(c, fogged(screen), f), min(_LaserColor.a, 1.0) * (1.0 - f));
@@ -184,11 +195,14 @@ async function picture(gpu, name) {
   return gpu.texture({ width: read.width, height: read.height, levels });
 }
 
-export async function loadEnvironment(gpu, shapes, name, lights) {
+/** hidden: the kinds of pieces a map takes away. */
+export async function loadEnvironment(gpu, shapes, name, lights, hidden = new Set()) {
   const json = file => fetch(`arcviewer/environments/${file}.json`).then(r => { if (!r.ok) throw new Error(`${file}: ${r.status}`); return r.json(); }), as = environmentFor(name);
   const [own, shared] = await Promise.all([json(as), json('shared')]), used = new Set(own.items.map(i => i.look)), names = new Set([...used].flatMap(l => ['picture', 'bump', 'gloss'].map(k => shared.looks[l][k]?.[0])).filter(Boolean));
   const pictures = new Map(await Promise.all([...names].map(async n => [n, await picture(gpu, n)])));
-  return new Environment(gpu, shapes, own, shared, pictures, lights, as);
+  own.items = own.items.filter(i => !hidden.has(i.is));
+  if (hidden.has('turning')) delete own.spread;
+  return new Environment(gpu, shapes, own, shared, pictures, lights, as, !hidden.has('player'));
 }
 
 const corners = [[-.5, -.5], [-.5, .5], [.5, .5], [.5, -.5]];
@@ -203,7 +217,7 @@ function simple(name) {
 }
 
 export class Environment {
-  constructor(gpu, shapes, { frames, items, rules, spread = [], shade = [] }, { meshes, looks }, pictures, lights, name) {
+  constructor(gpu, shapes, { frames, items, rules, spread = [], shade = [] }, { meshes, looks }, pictures, lights, name, stand = true) {
     Object.assign(this, { gpu, shapes, frames, rules, spread, shade, lights, looks, name });
     const programs = { LaserShader: LASER, TextureLaserShader: LASER, LaserGlowShader: GLOW, PlatformShader: PLATFORM, DiffusePlatformShader: PLATFORM };
     this.sky = shapes.paint(gpu.program(SKY), SHEET, 1000);
@@ -220,7 +234,7 @@ export class Environment {
     };
     // Everything that moves, looks and shines the same becomes one mesh
     const groups = new Map();
-    for (const item of [...items, ...STAND]) {
+    for (const item of [...items, ...stand ? STAND : []]) {
       const l = looks[item.look], alone = l.bump ? groups.size : '', key = [item.on, item.look, item.light, item.always, item.glow, alone].join('|');
       if (!groups.has(key)) groups.set(key, { ...item, points: [], normals: [], spots: [], indices: [] });
       const to = groups.get(key), from = known.get(item.shape) ?? meshes[item.shape], m = alone === '' ? whole(item.m) : ONE, at = to.points.length / 3, back = inverse(Float32Array.from(m));
@@ -240,6 +254,9 @@ export class Environment {
     });
     this.#events();
   }
+
+  /** How high the floor lies that mirrors. */
+  get floor() { return { KDA: -.35, Monstercat: -.15 }[this.name] ?? 0; }
 
   /** What the map has for rings, lasers and each light, by this environment's rules. */
   #events() {
@@ -276,7 +293,7 @@ export class Environment {
       const position = [...f.at], turned = [...f.turned];
       if (f.zoom) position[2] = f.zoom[0] + apart * f.zoom[1];
       if (f.ring !== undefined) turned[2] = ringAngle(this.turns[f.big], this.kinds[f.big], f.ring, time) % 360;
-      if (f.event !== undefined) turned[f.axis] = calm ? (f.step ?? 0) * f.index : this.spin(f.event - 12, f.index, time, f.way ? f : null, odd);
+      if (f.event !== undefined) turned[f.axis] = calm ? (f.step ?? 0) * f.index : this.lights.turned(f.event, f.index, this.rules.RotatingLaserCount || 4, time) ?? this.spin(f.event - 12, f.index, time, f.way ? f : null, odd);
       const own = times(whole(f.before), place(position, turn(turned), f.size));
       this.where.push(f.on < 0 ? own : times(this.where[f.on], own));
     }

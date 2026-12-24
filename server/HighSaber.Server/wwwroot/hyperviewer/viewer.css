@@ -68,7 +68,10 @@ input { accent-color: var(--magenta); }
 #show { position: relative; }
 summary { display: flex; align-items: center; list-style: none; white-space: nowrap; }
 summary::-webkit-details-marker { display: none; }
-#show[open] summary { background: var(--line); }
+#show[open] > summary { background: var(--line); }
+#advanced > summary { min-height: 44px; padding: 0; background: none; color: var(--dim); cursor: pointer; }
+#advanced > summary::after { content: ""; width: 7px; height: 7px; margin: -4px 4px 0 auto; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; }
+#advanced[open] > summary::after { margin-top: 4px; rotate: 225deg; }
 #show > div { position: absolute; bottom: calc(100% + 8px); left: 0; padding: 6px 14px; border-radius: 9px; background: var(--panel); }
 @media (max-width: 1000px) { #controls { padding-inline: 12px; } #buttons { gap: 8px; } label:not(.check) > span { display: none; } button, select, summary { padding-inline: 10px; } #clock { min-width: 84px; font-size: 14px; } }
 @media (max-width: 700px) { .slide { display: none; } }

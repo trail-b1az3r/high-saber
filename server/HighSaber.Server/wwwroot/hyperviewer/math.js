@@ -48,6 +48,17 @@ export function lens(angle, aspect, near, far) {
   return to;
 }
 
+/** A camera's picture in a floor at a height, turned left to right so that what faces the camera still does. Nothing below the floor is in it. */
+export function mirrored({ position: [x, y, z], view, projection }, height) {
+  const up = Float32Array.from([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * height, 0, 1]), seen = times(view, up), p = Float32Array.from(projection);
+  p[0] = -p[0];
+  // The floor becomes the near side of what is seen (Lengyel's oblique near plane)
+  const back = inverse(seen), [a, b, c, d] = [0, 4, 8, 12].map(i => back[i + 1]), plane = [a, b, c, d - height], sign = v => v < 0 ? -1 : 1;
+  const q = [(sign(plane[0] / p[0]) + p[8]) / p[0], (sign(plane[1] / p[5]) + p[9]) / p[5], -1, (1 + p[10]) / p[14]], scale = 2 / plane.reduce((sum, v, i) => sum + v * q[i], 0);
+  p[2] = plane[0] * scale; p[6] = plane[1] * scale; p[10] = plane[2] * scale + 1; p[14] = plane[3] * scale;
+  return { position: [x, 2 * height - y, z], view: seen, projection: p };
+}
+
 export const spin = ([ax, ay, az, aw], [bx, by, bz, bw]) => [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
 export function rotate([x, y, z, w], [a, b, c]) {
   const tx = 2 * (y * c - z * b), ty = 2 * (z * a - x * c), tz = 2 * (x * b - y * a);

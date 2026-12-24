@@ -13,6 +13,9 @@ const unit = (v, none) => { const l = Math.hypot(...v); return l > 1e-5 ? v.map(
 /** Seconds that halves are there: until the next note, so that nothing is in its way. */
 export const lifeOf = next => Math.max(.2, Math.min(2, next + .05));
 
+/** How much of a half is seen from `eye`: right before the eyes it would hide everything else, so it is gone there. */
+export const seenFrom = (eye, at) => { const near = Math.max(0, Math.min(1, (Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]) - .8) / .5)); return near * near * (3 - 2 * near); };
+
 /**
  * What throws the halves. `normal` is away from the cut, `swing` which way the saber went, `speed` how fast in metres a second,
  * `moves` how the note moves, `next` the seconds until the next note, `seed` makes no two alike but every replay the same.

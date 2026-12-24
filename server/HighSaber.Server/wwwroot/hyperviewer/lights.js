@@ -1,6 +1,6 @@
 // What a map's light show says at each moment. arcviewer/environment.js has the lights themselves, and scenery.js those of a map's own shapes.
 import { eased } from './values.js';
-import { fromGroups } from './groups.js';
+import { angleOf, fromGroups } from './groups.js';
 
 const DEFAULTS = { envLeft: [.85, .085, .085], envRight: [.19, .68, 1], white: [1, 1, 1] };
 // For maps with light groups. Event type and how many lights get events of their own: back lasers, rings, left lasers, right lasers, road
@@ -18,7 +18,7 @@ export function blend(a, b, t, wheel = false) {
 }
 
 export class Lights {
-  constructor(show, played, bpm) {
+  constructor(show, played, bpm, environment) {
     this.colors = { ...show.colors, ...played };
     this.boost = show.boost ?? [];
     this.lines = {};
@@ -30,8 +30,9 @@ export class Lights {
       else if (e.type === 8) this.turns.push(e);
     }
     if (show.groups?.some(g => g.kind === 'color')) {
-      const { lines, turns } = fromGroups(show, bpm);
+      const { lines, turns, spins } = fromGroups(show, bpm, environment);
       this.lines = lines;
+      this.spins = spins;
       this.grouped = true;
       this.turns = turns.map(t => ({ t, rotation: 45 }));
     }
@@ -44,7 +45,7 @@ export class Lights {
     return (boosted && this.colors[key + 'Boost']) || this.colors[key] || DEFAULTS[name];
   }
 
-  /** What a light shows: a colour with its strength as alpha. */
+  /** What a light shows: a colour with its strength as alpha. Flashes and fades last as long as ArcViewer's. */
   #now(line, time, boosted, calm) {
     const i = latest(line, time, e => e.t), e = line[i], next = line[i + 1];
     if (!e) return null;
@@ -54,10 +55,16 @@ export class Lights {
       const t = eased(next.easing ?? e.easing, Math.min(1, since / Math.max(.001, next.t - e.t))), [r2, g2, b2, a2 = 1] = this.#color(next, boosted), s2 = (next.f ?? 1) * a2;
       if (strength === 0) [r, g, b] = [r2, g2, b2];
       [r, g, b] = blend([r, g, b], [r2, g2, b2], t, (next.lerp ?? e.lerp) === 'HSV'); strength += (s2 - strength) * t;
-    } else if (kind === 1 && !calm) strength *= 1 + .35 * Math.exp(-since * 6);
-    else if (kind === 2) strength *= Math.exp(-since * 3);
+    } else if (kind === 1 && !calm) strength *= 1 + .2 * (1 - Math.min(1, since / .6)) ** 3;
+    else if (kind === 2) strength *= since < 1.5 ? 1.2 * 2 ** (-10 * since / 1.5) : 0;
     if (calm) strength = Math.min(strength, .5);
     return strength > .01 ? [r, g, b, strength] : null;
+  }
+
+  /** Where a map with light groups turns a laser of a side to. Null when it says nothing about that. count: how many lasers there are. */
+  turned(event, index, count, time) {
+    const lines = this.spins?.[event];
+    return lines ? angleOf(lines[Math.floor(index % count * lines.length / count)], time) : null;
   }
 
   /** What a light of the map's own does: every event of its kind that means all lights, or this one. */

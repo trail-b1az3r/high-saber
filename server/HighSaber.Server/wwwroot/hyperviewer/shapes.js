@@ -116,12 +116,13 @@ const PLAIN = program(['vec4 vs_COLOR0', 'vec3 vs_TEXCOORD2'], 'vs_COLOR0 = in_C
 uniform float _Cutout;
 uniform float _Realistic;
 uniform float _Glow;
+uniform vec4 _Sign;
 float grain(vec3 p) { return fract(sin(dot(floor(p * 28.0), vec3(12.99, 78.23, 37.72))) * 43758.5453); }
 void main() {
   if (_Cutout > 0.0 && grain(vs_TEXCOORD2) < _Cutout) discard;
   SV_Target0 = _Color * vs_COLOR0;
-  // Arrows and dots glow white in the game
-  if (_Realistic > 0.5 && _Glow > 0.0) SV_Target0 = vec4(SV_Target0.rgb * 1.6, 1.0);
+  // Arrows and dots glow in the game, in a pale colour of their hand
+  if (_Realistic > 0.5 && _Glow > 0.0) SV_Target0 = vec4(_Sign.rgb, 1.0);
 }`);
 // The same with a cut through it, and colours that are already mixed with how solid they are
 const CUT = PLAIN.replace('uniform float _Cutout;', 'uniform float _Cutout;\nuniform vec4 _CutPlane;').replace(/void main\(\) \{\s*if \(_Cutout/, KEPT + '\nvoid main() {\n  if (dot(vs_TEXCOORD2, _CutPlane.xyz) + _CutPlane.w < 0.0 || _Cutout').replace('_Color * vs_COLOR0;', '_Color * vs_COLOR0;\n  SV_Target0.rgb = kept(SV_Target0.rgb);');

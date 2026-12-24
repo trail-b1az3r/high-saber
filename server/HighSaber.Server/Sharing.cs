@@ -68,6 +68,41 @@ public static partial class Sharing
     [GeneratedRegex("""<title>.*?</title>\s*|<meta (name="description"|property="og:)[^>]*>\s*""")]
     private static partial Regex OwnTags();
 
+    /// <summary>The page of the trailer, which plays where its link is pasted, as replays do.</summary>
+    public static string Trailer(string origin)
+    {
+        const string about = "Scores, replays and PP for Beat Saber on Quest.";
+        string clip = origin + "/trailer.mp4", picture = origin + "/trailer.jpg", tags = string.Join("\n", new (string Kind, string Name, string Value)[]
+        {
+            ("name", "description", about), ("property", "og:site_name", "HighSaber"), ("property", "og:type", "video.other"), ("property", "og:title", "HighSaber trailer"), ("property", "og:description", about), ("property", "og:url", origin + "/trailer"),
+            ("property", "og:image", picture), ("property", "og:image:width", "1920"), ("property", "og:image:height", "1080"),
+            ("property", "og:video", clip), ("property", "og:video:secure_url", clip), ("property", "og:video:type", "video/mp4"), ("property", "og:video:width", "1920"), ("property", "og:video:height", "1080"),
+            ("name", "twitter:card", "player"), ("name", "twitter:title", "HighSaber trailer"), ("name", "twitter:description", about), ("name", "twitter:image", picture),
+            ("name", "twitter:player", clip), ("name", "twitter:player:width", "1920"), ("name", "twitter:player:height", "1080"), ("name", "twitter:player:stream", clip), ("name", "twitter:player:stream:content_type", "video/mp4"),
+        }.Select(t => $"<meta {t.Kind}=\"{t.Name}\" content=\"{E(t.Value)}\">"));
+        return $$"""
+            <!doctype html>
+            <html lang="en">
+            <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width">
+            <title>HighSaber trailer</title>
+            {{tags}}
+            <link rel="icon" href="/icon.png">
+            <style>
+            body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #0b090d; }
+            video { display: block; width: min(100vw, 100dvh * 16 / 9); aspect-ratio: 16 / 9; }
+            a { position: fixed; top: 14px; left: 16px; } a img { display: block; width: 44px; }
+            </style>
+            </head>
+            <body>
+            <a href="/" aria-label="HighSaber, home"><img src="/logo.webp" alt=""></a>
+            <video src="/trailer.mp4" poster="/trailer.jpg" controls playsinline preload="metadata"></video>
+            </body>
+            </html>
+            """;
+    }
+
     /// <summary>oEmbed's answer for a link to a replay.</summary>
     public static string OEmbed(ScoreRow s, string origin, int? maxWidth, int? maxHeight)
     {

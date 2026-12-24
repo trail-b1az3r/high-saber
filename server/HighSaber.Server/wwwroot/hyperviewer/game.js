@@ -7,7 +7,7 @@ import { Recorded, cutsOf, match, mirror } from './play.js';
 import { Autoplay, Facing, yawed } from './human.js';
 import { Dress, Saber } from './sabers.js';
 import { trickAt } from './replay.js';
-import { flown, lifeOf, thrown } from './debris.js';
+import { flown, lifeOf, seenFrom, thrown } from './debris.js';
 
 const SIDES = [[.784, .078, .078], [.157, .557, .824]];
 // Degrees around z from a cut straight down. In the game's order: up, down, left, right, and the ones between
@@ -32,6 +32,14 @@ function links(objects) {
     }
   }
   return made;
+}
+
+/** How the arrow or dot of a note shines. As in ArcViewer: half as deep a colour as the note's, half as bright again, and a little light from around. */
+export function signOf([r, g, b]) {
+  const most = Math.max(r, g, b);
+  if (most <= 0) return [1.5, 1.5, 1.5, 1];
+  const hue = deep => [r, g, b].map(v => 1 - (1 - v / most) * deep), own = hue(.5), body = lightOf(hue(.05).map(v => v * .75));
+  return [...own.map((v, i) => v * 1.5 + body[i] * .25), 1];
 }
 
 export class Game {
@@ -289,7 +297,7 @@ export class Game {
     // A preset's link has all it needs
     if (own && o.kind === 'link') return;
     const arc = this.shapes.arc;
-    this.#put(painter, shapes.flat, o.kind === 'link' ? shapes.spot : o.way === 8 ? arc?.dot ?? shapes.dot : arc?.arrow ?? shapes.arrow, matrix, new Map([['_Color', [1.2, 1.2, 1.2, .3]], ['_Glow', 1], ['_Cutout', 1 - at.arrow * at.shown]]));
+    this.#put(painter, shapes.flat, o.kind === 'link' ? shapes.spot : o.way === 8 ? arc?.dot ?? shapes.dot : arc?.arrow ?? shapes.arrow, matrix, new Map([['_Color', [1.2, 1.2, 1.2, .3]], ['_Glow', 1], ['_Sign', signOf(base)], ['_Cutout', 1 - at.arrow * at.shown]]));
   }
 
   /** What the player's preset has for the body of a note. */
@@ -312,9 +320,10 @@ export class Game {
     }
     const { at, normal, here, reach, parts } = o.cutAt, t = time - o.gone, base = at.color ?? this.colors[o.side], light = lightOf(base), gone = Math.max(0, t / o.lives * 2 - 1) ** 1.5, arc = this.shapes.arc;
     for (const part of parts) {
-      const { half } = part, now = flown(part, { ...at, normal, size: at.scale[0] }, t), plane = [here[0] * half, here[1] * half, here[2] * half, -reach * half], where = { ...at, ...now, shown: at.shown * (1 - gone) }, hidden = 1 - where.shown;
+      const { half } = part, now = flown(part, { ...at, normal, size: at.scale[0] }, t), plane = [here[0] * half, here[1] * half, here[2] * half, -reach * half], matrix = times(at.parent, place(now.position, now.rotation, at.scale)), where = { ...at, ...now, shown: at.shown * (1 - gone) * (this.eye ? seenFrom(this.eye, [matrix[12], matrix[13], matrix[14]]) : 1) }, hidden = 1 - where.shown;
+      if (hidden >= 1) continue;
       if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', where, base, [['_CutPlane', plane]], 'half' + half)) continue;
-      const matrix = times(at.parent, place(now.position, now.rotation, at.scale)), own = this.#own(o);
+      const own = this.#own(o);
       if (own) { own.show((...what) => this.#put(painter, ...what), matrix, time, base, hidden, plane); continue; }
       this.#put(painter, arc?.half ?? this.shapes.half, o.kind === 'link' ? arc?.link ?? this.shapes.link : o.chained ? arc?.head ?? this.shapes.head : arc?.note ?? this.shapes.cube, matrix, new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', plane], ['_Shine', [1, 1, 0, 0]], ['_Cutout', hidden]]));
     }
