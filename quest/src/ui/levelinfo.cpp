@@ -7,7 +7,6 @@
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/UI/Button.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
-#include "UnityEngine/UI/MaskableGraphic.hpp"
 #include "app.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -33,30 +32,27 @@ namespace HighSaber::LevelInfo {
         if (sends) BSML::Lite::SetButtonText(sends, App::Sends() ? "Send scores: <color=#5FD38A>on</color>" : "Send scores: <color=#FF8B7A>off</color>");
     }
 
-    /// The game cuts off everything a little below its buttons, and this stands there
-    static void Uncut(UnityEngine::Component* thing) {
-        if (!thing) return;
-        for (auto graphic : thing->GetComponentsInChildren<UnityEngine::UI::MaskableGraphic*>(true)) {
-            graphic->maskable = false;
-            // The mask has it on its list since it was made, and only this takes it off
-            graphic->RecalculateClipping();
-        }
-    }
+    /// Nothing shows further than 8.9 below the buttons, whether a mask may cut it or not. So all of this is one row above that,
+    /// level with the gear other mods have on the left, with the name of the event in the gap above it
+    static constexpr float Row = -6, EventRow = -2;
 
     static void Say(std::string const& text, Stars const& of = {}) {
         line->text = text;
-        signs.Show(line.unsafePtr(), of, 4.4f);
-        // Letters the font doesn't have are parts of their own, which only come when the text is made
-        line->ForceMeshUpdate(false, false);
-        Uncut(line.unsafePtr());
+        signs.Show(line.unsafePtr(), of, 4);
     }
 
-    /// The button moves over for the name of the event
     static void ShowEvent(std::string const& name) {
-        if (!event || !sends) return;
-        event->text = name.empty() ? "" : "<color=#8CFFFF><b>Event map</b></color>\n<size=85%>" + Format::Plain(name, 28) + "</size>";
-        auto place = sends->GetComponent<UnityEngine::RectTransform*>();
-        place->anchoredPosition = {name.empty() ? 0.0f : -20.0f, place->anchoredPosition.y};
+        if (event) event->text = name.empty() ? "" : "<color=#8CFFFF><b>Event map</b></color>  " + Format::Plain(name, 40);
+    }
+
+    static void Place(UnityEngine::RectTransform* thing, UnityEngine::RectTransform* buttons, UnityEngine::Vector2 at, UnityEngine::Vector2 size) {
+        // Only follows the buttons, so no layout may move it
+        thing->gameObject->AddComponent<UnityEngine::UI::LayoutElement*>()->ignoreLayout = true;
+        thing->anchorMin = buttons->anchorMin;
+        thing->anchorMax = buttons->anchorMax;
+        thing->pivot = {0.5f, 0.5f};
+        thing->sizeDelta = size;
+        thing->anchoredPosition = {at.x, buttons->anchoredPosition.y + at.y};
     }
 
     static bool Build() {
@@ -67,38 +63,23 @@ namespace HighSaber::LevelInfo {
         line = BSML::Lite::CreateText(buttons->parent, "", TMPro::FontStyles::Italic, 3.6f);
         line->alignment = TMPro::TextAlignmentOptions::Center;
         line->raycastTarget = false;
+        line->enableWordWrapping = false;
+        line->fontSizeMin = 2.4f;
+        line->fontSizeMax = 3.6f;
+        line->enableAutoSizing = true;
         signs.panel.Place(view->transform, true);
-        // Only follows the buttons, so no layout may move it
-        line->gameObject->AddComponent<UnityEngine::UI::LayoutElement*>()->ignoreLayout = true;
-        auto rect = line->rectTransform;
-        rect->anchorMin = buttons->anchorMin;
-        rect->anchorMax = buttons->anchorMax;
-        rect->pivot = {0.5f, 0.5f};
-        rect->sizeDelta = {80, 5};
-        rect->anchoredPosition = {0, buttons->anchoredPosition.y - 8};
+        Place(line->rectTransform, buttons, {-6, Row}, {40, 4.4f});
         sends = BSML::Lite::CreateUIButton(buttons->parent, "", [] { App::SetSends(!App::Sends()); });
         sends->name = "HighSaberSends";
-        sends->gameObject->AddComponent<UnityEngine::UI::LayoutElement*>()->ignoreLayout = true;
-        auto place = sends->GetComponent<UnityEngine::RectTransform*>();
-        place->anchorMin = buttons->anchorMin;
-        place->anchorMax = buttons->anchorMax;
-        place->pivot = {0.5f, 0.5f};
-        place->sizeDelta = {38, 6.5f};
-        place->anchoredPosition = {0, buttons->anchoredPosition.y - 14};
+        BSML::Lite::SetButtonTextSize(sends, 3);
+        Place(sends->GetComponent<UnityEngine::RectTransform*>(), buttons, {26, Row}, {22, 4.6f});
         BSML::Lite::AddHoverHint(sends, "Whether HighSaber gets your scores and replays. Runs you play while this is off are never sent");
-        event = BSML::Lite::CreateText(buttons->parent, "", TMPro::FontStyles::Italic, 2.8f);
+        event = BSML::Lite::CreateText(buttons->parent, "", TMPro::FontStyles::Italic, 2.4f);
         event->alignment = TMPro::TextAlignmentOptions::Center;
         event->raycastTarget = false;
-        event->gameObject->AddComponent<UnityEngine::UI::LayoutElement*>()->ignoreLayout = true;
-        auto beside = event->rectTransform;
-        beside->anchorMin = buttons->anchorMin;
-        beside->anchorMax = buttons->anchorMax;
-        beside->pivot = {0.5f, 0.5f};
-        beside->sizeDelta = {38, 7};
-        beside->anchoredPosition = {20, buttons->anchoredPosition.y - 14};
+        event->enableWordWrapping = false;
+        Place(event->rectTransform, buttons, {0, EventRow}, {70, 3});
         ShowSends();
-        Uncut(sends.unsafePtr());
-        Uncut(event.unsafePtr());
         Reach::Add(line->transform);
         Reach::Add(sends->transform);
         return true;
