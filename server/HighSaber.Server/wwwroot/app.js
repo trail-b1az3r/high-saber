@@ -160,7 +160,23 @@ const playRow = (s, by) => h('li.row.play', {}, cover(s.cover),
   h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), h('span.right.dim.extra', {}, whole(s.baseScore)), playButton(s));
 
 /** HyperViewer, over the whole page. */
-const viewer = (settings, title) => h('div.watch', {}, h('iframe.viewer', { src: 'hyperviewer/index.html?' + new URLSearchParams(settings), title, allow: 'fullscreen; autoplay' }), h('p.dim', {}, 'Turn your phone sideways for a bigger picture.'));
+const viewer = (settings, title) => h('div.watch', {}, h('iframe.viewer', { src: 'hyperviewer/index.html?' + new URLSearchParams(settings), title, allow: 'fullscreen; autoplay', allowfullscreen: '' }), h('p.dim', {}, 'Turn your phone sideways for a bigger picture.'));
+
+/** Without full screen, as on iPhones, BeatLeader's viewers only fill their own frame. This makes the frame as big as the window then. */
+function wholeWindow(frame) {
+  frame.addEventListener('load', () => {
+    const inside = frame.contentDocument, root = inside?.documentElement;
+    if (!root) return;
+    const fill = on => frame.classList.toggle('filled', on), button = () => inside.querySelectorAll('.controlsFullscreen');
+    // The newer one says so itself
+    new MutationObserver(() => fill(root.classList.contains('pageFullscreen'))).observe(root, { attributeFilter: ['class'] });
+    if (!frame.src.includes('/webreplays/') || inside.fullscreenEnabled || inside.webkitFullscreenEnabled) return;
+    const turn = e => { e.preventDefault(); e.stopImmediatePropagation(); const on = !frame.classList.contains('filled'); fill(on); for (const b of button()) b.classList.toggle('inFullscreen', on); };
+    inside.addEventListener('click', e => { if (e.target.closest?.('.controlsFullscreen')) turn(e); }, true);
+    inside.addEventListener('keydown', e => { if (e.code === 'KeyF' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.target.matches?.('input, select, textarea') || e.code === 'Escape' && frame.classList.contains('filled')) turn(e); }, true);
+  });
+  return frame;
+}
 
 // HyperViewer asks for the whole window where a browser has no full screen for it
 addEventListener('message', e => {
@@ -183,7 +199,7 @@ async function replay(id, query) {
   // Firefox on Linux is one of the browsers without WebGPU, and some have it but find no graphics card for it. BeatLeader's older viewer does with WebGL
   const modern = await navigator.gpu?.requestAdapter().catch(() => null);
   const address = modern ? 'replayer/index.html?' + new URLSearchParams({ map, bsor: run, sabers: `/api/scores/${id}/reesabers`, autoplay: 'true', ...start }) : 'webreplays/index.html?' + new URLSearchParams({ link: run, mapLink: map, cover: score.cover, autoplay: 'true', ...start });
-  return { title, wide: true, content: h('div.watch', {}, h('iframe.viewer.whole', { src: address, title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write' })) };
+  return { title, wide: true, content: h('div.watch', {}, wholeWindow(h('iframe.viewer.whole', { src: address, title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write', allowfullscreen: '' }))) };
 }
 
 /** What HighSaber is built from. The licences ask for this, and for a way to the source. */

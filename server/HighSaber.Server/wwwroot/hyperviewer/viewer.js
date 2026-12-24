@@ -82,7 +82,7 @@ async function build({ what, scene, files, replay }, renderer) {
   }
   // Without its bundle, the map's prefabs and effects have nothing to show
   const custom = assets ? map.custom : { ...map.custom, customEvents: map.custom.customEvents?.filter(e => ['AnimateTrack', 'AssignPathAnimation', 'AssignTrackParent', 'AssignPlayerToTrack'].includes(e.t)) };
-  const bases = new Bases(map.clock, map.lights.colors, replay), events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers, tricks: scene.tricks }), lights = new Lights(map.lights, scene.played, map.bpm, map.environment), scenery = new Scenery(shapes, custom, events, lights);
+  const bases = new Bases(map.clock, map.lights.colors, replay), events = new Events(custom, map.clock, assets), game = new Game({ map, replay, shapes, events, assets, sabers: scene.sabers, tricks: scene.tricks }), lights = new Lights(map.lights, scene.played, map.bpm, map.environment), scenery = new Scenery(shapes, custom, events, lights, map.bare ? map.environment : null);
   // A map that brings its own scenery, or takes the game's away, stands alone
   const alone = map.bare || Boolean(assets) && !events.empty;
   const place = alone ? null : await loadEnvironment(gpu, shapes, map.environment, lights, map.hidden).catch(e => { console.warn('ArcViewer\'s environment isn\'t here:', e); return null; });
@@ -214,7 +214,7 @@ async function start() {
   const around = parent !== window, real = document.fullscreenEnabled ?? document.webkitFullscreenEnabled ?? false;
   let filled = false;
   const element = () => document.fullscreenElement ?? document.webkitFullscreenElement ?? null;
-  const named = () => { const on = filled || Boolean(element()); $('full').title = (on ? 'Leave full screen' : 'Full screen') + ' (F)'; $('full').setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); $('full').querySelector('path').setAttribute('d', on ? icons.back : icons.full); };
+  const named = () => { const on = filled || Boolean(element()); document.documentElement.classList.toggle('whole', on); $('full').title = (on ? 'Leave full screen' : 'Full screen') + ' (F)'; $('full').setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); $('full').querySelector('path').setAttribute('d', on ? icons.back : icons.full); };
   const fill = on => { if (!around) return; filled = on; parent.postMessage({ hyperviewer: 'fill', on }, location.origin); named(); };
   const full = async () => {
     if (filled) return fill(false);

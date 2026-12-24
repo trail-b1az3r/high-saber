@@ -324,7 +324,7 @@ html:has(.viewer) { scrollbar-gutter: auto; overflow: hidden; }
   @media (max-width: 560px) { .viewer { height: calc(62.5vw + 156px); } }
   .watch p { display: block; margin: 16px; text-align: center; }
 }
-.viewer.filled { position: fixed; inset: 0; z-index: 10; height: 100vh; height: 100dvh; }
+.watch .viewer.filled { position: fixed; inset: 0; z-index: 10; height: 100vh; height: 100dvh; }
 html:has(.viewer.filled) { overflow: hidden; }
 
 @media (max-width: 1040px) {

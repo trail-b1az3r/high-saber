@@ -421,3 +421,26 @@ test('pieces a map takes away are found, and its mirrors show what is above them
   near(seen.position, [1, -1.7, 2]);
   assert.ok([...seen.projection].every(Number.isFinite));
 });
+
+test('the pieces of the Halloween scenery a map moves are drawn where it puts them', async () => {
+  const { halloweenGround, halloweenOf, halloweenShape } = await from('halloween');
+  const environment = [
+    { id: 'HalloweenEnvironment.[0]Environment.[5]GroundStone (12)', position: [1, 2, 3], track: 'path' },
+    { id: 'Environment.[7]Tree3$', localPosition: [0, 0, 9], active: true },
+    { id: 'Environment.[7]Moon', position: [0, 20, 90] },
+    { id: 'Environment.[9]TombStone', position: [0, 0, 4], active: false },
+    { id: 'Environment.[9]Fence' },
+    { id: 'Environment.[2]Ground', position: [0, -4, 0] },
+    { id: 'Environment', components: { BloomFogEnvironment: { startY: -5, height: 3 } } }];
+  const pieces = halloweenOf(environment);
+  assert.deepEqual(pieces.map(p => p.type), ['Halloween stone', 'Halloween tree 3', 'Halloween moon']);
+  assert.deepEqual([pieces[0].position, pieces[0].tracks, pieces[2].light], [[1, 2, 3], ['path'], 1]);
+  for (const { type } of pieces) {
+    const { attributes, indices } = halloweenShape(type), points = attributes.get('in_POSITION0').data;
+    assert.ok(points.length && points.every(Number.isFinite) && indices.every(i => i < points.length / 3), type);
+  }
+  assert.equal(halloweenShape('Cube'), null);
+  const { ground, mist } = halloweenGround(environment);
+  assert.deepEqual([ground, mist], [-4, [-5, -2]]);
+  assert.equal(halloweenGround([{ id: 'Environment.[2]Ground', active: false }]), null);
+});

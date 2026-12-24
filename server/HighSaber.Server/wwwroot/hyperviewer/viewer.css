@@ -75,11 +75,11 @@ summary::-webkit-details-marker { display: none; }
 #show > div { position: absolute; bottom: calc(100% + 8px); left: 0; padding: 6px 14px; border-radius: 9px; background: var(--panel); }
 @media (max-width: 1000px) { #controls { padding-inline: 12px; } #buttons { gap: 8px; } label:not(.check) > span { display: none; } button, select, summary { padding-inline: 10px; } #clock { min-width: 84px; font-size: 14px; } }
 @media (max-width: 700px) { .slide { display: none; } }
-/* An upright phone: the buttons go under the picture, not over it */
+/* An upright phone: the buttons go under the picture, not over it. In full screen the picture has all of it */
 @media (max-width: 560px) and (min-height: 320px) {
-  :root { --under: 156px; }
-  #controls { height: var(--under); padding-block: 8px; background: var(--ground); }
-  .quiet #controls:not(:focus-within) { opacity: 1; pointer-events: auto; }
+  :root:not(.whole) { --under: 156px; }
+  :root:not(.whole) #controls { height: var(--under); padding-block: 8px; background: var(--ground); }
+  :root:not(.whole) .quiet #controls:not(:focus-within) { opacity: 1; pointer-events: auto; }
   .side { top: calc((100% - var(--under)) / 2); }
 }
 @media (max-width: 560px) { #buttons { flex-wrap: wrap; } }
