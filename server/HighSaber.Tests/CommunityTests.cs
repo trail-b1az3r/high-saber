@@ -327,7 +327,7 @@ public sealed class CommunityTests
     }
 
     [Theory]
-    [InlineData("1.40.8", "2020-01-01", ""), InlineData("1.40.6", "2020-01-01", ""), InlineData("1.40.8", "2999-01-01", "2020-01-01")]
+    [InlineData("1.40.8", "2020-01-01", ""), InlineData("1.40.6", "2020-01-01", ""), InlineData("1.45.3", "2020-01-01", ""), InlineData("1.40.8", "2999-01-01", "2020-01-01")]
     public async Task The_mod_finds_its_newest_version(string game, string downloads, string updates)
     {
         using var app = new App();
