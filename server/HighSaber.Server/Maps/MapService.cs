@@ -148,10 +148,9 @@ public sealed class MapRater(ILoggerFactory logs)
 
     public static bool IsDifficulty(string name) => Ranks.ContainsKey(name);
 
-    /// <summary>What the engine's Get does with a map it reads itself.</summary>
+    /// <summary>What the engine's Get does with a map it reads itself. It doesn't rate fewer than 20 notes, but a map that has them can be mostly poodles.</summary>
     static Dictionary<string, RatingResult> RateSet(RatingsController engine, DifficultySet set, string mode, string difficulty, double bpm)
     {
-        if (set.Data.Notes.Count < 20) return [];
         var results = Speeds.ToDictionary(s => s, s => engine.GetBLRatings(set, mode, difficulty, bpm, PpV1.TimescaleOf(s == "SFS" ? "SF" : s)));
         RatingsController.UseNomodHighPass(results);
         RatingsController.BlendLowNoteSpeeds(results);
@@ -179,7 +178,10 @@ public sealed class MapRater(ILoggerFactory logs)
         List<Arc> arcs = set.Data.Arcs;
         set.Data.Walls = ObjectAnalyzer.Walls(walls);
         set.Data.Arcs = [];
-        var results = RateSet(engine, set, mode, difficulty, map.Info._beatsPerMinute);
+        // A poodle is a few notes for the ratings, however many it has
+        var notes = set.Data.Notes;
+        set.Data.Notes = Poodles.Thin(notes);
+        var results = notes.Count < 20 ? [] : RateSet(engine, set, mode, difficulty, map.Info._beatsPerMinute);
 
         var ratings = new Dictionary<string, SpeedRating>();
         if (results.TryGetValue("none", out var nomod) && nomod.LackMapCalculation.PassRating > 0)
@@ -197,6 +199,7 @@ public sealed class MapRater(ILoggerFactory logs)
             }
         }
         // The page of the map counts everything in it
+        set.Data.Notes = notes;
         scored.Data.Walls = whole.Walls;
         scored.Data.Arcs = whole.Arcs;
         return new(maxScore, scored.Data.Notes.Count, scored.BeatMap._noteJumpMovementSpeed, ratings,

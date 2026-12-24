@@ -130,6 +130,37 @@ test('the player of a preview keeps the blades off bombs, and cuts the same way 
   }
 });
 
+test('the player of a preview shakes the saber through notes that are too close to swing at', async () => {
+  const { Autoplay } = await from('human'), { rotate } = await from('math');
+  for (const [apart, ways] of [[.008, () => null], [.026, () => null], [.026, i => [0, i % 2 ? 1 : -1]], [.04, () => [0, -1]]]) {
+    const notes = Array.from({ length: Math.round(4 / apart) }, (_, i) => [0, 1].map(side => ({ time: 1 + i * apart, side, spot: [side ? .9 : -.9, side ? .86 : 1.9, 1.05], way: ways(i) }))).flat(), player = new Autoplay(notes);
+    for (const name of ['left', 'right']) {
+      const tip = t => { const { position, rotation } = player.at(t)[name], r = rotate(rotation, [0, 0, 1]); return position.map((v, i) => v + r[i]); }, speed = t => Math.hypot(...tip(t + .002).map((v, i) => v - tip(t - .002)[i])) / .004;
+      let turns = 0;
+      for (let t = 1, before = 0; t < 5; t += .005) {
+        const now = tip(t + .005)[1] - tip(t)[1];
+        if (now * before < 0) turns++;
+        if (now) before = now;
+        assert.ok(speed(t) < 75 && Math.abs(speed(t + .005) - speed(t)) < 25, `${apart}: ${name} jerks at ${t.toFixed(3)}`);
+      }
+      assert.ok(turns > 20 && turns < 100, `${apart}: ${name} turns ${turns} times`);
+    }
+  }
+});
+
+test('the player of a preview holds the sabers up and away while bombs go past', async () => {
+  const { Autoplay } = await from('human'), { rotate } = await from('math');
+  // Bombs from side to side at the bottom, one lane after the other
+  const notes = [0, 1, 2, 3, 4, 5].flatMap(i => [0, 1].map(side => ({ time: 1 + i * 1.4, side, spot: [side ? .3 : -.3, .86, 1.05], way: [0, -1] })));
+  const bombs = [0, 1, 2, 3, 4].flatMap(i => [0, 1, 2, 3].flatMap(lane => [0, .04].map(late => ({ time: 1.45 + i * 1.4 + lane * .1 + late, spot: [(lane - 1.5) * .6, .86, 1.05], speed: 17 }))));
+  const player = new Autoplay(notes, [], bombs);
+  for (const { time, spot, speed } of bombs) for (const name of ['left', 'right']) for (let i = 0; i <= 12; i++) {
+    const t = time + 1.5 / speed * i / 12, pose = player.at(t), { position, rotation } = pose[name], blade = rotate(rotation, [0, 0, 1]), to = [spot[0] - position[0], spot[1] - position[1], spot[2] + pose.head.position[2] - (t - time) * speed - position[2]], along = Math.max(0, Math.min(1, to.reduce((s, v, k) => s + v * blade[k], 0)));
+    assert.ok(Math.hypot(...to.map((v, k) => v - blade[k] * along)) > .3, `${name} at ${t.toFixed(2)}`);
+  }
+  for (let t = 1; t < 9; t += .005) for (const name of ['left', 'right']) { const [a, b] = [t, t + .004].map(u => { const p = player.at(u)[name], r = rotate(p.rotation, [0, 0, 1]); return p.position.map((v, i) => v + r[i]); }); assert.ok(Math.hypot(...a.map((v, i) => v - b[i])) / .004 < 75, `${name} jumps at ${t.toFixed(2)}`); }
+});
+
 test('the head of a preview turns to the notes, goes through gaps and faces the way the map turns', async () => {
   const { Autoplay, Facing } = await from('human'), { rotate } = await from('math');
   const notes = Array.from({ length: 40 }, (_, i) => ({ time: 1 + i * .5, side: i % 2, spot: [i % 2 ? .3 : -.3, 1.3, 1.05], way: [0, i % 4 < 2 ? 1 : -1], seen: i < 20 ? [[.5, .8, 0]] : [[.5, -.8, 0]] }));

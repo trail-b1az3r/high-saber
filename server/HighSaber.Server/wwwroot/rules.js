@@ -94,7 +94,8 @@ export async function rules() {
       'Maps of every kind and difficulty name, Lawless included.',
       'Maps that need Noodle Extensions, Chroma, Vivify or Cinema.',
       'Maps with fake-outs and trick notes: notes that make you think you have to hit them and then change, fly away or disappear. They don\'t count for the score or the stars.',
-      'Tech maps with long or unusual swings, such as poodles, pauls and dot spam.'])),
+      'Tech maps with long or unusual swings, such as poodles, pauls and dot spam.',
+      'A poodle counts as 5 notes at most for the stars, however many it has: notes for one hand less than 45 milliseconds apart, more than five in a row. The score counts all of them. Streams, inlines, sliders and stacks count in full. A map with fewer than 20 notes left can\'t be rated.'])),
     h('section.main', {}, h('h2', {}, 'No doubles of one color'), h('p', {}, 'Two notes of the same color at the same moment must lie along the swing. Side by side with both arrows down, one swing can\'t go through both. One note for each hand at once is fine.'),
       h('div.pictures', {}, picture('Side by side', false, [12, 33], [54, 33]), picture('One above the other', true, [33, 10], [33, 54]))),
     h('section.main', {}, h('h2', {}, 'What HighSaber checks'), h('p', {}, 'A difficulty that breaks one of these can\'t be ranked. The page of the map says what is wrong, and where in the song.'), list([

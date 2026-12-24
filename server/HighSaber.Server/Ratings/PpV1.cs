@@ -48,7 +48,7 @@ public sealed record ScorePp(double Total, double Pass, double Acc, double Tech,
 public static class PpV1
 {
     /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
-    public const int MeasureVersion = 4;
+    public const int MeasureVersion = 5;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
     public const int FormulaVersion = 5;
     public const double Highest = 15;
