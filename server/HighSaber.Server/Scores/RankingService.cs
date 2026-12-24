@@ -50,6 +50,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             // The rules' answer never changes, so there is no need to download it again
             if (!due || difficulty.State == "unranked" && rules.Broken(difficulty) != null) return difficulty;
             RatedMap? map = null;
+            bool few = false;
             var song = difficulty.Song;
             try
             {
@@ -60,7 +61,8 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
                     if (await source.GetFolderAsync(difficulty.Hash, cancel) is { } folder)
                     {
                         // What was ranked before the rules stays ranked
-                        if (!rules.IsRemoved(difficulty) && (difficulty.State == "ranked" || !rules.InForce || !(await rules.CheckAsync(difficulty.Hash, difficulty.Mode, difficulty.Name, cancel)).Breaks))
+                        if (!rules.IsRemoved(difficulty) && (difficulty.State == "ranked" || !rules.InForce || !(await rules.CheckAsync(difficulty.Hash, difficulty.Mode, difficulty.Name, cancel)).Breaks)
+                            && !(few = difficulty.State != "ranked" && await rules.TooFewLikesAsync(difficulty.Hash, cancel) != null))
                             map = await Task.Run(() => rater.Rate(folder, difficulty.Mode, difficulty.Name), cancel);
                     }
                 }
@@ -80,7 +82,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
                 store.KeepRating(difficulty.Id);
                 return store.GetDifficulty(difficulty.Id)!;
             }
-            store.SetRating(difficulty.Id, map?.Ratings.ContainsKey("none") == true ? "ranked" : "unranked", song, map);
+            store.SetRating(difficulty.Id, map?.Ratings.ContainsKey("none") == true ? "ranked" : few ? "unrequested" : "unranked", song, map);
             difficulty = store.GetDifficulty(difficulty.Id)!;
             Rescore(difficulty);
             return difficulty;

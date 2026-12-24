@@ -53,6 +53,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `NewAccounts:PerAddress`, `NewAccounts:PerHour` | 3, 60 | How many accounts can be made from one internet address in a day, and from everywhere in an hour |
 | `Playlists:FromPp` | 2635 | The pp a player needs to make playlists |
 | `Ranking:RulesFrom` | 2026-12-22T22:52:00 | The moment, on this PC's clock, from which new maps must follow the [ranking rules](#ranking-rules). Maps ranked before stay ranked |
+| `Ranking:LikesAbove` | 39 | A map that isn't ranked yet needs more likes on BeatSaver than this. One with fewer can be requested again later. Negative: any number will do |
 | `Ranking:Unranked` | `unranked.json` beside the server | Difficulties that are off the ranking whatever the rules say |
 | `Ranking:MadeFrom` | 2021-04-01 | Maps first published on BeatSaver before this day can't be ranked any more |
 | `Events` | `events.json` beside the server | The file with the [events](#events) |

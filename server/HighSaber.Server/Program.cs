@@ -796,7 +796,7 @@ api.MapPost("/clans/{id:long}/join", (long id, HttpContext context, Clans clans,
 
 // ---- maps that players want ranked ----
 
-api.MapGet("/rules", (RuleService rules) => new { from = rules.From.ToUnixTimeSeconds(), inForce = rules.InForce, madeFrom = rules.MadeFrom.ToUnixTimeSeconds() });
+api.MapGet("/rules", (RuleService rules) => new { from = rules.From.ToUnixTimeSeconds(), inForce = rules.InForce, madeFrom = rules.MadeFrom.ToUnixTimeSeconds(), likesAbove = rules.LikesAbove });
 
 // For everyone, without who asked and who answered
 api.MapGet("/requests", (HttpContext context, Store store, RequestService requests) =>

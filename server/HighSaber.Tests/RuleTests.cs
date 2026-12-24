@@ -208,6 +208,37 @@ public sealed class RuleTests : IDisposable
         Assert.Equal((state, state == "unranked"), ((string?)board["map"]!["state"], board["broken"] != null));
     }
 
+    [Theory]
+    [InlineData("2000-01-01", 39, false)]
+    [InlineData("2000-01-01", 40, true)]
+    [InlineData("2000-01-01", null, false)]
+    [InlineData("2999-01-01", 0, true)]
+    public async Task A_new_map_needs_40_likes_and_can_be_asked_for_again_once_it_has_them(string from, int? likes, bool enough)
+    {
+        using var app = new App { Extra = s => s.Replace(ServiceDescriptor.Singleton<IBatchSource>(new Links())) };
+        app.Settings["Ranking:RulesFrom"] = from;
+        app.Source.Likes = likes;
+        using var headset = await app.Headset("One");
+        var store = app.Services.GetRequiredService<Store>();
+        var ranking = app.Services.GetRequiredService<HighSaber.Server.Scores.RankingService>();
+        var owner = app.CreateClient();
+        owner.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + store.AddSession(1));
+        Task<HttpResponseMessage> Ask() => owner.PostAsJsonAsync("/api/requests", new { link = "https://beatsaver.com/maps/1a" });
+        Task<Difficulty> Rate() => ranking.EnsureRatedAsync(store.AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60)), default);
+
+        var answer = await Ask();
+        Assert.Equal(enough ? HttpStatusCode.OK : HttpStatusCode.Conflict, answer.StatusCode);
+        if (likes == 39) Assert.Contains("39 likes on BeatSaver. It needs more than 39", await answer.Content.ReadAsStringAsync());
+        // Also when it comes in another way
+        Assert.Equal(enough ? "ranked" : "unrequested", (await Rate()).State);
+        app.Source.Likes = 40;
+        if (!enough) Assert.Equal(HttpStatusCode.OK, (await Ask()).StatusCode);
+        Assert.Equal("ranked", (await Rate()).State);
+        // Losing likes doesn't take it off the ranking
+        app.Source.Likes = 3;
+        Assert.Equal("ranked", (await ranking.EnsureRatedAsync(store.FindDifficulty(Fixtures.Hash, "Standard", "Expert")!, default, true)).State);
+    }
+
     [Fact]
     public void A_ranked_map_shows_no_verdict_before_it_leaves()
     {

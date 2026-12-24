@@ -85,17 +85,18 @@ const JUDGED = [
     'The song isn\'t made by AI, or mostly made by it. People may use AI for a smaller part of a song.']]];
 
 export async function rules() {
-  const { from, inForce, madeFrom } = await api('/rules');
+  const { from, inForce, madeFrom, likesAbove } = await api('/rules');
   return { title: 'Ranking rules', content: [
     h('h1', {}, 'Ranking rules'),
     h('p.lead', {}, `${inForce ? 'Every map ranked since' : 'Every map ranked from'} ${new Date(from * 1000).toLocaleString('en', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}, your time, ${inForce ? 'follows' : 'on has to follow'} these rules. Maps ranked before that stay ranked. HighSaber checks each requested map by itself, then a rank admin decides.`),
     h('section.main', {}, h('h2', {}, 'Which maps can be ranked'), list([
       `Maps that were first published on ${day(madeFrom, 'UTC')} or later.`,
+      likesAbove >= 0 && `Maps with more than ${likesAbove} likes on BeatSaver. One with fewer can be requested once it has enough.`,
       'Maps of every kind and difficulty name, Lawless included.',
       'Maps that need Noodle Extensions, Chroma, Vivify or Cinema.',
       'Maps with fake-outs and trick notes: notes that make you think you have to hit them and then change, fly away or disappear. They don\'t count for the score or the stars.',
       'Tech maps with long or unusual swings, such as poodles, pauls and dot spam.',
-      'A poodle counts as 5 notes at most for the stars, however many it has: notes for one hand less than 45 milliseconds apart, more than five in a row. The score counts all of them. Streams, inlines, sliders and stacks count in full. A map with fewer than 20 notes left can\'t be rated.'])),
+      'A poodle counts as 5 notes at most for the stars, however many it has: notes for one hand less than 45 milliseconds apart, more than five in a row. The score counts all of them. Streams, inlines, sliders and stacks count in full. A map with fewer than 20 notes left can\'t be rated.'].filter(Boolean))),
     h('section.main', {}, h('h2', {}, 'Songs from the game'), list([
       'The free songs are ranked and give PP, except Original Soundtrack 8.',
       'Original Soundtrack 8 and the songs you can buy have stars and leaderboards, but give no PP.',

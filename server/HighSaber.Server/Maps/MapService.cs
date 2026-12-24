@@ -29,6 +29,8 @@ public interface IMapSource
     Task<string?> GetFolderAsync(string hash, CancellationToken cancel);
     /// <summary>When the map was first published. Null when nobody knows, such as for a map that left BeatSaver.</summary>
     Task<DateTimeOffset?> GetMadeAsync(string hash, CancellationToken cancel) => Task.FromResult<DateTimeOffset?>(null);
+    /// <summary>How many like the map on BeatSaver. Null when it isn't there.</summary>
+    Task<int?> GetLikesAsync(string hash, CancellationToken cancel) => Task.FromResult<int?>(null);
     /// <summary>Whether the map's files are here already.</summary>
     bool HasFolder(string hash) => true;
     /// <summary>Deletes the map's files. They are downloaded again when needed.</summary>
@@ -73,6 +75,8 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
 
     public async Task<DateTimeOffset?> GetMadeAsync(string hash, CancellationToken cancel) =>
         DateTimeOffset.TryParse((await FetchAsync(hash, cancel))?["uploaded"].Text(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at : null;
+
+    public async Task<int?> GetLikesAsync(string hash, CancellationToken cancel) => await FetchAsync(hash, cancel) is { } map ? (int)(map["stats"]?["upvotes"]).Num() : null;
 
     public async Task<string?> GetFolderAsync(string hash, CancellationToken cancel)
     {

@@ -119,6 +119,7 @@ static class Fixtures
 sealed class FakeSource(string folder) : IMapSource
 {
     public bool Offline { get; set; }
+    public int? Likes { get; set; } = 40;
 
     void Check() { if (Offline) throw new MapUnavailableException("offline"); }
 
@@ -127,6 +128,8 @@ sealed class FakeSource(string folder) : IMapSource
         Check();
         return Task.FromResult<SongInfo?>(hash == Fixtures.Hash ? new(hash, "1a", "Test", "Someone", "Mapper", "", 120, 60) : null);
     }
+
+    public Task<int?> GetLikesAsync(string hash, CancellationToken cancel) { Check(); return Task.FromResult(Likes); }
 
     public Task<string?> GetFolderAsync(string hash, CancellationToken cancel)
     {

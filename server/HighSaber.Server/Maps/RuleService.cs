@@ -39,6 +39,23 @@ public sealed class RuleService(Store store, IMapSource source, RankingOptions o
         return report;
     }
 
+    public int LikesAbove => options.LikesAbove;
+
+    /// <summary>
+    /// Why the map has too few likes to get ranked, or null. Likes come and go, so this isn't remembered like a broken rule: the map can be asked for again.
+    /// Throws MapUnavailableException when BeatSaver can't be reached.
+    /// </summary>
+    public async Task<string?> TooFewLikesAsync(string hash, CancellationToken cancel)
+    {
+        if (!InForce || LikesAbove < 0) return null;
+        return await source.GetLikesAsync(hash, cancel) switch
+        {
+            null => "This map isn't on BeatSaver any more, so its likes can't be counted.",
+            var likes when likes <= LikesAbove => $"This map has {likes} {(likes == 1 ? "like" : "likes")} on BeatSaver. It needs more than {LikesAbove} to get ranked.",
+            _ => null,
+        };
+    }
+
     static readonly RuleReport Gone = new(RankingRules.Version, [new("removed", "breaks", "The owner of HighSaber took this difficulty off the ranking.", 0, [])]);
 
     /// <summary>What is known to break the rules of today. Null: nothing, or not checked yet.</summary>

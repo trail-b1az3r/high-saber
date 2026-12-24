@@ -10,6 +10,8 @@ public sealed class RankingOptions
     public DateTime RulesFrom { get; set; } = new(2026, 12, 22, 22, 52, 0);
     /// <summary>Maps first published before this day are too old.</summary>
     public DateTime MadeFrom { get; set; } = new(2021, 4, 1);
+    /// <summary>A map needs more likes on BeatSaver than this before it gets ranked. Negative: any number.</summary>
+    public int LikesAbove { get; set; } = 39;
     /// <summary>A list of difficulties that are off the ranking whatever the rules say. Empty: unranked.json beside the server.</summary>
     public string Unranked { get; set; } = "";
     /// <summary>The songs that come with the game. Empty: gamesongs.json beside the server. "none": no such songs.</summary>

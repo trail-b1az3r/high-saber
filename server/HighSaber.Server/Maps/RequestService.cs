@@ -81,6 +81,12 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
             hash = found[0].Song.Hash;
             if (DeclinedUntil(hash) is { } until) return (null, 0, 409, $"A rank admin declined this map. It can be requested again from {until.UtcDateTime.ToString("MMMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)}.");
             if (!ranker && !store.HasPassed(player, hash)) return (null, 0, 403, "Pass this map first. A run that No Fail saved doesn't count.");
+            try { if (!store.WasDeclined(hash) && await rules.TooFewLikesAsync(hash, cancel) is { } few) return (null, 0, 409, few); }
+            catch (MapUnavailableException e)
+            {
+                log.LogInformation("The likes of a requested map could not be looked up: {Reason}", e.Message);
+                return (null, 0, 503, "The map couldn't be looked up. Try again in a few minutes.");
+            }
             store.ForgetDeclined(hash);
             if (store.AddRequest(player, left)) return (found[0].Song, store.RequestCount(hash), 200, null);
             return (null, 0, 409, store.WasDeclined(hash) ? "This map breaks the ranking rules." : "You have already requested this map.");
@@ -178,6 +184,8 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
         {
             var after = await ranking.EnsureRatedAsync(store.AddDifficulty(hash, one.Mode, one.Difficulty, one.Song), cancel);
             if (after.State == "pending") all = false;
+            // Lost its likes since it was asked for
+            else if (after.State == "unrequested") store.DropRequest(hash, one.Mode, one.Difficulty);
             else store.FinishRequest(hash, one.Mode, one.Difficulty);
         }
         if (!had) maps.Forget(hash);

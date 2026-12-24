@@ -561,6 +561,13 @@ public sealed partial class Store
         Run("DELETE FROM votes WHERE hash = $hash AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.hash = votes.hash)", ("$hash", hash));
     }
 
+    /// <summary>Drops one difficulty that was asked for, so that it can be asked for like a new one.</summary>
+    public void DropRequest(string hash, string mode, string name)
+    {
+        Run("DELETE FROM requests WHERE hash = $hash AND mode = $mode AND name = $name", ("$hash", hash), ("$mode", mode), ("$name", name));
+        Run("DELETE FROM votes WHERE hash = $hash AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.hash = votes.hash)", ("$hash", hash));
+    }
+
     /// <summary>Whether the player got to the end of this difficulty, without No Fail's help.</summary>
     public bool HasPassed(long player, long difficulty) => Number("SELECT 1 FROM scores WHERE player = $player AND difficulty = $map AND failed = 0 AND rejected = 0 AND ',' || modifiers || ',' NOT LIKE '%,NF,%' LIMIT 1", ("$player", player), ("$map", difficulty)) != null;
 
