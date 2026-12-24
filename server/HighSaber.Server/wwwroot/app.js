@@ -361,7 +361,7 @@ async function avatarForm() {
     }, 'Avatar added.', 'Trying it…');
   });
   show(await api('/account/avatars'));
-  return h('section.panel', {}, h('h2', {}, 'Your avatars'), h('p.dim', {}, 'Who watches your replays from behind or from the side in HyperViewer sees you as your avatar. You can also choose yours under Show when you watch others. Add up to two, from PC (.avatar) or Quest (.qavatar or .vrm), 40 MB each. Replays only know where your head and hands were, so the legs and steps are an estimate.'), rows, h('div.line', {}, choose, input, status));
+  return h('section.panel', {}, h('h2', {}, 'Your avatars'), h('p.dim', {}, 'Who watches your replays from behind or from the side in HyperViewer sees you as your avatar. The HighSaber mod notes which one you wear in the CustomAvatars mod, and replays show that one when it is here. All others show the one you choose. You can also choose yours under Show when you watch others. Add up to two, from PC (.avatar) or Quest (.qavatar or .vrm), 40 MB each. Replays only know where your head and hands were, so the legs and steps are an estimate.'), rows, h('div.line', {}, choose, input, status));
 }
 
 /** Presets for replays that were recorded without any. The server tells what a file is for. */

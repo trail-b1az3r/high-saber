@@ -170,7 +170,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         store.GetScore(id) is { } score && score.PlayerId == player ? score : throw new RejectedException("This replay was already sent.");
 
     /// <summary>Lights and objects of the score's map. Made when first asked for if the map wasn't there at upload.</summary>
-    public async Task<(byte[] Lights, byte[] Objects, Dictionary<string, float[]> Played, SaberLook.Hands? Sabers, Tricks.Hands? Tricks)?> SceneAsync(ScoreRow score, CancellationToken cancel)
+    public async Task<(byte[] Lights, byte[] Objects, Dictionary<string, float[]> Played, SaberLook.Hands? Sabers, Tricks.Hands? Tricks, AvatarFiles.Note? Avatar)?> SceneAsync(ScoreRow score, CancellationToken cancel)
     {
         if (files.Load(score.Id) is not { } file) return null;
         if (file[BsrpFile.Lights] == null || file[BsrpFile.MapObjects] == null)
@@ -178,8 +178,11 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             if (!await AddSceneAsync(file, store.GetDifficulty(score.DifficultyId)!, cancel)) return null;
             if (!files.IsPlain(score.Id)) files.Save(score.Id, file);
         }
-        return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!, PlayedColors(file), presets.LookOf(file[BsrpFile.Sabers], score.PlayerId), Tricks.Read(file[BsrpFile.SaberTricks]));
+        return (file[BsrpFile.Lights]!, file[BsrpFile.MapObjects]!, PlayedColors(file), presets.LookOf(file[BsrpFile.Sabers], score.PlayerId), Tricks.Read(file[BsrpFile.SaberTricks]), AvatarFiles.Note.Read(file[BsrpFile.Info]));
     }
+
+    /// <summary>The avatar the player wore, as far as the recording says.</summary>
+    public AvatarFiles.Note? WornIn(ScoreRow score) => AvatarFiles.Note.Read(files.Load(score.Id)?[BsrpFile.Info]);
 
     async Task<bool> AddSceneAsync(BsrpFile file, Difficulty map, CancellationToken cancel)
     {

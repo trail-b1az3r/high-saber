@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace HighSaber.Server.Scores;
 
@@ -34,7 +37,62 @@ public sealed class AvatarFiles(string folder)
         return [.. files.Select((f, i) => new Kept(Uri.UnescapeDataString(f.Name[$"{player}-".Length..^".avatar".Length]), f.Length, StampOf(f), i == shown))];
     }
 
-    public string? Shown(long player) => Of(player).Find(a => a.Picked)?.Stamp;
+    /// <summary>The avatar that somebody wore, as the mod notes it in a recording: the model itself isn't sent.</summary>
+    public sealed record Note(string Name, long Bytes, string Sha256)
+    {
+        /// <summary>From INFO, which comes from a player's headset. Null when nothing is noted, or nothing that can be true.</summary>
+        public static Note? Read(byte[]? info)
+        {
+            if (info == null) return null;
+            try
+            {
+                using var json = JsonDocument.Parse(info);
+                if (json.RootElement is not { ValueKind: JsonValueKind.Object } root || !root.TryGetProperty("avatar", out var avatar) || avatar.ValueKind != JsonValueKind.Object) return null;
+                string Text(string name) => avatar.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+                string name = Clean(Text("name")), sha = Text("sha256").ToLowerInvariant();
+                return name.Length == 0 || sha.Length != 64 || !sha.All(char.IsAsciiHexDigit) ? null
+                    : new(name, avatar.TryGetProperty("bytes", out var bytes) && bytes.ValueKind == JsonValueKind.Number && bytes.TryGetInt64(out long size) ? size : 0, sha);
+            }
+            // Also text that isn't whole
+            catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
+        }
+    }
+
+    /// <summary>Whose file to show for a replay. Worn: it is the one that the recording names.</summary>
+    public sealed record Look(long Player, string Stamp, bool Worn);
+
+    /// <summary>
+    /// The avatar worn in a replay: the same file, or one that the player gave the same name, such as the one for PC. When they didn't upload it,
+    /// somebody else's copy of the very same file does. Otherwise the one the player picked for their replays.
+    /// </summary>
+    public Look? For(long player, Note? worn)
+    {
+        var own = Of(player);
+        if (worn != null)
+        {
+            string? Same(IEnumerable<FileInfo> files) => files.Where(f => f.Length == worn.Bytes && ShaOf(f) == worn.Sha256).Select(StampOf).FirstOrDefault();
+            if ((Same(FilesOf(player)) ?? own.Find(a => a.Name.Equals(worn.Name, StringComparison.OrdinalIgnoreCase))?.Stamp) is { } mine) return new(player, mine, true);
+            foreach (var file in Directory.Exists(folder) ? new DirectoryInfo(folder).EnumerateFiles("*-*.avatar") : [])
+                if (long.TryParse(file.Name.AsSpan(0, file.Name.IndexOf('-')), out long who) && who != player && Same([file]) is { } theirs) return new(who, theirs, true);
+        }
+        return own.Find(a => a.Picked) is { } picked ? new(player, picked.Stamp, false) : null;
+    }
+
+    readonly ConcurrentDictionary<(string, long, long), string> known = new();
+    string ShaOf(FileInfo file)
+    {
+        try
+        {
+            return known.GetOrAdd((file.Name, file.Length, file.LastWriteTimeUtc.Ticks), _ => { using var from = file.OpenRead(); return Convert.ToHexStringLower(SHA256.HashData(from)); });
+        }
+        catch (IOException) { return ""; }
+    }
+
+    static string Clean(string name)
+    {
+        name = new string([.. name.Where(c => !char.IsControl(c)).Take(40)]).Trim();
+        return name.Length > 0 && char.IsHighSurrogate(name[^1]) ? name[..^1] : name;
+    }
 
     public Stream? Open(long player, string? stamp)
     {
@@ -60,8 +118,7 @@ public sealed class AvatarFiles(string folder)
         catch (InvalidDataException) { avatar = null; }
         if (avatar == null) return "There is no avatar in this file. It has to be an .avatar, .qavatar or .vrm file.";
         if (avatar.Length > MostBytes) return "This avatar is over 40 MB.";
-        name = new string([.. Path.GetFileNameWithoutExtension(name.Replace('\\', '/')).Where(c => !char.IsControl(c)).Take(40)]).Trim();
-        if (name.Length > 0 && char.IsHighSurrogate(name[^1])) name = name[..^1];
+        name = Clean(Path.GetFileNameWithoutExtension(name.Replace('\\', '/')));
         if (name.Length == 0) name = "Avatar";
         // Letters of other alphabets take up to nine characters each, and file names can't be longer than 255 bytes
         string plain = Uri.EscapeDataString(name);

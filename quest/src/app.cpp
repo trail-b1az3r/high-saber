@@ -113,6 +113,20 @@ namespace HighSaber::App {
     }
     void RetryPosts() { uploads->Wake(); }
 
+    /// Where every mod has its folder
+    static std::filesystem::path ModsFolder() {
+        std::filesystem::path const data = std::filesystem::path(Folder()).lexically_normal().parent_path();
+        return data.has_filename() && data.filename() == "highsaber" ? data.parent_path() : data;
+    }
+
+    std::optional<WornAvatar> FindAvatar() {
+        if (!HasMod("CustomAvatars")) return std::nullopt;
+        auto worn = HighSaber::FindAvatar(ModsFolder() / "CustomAvatars");
+        if (worn) logger.info("Avatar for the replay: \"{}\", {} bytes", worn->name, worn->bytes);
+        else logger.info("No avatar is worn");
+        return worn;
+    }
+
     Sabers FindSabers(std::string const& setting) {
         // FreeSabers reads the same presets. A mod that is there but off dresses nothing
         bool used = false;
@@ -124,8 +138,7 @@ namespace HighSaber::App {
             used |= id.find("reesaber") != std::string::npos;
         }
         if (!used) return {};
-        std::filesystem::path const data = std::filesystem::path(Folder()).lexically_normal().parent_path();
-        auto const mods = data.has_filename() && data.filename() == "highsaber" ? data.parent_path() : data;
+        auto const mods = ModsFolder();
         std::vector<std::filesystem::path> folders, settings;
         for (auto name : {"ReeSabers", "FreeSabers", "reesabers", "freesabers"}) {
             auto folder = mods / name;

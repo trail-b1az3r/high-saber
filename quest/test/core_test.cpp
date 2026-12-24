@@ -17,6 +17,7 @@
 
 #include "core/background.hpp"
 #include "core/bsrp.hpp"
+#include "core/avatar.hpp"
 #include "core/client.hpp"
 #include "core/draw.hpp"
 #include "core/http.hpp"
@@ -399,6 +400,22 @@ int main(int count, char** args) {
     Same("and no more", runs.value ? runs.value->total : 0, 2);
     Same("a page of them", GetAttempts(server, hash, "Standard", "Expert", 1, 1).value->total, 2);
     Same("no attempts without a key", GetAttempts({address, "nope"}, hash, "Standard", "Expert", 1, 10).status, 401);
+
+    // The avatar somebody wears
+    auto wardrobe = folder / "CustomAvatars";
+    fs::create_directories(wardrobe / "Avatars");
+    auto put = [](fs::path const& path, std::string const& bytes) { std::ofstream(path, std::ios::binary) << bytes; };
+    Same("no avatar without settings", FindAvatar(wardrobe).has_value(), false);
+    put(wardrobe / "Avatars" / "Mi ku.v2.avatar", "abc");
+    put(wardrobe / "settings.txt", "avatar=Mi ku.v2.avatar\neyeHeight=1.6\nscale=1\n");
+    auto worn = FindAvatar(wardrobe);
+    Same("the avatar", worn ? worn->name + "|" + std::to_string(worn->bytes) + "|" + worn->sha256 : "", "Mi ku.v2|3|ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    for (auto text : {"avatar=\nscale=1", "avatar=gone.avatar", "avatar=../settings.txt"}) { put(wardrobe / "settings.txt", text); Same(text, FindAvatar(wardrobe).has_value(), false); }
+    // Around the edges of a block and of what is read at once
+    put(wardrobe / "a", ""); Same("nothing", Sha256(wardrobe / "a"), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    put(wardrobe / "a", std::string(56, 'a')); Same("56 bytes", Sha256(wardrobe / "a"), "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a");
+    put(wardrobe / "a", std::string(65536, 'a')); Same("64 KiB", Sha256(wardrobe / "a"), "bf718b6f653bebc184e1479f1935b8da974d701b893afcf49e701f3e2f9f9c5a");
+    put(wardrobe / "a", std::string(200001, 'a')); Same("200001 bytes", Sha256(wardrobe / "a"), "299c0ddb1d4e35143ab7ea9f57c435d09dc425da1ad5d941c7028a234f4af719");
 
     // ReeSabers presets
     auto mod = folder / "sabers" / "ReeSabers";

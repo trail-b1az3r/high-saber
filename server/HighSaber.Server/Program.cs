@@ -1096,11 +1096,12 @@ run.MapGet("/scene", async (long id, Store store, ScoreService scores, AvatarFil
     if (store.GetScore(id) is not { } score || await scores.SceneAsync(score, cancel) is not { } scene) return Problem(404, "The map isn't available.");
     // What every accuracy is worth, for the pp that counts along
     var curve = store.GetDifficulty(score.DifficultyId) is { State: "ranked" } map ? PpV1.PpCurve(score.Modifiers, map.Ratings) : [];
+    var look = avatars.For(score.PlayerId, scene.Avatar);
     // The first two are JSON already
-    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"tricks":{{JsonSerializer.Serialize(scene.Tricks, JsonSerializerOptions.Web)}},"avatar":{{JsonSerializer.Serialize(avatars.Shown(score.PlayerId))}},"pp":{{JsonSerializer.Serialize(curve)}}}""", "application/json");
+    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"tricks":{{JsonSerializer.Serialize(scene.Tricks, JsonSerializerOptions.Web)}},"avatar":{{JsonSerializer.Serialize(look?.Stamp)}},"worn":{{JsonSerializer.Serialize(scene.Avatar is { } worn ? new { name = worn.Name, here = look is { Worn: true } } : null)}},"pp":{{JsonSerializer.Serialize(curve)}}}""", "application/json");
 });
-run.MapGet("/avatar", (long id, Store store, AvatarFiles avatars, HttpContext context) =>
-    AvatarFile(context, store.GetScore(id) is { Replay: true } score ? avatars.Open(score.PlayerId, avatars.Shown(score.PlayerId)) : null));
+run.MapGet("/avatar", (long id, Store store, ScoreService scores, AvatarFiles avatars, HttpContext context) =>
+    AvatarFile(context, store.GetScore(id) is { Replay: true } score && avatars.For(score.PlayerId, scores.WornIn(score)) is { } look ? avatars.Open(look.Player, look.Stamp) : null));
 // A replay that breaks no rule but shouldn't stay. It goes when the next batch begins, so that it can be thought over
 IResult Removal(long id, HttpContext context, Store store, BeatLeaderOptions accounts, bool on)
 {

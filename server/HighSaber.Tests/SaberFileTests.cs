@@ -101,6 +101,50 @@ public sealed class SaberFileTests
     }
 
     [Fact]
+    public async Task A_replay_shows_the_avatar_that_was_worn()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        await app.Headset("Bob");
+        HttpClient Browser(long player)
+        {
+            var browser = app.CreateClient();
+            browser.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + app.Services.GetRequiredService<Store>().AddSession(player));
+            return browser;
+        }
+        HttpClient hers = Browser(1), his = Browser(2);
+        byte[] worn = "UnityFS a cat"u8.ToArray(), dog = "UnityFS a dog"u8.ToArray();
+        var file = HighSaber.Server.Bsrp.BsrpFile.Read(Fixtures.Bsrp(Fixtures.Replay()));
+        string sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(worn));
+        file["INFO"] = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { mod = "HighSaber 0.1.36", avatar = new { name = "Cat", bytes = worn.Length, sha256 = sha } });
+        long id = (long)(await App.Json(await ann.PostAsync("/api/scores", new ByteArrayContent(file.Write()))))["id"]!;
+        async Task Put(HttpClient who, string name, byte[] avatar) => Assert.Equal(HttpStatusCode.OK, (await who.PutAsync("/api/account/avatars?name=" + name, new ByteArrayContent(avatar))).StatusCode);
+        async Task<(bool Here, string? Avatar)> Seen()
+        {
+            var scene = await App.Json(await ann.GetAsync($"/api/scores/{id}/scene"));
+            Assert.Equal("Cat", (string?)scene["worn"]!["name"]);
+            var got = await ann.GetAsync($"/api/scores/{id}/avatar");
+            Assert.Equal(got.StatusCode == HttpStatusCode.OK, scene["avatar"] != null);
+            return ((bool)scene["worn"]!["here"]!, got.IsSuccessStatusCode ? await got.Content.ReadAsStringAsync() : null);
+        }
+        Assert.Equal((false, null), await Seen());
+        // Somebody else's file only when it is the very same one, not because of its name
+        await Put(his, "Cat.avatar", dog);
+        Assert.Equal((false, null), await Seen());
+        await Put(his, "Mine.avatar", worn);
+        Assert.Equal((true, "UnityFS a cat"), await Seen());
+        // Her own of that name comes first, and the one she picked is only for replays that don't say
+        await Put(hers, "Dog.avatar", dog);
+        Assert.Equal((true, "UnityFS a cat"), await Seen());
+        await Put(hers, "cat.vrm", "glTF a cat"u8.ToArray());
+        Assert.Equal((true, "glTF a cat"), await Seen());
+    }
+
+    [Theory]
+    [InlineData("[]"), InlineData("{}"), InlineData("no"), InlineData("{\"avatar\":3}"), InlineData("{\"avatar\":{\"name\":\"a\",\"bytes\":1,\"sha256\":\"../1\"}}"), InlineData("{\"avatar\":{\"name\":\"\\ud800\",\"sha256\":1}}")]
+    public void What_an_upload_says_about_avatars_is_checked(string info) => Assert.Null(AvatarFiles.Note.Read(System.Text.Encoding.UTF8.GetBytes(info)));
+
+    [Fact]
     public async Task A_player_adds_presets_for_replays_without_any()
     {
         using var app = new App();

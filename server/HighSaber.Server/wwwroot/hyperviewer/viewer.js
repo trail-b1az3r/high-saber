@@ -180,11 +180,15 @@ async function start() {
   if (!$('headset').value) $('headset').value = 'own';
   // Avatars can be large, so they too wait for somebody who sees them. Signed-in viewers can put one of their own in place of the player's
   const mine = replay && score && !query.has('film') ? await fetch('/api/account/avatars').then(r => r.ok ? r.json() : [], () => []) : [];
-  if (!got.scene.avatar) $('avatar').options[0].remove();
+  const { avatar: theirs, worn: noted } = got.scene;
+  if (noted?.here) $('avatar').options[0].textContent = `The player's: ${noted.name}`;
+  // The mod only notes which one it was. Without the file, at least its name
+  if (noted && !noted.here) { const missing = new Option(`Worn: ${noted.name} (not uploaded)`, 'missing'); missing.disabled = true; $('avatar').options[0].after(missing); }
+  if (!theirs) $('avatar').options[0].remove();
   $('avatar').append(...mine.map(one => new Option(`Yours: ${one.name}`, one.stamp)));
-  $('dressed').hidden = !got.scene.avatar && !mine.length;
+  $('dressed').hidden = !theirs && !noted && !mine.length;
   $('avatar').value = store.get('avatar') ?? 'player';
-  if (!$('avatar').value) $('avatar').value = got.scene.avatar ? 'player' : 'none';
+  if (!$('avatar').value) $('avatar').value = theirs ? 'player' : 'none';
   $('avatar').onchange = () => { store.set('avatar', $('avatar').value); worn(); };
   const dressed = chosen => {
     const { game, shapes } = shown;
@@ -195,7 +199,7 @@ async function start() {
     return now.done = (async () => {
       note('Getting the avatar…');
       try {
-        const response = await fetch(chosen === 'player' ? `/api/scores/${score.id}/avatar?v=${got.scene.avatar}` : `/api/account/avatars/${chosen}`);
+        const response = await fetch(chosen === 'player' ? `/api/scores/${score.id}/avatar?v=${theirs}` : `/api/account/avatars/${chosen}`);
         if (!response.ok) throw new Error('The avatar can\'t be loaded.');
         const avatar = await Avatar.load(new Uint8Array(await response.arrayBuffer()), shapes);
         // Another one was chosen in the meantime

@@ -3,6 +3,7 @@
 #include <functional>
 #include <string>
 
+#include "core/avatar.hpp"
 #include "core/client.hpp"
 #include "core/sabers.hpp"
 #include "core/uploads.hpp"
@@ -29,6 +30,8 @@ namespace HighSaber::App {
     };
     /// The ReeSabers presets on this headset, and the ones the player uses as the REES section. Reads files.
     Sabers FindSabers(std::string const& setting);
+    /// The custom avatar the player wears, if any. Reads files.
+    std::optional<WornAvatar> FindAvatar();
     /// Whether runs are sent at all. The player's choice, kept when the game closes. Main thread only.
     bool Sends();
     void SetSends(bool on);

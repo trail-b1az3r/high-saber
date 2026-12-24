@@ -247,7 +247,7 @@ namespace HighSaber {
         return buffer.GetString();
     }
 
-    static std::string Details(Run const& run, App::Sabers const& sabers) {
+    static std::string Details(Run const& run, App::Sabers const& sabers, std::optional<WornAvatar> const& avatar) {
         auto const& replay = run.replay;
         auto const& info = replay.info;
         rapidjson::StringBuffer buffer;
@@ -263,6 +263,15 @@ namespace HighSaber {
         writer.Key("modifiers"); writer.String(info.modifiers.c_str());
         writer.Key("pauses"); writer.Int(LongPauses(replay));
         for (auto [name, value] : {std::pair{"njs", run.njs}, std::pair{"bpm", run.bpm}, std::pair{"duration", run.duration}}) if (std::isfinite(value)) { writer.Key(name); writer.Double(value); }
+        // Only what it takes to know the model again, never the model
+        if (avatar) {
+            writer.Key("avatar");
+            writer.StartObject();
+            writer.Key("name"); writer.String(avatar->name.c_str());
+            writer.Key("bytes"); writer.Uint64(avatar->bytes);
+            writer.Key("sha256"); writer.String(avatar->sha256.c_str());
+            writer.EndObject();
+        }
         // Why a replay has no sabers
         if (!sabers.presets.empty() && sabers.section.empty()) { writer.Key("sabers"); writer.String(fmt::format("none of {} presets named in {} files", sabers.presets.size(), sabers.settings).c_str()); }
         writer.EndObject();
@@ -364,7 +373,7 @@ namespace HighSaber {
             auto const& replay = run->replay;
             if (!ending.empty()) return App::PostAttempt(EncodeBsor(replay), ending);
             auto sabers = App::FindSabers(wanted);
-            std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(*run, sabers)}, {"BSOR", EncodeBsor(replay)}, {"ENVR", look}};
+            std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(*run, sabers, App::FindAvatar())}, {"BSOR", EncodeBsor(replay)}, {"ENVR", look}};
             if (!sabers.section.empty()) sections.emplace_back("REES", std::move(sabers.section));
             if (!run->tricks[0].empty() || !run->tricks[1].empty()) sections.emplace_back("TRIK", Tricks(run->tricks));
             App::Post(WriteBsrp(sections));
