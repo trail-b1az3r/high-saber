@@ -7,6 +7,10 @@ export function isViewingOnWindows(): boolean {
     return navigator.appVersion.indexOf("Win") != -1;
 }
 
+export function isViewingOnFirefox(): boolean {
+    return navigator.userAgent.includes("Firefox/");
+}
+
 export function isViewingOnMobile() {
     return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 }

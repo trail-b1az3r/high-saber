@@ -16,7 +16,8 @@ import { Log } from './Logging';
 import { OperationModals } from './components/OperationModals';
 import { OpenLogsButton } from './components/OpenLogsButton';
 import { CopyableCommand } from './components/CopyableCommand';
-import { isViewingOnIos, isViewingOnLinux, isViewingOnMobile, isViewingOnWindows, usingOculusBrowser } from './platformDetection';
+import { isViewingOnFirefox, isViewingOnIos, isViewingOnLinux, isViewingOnMobile, isViewingOnWindows, usingOculusBrowser } from './platformDetection';
+import { FirefoxNoDevice, FirefoxSetup, limitPacketSize } from './FirefoxUsb';
 import { OriginalUrl, SourceUrl } from '.';
 import { isPreV51Sdk, useDeviceStore } from './DeviceStore';
 
@@ -39,6 +40,9 @@ async function connect(
 
     connection = await quest.connect();
     installLoggers();
+    if(isViewingOnFirefox()) {
+      limitPacketSize();
+    }
   } catch(err) {
     if(err instanceof AdbDaemonWebUsbDevice.DeviceBusyError) {
       Log.warn("Full interface error: " + err);
@@ -78,6 +82,7 @@ function ChooseDevice() {
   const [authing, setAuthing] = useState(false);
   const [connectError, setConnectError] = useState(null as string | null);
   const [deviceInUse, setDeviceInUse] = useState(false);
+  const [noDevice, setNoDevice] = useState(false);
   const {
     devicePreV51, setDevicePreV51,
     device: chosenDevice, setDevice: setChosenDevice,
@@ -126,6 +131,7 @@ function ChooseDevice() {
                 const result = await connect(() => setAuthing(true));
                 if(result === "NoDeviceSelected") {
                   device = null;
+                  setNoDevice(isViewingOnFirefox());
                 } else if(result === "DeviceInUse") {
                   setDeviceInUse(true);
                   return;
@@ -178,6 +184,12 @@ function ChooseDevice() {
             onClose={() => setDeviceInUse(false)}
             title="Device in use">
               <DeviceInUse />
+          </ErrorModal>
+
+          <ErrorModal isVisible={noDevice}
+            onClose={() => setNoDevice(false)}
+            title="No Quest chosen">
+              <FirefoxNoDevice />
           </ErrorModal>
         </div>
       </>
@@ -321,6 +333,10 @@ function UnsupportedMessage() {
       <DevicesSupportingModding />
 
       <p>.... and one of the following supported browsers:</p>
+    </> : isViewingOnFirefox() && !isViewingOnMobile() ? <>
+      <h1>Firefox needs an extension</h1>
+      <FirefoxSetup />
+      <p>You can also use one of these browsers, which work without it.</p>
     </> : <>
       <h1>Browser Unsupported</h1>
       <p>It looks like your browser doesn't support WebUSB, which this app needs to be able to access your Quest's files.</p>
@@ -356,9 +372,9 @@ function SupportedBrowsers() {
         <li>Google Chrome 61 or newer</li>
         <li>Opera 48 or newer</li>
         <li>Microsoft Edge 79 or newer</li>
+        <li>Firefox, with the extension <a href="https://github.com/ArcaneNibble/awawausb" target="_blank" rel="noopener noreferrer">awawausb</a></li>
       </ul>
-      <h3 className='fireFox'>Firefox and Safari are NOT supported.</h3>
-      <p>(There is no feasible way to add support for Firefox as Mozilla have chosen not to support WebUSB for security reasons.)</p>
+      <h3 className='fireFox'>Safari is NOT supported.</h3>
     </>
   }
 }
