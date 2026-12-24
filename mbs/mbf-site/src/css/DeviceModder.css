@@ -1,0 +1,41 @@
+.largeCenteredButton {
+    font-size: larger;
+    margin: 0 auto;
+    display: block;
+    font-size: medium;
+    margin-top: 10px;
+}
+
+.clickableLink {
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+h2.warning {
+    margin-top: 15px;
+}
+
+div:has(#permissionsButton) {
+    position: relative;
+}
+
+#permissionsButton {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+}
+
+.dropOverlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    display: flex;
+    font-size: 2em;
+    backdrop-filter: blur(5px);
+}

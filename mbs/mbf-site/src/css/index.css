@@ -1,0 +1,146 @@
+h1 {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+h2 {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+h3 {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+a {
+    color: rgb(0, 102, 255);
+}
+
+a:visited {
+    color: rgb(183, 0, 255);
+}
+
+a {
+    font-weight: bold;
+}
+
+.floatRight {
+    float: right;
+}
+
+.coverScreen {
+    z-index: 2;
+}
+
+.container {
+    background-color: rgba(0, 0, 0, 0.9);
+    padding: 20px;
+    margin: 5px;
+    border-radius: 10px;
+    width: fit-content;
+}
+
+.mainContainer {
+    max-width: min(40rem, 95vw);
+    overflow: hidden;
+    color: #E5E5E5;
+}
+
+.mainContainer p {
+    line-height: 1.6;
+}
+
+.mainContainer h3 + p {
+    margin-top: 0.4rem;
+}
+
+.mainContainer li {
+    line-height: 1.6;
+    margin-bottom: 0.75rem;
+}
+
+.sticky {
+    top: 0;
+    position: sticky;
+}
+
+.codeBox {
+    font-family: Consolas;
+    background-color: #111111;
+    border-radius: 5px;
+    padding: 5px;    
+}
+
+button {
+    background-color: #444444;
+    border-radius: 10px;
+    border-width: 0px;
+    color: white;
+    font-weight: 500;
+    padding: 8px;
+    transition-duration: 200ms;
+}
+
+.hoverStrikethrough:hover {
+    text-decoration: line-through;
+}
+
+button:hover {
+    background-color: #0030E0;
+    transition-duration: 200ms;
+}
+
+.discreetButton {
+    background-color: rgba(105, 105, 105, 0.25);
+    float: right;
+}
+
+@media screen and (max-width: 700px) {
+    .discreetButton {
+        background-color: rgba(175, 175, 175, 0.13);
+    }
+}
+
+.warning {
+    color: #FF4D4D;
+    font-weight: bold;
+}
+
+@font-face {
+    font-family: Consolas;
+    src: local('Consolas'), format("ttf"), url("../fonts/Consolas.ttf")
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
+.fadeIn {
+    animation: fadeIn 0.5s;
+}
+
+.hidden {
+    position: fixed;
+    top: -9999vh;
+    right: -9999vw;
+    left: unset;
+    bottom: unset;
+    display: none;
+}
+
+::-webkit-scrollbar-thumb {
+    background: rgb(0.2, 0.2, 0.2, 0.5);
+    margin-left: 2px;
+    margin-right: 2px;
+    border-radius: 5px;
+  }
+
+::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.2);
+  }
+
+::-webkit-scrollbar {
+    width: 7px;
+}

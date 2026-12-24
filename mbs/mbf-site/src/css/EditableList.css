@@ -1,0 +1,47 @@
+.editableList > p {
+    margin: 0px;
+    font-size: 15px;
+    cursor: pointer;
+}
+
+.editableList {
+    overflow-x: scroll;
+}
+
+.editableList > p:hover {
+    text-decoration: line-through;
+}
+
+.editableList > input[type=text] {
+    background-color: transparent;
+    color: white;
+    font-family: Consolas;
+    border-color: transparent;
+    font-size: 15px;
+    width: 100%;
+}
+
+.editableList > input[type=text]:invalid {
+    color: rgb(252, 74, 74);
+}
+
+.listTitle {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 0px;
+    margin-bottom: 10px;
+    gap: 10px;
+}
+
+.listTitle > h4 {
+    margin-top: 0px;
+    margin-bottom: 0px;
+}
+
+.listTitle > button {
+    width: 30px;
+    height: 30px;
+    padding: 0px;
+    font-size: x-large;
+}
