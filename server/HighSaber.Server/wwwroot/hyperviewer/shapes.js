@@ -25,6 +25,15 @@ ${fragment}
 #endif
 `;
 
+// Realistic pictures are mapped to the screen as a film would be (stage.js), which makes white grey and colours pale. This is the way back,
+// so that a preset's light has its own colours in the end, and glows the more the brighter it is
+const KEPT = `vec3 kept(vec3 c) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  if (_Realistic < 0.5 || l < 0.00001) return c;
+  float t = min(l, 0.93), a = 2.51 - 2.43 * t, b = 0.03 - 0.59 * t;
+  return c * (max(l / 0.93, 1.0) * (sqrt(b * b + 0.56 * a * t) - b) / (2.2 * a) / l);
+}`;
+
 const BODY = program(['vec3 vs_NORMAL0', 'vec3 vs_TEXCOORD1', 'vec3 vs_TEXCOORD2'], `vec4 w = world(in_POSITION0.xyz);
   vec3 n = hlslcc_mtx4x4unity_ObjectToWorld[0].xyz * in_NORMAL0.x + hlslcc_mtx4x4unity_ObjectToWorld[1].xyz * in_NORMAL0.y + hlslcc_mtx4x4unity_ObjectToWorld[2].xyz * in_NORMAL0.z;
   vs_NORMAL0 = n; vs_TEXCOORD1 = w.xyz; vs_TEXCOORD2 = in_POSITION0.xyz; gl_Position = seen(w);`, `uniform vec4 _Color;
@@ -33,6 +42,7 @@ uniform vec4 _Shine;
 uniform vec3 _WorldSpaceCameraPos;
 uniform float _Cutout;
 uniform float _Realistic;
+${KEPT}
 float grain(vec3 p) { return fract(sin(dot(floor(p * 28.0), vec3(12.99, 78.23, 37.72))) * 43758.5453); }
 void main() {
   float side = dot(vs_TEXCOORD2, _CutPlane.xyz) + _CutPlane.w;
@@ -46,10 +56,12 @@ void main() {
     // As in the game: a lacquered block lit from above, its colour glowing at the rim and along its bevelled edges
     vec3 sun = normalize(vec3(0.25, 0.9, -0.35)), q = abs(vs_TEXCOORD2) / 0.225;
     float lit = 0.3 + 0.7 * max(dot(n, sun), 0.0), rim = pow(1.0 - max(dot(n, v), 0.0), 2.5);
-    float rims = max(max(min(q.x, q.y), min(q.y, q.z)), min(q.x, q.z)), bevel = smoothstep(0.78, 0.97, rims);
+    float rims = max(max(min(q.x, q.y), min(q.y, q.z)), min(q.x, q.z)), bevel = _Shine.z > 0.5 ? 0.0 : smoothstep(0.78, 0.97, rims);
     float gloss = pow(max(dot(r, sun), 0.0), 80.0) + 0.25 * pow(max(dot(r, sun), 0.0), 8.0);
     c = _Color.rgb * lit * 0.8 + _Color.rgb * (rim * 0.55 + bevel * 0.45) * _Shine.x + vec3(gloss) * 0.55 * _Shine.y;
     glow = _Color.a + (rim * 0.1 + bevel * 0.15) * _Shine.x;
+    // Parts of a preset that shine by themselves
+    if (_Shine.z > 0.5 && _Shine.x == 0.0) c = kept(_Color.rgb);
   }
   if (dot(_CutPlane.xyz, _CutPlane.xyz) > 0.0 && side < 0.025) { c = _Color.rgb * 2.5 + vec3(0.4); glow = 1.0; }
   SV_Target0 = vec4(c, glow);
@@ -76,6 +88,30 @@ void main() {
 }
 #endif
 `);
+/**
+ * The halves of a cut note, closed where they were cut. What is seen of the inside there is the back of its other sides,
+ * so those are drawn as the face of the cut. Around it, the edge of the cut glows.
+ */
+const halved = source => source
+  .replace('out vec3 vs_TEXCOORD2;', 'out vec3 vs_TEXCOORD2;\nout vec3 vs_TEXCOORD3;\nuniform vec4 _CutPlane;')
+  .replace('vs_TEXCOORD1 = w.xyz;', 'vs_TEXCOORD1 = w.xyz; vs_TEXCOORD3 = -(hlslcc_mtx4x4unity_ObjectToWorld[0].xyz * _CutPlane.x + hlslcc_mtx4x4unity_ObjectToWorld[1].xyz * _CutPlane.y + hlslcc_mtx4x4unity_ObjectToWorld[2].xyz * _CutPlane.z);')
+  .replace('in vec3 vs_TEXCOORD2;', 'in vec3 vs_TEXCOORD2;\nin vec3 vs_TEXCOORD3;')
+  .replace(/float grain\(vec3 p\) \{.*\}/, `float speck(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.5453); }
+float grain(vec3 at) {
+  vec3 p = at * 32.0, i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 o = vec2(0.0, 1.0);
+  return mix(mix(mix(speck(i), speck(i + o.yxx), f.x), mix(speck(i + o.xyx), speck(i + o.yyx), f.x), f.y), mix(mix(speck(i + o.xxy), speck(i + o.yxy), f.x), mix(speck(i + o.xyy), speck(i + o.yyy), f.x), f.y), f.z);
+}`)
+  .replace(/if \(side < 0\.0 .*discard;/, `vec3 n = normalize(vs_NORMAL0), v = normalize(_WorldSpaceCameraPos - vs_TEXCOORD1);
+  bool inside = dot(n, v) < 0.0;
+  float left = grain(inside ? vs_TEXCOORD2 - _CutPlane.xyz * side : vs_TEXCOORD2) * 0.8 + 0.1 - _Cutout;
+  if (side < 0.0 || left < 0.0) discard;
+  if (inside) n = normalize(vs_TEXCOORD3);`)
+  .replace('vec3 n = normalize(vs_NORMAL0), v = normalize(_WorldSpaceCameraPos - vs_TEXCOORD1), r =', 'vec3 r =')
+  .replace(/if \(dot\(_CutPlane.*\n/, `float edge_ = inside ? 0.0 : 1.0 - smoothstep(0.004, 0.012, side), burnt = _Cutout > 0.0 ? 1.0 - smoothstep(0.0, 0.05, left) : 0.0, hot = max(edge_, burnt);
+  c = mix(inside ? c + _Color.rgb * 0.25 : c, _Color.rgb * 2.5 + vec3(0.4), hot); glow = max(glow, hot);
+`);
 const PLAIN = program(['vec4 vs_COLOR0', 'vec3 vs_TEXCOORD2'], 'vs_COLOR0 = in_COLOR0; vs_TEXCOORD2 = in_POSITION0.xyz; gl_Position = seen(world(in_POSITION0.xyz));', `uniform vec4 _Color;
 uniform float _Cutout;
 uniform float _Realistic;
@@ -88,7 +124,7 @@ void main() {
   if (_Realistic > 0.5 && _Glow > 0.0) SV_Target0 = vec4(SV_Target0.rgb * 1.6, 1.0);
 }`);
 // The same with a cut through it, and colours that are already mixed with how solid they are
-const CUT = PLAIN.replace('uniform float _Cutout;', 'uniform float _Cutout;\nuniform vec4 _CutPlane;').replace('void main() { if (', 'void main() { if (dot(vs_TEXCOORD2, _CutPlane.xyz) + _CutPlane.w < 0.0 || ');
+const CUT = PLAIN.replace('uniform float _Cutout;', 'uniform float _Cutout;\nuniform vec4 _CutPlane;').replace(/void main\(\) \{\s*if \(_Cutout/, KEPT + '\nvoid main() {\n  if (dot(vs_TEXCOORD2, _CutPlane.xyz) + _CutPlane.w < 0.0 || _Cutout').replace('_Color * vs_COLOR0;', '_Color * vs_COLOR0;\n  SV_Target0.rgb = kept(SV_Target0.rgb);');
 // A ReeSabers trail. Its colours come already mixed with how solid they are; its pictures can be repeated, move, and hold several pictures
 const TRAIL = program(['vec4 vs_COLOR0', 'vec2 vs_TEXCOORD0'], 'vs_COLOR0 = in_COLOR0; vs_TEXCOORD0 = in_TEXCOORD0; gl_Position = seen(world(in_POSITION0.xyz));', `uniform vec4 _Place;
 uniform vec4 _Sheet;
@@ -96,10 +132,13 @@ uniform vec4 _VeilPlace;
 uniform vec4 _Moves;
 uniform sampler2D _Picture;
 uniform sampler2D _Veil;
+uniform float _Realistic;
+${KEPT}
 void main() {
   vec2 cell = vec2(1.0) / _Sheet.xy, at = _Sheet.zw + vs_TEXCOORD0 * cell;
   vec4 picture = texture(_Picture, (at + _Moves.xy) * _Place.xy + _Place.zw);
   SV_Target0 = vs_COLOR0 * picture * texture(_Veil, (vs_TEXCOORD0 + _Moves.zw) * _VeilPlace.xy + _VeilPlace.zw).r;
+  SV_Target0.rgb = kept(SV_Target0.rgb);
 }`);
 // How a trail is mixed with what is behind it: adds its light, takes it away, covers it
 const MIXES = [[1, 1, 1, 1, 0, 0], [1, 1, 0, 1, 2, 0], [5, 10, 1, 10, 0, 0]];
@@ -188,13 +227,14 @@ export class Shapes {
     const reflection = this.gpu.texture({ width: picture.width, height: picture.height, levels: [rows], wrap: ['repeat', 'clamp'] });
     const mesh = m => this.gpu.mesh({ attributes: new Map([['in_POSITION0', { size: 3, data: new Float32Array(m.points) }], ['in_NORMAL0', { size: 3, data: new Float32Array(m.normals) }]]), indices: new Uint32Array(m.indices) });
     const program = this.gpu.program(ARC), body = { ...this.paint(program, SOLID, 2000), get: name => name === '_Reflection' ? reflection : undefined };
-    this.arc = { body, glass: this.paint(this.gpu.program(GLASSY), GLASS, 3000), edges: this.paint(this.gpu.program(EDGES), SOLID, 2020), ...Object.fromEntries(Object.entries(models).map(([name, m]) => [name, mesh(m)])) };
+    this.arc = { body, half: { ...this.paint(this.gpu.program(halved(ARC)), { ...SOLID, cull: 0 }, 2000), get: body.get }, glass: this.paint(this.gpu.program(GLASSY), GLASS, 3000), edges: this.paint(this.gpu.program(EDGES), SOLID, 2020), ...Object.fromEntries(Object.entries(models).map(([name, m]) => [name, mesh(m)])) };
   }
 
   constructor(gpu) {
     this.gpu = gpu;
     const [body, plain, wall, cut] = [BODY, PLAIN, WALL, CUT].map(p => gpu.program(p)), paint = (program, state, queue) => ({ queue, on: new Set(), get: () => undefined, state: () => state, shader: { casts: queue <= 2500, passes: [{}], program: (pass, on, deep) => deep ? program.deep ??= gpu.program(deepened(program.source)) : program } });
     this.body = paint(body, SOLID, 2000);
+    this.half = paint(gpu.program(halved(BODY)), { ...SOLID, cull: 0 }, 2000);
     this.flat = paint(plain, { ...SOLID, cull: 0 }, 2010);
     this.shine = paint(plain, SHINE, 3100);
     this.glass = paint(wall, GLASS, 3000);
@@ -267,9 +307,10 @@ export class Shapes {
   }
 
   /** What a solid model of a ReeSabers preset is drawn with. */
-  solid(cull, queue, covers) {
-    const key = `solid,${cull},${queue},${covers}`;
-    if (!this.layers.has(key)) this.layers.set(key, this.paint(this.programs.body, { ...SOLID, write: covers, cull }, queue));
+  solid(cull, queue, covers, cut = false) {
+    const key = `solid,${cull},${queue},${covers},${cut}`;
+    if (cut) this.programs.half ??= this.gpu.program(halved(BODY));
+    if (!this.layers.has(key)) this.layers.set(key, this.paint(cut ? this.programs.half : this.programs.body, { ...SOLID, write: covers, cull }, queue));
     return this.layers.get(key);
   }
 

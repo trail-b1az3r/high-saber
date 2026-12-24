@@ -296,7 +296,10 @@ test('models of a preset stand in for notes, and are cut like them', async () =>
   const part = (more, solid = 1) => ({ kind: 'model', way: [[0, 0, -.2, 0, 0, 0, .5, .5, .5, 0, 0, 0]], size: [], shape: [], colors: [0, 1, 0, 0, 0], alpha: [0, solid], own: true, side: 2, order: 2500, model: { mesh: 0, grown: .01, turned: false, solid: solid === 1, covers: true, ...more } });
   const flat = { points: [0, 0, 0, 1, 0, 0, 0, 1, 0] }, dress = new Dress(shapes, [part(), part({ mesh: 5 }), part({}, .4)], [flat], [0, 0, 1]), drawn = [];
   dress.show((...what) => drawn.push(what), place([0, 1, 5], [0, 0, 0, 1], [1, 1, 1]), 0, [0, 0, 1], .25, [0, 0, 1, .1]);
-  assert.deepEqual([drawn.length, made.length, drawn[0][0], drawn[1][0][0]], [2, 1, [0, 2500, true], 'glass']);
+  assert.deepEqual([drawn.length, made.length, drawn[0][0], drawn[1][0][0]], [2, 1, [0, 2500, true, true], 'glass']);
+  // Whole, it is drawn as before
+  dress.show((...what) => drawn.push(what), place([0, 1, 5], [0, 0, 0, 1], [1, 1, 1]), 0, [0, 0, 1]);
+  assert.deepEqual(drawn[2][0], [0, 2500, true]);
   near([...drawn[0][2]].slice(12, 15), [0, 1, 4.8]);
   near(drawn[0][3].get('_Color'), [0, 0, 1, 0]);
   const way = place([0, 0, -.2], [0, 0, 0, 1], [.5, .5, .5]), inside = planeIn(way, [0, 0, 1, .1]), p = [.3, .1, .6], out = point(way, p);
@@ -351,4 +354,20 @@ test('a video whose picture is not ready yet does not stop the replay', async ()
     // Tried again once, and then the same picture isn't copied twice
     assert.equal(asked, 2);
   } finally { globalThis.document = was; }
+});
+
+test('the halves of a cut note fly apart and away', async () => {
+  const { flown, lifeOf, thrown } = await from('debris');
+  assert.deepEqual([lifeOf(.01), lifeOf(.5), lifeOf(9)], [.2, .55, 2]);
+  const cut = { normal: [1, 0, 0], swing: [0, -1, 0], speed: 20, moves: [0, 0, -10], height: 1, next: .5, seed: 3 }, note = { position: [0, 1, 1], rotation: [0, 0, 0, 1], normal: [1, 0, 0] }, parts = thrown(cut);
+  // Both begin as the whole note
+  for (const part of parts) near([...Object.values(flown(part, note, 0)).flat()], [0, 1, 1, 0, 0, 0, 1]);
+  const [right, left] = parts.map(part => flown(part, note, .2));
+  assert.ok(right.position[0] > .3 && left.position[0] < -.3);
+  // Down with the swing, on with the note, and turned against each other
+  for (const half of [right, left]) assert.ok(half.position[1] < .8 && half.position[2] < .6);
+  assert.ok(right.rotation[2] * left.rotation[2] < 0);
+  // High ones aren't pushed down, and a replay looks the same every time
+  assert.ok(thrown({ ...cut, height: 1.8 })[0].speed[1] > -.3);
+  assert.deepEqual(thrown(cut), parts);
 });

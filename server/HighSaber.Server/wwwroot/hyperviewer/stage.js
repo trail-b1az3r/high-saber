@@ -19,12 +19,13 @@ uniform sampler2D _MainTex;
 uniform sampler2D _Glow;
 void main() {
   vec2 at = vec2(vs_TEXCOORD0.x, _Way.x > 0.5 ? 1.0 - vs_TEXCOORD0.y : vs_TEXCOORD0.y);
-  vec3 c = max(texture(_MainTex, at).rgb + texture(_Glow, at).rgb * _Way.y, vec3(0.0));
+  vec3 glow = max(texture(_Glow, at).rgb, vec3(0.0)) * _Way.y, c = max(texture(_MainTex, at).rgb, vec3(0.0)) + (_Way.z > 0.5 ? vec3(0.0) : glow);
   if (_Way.z > 0.5) {
     // ACES, as films and many games map bright light to a screen. On brightness alone, so colours stay as deep as they are
     float l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-5), m = l * 1.1;
     float t = clamp(m * (2.51 * m + 0.03) / (m * (2.43 * m + 0.59) + 0.14), 0.0, 1.0);
-    c = c * (t / l);
+    // Glow is light in the lens: it comes on top, or colours that look dark would lose theirs
+    c = c * (t / l) + glow / (1.0 + 0.35 * max(glow.r, max(glow.g, glow.b)));
     float most = max(c.r, max(c.g, c.b));
     if (most > 1.0) c = c / most + vec3((most - 1.0) * 0.08);
     c = min(c, vec3(1.0));
@@ -37,7 +38,13 @@ void main() {
 }`);
 // The alpha of what shines says how much
 const PICK = flat(`uniform sampler2D _MainTex;
-void main() { vec4 c = texture(_MainTex, vs_TEXCOORD0); SV_Target0 = vec4(min(c.rgb * clamp(c.a, 0.0, 1.0), vec3(4.0)), 1.0); }`);
+uniform vec4 _Step;
+void main() {
+  vec4 c = texture(_MainTex, vs_TEXCOORD0);
+  float most = max(c.r, max(c.g, c.b)), solid = clamp(c.a, 0.0, 1.0);
+  // Realistic: what is brighter than white glows too, as light that is only added says nothing in its alpha
+  SV_Target0 = vec4(min(max(c.rgb, vec3(0.0)) * max(solid, _Step.z * clamp((most - 1.0) / max(most, 0.0001), 0.0, 1.0)), vec3(4.0)), 1.0);
+}`);
 const SOFTEN = flat(`uniform vec4 _Step;
 uniform sampler2D _MainTex;
 void main() {
@@ -73,6 +80,8 @@ export class Stage {
   glow = 0;
   /** Film-like colours and a stronger glow */
   realistic = false;
+  /** Shows the game's own scenery, not a map's, which decides itself what glows */
+  game = true;
 
   constructor(gpu) {
     this.gpu = gpu;
@@ -227,7 +236,7 @@ export class Stage {
     }
     painter.globals.set('_Realistic', this.realistic ? 1 : 0);
     if (this.glow > 0) {
-      const { small, other } = this, step = (source, target, x, y, program = this.soften) => { frame.pass(target, [0, 0, 0, 1]); this.#sheet(program, { _MainTex: source.texture, _Step: [x, y, 0, 0] }); };
+      const { small, other } = this, step = (source, target, x, y, program = this.soften) => { frame.pass(target, [0, 0, 0, 1]); this.#sheet(program, { _MainTex: source.texture, _Step: [x, y, this.realistic && this.game ? 1 : 0, 0] }); };
       step(this.main, small, 0, 0, this.pick);
       for (const wide of [1, 2, 4]) { step(small, other, wide / small.width, 0); step(other, small, 0, wide / small.height); }
     }

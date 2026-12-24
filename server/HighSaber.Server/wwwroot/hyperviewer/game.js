@@ -7,14 +7,13 @@ import { Recorded, cutsOf, match, mirror } from './play.js';
 import { Autoplay, Facing, yawed } from './human.js';
 import { Dress, Saber } from './sabers.js';
 import { trickAt } from './replay.js';
+import { flown, lifeOf, thrown } from './debris.js';
 
 const SIDES = [[.784, .078, .078], [.157, .557, .824]];
 // Degrees around z from a cut straight down. In the game's order: up, down, left, right, and the ones between
 const WAYS = [180, 0, -90, 90, -135, 135, -45, 45];
 // A note is cut this far in front of the head
 export const REACH = 1.05;
-// Seconds that the halves of a note are seen
-const DEBRIS = .55;
 const ARRIVE = .6, ARRIVE_FAR = 60, STILL = [0, 0, 0, 1], ONE = [1, 1, 1], NOWHERE = [0, 0, 0, 0];
 const rowOf = y => .25 + LANE * y, topOf = y => .875 * rowOf(y) + .639583;
 const laneOf = x => (x - 1.5) * LANE;
@@ -49,9 +48,18 @@ export class Game {
       // Notes the replay doesn't know about are cut on time, so that nothing piles up
       o.gone = o.fake || o.idle && !replay || o.kind === 'wall' || o.kind === 'arc' ? Infinity : replay ? o.hit ? o.hit.event === 'miss' ? Infinity : o.hit.time : o.kind === 'bomb' ? Infinity : o.time : o.kind === 'bomb' ? Infinity : o.time;
       if (mods.has('NA') && o.kind === 'note') o.way = 8;
-      o.last = Math.min(o.gone + DEBRIS, (o.kind === 'wall' ? o.time + o.lasts : o.end ?? o.time) + o.half + .1);
       if (o.gone === Infinity) o.last = (o.kind === 'wall' ? o.time + o.lasts : o.end ?? o.time) + o.half;
       o.first = o.time - o.half - ARRIVE;
+    }
+    // The halves of a note are there until about the next one
+    let next = Infinity;
+    for (const o of [...this.objects].reverse()) {
+      if (o.kind !== 'note' && o.kind !== 'link') { if (o.gone < Infinity) o.last = o.gone; continue; }
+      if (o.gone === Infinity) continue;
+      o.next = Math.min(2, this.#after(o, next));
+      o.lives = lifeOf(o.next);
+      o.last = o.gone + o.lives;
+      next = o;
     }
     this.starts = [...this.objects].sort((a, b) => a.first - b.first);
     this.longest = this.objects.reduce((most, o) => Math.max(most, o.last - o.first), 1);
@@ -65,6 +73,13 @@ export class Game {
     this.wall = own.wall ?? [1, .1, .1];
     this.player = replay?.times.length ? new Recorded(replay) : this.#human();
     this.trails = [0, 1].map(() => shapes.band(18));
+  }
+
+  /** Seconds from a note to the one after it, which is not the one beside it. */
+  #after(o, later) {
+    if (later === Infinity) return 2;
+    if (later.time - o.time < .001) return later.next;
+    return later.time - o.time;
   }
 
   /** When notes are cut, for the sound of it. */
@@ -291,18 +306,17 @@ export class Game {
       const l = Math.hypot(...normal);
       normal = l > 1e-5 ? normal.map(v => v / l) : [1, 0, 0];
       const back = ([x, y, z, w]) => [-x, -y, -z, w], here = rotate(back(at.rotation), normal), through = o.hit?.cut ? rotate(back(at.rotation), o.hit.cut.point.map((v, i) => v - at.position[i])) : [0, 0, 0];
-      const reach = Math.max(-.15, Math.min(.15, here[0] * through[0] + here[1] * through[1] + here[2] * through[2])), fast = Math.hypot(...swing) || 1;
-      o.cutAt = { at, normal, here, reach, push: swing.map(v => v / fast * 2.2) };
+      const reach = Math.max(-.15, Math.min(.15, here[0] * through[0] + here[1] * through[1] + here[2] * through[2])), cut = o.hit?.cut, moves = at.world ? rotate(at.world, [0, 0, -o.njs]) : [0, 0, -o.njs];
+      const parts = thrown({ normal, swing: cut?.direction ?? swing, speed: cut?.speed ?? Math.hypot(...swing) / .04, moves, height: at.position[1], next: o.next, seed: o.time * 7 + o.side });
+      o.cutAt = { at, normal, here, reach, parts };
     }
-    const { at, normal, here, reach, push } = o.cutAt, t = time - o.gone, base = at.color ?? this.colors[o.side], light = lightOf(base);
-    for (const half of [1, -1]) {
-      const spot = at.position.map((v, i) => v + (normal[i] * half * 1.8 + push[i] + (i === 2 ? 3.5 : 0)) * t - (i === 1 ? 4.5 * t * t : 0)), rotation = spin(turn([t * 160 * half, t * 60, t * 220 * half]), at.rotation);
-      const plane = [here[0] * half, here[1] * half, here[2] * half, -reach * half], where = { ...at, position: spot, rotation, shown: Math.max(0, 1 - t / DEBRIS) }, more = [['_CutPlane', plane]];
-      if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', where, base, more, 'half' + half)) continue;
-      const own = this.#own(o);
-      if (own) { own.show((...what) => this.#put(painter, ...what), times(at.parent, place(spot, rotation, at.scale)), time, base, t / DEBRIS, plane); continue; }
-      const arc = this.shapes.arc;
-      this.#put(painter, arc?.body ?? this.shapes.body, o.kind === 'link' ? arc?.link ?? this.shapes.link : o.chained ? arc?.head ?? this.shapes.head : arc?.note ?? this.shapes.cube, times(at.parent, place(spot, rotation, at.scale)), new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', plane], ['_Shine', [1, 1, 0, 0]], ['_Cutout', t / DEBRIS]]));
+    const { at, normal, here, reach, parts } = o.cutAt, t = time - o.gone, base = at.color ?? this.colors[o.side], light = lightOf(base), gone = Math.max(0, t / o.lives * 2 - 1) ** 1.5, arc = this.shapes.arc;
+    for (const part of parts) {
+      const { half } = part, now = flown(part, { ...at, normal, size: at.scale[0] }, t), plane = [here[0] * half, here[1] * half, here[2] * half, -reach * half], where = { ...at, ...now, shown: at.shown * (1 - gone) }, hidden = 1 - where.shown;
+      if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', where, base, [['_CutPlane', plane]], 'half' + half)) continue;
+      const matrix = times(at.parent, place(now.position, now.rotation, at.scale)), own = this.#own(o);
+      if (own) { own.show((...what) => this.#put(painter, ...what), matrix, time, base, hidden, plane); continue; }
+      this.#put(painter, arc?.half ?? this.shapes.half, o.kind === 'link' ? arc?.link ?? this.shapes.link : o.chained ? arc?.head ?? this.shapes.head : arc?.note ?? this.shapes.cube, matrix, new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', plane], ['_Shine', [1, 1, 0, 0]], ['_Cutout', hidden]]));
     }
   }
 

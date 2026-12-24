@@ -61,21 +61,23 @@ export class Dress {
       if (!known.has(key)) known.set(key, shapes.model(source, m.grown, m.turned));
       // Without any depth, both sides are its front
       const side = [0, 1, 2].some(k => { let low = Infinity, high = -Infinity, all = 0; source.points.forEach((v, i) => { all = Math.max(all, Math.abs(v)); if (i % 3 === k) { low = Math.min(low, v); high = Math.max(high, v); } }); return high - low < all * .01; }) ? 0 : part.side;
-      this.things.push({ part, still: fixed(part), mesh: known.get(key), paint: m.solid ? shapes.solid(side, part.order, m.covers) : shapes.layer(side, part.order, true, m.covers) });
+      this.things.push({ part, still: fixed(part), mesh: known.get(key), paint: m.solid ? shapes.solid(side, part.order, m.covers) : shapes.layer(side, part.order, true, m.covers),
+        // Cut in two, it is closed at the cut
+        cut: m.solid ? shapes.solid(0, part.order, m.covers, true) : m.covers ? shapes.layer(0, part.order, true, true) : null });
     }
   }
   get empty() { return !this.things.length; }
 
   /** `own` is the colour of the note or saber. A cut leaves what is in front of `plane`. */
   show(put, matrix, time, own, cutout = 0, plane = null) {
-    this.things.forEach(({ part, still, mesh, paint }, i) => {
+    this.things.forEach(({ part, still, mesh, paint, cut }, i) => {
       const way = still ?? wayAt(part.way, time), values = [['_CutPlane', plane ? planeIn(way, plane) : NOWHERE], ['_Cutout', cutout]];
       if (part.kind === 'blade') values.push(['_Color', [1, 1, 1, 1]]);
       else {
         const [r, g, b] = paintOf(part, own, 0), glow = Math.min(1, part.colors[4]), solid = part.alpha[1];
-        values.push(['_Color', part.model.solid ? [r * (1 + glow), g * (1 + glow), b * (1 + glow), glow * .6] : [r, g, b, solid]], ['_Shine', glow > 0 ? NOWHERE : [.6, .6, 0, 0]]);
+        values.push(['_Color', part.model.solid ? [r * (1 + glow), g * (1 + glow), b * (1 + glow), glow * .6] : [r, g, b, solid]], ['_Shine', glow > 0 ? [0, 0, 1, 0] : [.6, .6, 1, 0]]);
       }
-      put(paint, mesh, times(matrix, way), new Map(values), i);
+      put(plane && cut || paint, mesh, times(matrix, way), new Map(values), i);
     });
   }
 }

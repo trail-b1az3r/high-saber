@@ -95,6 +95,7 @@ async function build({ what, scene, files, replay }, renderer) {
   }
   stage.glow = assets && !events.empty ? 0 : .8;
   stage.ownGlow = stage.glow;
+  stage.game = stage.glow > 0;
   stage.deep = Boolean(events?.deep);
   return { gpu, stage, bases, films: new Films(gpu), shapes, map, assets, events, game, lights, scenery, place, own: Boolean(assets) && !events.empty, canvas: gpu.canvas };
 }
