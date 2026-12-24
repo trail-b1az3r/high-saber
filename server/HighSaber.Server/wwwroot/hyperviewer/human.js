@@ -15,13 +15,13 @@ const chance = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.545
  * and how much they want to stay where the last cut ended (raise: 0) or to point up (1).
  */
 export const habits = {
-  quick: .105, quickBy: .225, shareAgain: .15, before: 1.91, beforeBy: .114, fastest: 55.3, after: 1.91,
-  afterBy: .208, bow: .441, bowBy: 1.21, gripX: .251, followX: .311, gripY: 1.2, followY: .193,
-  gripZ: .449, arm: .421, backZ: .0562, onZ: .0823, armFast: 11.9, lead: .0185, loose: .0768,
-  looseFrom: .784, loosest: .486, rollBy: .431, leanBy: .344, bend: 1.45, driftAcross: 6.95, drift: -.894,
-  leanTo: .238, turnAt: .455, turnFast: 2.58, swayX: .00336, swayX2: .00907, swayY: .00236, swayY2: .00394,
-  clear: .85, ahead: .16, lift: .3, stay: .05, raise: .5,
-  leans: [.18, .15, -.22, -.16, .5, .098, -.044, .086], rolls: [.12, .57, .97, 1.3, -.014, .51, 1.1, 1.8],
+  quick: .114, quickBy: .32, shareAgain: .148, before: 2, beforeBy: .116, fastest: 53.1, after: 1.96,
+  afterBy: .26, bow: .403, bowBy: 1.19, gripX: .249, followX: .31, gripY: 1.2, followY: .169,
+  gripZ: .405, arm: .444, backZ: .0418, onZ: .122, armFast: 13, lead: .0166, loose: .0756,
+  looseFrom: .992, loosest: .442, rollBy: .381, leanBy: .328, bend: 1.94, driftAcross: 6.21, drift: -.982,
+  leanTo: .235, turnAt: .418, turnFast: 2.12, swayX: .00476, swayX2: .0114, swayY: .00143, swayY2: .00363,
+  clear: 1.4, ahead: .139, lift: .253, stay: .0505, raise: .579,
+  leans: [.107, .0237, -.23, -.193, .321, .0999, -.0561, -.132], rolls: [.194, .654, 1.29, 1.68, .16, .642, 1.4, 2.17],
 };
 /** Takes over newer numbers, such as those of /api/habits. Whatever isn't a number for one of the habits is left out. */
 export function learn(newer) {
