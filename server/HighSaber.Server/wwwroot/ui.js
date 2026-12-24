@@ -114,7 +114,7 @@ export function share(id) {
       if (now === 'ready') { clearInterval(wait); told.textContent = 'The video is ready: paste the link now and the replay plays in Discord.'; }
       else if (now === 'failed') { clearInterval(wait); told.textContent = 'The video couldn\'t be made. The link still shows a card.'; }
       else told.textContent = said[now] ?? told.textContent;
-    }, 10000);
+    }, 20000);
   };
   return h('div.line.share', {}, h('button', { type: 'button', onclick: video }, 'Copy link'),
     h('button', { type: 'button', onclick: copy(code, 'Embed code copied. It shows the replay on another website.') }, 'Copy embed code'), told);

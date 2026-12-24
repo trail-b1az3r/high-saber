@@ -39,6 +39,8 @@ var downloadsFrom = From("Downloads");
 var updatesFrom = string.IsNullOrEmpty(builder.Configuration["Updates"]) ? downloadsFrom : From("Updates");
 // From when the site counts down to the release, which is when the downloads open. Never without a time
 var countdownFrom = From("Countdown");
+// From when too many requests in a minute are refused. Without a time, never
+var limitsFrom = From("Limits:From") ?? DateTimeOffset.MaxValue;
 // Lets the owner link headsets from another device, for a server without a screen
 string adminKey = builder.Configuration["AdminKey"] ?? "";
 if (adminKey.Length is > 0 and < 16) throw new InvalidOperationException("AdminKey needs at least 16 characters.");
@@ -120,6 +122,8 @@ services.AddSingleton<RequestService>();
 services.AddSingleton(builder.Configuration.GetSection("Attempts").Get<AttemptOptions>() ?? new());
 services.AddHostedService(s => s.GetRequiredService<RequestService>());
 services.AddSingleton<RateLimits>();
+services.AddSingleton(builder.Configuration.GetSection("Limits").Get<RequestLimitOptions>() ?? new());
+services.AddSingleton<RequestLimits>();
 services.AddSingleton(builder.Configuration.GetSection("NewAccounts").Get<NewAccountOptions>() ?? new());
 services.AddSingleton<PasswordService>();
 services.AddSingleton(builder.Configuration.GetSection("Playlists").Get<PlaylistOptions>() ?? new());
@@ -226,6 +230,20 @@ app.Use(async (context, next) =>
 });
 var sideSites = new SideSites(builder.Configuration["Sites"] ?? "", publicUrl, data, builder.Configuration["SiteServer"] ?? "");
 app.Use(async (context, next) => { if (!await sideSites.SendAsync(context)) await next(); });
+app.Use(async (context, next) =>
+{
+    // This PC asks itself for replays to make videos of
+    if (!RequestLimits.Counts(context.Request.Path.Value ?? "") || IsThisPc(context)) { await next(); return; }
+    var store = context.RequestServices.GetRequiredService<Store>();
+    long? player = HeadsetOf(context, store) ?? SignedIn(context, store);
+    var (most, left, wait) = context.RequestServices.GetRequiredService<RequestLimits>().Take(player is { } id ? "player:" + id : "address:" + RequestLimits.Home(AddressOf(context)), player != null);
+    (context.Response.Headers["X-RateLimit-Limit"], context.Response.Headers["X-RateLimit-Remaining"]) = (most.ToString(), left.ToString());
+    // Until they begin, they only count
+    if (wait is not { } pause || DateTimeOffset.UtcNow < limitsFrom) { await next(); return; }
+    int seconds = Math.Max(1, (int)Math.Ceiling(pause.TotalSeconds));
+    context.Response.Headers.RetryAfter = seconds.ToString();
+    await Problem(429, $"That was a lot in one minute. Try again in {seconds} second{(seconds == 1 ? "" : "s")}{(player == null ? ", or sign in to do more" : "")}.").ExecuteAsync(context);
+});
 app.Use(async (context, next) =>
 {
     var store = context.RequestServices.GetRequiredService<Store>();
