@@ -63,5 +63,7 @@ namespace HighSaber {
         Pose leftOffset, rightOffset;
     };
 
+    /// Pauses during the notes that are long enough for the server to count. It takes something off the score when there are many
+    int LongPauses(Replay const& replay);
     std::string EncodeBsor(Replay const& replay);
 }

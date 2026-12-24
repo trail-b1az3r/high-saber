@@ -10,6 +10,7 @@ For now: **Quest, Beat Saber 1.45.3, 1.40.8 and 1.40.6**, with a server on your 
 - **Progress**: each player's page has a skill star with their level and prestige, and a graph of pp and new scores.
 - **BSRP replays**: BeatLeader's recording plus Chroma, v2, v3 and v4 lights, walls and your colours. Watch them on the website in HyperViewer or, with the Replay mod or Replay4Vivify, in the game. They also keep your ReeSabers preset, and HyperViewer and BeatLeader's WebGPU viewer show it. For replays recorded without one, add your `.reesaber` file under Edit profile.
 - **Attempts**: every run you fail, quit or restart is kept with its replay, as an ordinary BSOR. Only you can see them: on your page, on the map's page, and in the game behind the clock beside the leaderboard. They never count for PP.
+- **Only better plays are sent**: the mod asks the server first, and a finished play that gives no more PP than your best on that map is neither sent nor kept. On maps without PP the higher score with the same modifiers decides. While an event is on, a play that is better than your others in the event is sent too.
 - **Pauses**: five long ones (20 seconds or more) are free. Each one after that costs 1% of the score.
 - **Tech, speed or acc**: every ranked map says which of them it is, worked out from its ratings.
 - **Modifiers**: Ghost Notes, Pro Mode, Disappearing Arrows, Small Notes and Strict Angles give more pp. How much is worked out for each map from its patterns, and shown on its page and beside the leaderboard in the game.
@@ -23,7 +24,7 @@ For now: **Quest, Beat Saber 1.45.3, 1.40.8 and 1.40.6**, with a server on your 
 - **Your own profile**: name, picture, banner, colour, frame and a few words about you. Click your name, then **Edit profile** at the bottom.
 - **Live pp during a run** with [Qounters Qounts](https://github.com/trail-b1az3r/qounters-qounts), beside BeatLeader's and ScoreSaber's.
 - **Leaderboard beside song select**: everyone, friends or clans; all runs, or only those without modifiers or pauses. A click on a score shows its replay, both hands, timing, the average cut for each place and more. The logo turns into a loading circle while a score is sent.
-- **Stars, what the map asks for and your best under the play button**, with a button to turn sending scores off. Point at the first icon to see what it means and the map's skill triangle: Tech, Acc and Pass.
+- **Stars, what the map asks for and your best under the play button**. The stars follow the modifiers you switch on. A button there turns sending scores off. Point at the first icon to see what it means and the map's skill triangle: Tech, Acc and Pass.
 - **News in the main menu**, right of BeatLeader's and in its style: events with the covers of their hardest maps, their deadline and a button that puts their playlist on the headset, and below them posts, each with a shape that has one side more than the last.
 
 ## Start

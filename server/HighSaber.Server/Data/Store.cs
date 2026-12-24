@@ -845,6 +845,11 @@ public sealed partial class Store
         List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.failed = 1 ORDER BY s.setAt DESC, s.id DESC LIMIT $count OFFSET $skip",
             r => ReadScore(r, 0), ("$id", player), ("$count", count), ("$skip", skip));
 
+    /// <summary>The runs of the player on one map that count.</summary>
+    public List<ScoreRow> Clears(long player, long difficulty) =>
+        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.difficulty = $difficulty AND s.rejected = 0 AND s.failed = 0",
+            r => ReadScore(r, 0), ("$id", player), ("$difficulty", difficulty));
+
     /// <summary>Every run of the player on one map, clears included, newest first.</summary>
     public List<ScoreRow> Runs(long player, long difficulty, int count, int skip = 0) =>
         List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.difficulty = $difficulty AND s.rejected = 0 ORDER BY s.setAt DESC, s.id DESC LIMIT $count OFFSET $skip",

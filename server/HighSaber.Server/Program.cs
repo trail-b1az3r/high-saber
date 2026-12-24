@@ -579,7 +579,17 @@ api.MapGet("/pp/{hash}/{mode}/{difficulty}", (string hash, string mode, string d
     if (HeadsetOf(context, store) is not { } player) return Problem(401, "This headset isn't linked.");
     if (modifiers?.Length > 100) return Problem(400, "These modifiers don't exist.");
     if (scores.Look(player, hash, mode, difficulty) is not { } map) return Problem(404, "This map isn't ranked.");
-    return Results.Ok(new { map.State, pp = map.State == "ranked" ? PpV1.PpCurve(modifiers ?? "", map.Ratings) : [] });
+    bool ranked = map.State == "ranked";
+    var rating = ranked ? PpV1.With(modifiers ?? "", map.Ratings) : null;
+    return Results.Ok(new { map.State, pp = ranked ? PpV1.PpCurve(modifiers ?? "", map.Ratings) : [], rating = rating == null ? null : new { rating.Stars, rating.Pass, rating.Acc, rating.Tech } });
+});
+// The headset asks before it sends a finished run: only one that beats the player's best is sent
+api.MapGet("/worth/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int score, int? pauses, string? modifiers, HttpContext context, Store store, ScoreService scores) =>
+{
+    if (HeadsetOf(context, store) is not { } player) return Problem(401, "This headset isn't linked.");
+    if (modifiers?.Length > 100) return Problem(400, "These modifiers don't exist.");
+    var (send, best) = scores.Beats(player, hash.ToLowerInvariant(), mode, difficulty, score, pauses ?? 0, modifiers ?? "");
+    return Results.Ok(new { send, best = best == null ? null : new { best.Pp, best.Accuracy } });
 });
 // Who holds a map, with names
 static object? Standing(Clans clans, MapStanding? map, int most) => map == null ? null : new

@@ -1,3 +1,4 @@
+using HighSaber.Server.Community;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -16,7 +17,7 @@ public sealed class AttemptOptions
 }
 
 /// <summary>Checks an uploaded recording, scores it and stores it.</summary>
-public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, Accounts.PasswordService passwords, AttemptOptions attempts, StorageService storage, SaberFiles presets, ILogger<ScoreService> log)
+public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, Accounts.PasswordService passwords, AttemptOptions attempts, StorageService storage, SaberFiles presets, Events events, ILogger<ScoreService> log)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
@@ -117,6 +118,29 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
     {
         static double Fine(double value, double most) => double.IsFinite(value) ? Math.Clamp(value, 0, most) : 0;
         return new(Fine(s.accuracyTracker.accLeft, 115), Fine(s.accuracyTracker.accRight, 115), Fine(s.hitTracker.leftTiming, 1), Fine(s.hitTracker.rightTiming, 1), Math.Max(0, s.hitTracker.maxStreak ?? 0), Fine(s.accuracyTracker.fcAcc, 1));
+    }
+
+    /// <summary>
+    /// Whether a finished run is better than what the player has on this map, so that it is worth sending: more pp, or on a map without pp a higher
+    /// score than their runs with the same modifiers. In doubt it is.
+    /// </summary>
+    public (bool Send, ScoreRow? Best) Beats(long player, string hash, string mode, string difficulty, int score, int longPauses, string modifiers)
+    {
+        // Nothing is known about it yet, or it is more than there is to get, which the admins want to see
+        if (store.FindDifficulty(hash, mode, difficulty) is not { } map || map.State == "pending" || map.State == "ranked" && map.MaxScore == 0 || map.MaxScore > 0 && score > map.MaxScore) return (true, null);
+        modifiers = CleanModifiers(modifiers);
+        score = PausePenalty.Apply(score, PausePenalty.Percent(longPauses));
+        if (map.State != "ranked")
+        {
+            // It may be ranked one day, and then a run with modifiers can be worth more than one with a higher score without
+            var same = store.Clears(player, map.Id).Where(s => s.Modifiers == modifiers).MaxBy(s => s.BaseScore);
+            return (same == null || score > same.BaseScore || events.On(map).Any(), same);
+        }
+        var (accuracy, pp, _) = RankingService.Judge(map, score, map.MaxScore, modifiers, failed: false);
+        bool Better(ScoreRow? than) => than == null || pp.Total > than.Pp || pp.Total == than.Pp && accuracy > than.Accuracy;
+        var best = store.BestOf(player, map.Id) is { } id ? store.GetScore(id) : null;
+        // An event counts only what was played while it is on, which can be less than an older best
+        return (Better(best) || events.On(map).Any(e => Better(store.Leaderboard(map.Id, new("", [player], events.TimeOf(e))).FirstOrDefault())), best);
     }
 
     /// <summary>The map a headset is looking at. Before the launch, one that isn't ranked yet is rated in the background for a rank admin.</summary>

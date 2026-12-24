@@ -54,6 +54,8 @@ namespace HighSaber {
         std::string type;
         /// The type first, then what else is special about the map
         std::vector<Sign> signs;
+        /// Those the numbers are for, such as SF,DA. Empty for the map as it is
+        std::string modifiers;
     };
 
     /// The clan with the most pp on a map
@@ -71,6 +73,8 @@ namespace HighSaber {
         /// ranked, unranked, pending or unrequested
         std::string state;
         Stars stars;
+        /// The same with the modifiers that were asked for
+        Stars played;
         /// open, approved or declined. Empty when nobody asked for this map to be ranked
         std::string request;
         bool requested = false;
@@ -95,6 +99,8 @@ namespace HighSaber {
     struct PpCurve {
         std::string state;
         std::vector<double> pp;
+        /// With the modifiers. Servers before 0.1.32 don't say
+        std::optional<Stars> rating;
         double At(double accuracy) const;
     };
 
@@ -185,12 +191,18 @@ namespace HighSaber {
     /// A PNG or JPEG
     Answer<std::string> GetPicture(Server const& server, int64_t player, int64_t version);
     Answer<PlayedRun> GetRun(Server const& server, int64_t score);
-    Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count, BoardView const& view = {});
+    Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count, BoardView const& view = {}, std::string const& modifiers = "");
     /// Every run of the player on this map, the latest first. Nobody else gets to see the failed ones.
     Answer<Board> GetAttempts(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count);
     Answer<PpCurve> GetPpCurve(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, std::string const& modifiers);
     /// Asks for the map to be ranked. Gives how many players want that.
     Answer<int> RequestRanking(Server const& server, std::string const& hash);
+    /// The map's stars as they are with these modifiers. The same ones when the server doesn't say
+    Stars StarsWith(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, std::string const& modifiers, Stars const& plain);
+    /// Whether a finished run beats the player's best on its map, and what that is worth
+    struct Worth { bool send = true; double pp = 0, accuracy = 0; };
+    /// `bsrp` says in its INFO section what was played. No value when it doesn't, or the server can't tell
+    Answer<Worth> GetWorth(Server const& server, std::string const& bsrp);
     Answer<Score> SendScore(Server const& server, std::string const& bsrp);
     /// A run that was failed, quit or restarted. `ending` as in Score
     Answer<Score> SendAttempt(Server const& server, std::string const& bsor, std::string const& ending);

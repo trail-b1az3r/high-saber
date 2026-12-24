@@ -218,7 +218,12 @@ public sealed class CommunityTests
             Assert.Empty((await App.Json(await ann.GetAsync("/api/events/test")))["ranking"]!.AsArray());
             Assert.Equal((2, 0), ((int)(await App.Json(await ann.GetAsync(board)))["total"]!, (int)(await App.Json(await ann.GetAsync(board + "?kind=event")))["total"]!));
 
+            // Worse than the best one, but it would count for the event
+            string worth = $"/api/worth/{Fixtures.Hash}/Standard/Expert?score=";
+            Assert.True((bool)(await App.Json(await ann.GetAsync(worth + 1000)))["send"]!);
             var during = await Send(ann, 10, 5);
+            Assert.False((bool)(await App.Json(await ann.GetAsync(worth + 1000)))["send"]!);
+            Assert.True((bool)(await App.Json(await ann.GetAsync(worth + ((int)during["baseScore"]! + 1))))["send"]!);
             var place = Assert.Single((await App.Json(await ann.GetAsync("/api/events/test")))["ranking"]!.AsArray())!;
             Assert.Equal((double)during["accuracy"]!, (double)place["accuracy"]!, 6);
             var shown = await App.Json(await ann.GetAsync(board + "?kind=event"));

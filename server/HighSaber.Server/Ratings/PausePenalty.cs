@@ -14,8 +14,10 @@ public static class PausePenalty
     {
         if (replay.notes.Count == 0) return 0;
         float first = replay.notes[0].eventTime, last = replay.notes[^1].eventTime;
-        return Math.Clamp(replay.pauses.Count(p => p.duration >= Long && p.time >= first && p.time <= last) - Free, 0, 100);
+        return Percent(replay.pauses.Count(p => p.duration >= Long && p.time >= first && p.time <= last));
     }
+
+    public static int Percent(int longPauses) => Math.Clamp(longPauses - Free, 0, 100);
 
     public static int Apply(int score, int percent) => (int)((long)score * (100 - percent) / 100);
 }

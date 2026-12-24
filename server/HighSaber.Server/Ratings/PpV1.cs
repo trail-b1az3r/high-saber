@@ -159,6 +159,21 @@ public static class PpV1
         return new ScorePp(pp + stamina + length, pass, acc, tech, stamina, length).Times(1 + ModifierBonus.Together(list, played));
     }
 
+    /// <summary>
+    /// The ratings of the map as it is with these modifiers. A changed speed has ratings of its own. The other modifiers don't change the map, so only
+    /// the stars go up or down, by as much as the pp: stars are what a 96% run is worth.
+    /// </summary>
+    public static SpeedRating? With(string modifiers, IReadOnlyDictionary<string, SpeedRating> ratings)
+    {
+        // Whether No Fail is needed only shows at the end
+        var list = modifiers.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Where(m => m != "NF").ToList();
+        string speed = SpeedOf(modifiers);
+        if (!ratings.TryGetValue(speed, out var played)) (speed, played) = ("none", ratings.GetValueOrDefault("none"));
+        if (played == null) return null;
+        double plain = Score(PpCalculator.StarAccuracy, speed == "none" ? "" : speed, ratings).Total;
+        return plain > 0 ? played with { Stars = Math.Round(played.Stars * Score(PpCalculator.StarAccuracy, string.Join(',', list), ratings).Total / plain, 3) } : played;
+    }
+
     /// <summary>What the harder modifiers of a run added to its pp, 0.4 being 40%.</summary>
     public static double BonusOf(string modifiers, IReadOnlyDictionary<string, SpeedRating> ratings) =>
         ratings.TryGetValue(SpeedOf(modifiers), out var played) || ratings.TryGetValue("none", out played) ? ModifierBonus.Together(modifiers.Split(',', StringSplitOptions.TrimEntries), played) : 0;

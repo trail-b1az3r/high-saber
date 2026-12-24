@@ -39,7 +39,7 @@ Method 3 is for `BSOR`. Take the recording as little endian u32 numbers and leav
 | Id | Written by | Content |
 |---|---|---|
 | `BSOR` | mod, required | The complete recording in BeatLeader's [BSOR format](https://github.com/BeatLeader/BS-Open-Replay) |
-| `INFO` | mod | JSON `{mod, game, score}`. `score` is what the game showed, without modifiers. `sabers` is only there when the player has ReeSabers presets and the mod couldn't tell which one is in use. |
+| `INFO` | mod | JSON `{mod, game, score, hash, mode, difficulty, modifiers, pauses}`. `score` is what the game showed, without modifiers. The last five are there since mod 0.1.32, for asking the server whether the run is worth sending; `pauses` counts those of 20 seconds or more. `sabers` is only there when the player has ReeSabers presets and the mod couldn't tell which one is in use. |
 | `ENVR` | mod | JSON `{environment, colors, mods}`: what the player saw |
 | `REES` | mod | JSON `{left, right, notes, bombs}`: the player's ReeSabers presets. Only there when they use one. |
 | `TRIK` | mod | JSON `{left, right}`: where a saber was while a trick mod had thrown or spun it. Only there when that happened. |

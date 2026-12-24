@@ -332,6 +332,10 @@ int main(int count, char** args) {
     auto replay = Sample(hash);
     auto bsor = EncodeBsor(replay);
     auto file = WriteBsrp({{"BSOR", bsor}, {"INFO", "{\"mod\":\"0.1.0\"}"}, {"ENVR", "{}"}});
+    Same("a section is read back", ReadSection(file, "BSOR") == bsor && ReadSection(file, "INFO") == "{\"mod\":\"0.1.0\"}" && ReadSection(file, "ENVR") == "{}", true);
+    Same("one that isn't there", ReadSection(file, "REES"), "");
+    Same("a cut off file", ReadSection(file.substr(0, file.size() / 2), "ENVR") + ReadSection("BSRP", "INFO"), "");
+    Same("a run from before says nothing", GetWorth(server, file).value.has_value(), false);
 
     // First while the server is out of reach, then for real
     std::vector<Uploads::State> states;
@@ -363,6 +367,17 @@ int main(int count, char** args) {
     Same("queue moves on", uploads.SendAll(), 0);
     Same("same recording, same score", states.back().score ? states.back().score->id : 0, score.id);
     Same("refused one is kept", fs::exists(folder / "refused") && !fs::is_empty(folder / "refused"), true);
+
+    // Only a run that beats the best one is sent
+    auto again = [&](int points) {
+        return WriteBsrp({{"INFO", "{\"score\":" + std::to_string(points) + ",\"hash\":\"" + hash + "\",\"mode\":\"Standard\",\"difficulty\":\"Expert\",\"modifiers\":\"GN\",\"pauses\":0}"}, {"BSOR", bsor}});
+    };
+    Same("a lower one is stored", uploads.Add(again(score.baseScore - 1)), true);
+    Same("and leaves the queue", uploads.SendAll(), 0);
+    Same("without being sent", states.back().kind, Uploads::State::Lower);
+    Same("what it had to beat", states.back().best.accuracy, score.accuracy);
+    Same("a higher one is worth it", GetWorth(server, again(score.baseScore + 1)).value->send, true);
+    Same("so is one on a map without scores", GetWorth(server, WriteBsrp({{"INFO", "{\"score\":1,\"hash\":\"feedfeed\",\"mode\":\"Standard\",\"difficulty\":\"Expert\"}"}})).value->send, true);
 
     // A run that wasn't finished: a BSOR, and only for its player
     auto half = replay;

@@ -40,6 +40,7 @@
 #include "metacore/shared/ui.hpp"
 #include "ui/details.hpp"
 #include "ui/format.hpp"
+#include "ui/modifiers.hpp"
 #include "ui/pictures.hpp"
 #include "ui/windows.hpp"
 #include "ui/signs.hpp"
@@ -92,6 +93,9 @@ namespace HighSaber::Leaderboard {
     static int page = 1, asked;
     /// The board shows the player's own runs instead of everybody's best
     static bool attempts;
+    /// The ranked map in the header, to give its stars again when a modifier is switched
+    struct Rated { Server server; std::string hash, mode, difficulty; Stars stars; };
+    static std::optional<Rated> rated;
 
     /// What the icons at the side choose from. They stay as they are from map to map
     struct Choice { char const* value; char const* says; };
@@ -267,7 +271,7 @@ namespace HighSaber::Leaderboard {
     }
 
     static void Fill(Board const& data, int tries) {
-        if (data.state == "ranked") SetHeader("Ranked: " + Format::StarRating(data.stars.stars), data.stars);
+        if (data.state == "ranked") SetHeader("Ranked: " + Format::StarRating(data.played), data.played);
         else SetHeader(Unranked(data));
         ShowRequest(data);
         captor->text = data.captor ? fmt::format("<size=80%><color=#B0A8D6>Captured by</color></size>\n{}{}", Format::Clans({data.captor->tag}), Format::Plain(data.captor->name, 22)) : "";
@@ -295,7 +299,16 @@ namespace HighSaber::Leaderboard {
         }
     }
 
+    static void ShowModified() {
+        if (!rated || attempts || !Shown() || !screen) return;
+        static int changes;
+        App::Async<Stars>([of = *rated, modifiers = Modifiers::Chosen()] { return StarsWith(of.server, of.hash, of.mode, of.difficulty, modifiers, of.stars); }, [ask = asked, change = ++changes](Stars& stars) {
+            if (ask == asked && change == changes && rated && Shown() && screen) SetHeader("Ranked: " + Format::StarRating(stars), stars);
+        });
+    }
+
     static void Load(int wanted, float wait) {
+        rated.reset();
         // Tells answers for a map or page left meanwhile apart
         static int tries;
         static std::string last;
@@ -313,10 +326,17 @@ namespace HighSaber::Leaderboard {
         }
         BSML::MainThreadScheduler::ScheduleAfterTime(wait, [=, tries = tries] {
             if (ask != asked) return;
-            App::Async<Answer<Board>>([=, attempts = attempts, view = BoardView{Kinds[chosenKind].value, Scopes[chosenScope].value}] { return attempts ? GetAttempts(server, hash, mode, difficulty, wanted, PageSize) : GetBoard(server, hash, mode, difficulty, wanted, PageSize, view); }, [=](Answer<Board>& answer) {
+            auto modifiers = Modifiers::Chosen();
+            App::Async<Answer<Board>>([=, attempts = attempts, view = BoardView{Kinds[chosenKind].value, Scopes[chosenScope].value}] { return attempts ? GetAttempts(server, hash, mode, difficulty, wanted, PageSize) : GetBoard(server, hash, mode, difficulty, wanted, PageSize, view, modifiers); }, [=](Answer<Board>& answer) {
                 if (ask != asked || !Shown() || !screen) return;
                 if (answer.value && attempts) FillAttempts(*answer.value);
-                else if (answer.value) Fill(*answer.value, tries);
+                else if (answer.value) {
+                    Fill(*answer.value, tries);
+                    if (answer.value->state != "ranked") return;
+                    rated = Rated{server, hash, mode, difficulty, answer.value->stars};
+                    // Switched while this was on its way
+                    if (Modifiers::Chosen() != modifiers) ShowModified();
+                }
                 else {
                     SetHeader("HighSaber");
                     Say(answer.status == 401 ? "This headset is no longer linked." : answer.error);
@@ -365,6 +385,7 @@ namespace HighSaber::Leaderboard {
             case Kind::Sending: status->text = "<color=#C08BFF>" + post.message + "…</color>"; break;
             case Kind::Sent: status->text = post.score->failed ? "<color=#5FD38A>Attempt saved</color>" : post.score->pp > 0 ? fmt::format("<color=#5FD38A>Score posted</color>   {}", Format::Pp(post.score->pp)) : "<color=#5FD38A>Score posted</color>"; break;
             case Kind::Refused: status->text = "<color=#FF8B7A>Not posted: " + Format::Plain(post.message, 120) + "</color>"; break;
+            case Kind::Lower: status->text = "<color=#B0A8D6>Not sent: your best here is " + (post.best.pp > 0 ? Format::Pp(post.best.pp) : Format::Accuracy(post.best.accuracy)) + "</color>"; break;
             case Kind::Waiting: status->text = "<color=#FFB454>" + Format::Plain(post.message, 140) + "</color>"; break;
         }
     }
@@ -536,7 +557,7 @@ namespace HighSaber::Leaderboard {
         scopes[2] = Icon(Pictures::Glyph("clan"), "My clans", -7.5f, 4.2f, [] { Choose(2); });
         down = Icon(PNG_SPRITE(down), "More scores", -14.5f, 5, [] { Turn(page + 1); });
         kind = Icon(Pictures::Glyph("runs"), "Runs shown: All runs", -21, 4.6f, [] { if (kinds) Windows::Open(kinds); });
-        own = Icon(PNG_SPRITE(attempts), "Attempts: every run of yours on this map, also the failed ones. Only you see those", -29, 4.6f, [] {
+        own = Icon(PNG_SPRITE(attempts), "Attempts: your best runs on this map, and every one you failed, quit or restarted. Only you see those", -29, 4.6f, [] {
             attempts = !attempts;
             Turn(1);
         });
@@ -749,6 +770,7 @@ namespace HighSaber::Leaderboard {
         INSTALL_HOOK(logger, MenuOpened);
         Restart::OnRestart([] {
             asked++;
+            rated.reset();
             board = nullptr;
             screen = nullptr;
             around = bar = nullptr;
@@ -768,6 +790,7 @@ namespace HighSaber::Leaderboard {
             Details::Reset();
             Pictures::Reset();
         });
+        Modifiers::OnChange(ShowModified);
         App::OnChange([] {
             if (!screen || !screen->activeInHierarchy || !Shown()) return;
             if (App::PostState().kind == Uploads::State::Sent) {

@@ -4,6 +4,7 @@
 #include <cctype>
 
 #include "beatsaber-hook/shared/rapidjson/include/rapidjson/document.h"
+#include "core/bsrp.hpp"
 #include "core/draw.hpp"
 #include "core/http.hpp"
 #include "core/update.hpp"
@@ -254,14 +255,14 @@ namespace HighSaber {
         });
     }
 
-    Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count, BoardView const& view) {
+    Answer<Board> GetBoard(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count, BoardView const& view, std::string const& modifiers) {
         auto url = server.address + "/api/leaderboard/" + Escape(hash) + "/" + Escape(mode) + "/" + Escape(difficulty) + "?page=" + std::to_string(page) + "&count=" + std::to_string(count) + "&kind=" + Escape(view.kind) + "&scope=" + Escape(view.scope);
-        return Read<Board>(Http::Get(url, server.token), [](Json const& v) {
+        auto answer = Read<Board>(Http::Get(url, server.token), [](Json const& v) {
             Board b;
             auto& map = Child(v, "map");
             auto& rating = Child(Child(map, "ratings"), "none");
             b.state = Text(map, "state");
-            b.stars = {Number(rating, "stars"), Number(rating, "pass"), Number(rating, "acc"), Number(rating, "tech"), Text(map, "type"), {}};
+            b.stars = {Number(rating, "stars"), Number(rating, "pass"), Number(rating, "acc"), Number(rating, "tech"), Text(map, "type"), {}, ""};
             if (auto& signs = Child(map, "signs"); signs.IsArray()) for (auto& s : signs.GetArray()) b.stars.signs.push_back({Text(s, "icon"), Text(s, "kind"), Text(s, "name")});
             b.event = Text(Child(v, "event"), "name");
             auto& request = Child(v, "request");
@@ -287,6 +288,8 @@ namespace HighSaber {
                 if (m.value.IsNumber()) b.modifiers.emplace_back(m.name.GetString(), m.value.GetDouble());
             return b;
         });
+        if (answer.value) answer.value->played = answer.value->state == "ranked" ? StarsWith(server, hash, mode, difficulty, modifiers, answer.value->stars) : answer.value->stars;
+        return answer;
     }
 
     Answer<Board> GetAttempts(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, int page, int count) {
@@ -313,6 +316,7 @@ namespace HighSaber {
         return Read<PpCurve>(Http::Get(url, server.token), [](Json const& v) {
             PpCurve curve{Text(v, "state"), {}};
             if (auto& list = Child(v, "pp"); list.IsArray()) for (auto& p : list.GetArray()) curve.pp.push_back(p.IsNumber() ? p.GetDouble() : 0);
+            if (auto& rating = Child(v, "rating"); rating.IsObject()) curve.rating = Stars{Number(rating, "stars"), Number(rating, "pass"), Number(rating, "acc"), Number(rating, "tech"), "", {}, ""};
             return curve;
         });
     }
@@ -322,6 +326,30 @@ namespace HighSaber {
         std::string plain;
         for (unsigned char c : hash) if (std::isalnum(c)) plain.push_back(static_cast<char>(c));
         return Read<int>(Http::Post(server.address + "/api/requests", server.token, "{\"hash\":\"" + plain + "\"}", 20, "application/json"), [](Json const& v) { return Int(v, "count"); });
+    }
+
+    Stars StarsWith(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, std::string const& modifiers, Stars const& plain) {
+        if (modifiers.empty()) return plain;
+        auto answer = GetPpCurve(server, hash, mode, difficulty, modifiers);
+        if (!answer.value || !answer.value->rating) return plain;
+        auto stars = *answer.value->rating;
+        stars.type = plain.type;
+        stars.signs = plain.signs;
+        stars.modifiers = modifiers;
+        return stars;
+    }
+
+    Answer<Worth> GetWorth(Server const& server, std::string const& bsrp) {
+        rapidjson::Document info;
+        auto text = ReadSection(bsrp, "INFO");
+        info.Parse(text.data(), text.size());
+        if (info.HasParseError() || !info.IsObject() || !info.HasMember("score") || Text(info, "hash").empty()) return {};
+        auto url = server.address + "/api/worth/" + Escape(Text(info, "hash")) + "/" + Escape(Text(info, "mode")) + "/" + Escape(Text(info, "difficulty"))
+            + "?score=" + std::to_string(Int(info, "score")) + "&pauses=" + std::to_string(Int(info, "pauses")) + "&modifiers=" + Escape(Text(info, "modifiers"));
+        return Read<Worth>(Http::Get(url, server.token), [](Json const& v) {
+            auto& best = Child(v, "best");
+            return Worth{!v.HasMember("send") || Flag(v, "send"), Number(best, "pp"), Number(best, "accuracy")};
+        });
     }
 
     Answer<Score> SendScore(Server const& server, std::string const& bsrp) {

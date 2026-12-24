@@ -80,6 +80,65 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task The_stars_follow_the_modifiers()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        await Send(ann, Fixtures.Bsrp(Fixtures.Replay()));
+        var map = (await App.Json(await ann.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert")))["map"]!;
+        async Task<(double Stars, double Pp)> With(string modifiers)
+        {
+            var found = await App.Json(await ann.GetAsync($"/api/pp/{Fixtures.Hash}/Standard/Expert?modifiers={modifiers}"));
+            return ((double)found["rating"]!["stars"]!, (double)found["pp"]![960]!);
+        }
+        var plain = await With("");
+        Assert.Equal((double)map["ratings"]!["none"]!["stars"]!, plain.Stars, 0.001);
+        // A speed has ratings of its own
+        foreach (string speed in new[] { "SS", "FS", "SF" }) Assert.Equal((double)map["ratings"]![speed]!["stars"]!, (await With(speed)).Stars, 0.001);
+        Assert.True((await With("SS")).Stars < plain.Stars && plain.Stars < (await With("FS")).Stars && (await With("FS")).Stars < (await With("SF")).Stars);
+        // What hides the notes adds as many stars as pp, also on top of a speed
+        foreach (string hard in new[] { "DA", "GN", "PM", "SA" })
+        {
+            Assert.Equal(1 + (double)map["modifiers"]![hard]!, (await With(hard)).Stars / plain.Stars, 0.001);
+            Assert.True((await With("SF," + hard)).Stars > (await With("SF")).Stars);
+        }
+        var (stars, pp) = await With("DA");
+        Assert.Equal(pp / plain.Pp, stars / plain.Stars, 0.001);
+        Assert.True((await With("NO")).Stars < plain.Stars);
+        // These change nothing about the map
+        foreach (string same in new[] { "IF", "BE", "NF" }) Assert.Equal(plain.Stars, (await With(same)).Stars, 0.001);
+    }
+
+    [Fact]
+    public async Task Only_a_run_with_more_pp_is_worth_sending()
+    {
+        using var app = new App();
+        HttpClient ann = await app.Headset("Ann"), bob = await app.Headset("Bob");
+        string map = $"/api/worth/{Fixtures.Hash.ToUpperInvariant()}/Standard/Expert";
+        async Task<bool> Worth(HttpClient who, int score, string more = "") => (bool)(await App.Json(await who.GetAsync($"{map}?score={score}{more}")))["send"]!;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync(map + "?score=1")).StatusCode);
+        // Nobody has played it, so nothing is known about it
+        Assert.True(await Worth(ann, 1));
+        var best = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(result: i => i % 9 == 5 ? NoteEventType.miss : NoteEventType.good))));
+        int score = (int)best["baseScore"]!;
+        Assert.False(await Worth(ann, score));
+        Assert.False(await Worth(ann, score - 500));
+        Assert.True(await Worth(ann, score + 500));
+        // The first run of another player always is
+        Assert.True(await Worth(bob, score - 500));
+        // pp decides, not the score
+        Assert.True(await Worth(ann, score - 500, "&modifiers=GN"));
+        Assert.False(await Worth(ann, score + 500, "&modifiers=SS"));
+        Assert.False(await Worth(ann, score + 500, "&modifiers=NF"));
+        // Long pauses take their part of the score first
+        Assert.False(await Worth(ann, score + 500, "&pauses=20"));
+        Assert.Equal((double)best["pp"]!, (double)(await App.Json(await ann.GetAsync(map + "?score=1")))["best"]!["pp"]!, 3);
+        // A run that wasn't finished is nobody's best
+        await bob.PostAsync("/api/attempts?ending=quit", new ByteArrayContent(Fixtures.Bsor(Fixtures.Replay(change: r => r.info.failTime = 5))));
+        Assert.True(await Worth(bob, 1));
+    }
+
+    [Fact]
     public async Task Strangers_on_the_internet_cannot_put_this_pc_to_work()
     {
         using var app = new App();

@@ -12,13 +12,15 @@ namespace HighSaber {
     class Uploads {
        public:
         struct State {
-            enum Kind { Idle, Sending, Sent, Refused, Waiting } kind = Idle;
+            enum Kind { Idle, Sending, Sent, Refused, Waiting, Lower } kind = Idle;
             /// How many recordings still wait
             int left = 0;
             std::string message;
             std::optional<Score> score;
             /// It is about a run that wasn't finished
             bool attempt = false;
+            /// For Lower: the player's best on that map, which the run didn't beat, so it wasn't sent
+            Worth best = {};
         };
 
         /// `server` is asked before each try; `changed` is called on the worker's thread.

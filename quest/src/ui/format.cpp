@@ -56,7 +56,13 @@ namespace HighSaber {
             return fmt::format("<color=#{:02X}{:02X}{:02X}>{:.2f}<size=70%>%</size></color>", mix(0.93f, 1), mix(1, 0.39f), mix(0.62f, 0.28f), accuracy * 100);
         }
         std::string Pp(double pp) { return fmt::format("<color=#C08BFF>{:.2f}<size=70%>pp</size></color>", pp); }
-        std::string StarRating(double stars) { return fmt::format("{:.2f}★", stars); }
+        std::string StarRating(Stars const& stars) {
+            auto text = fmt::format("{:.2f}★", stars.stars);
+            if (stars.modifiers.empty()) return text;
+            auto names = stars.modifiers;
+            std::replace(names.begin(), names.end(), ',', ' ');
+            return text + " <size=80%><color=#8CFFFF>" + names + "</color></size>";
+        }
         std::string Clans(std::vector<HighSaber::ClanTag> const& clans, size_t most) {
             std::string out;
             for (size_t i = 0; i < std::min(most, clans.size()); i++) out += fmt::format("<color={}>{}</color> ", clans[i].color, Plain(clans[i].tag, 4));

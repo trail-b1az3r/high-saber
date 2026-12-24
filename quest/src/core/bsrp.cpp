@@ -32,4 +32,30 @@ namespace HighSaber {
         }
         return out;
     }
+
+    std::string ReadSection(std::string const& bsrp, std::string const& id) {
+        auto number = [&](size_t at) {
+            uint32_t value = 0;
+            for (int i = 0; i < 4; i++) value |= static_cast<uint32_t>(static_cast<unsigned char>(bsrp[at + i])) << (8 * i);
+            return value;
+        };
+        // After the file's own 8 bytes: id, packing, size, packed size, checksum
+        constexpr size_t Head = 17, Most = 64 * 1024 * 1024;
+        for (size_t at = 8; at + Head <= bsrp.size();) {
+            uint32_t size = number(at + 5), packed = number(at + 9);
+            size_t from = at + Head;
+            if (packed > bsrp.size() - from) return "";
+            if (bsrp.compare(at, 4, id) != 0) {
+                at = from + packed;
+                continue;
+            }
+            if (!bsrp[at + 4]) return bsrp.substr(from, packed);
+            if (size > Most) return "";
+            std::string raw(size, '\0');
+            uLongf length = size;
+            if (uncompress(reinterpret_cast<Bytef*>(raw.data()), &length, reinterpret_cast<Bytef const*>(bsrp.data() + from), packed) != Z_OK || length != size) return "";
+            return raw;
+        }
+        return "";
+    }
 }

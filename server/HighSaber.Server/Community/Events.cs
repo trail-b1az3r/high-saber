@@ -42,7 +42,10 @@ public sealed class Events(Store store, TimeProvider time, List<EventPlan> fixed
     public List<EventPlan> All => [.. Plans.OrderBy(p => StateOf(p) switch { "on" => 0, "soon" => 1, _ => 2 }).ThenBy(p => StateOf(p) == "over" ? -TimeOf(p).Starts : TimeOf(p).Starts)];
     public EventPlan? Find(string id) => Plans.FirstOrDefault(p => p.Id == id);
     /// <summary>The event a map is in, unless that is over. One that is on goes first.</summary>
-    public EventPlan? With(Difficulty map) => All.FirstOrDefault(p => StateOf(p) != "over" && p.Maps.Any(m => m.Hash.Equals(map.Hash, StringComparison.OrdinalIgnoreCase) && m.Mode == map.Mode && m.Difficulty == map.Name));
+    public EventPlan? With(Difficulty map) => All.FirstOrDefault(p => StateOf(p) != "over" && Has(p, map));
+    /// <summary>The events that count runs on this map now.</summary>
+    public IEnumerable<EventPlan> On(Difficulty map) => Plans.Where(p => StateOf(p) == "on" && Has(p, map));
+    static bool Has(EventPlan plan, Difficulty map) => plan.Maps.Any(m => m.Hash.Equals(map.Hash, StringComparison.OrdinalIgnoreCase) && m.Mode == map.Mode && m.Difficulty == map.Name);
     public List<Difficulty> MapsOf(EventPlan plan) => [.. plan.Maps.Select(m => store.FindDifficulty(m.Hash, m.Mode, m.Difficulty)).OfType<Difficulty>()];
 
     /// <summary>Once an event is over its places are kept, so that a new pp formula takes nobody's award.</summary>

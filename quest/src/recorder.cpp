@@ -244,13 +244,20 @@ namespace HighSaber {
         return buffer.GetString();
     }
 
-    static std::string Details(ReplayInfo const& info, App::Sabers const& sabers) {
+    static std::string Details(Replay const& replay, App::Sabers const& sabers) {
+        auto const& info = replay.info;
         rapidjson::StringBuffer buffer;
         rapidjson::Writer writer(buffer);
         writer.StartObject();
         writer.Key("mod"); writer.String("HighSaber " VERSION);
         writer.Key("game"); writer.String(info.gameVersion.c_str());
         writer.Key("score"); writer.Int(info.score);
+        // What the server needs to say whether this run is worth sending
+        writer.Key("hash"); writer.String(info.hash.c_str());
+        writer.Key("mode"); writer.String(info.mode.c_str());
+        writer.Key("difficulty"); writer.String(info.difficulty.c_str());
+        writer.Key("modifiers"); writer.String(info.modifiers.c_str());
+        writer.Key("pauses"); writer.Int(LongPauses(replay));
         // Why a replay has no sabers
         if (!sabers.presets.empty() && sabers.section.empty()) { writer.Key("sabers"); writer.String(fmt::format("none of {} presets named in {} files", sabers.presets.size(), sabers.settings).c_str()); }
         writer.EndObject();
@@ -344,7 +351,7 @@ namespace HighSaber {
             auto const& replay = run->replay;
             if (!ending.empty()) return App::PostAttempt(EncodeBsor(replay), ending);
             auto sabers = App::FindSabers(wanted);
-            std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(replay.info, sabers)}, {"BSOR", EncodeBsor(replay)}, {"ENVR", look}};
+            std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(replay, sabers)}, {"BSOR", EncodeBsor(replay)}, {"ENVR", look}};
             if (!sabers.section.empty()) sections.emplace_back("REES", std::move(sabers.section));
             if (!run->tricks[0].empty() || !run->tricks[1].empty()) sections.emplace_back("TRIK", Tricks(run->tricks));
             App::Post(WriteBsrp(sections));

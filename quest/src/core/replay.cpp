@@ -1,5 +1,6 @@
 #include "core/replay.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace HighSaber {
@@ -69,5 +70,11 @@ namespace HighSaber {
         w.Section(6); w.Put(replay.leftOffset); w.Put(replay.rightOffset);
         w.Section(7); w.Put(static_cast<int32_t>(0));
         return std::move(w.out);
+    }
+
+    int LongPauses(Replay const& replay) {
+        if (replay.notes.empty()) return 0;
+        float first = replay.notes.front().eventTime, last = replay.notes.back().eventTime;
+        return static_cast<int>(std::count_if(replay.pauses.begin(), replay.pauses.end(), [&](Pause const& p) { return p.duration >= 20 && p.time >= first && p.time <= last; }));
     }
 }

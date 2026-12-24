@@ -79,6 +79,14 @@ namespace HighSaber {
             if (!file.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))) bytes.clear();
             file.close();
             changed({State::Sending, left, attempt ? "Saving your attempt" : "Posting your score", {}, attempt});
+            if (!attempt) {
+                if (auto worth = GetWorth(to, bytes); worth.value && !worth.value->send) {
+                    std::error_code error;
+                    fs::remove(files[i], error);
+                    changed({State::Lower, left - 1, "", {}, false, *worth.value});
+                    continue;
+                }
+            }
             auto stem = files[i].stem().string();
             auto answer = attempt ? SendAttempt(to, bytes, stem.substr(stem.rfind('-') + 1)) : SendScore(to, bytes);
             std::error_code error;

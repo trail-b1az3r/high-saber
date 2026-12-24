@@ -16,6 +16,7 @@
 #include "metacore/shared/events.hpp"
 #include "metacore/shared/songs.hpp"
 #include "ui/format.hpp"
+#include "ui/modifiers.hpp"
 #include "ui/reach.hpp"
 #include "ui/signs.hpp"
 
@@ -103,8 +104,28 @@ namespace HighSaber::LevelInfo {
         return true;
     }
 
+    /// The map on show, to give its stars again when a modifier is switched
+    struct Shown { Server server; std::string hash, mode, difficulty; Board board; };
+    static std::optional<Shown> shown;
+
+    static void Show(Stars const& stars) {
+        auto const& board = shown->board;
+        auto text = board.state == "ranked" ? Format::StarRating(stars) : "<color=#B0A8D6>Not ranked</color>";
+        if (board.mine) text += fmt::format("   <color=#B0A8D6>Best</color> {} {}", Format::Accuracy(board.mine->accuracy), board.mine->pp > 0 ? Format::Pp(board.mine->pp) : "");
+        Say(text, stars);
+    }
+
+    static void ShowModified() {
+        if (!line || !shown || shown->board.state != "ranked") return;
+        int ask = ++asked;
+        App::Async<Stars>([of = *shown, modifiers = Modifiers::Chosen()] { return StarsWith(of.server, of.hash, of.mode, of.difficulty, modifiers, of.board.stars); }, [=](Stars& stars) {
+            if (ask == asked && line && shown) Show(stars);
+        });
+    }
+
     static void Refresh(int tries = 0) {
         int ask = ++asked;
+        shown.reset();
         if (!Build()) return;
         if (tries == 0) {
             Say("");
@@ -116,7 +137,8 @@ namespace HighSaber::LevelInfo {
         // Waits until the player stays on a map
         BSML::MainThreadScheduler::ScheduleAfterTime(tries == 0 ? 0.3f : 3, [=, hash = MapHash(key), mode = ModeName(key), difficulty = DifficultyName(key.difficulty)] {
             if (ask != asked) return;
-            App::Async<Answer<Board>>([=] { return GetBoard(server, hash, mode, difficulty, 1, 1); }, [=](Answer<Board>& answer) {
+            auto modifiers = Modifiers::Chosen();
+            App::Async<Answer<Board>>([=] { return GetBoard(server, hash, mode, difficulty, 1, 1, {}, modifiers); }, [=](Answer<Board>& answer) {
                 if (ask != asked || !line || !answer.value) return;
                 auto const& board = *answer.value;
                 ShowEvent(board.event);
@@ -125,9 +147,10 @@ namespace HighSaber::LevelInfo {
                     if (tries < 10) Refresh(tries + 1);
                     return;
                 }
-                auto text = board.state == "ranked" ? Format::StarRating(board.stars.stars) : "<color=#B0A8D6>Not ranked</color>";
-                if (board.mine) text += fmt::format("   <color=#B0A8D6>Best</color> {} {}", Format::Accuracy(board.mine->accuracy), board.mine->pp > 0 ? Format::Pp(board.mine->pp) : "");
-                Say(text, board.stars);
+                shown = Shown{server, hash, mode, difficulty, board};
+                Show(board.played);
+                // Switched while this was on its way
+                if (Modifiers::Chosen() != modifiers) ShowModified();
             });
         });
     }
@@ -137,11 +160,13 @@ namespace HighSaber::LevelInfo {
         AddCallback(MapSelected, [] { Refresh(); });
         AddCallback(MapDeselected, [] {
             asked++;
+            shown.reset();
             if (!line) return;
             Say("");
             ShowEvent("");
         });
-        Restart::OnRestart([] { asked++; line = event = nullptr; sends = nullptr; signs.Forget(); });
+        Modifiers::OnChange(ShowModified);
+        Restart::OnRestart([] { asked++; shown.reset(); line = event = nullptr; sends = nullptr; signs.Forget(); });
         App::OnChange(ShowSends);
         App::OnChange([] { if (App::PostState().kind == Uploads::State::Sent && line) Refresh(); });
     }

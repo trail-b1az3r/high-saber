@@ -7,6 +7,7 @@
 #include "livepp.hpp"
 #include "recorder.hpp"
 #include "restart.hpp"
+#include "ui/modifiers.hpp"
 #include "ui/leaderboard.hpp"
 #include "ui/levelinfo.hpp"
 #include "ui/linkmenu.hpp"
@@ -33,6 +34,7 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     HighSaber::LivePp::Install();
     HighSaber::LinkMenu::Install();
     HighSaber::Leaderboard::Install();
+    HighSaber::Modifiers::Install();
     HighSaber::LevelInfo::Install();
     HighSaber::NewsPanel::Install();
     HighSaber::Reach::Install();
