@@ -112,7 +112,7 @@ namespace HighSaber {
 
         std::string Ending(Score const& score) {
             if (!score.failed) return "";
-            auto how = score.ending == "quit" ? "Quit" : score.ending == "restart" ? "Restarted" : "Failed";
+            auto how = score.ending == "quit" ? "Quit" : score.ending == "restart" ? "Restarted" : score.ending == "lower" ? "Cleared" : "Failed";
             return score.reached > 0 && score.reached < 1 ? fmt::format("{} at {:.0f}%", how, score.reached * 100) : how;
         }
     }

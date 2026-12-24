@@ -263,7 +263,7 @@ namespace HighSaber::Leaderboard {
         for (size_t i = 0; i < rows.size(); i++) {
             auto& s = rows[i];
             if (player && player->id == s.playerId) s.picture = player->picture;
-            auto text = fmt::format("{}<pos=40%>{}   {}   <size=80%><color=#B0A8D6>{}</color></size>", s.failed ? "<color=#FF8B7A>" + Format::Ending(s) + "</color>" : "<color=#5FD38A>Cleared</color>", Format::Accuracy(s.accuracy), Format::Marks(s), Format::Ago(s.setAt));
+            auto text = fmt::format("{}<pos=40%>{}   {}   <size=80%><color=#B0A8D6>{}</color></size>", s.failed && s.ending != "lower" ? "<color=#FF8B7A>" + Format::Ending(s) + "</color>" : "<color=#5FD38A>Cleared</color>", Format::Accuracy(s.accuracy), Format::Marks(s), Format::Ago(s.setAt));
             board->_scores->Add(LeaderboardTableView::ScoreData::New_ctor(s.baseScore, text, (page - 1) * data.pageSize + static_cast<int>(i) + 1, false));
         }
         ShowRows(page * data.pageSize < data.total);
@@ -565,7 +565,7 @@ namespace HighSaber::Leaderboard {
         scopes[2] = Icon(Pictures::Glyph("clan"), "My clans", -7.5f, 4.2f, [] { Choose(2); });
         down = Icon(PNG_SPRITE(down), "More scores", -14.2f, 4.4f, [] { Turn(page + 1); });
         kind = Icon(Pictures::Glyph("runs"), "Runs shown: All runs", -20, 4.4f, [] { if (kinds) Windows::Open(kinds); });
-        own = Icon(PNG_SPRITE(attempts), "Attempts: your best runs on this map, and every one you failed, quit or restarted. Only you see those", -27, 4.4f, [] {
+        own = Icon(PNG_SPRITE(attempts), "Attempts: your best runs on this map, and every one you failed, quit or restarted. Only you see those, unless you make one public on the website", -27, 4.4f, [] {
             attempts = !attempts;
             Turn(1);
         });

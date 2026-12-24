@@ -371,12 +371,12 @@ namespace HighSaber {
         // Packing a megabyte takes a moment: not on the game's thread
         InBackground([run = std::shared_ptr<Run>(std::move(done)), look, ending, wanted = getConfig().Sabers.GetValue()] {
             auto const& replay = run->replay;
-            if (!ending.empty()) return App::PostAttempt(EncodeBsor(replay), ending);
             auto sabers = App::FindSabers(wanted);
             std::vector<std::pair<std::string, std::string>> sections{{"INFO", Details(*run, sabers, App::FindAvatar())}, {"BSOR", EncodeBsor(replay)}, {"ENVR", look}};
             if (!sabers.section.empty()) sections.emplace_back("REES", std::move(sabers.section));
             if (!run->tricks[0].empty() || !run->tricks[1].empty()) sections.emplace_back("TRIK", Tricks(run->tricks));
-            App::Post(WriteBsrp(sections));
+            if (ending.empty()) App::Post(WriteBsrp(sections));
+            else App::PostAttempt(WriteBsrp(sections), ending);
         });
     }
 

@@ -294,7 +294,7 @@ string OriginOf(HttpContext context) => publicUrl.Length > 0 ? publicUrl.TrimEnd
 // Plays have addresses without a #, so that whatever reads a pasted link sees which one it is
 foreach (string kind in (string[])["watch", "replay", "score"]) app.MapGet($"/{kind}/{{id:long}}", async (long id, HttpContext context, Store store, ClipService clips, CancellationToken cancel) =>
 {
-    if (store.GetScore(id) is not { } score) return Results.Redirect($"/#/{kind}/{id}");
+    if (store.GetScore(id) is not { } score || IsPrivate(context, store, id)) return Results.Redirect($"/#/{kind}/{id}");
     // Somebody is about to share it, or just did
     if (score.Replay) clips.Ask(id);
     // Whoever makes a card of the link looks only once, so it waits a moment for something to play. People don't have to
@@ -306,13 +306,14 @@ foreach (string kind in (string[])["watch", "replay", "score"]) app.MapGet($"/{k
 // Videos of replays, which Discord and others play where the link is pasted
 // A video can be there a minute later, so nobody on the way may keep that it isn't
 static IResult NotYet(HttpContext context) { context.Response.Headers.CacheControl = "no-store"; return Results.NotFound(); }
-app.MapGet("/clips/{id:long}.mp4", (long id, HttpContext context, ClipService clips) =>
+app.MapGet("/clips/{id:long}.mp4", (long id, HttpContext context, Store store, ClipService clips) =>
 {
+    if (IsPrivate(context, store, id)) return NotYet(context);
     // A better one takes the place of these soon
     if (!clips.Whole(id)) context.Response.Headers.CacheControl = "no-store";
     return clips.Playable(id) == null ? Results.NotFound() : Results.File(clips.Has(id) ? clips.VideoOf(id) : clips.StillOf(id), "video/mp4", enableRangeProcessing: true);
 });
-app.MapGet("/clips/{id:long}.jpg", (long id, HttpContext context, ClipService clips) => File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : NotYet(context));
+app.MapGet("/clips/{id:long}.jpg", (long id, HttpContext context, Store store, ClipService clips) => !IsPrivate(context, store, id) && File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : NotYet(context));
 // The trailer, if this server has one: trailer.mp4 and trailer.jpg in its data folder
 foreach (var (kind, type) in new[] { ("mp4", "video/mp4"), ("jpg", "image/jpeg") })
     app.MapGet($"/trailer.{kind}", (HttpContext context) => File.Exists(Path.Combine(data, "trailer." + kind)) ? Results.File(Path.Combine(data, "trailer." + kind), type, enableRangeProcessing: true) : NotYet(context));
@@ -323,7 +324,7 @@ app.MapGet("/api/oembed", (string? url, int? maxwidth, int? maxheight, string? f
 {
     if (format is not (null or "" or "json")) return Results.StatusCode(501);
     string origin = OriginOf(context);
-    return url is null || Sharing.ScoreOf(url, origin) is not { } id || store.GetScore(id) is not { Replay: true } score ? Results.NotFound()
+    return url is null || Sharing.ScoreOf(url, origin) is not { } id || IsPrivate(context, store, id) || store.GetScore(id) is not { Replay: true } score ? Results.NotFound()
         : Results.Text(Sharing.OEmbed(score, origin, maxwidth, maxheight), "application/json; charset=utf-8");
 });
 app.MapGet("/auth/{provider:regex(^(steam|beatleader)$)}/start", (string provider, HttpContext context, SignIn signIn) =>
@@ -565,7 +566,7 @@ api.MapPost("/link/approve", (Approval approval, HttpContext context, LinkServic
 // ---- headset ----
 
 api.MapPost("/scores", (HttpContext context, Store store, ScoreService scores, CancellationToken cancel) => TakeAsync(context, store, "scores", cancel, (player, body) => scores.SubmitAsync(player, body, CancellationToken.None)));
-// A run that ended early. The body is an ordinary BSOR
+// A run that ended early. The body is an ordinary BSOR, or a BSRP of a player of whom everything is kept
 api.MapPost("/attempts", (string? ending, HttpContext context, Store store, ScoreService scores, CancellationToken cancel) => !ScoreService.Endings.Contains(ending) ? Task.FromResult(Problem(400, "Say how the run ended: failed, quit or restart."))
     : TakeAsync(context, store, "attempts", cancel, (player, body) => scores.AttemptAsync(player, body, ending!, CancellationToken.None)));
 api.MapGet("/attempts/{hash}/{mode}/{difficulty}", (string hash, string mode, string difficulty, int? page, int? count, HttpContext context, Store store) =>
@@ -634,7 +635,8 @@ api.MapGet("/worth/{hash}/{mode}/{difficulty}", (string hash, string mode, strin
     if (HeadsetOf(context, store) is not { } player) return Problem(401, "This headset isn't linked.");
     if (modifiers?.Length > 100) return Problem(400, "These modifiers don't exist.");
     var (send, best) = scores.Beats(player, hash.ToLowerInvariant(), mode, difficulty, score, pauses ?? 0, modifiers ?? "");
-    return Results.Ok(new { send, best = best == null ? null : new { best.Pp, best.Accuracy } });
+    // all: also what isn't their best, and attempts as a whole BSRP
+    return Results.Ok(new { send, all = scores.KeepsAll(player), best = best == null ? null : new { best.Pp, best.Accuracy } });
 });
 // Who holds a map, with names
 static object? Standing(Clans clans, MapStanding? map, int most) => map == null ? null : new
@@ -652,8 +654,7 @@ players.MapGet("/history", (long id, Store store) => store.History(id));
 players.MapGet("/skills", (long id, Store store) => store.SkillMonths(id));
 players.MapGet("/attempts", (long id, int? page, HttpContext context, Store store) =>
 {
-    if ((HeadsetOf(context, store) ?? SignedIn(context, store)) != id) return Problem(404, "Only the player can see their attempts.");
-    var rows = store.Attempts(id, PageSize + 1, (Page(page) - 1) * PageSize);
+    var rows = store.Attempts(id, (HeadsetOf(context, store) ?? SignedIn(context, store)) != id, PageSize + 1, (Page(page) - 1) * PageSize);
     return Results.Ok(new { scores = rows.Take(PageSize), more = rows.Count > PageSize, page = Page(page), pageSize = PageSize });
 });
 players.MapGet("/scores", (long id, string? sort, int? page, Store store) =>
@@ -1046,8 +1047,7 @@ run.AddEndpointFilter(async (call, next) =>
     var store = call.HttpContext.RequestServices.GetRequiredService<Store>();
     if (!long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id) || store.PlayerOfScore(id) is not { } player) return await next(call);
     if (store.BanOf(player) is { Until: 0 }) return Problem(404, "There is no such score.");
-    // Failed, quit and restarted runs are only for the one who played them
-    if (store.IsAttempt(id) && (HeadsetOf(call.HttpContext, store) ?? SignedIn(call.HttpContext, store)) != player) return Problem(404, "There is no such score.");
+    if (IsPrivate(call.HttpContext, store, id)) return Problem(404, "There is no such score.");
     return IsBlocked(call.HttpContext, player) ? Problem(403, "This player has blocked you.") : await next(call);
 });
 run.AddEndpointFilter(async (call, next) =>
@@ -1119,6 +1119,16 @@ IResult Pin(long id, HttpContext context, Store store, bool on) => SignedIn(cont
     : store.Pin(me, id, on) ? Results.Ok(new { pinned = on }) : Problem(409, $"You can pin {Store.MostPins} scores. Unpin one first.");
 run.MapPut("/pin", (long id, HttpContext context, Store store) => Pin(id, context, store, true));
 run.MapDelete("/pin", (long id, HttpContext context, Store store) => Pin(id, context, store, false));
+// Attempts are for the one who played them, until they show them to everybody
+IResult Share(long id, HttpContext context, Store store, bool on)
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (store.PlayerOfScore(id) != me || !store.IsAttempt(id)) return Problem(404, "This isn't one of your attempts.");
+    store.Share(id, on);
+    return Results.Ok(new { shared = on });
+}
+run.MapPut("/shared", (long id, HttpContext context, Store store) => Share(id, context, store, true));
+run.MapDelete("/shared", (long id, HttpContext context, Store store) => Share(id, context, store, false));
 void Watched(long id, long owner, HttpContext context, Store store) { if ((HeadsetOf(context, store) ?? SignedIn(context, store)) != owner) store.CountWatch(id); }
 run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, HttpContext context, Store store, ReplayFiles files) =>
 {
@@ -1180,6 +1190,9 @@ static string AddressOf(HttpContext context) =>
 
 static long? HeadsetOf(HttpContext context, Store store) =>
     context.Request.Headers.Authorization.ToString() is { Length: > 7 } header && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? store.PlayerOf(header[7..].Trim()) : null;
+
+// Whether this run is an attempt of somebody else who doesn't show it
+static bool IsPrivate(HttpContext context, Store store, long id) => store.IsPrivate(id) && (HeadsetOf(context, store) ?? SignedIn(context, store)) != store.PlayerOfScore(id);
 
 // Admins have to see every page
 static bool IsBlocked(HttpContext context, long player)

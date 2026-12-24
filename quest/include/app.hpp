@@ -19,7 +19,7 @@ namespace HighSaber::App {
 
     /// Queues a recording. Any thread.
     void Post(std::string const& bsrp);
-    void PostAttempt(std::string const& bsor, std::string const& ending);
+    void PostAttempt(std::string const& bsrp, std::string const& ending);
 
     struct Sabers {
         std::vector<SaberPreset> presets;

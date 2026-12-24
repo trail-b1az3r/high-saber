@@ -49,11 +49,11 @@ public sealed record NewScore(long PlayerId, long DifficultyId, string Fingerpri
     double Accuracy, double Pp, ScorePp Parts, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
     int MaxCombo, bool FullCombo, string Hmd, string Controller, string Ending = "", int PausePenalty = 0, long PlayedAt = 0, Validity Validity = Validity.Counts);
 
-/// <summary>PausePenalty: how many percent long pauses took off BaseScore. Ending: "" for a clear, or "failed", "quit" or "restart". Those have Failed set, and Reached is about how much of the map they got through.</summary>
+/// <summary>PausePenalty: how many percent long pauses took off BaseScore. Ending: "" for a clear, or "failed", "quit", "restart" or "lower", a clear that didn't beat the player's best. Those have Failed set and are attempts: only their player sees them, unless Shared. Reached is about how much of the map they got through.</summary>
 public sealed record ScoreRow(long Id, long PlayerId, string PlayerName, long DifficultyId, string Hash, string Mode, string Difficulty, string Song,
     string Author, string Mapper, string Cover, double Stars, string State, long SetAt, int BaseScore, int ReplayMaxScore, double Accuracy, double Pp,
     double PassPp, double AccPp, double TechPp, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double LengthPp = 0, bool Replay = false, string Ending = "", double Reached = 0, int PausePenalty = 0);
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double LengthPp = 0, bool Replay = false, string Ending = "", double Reached = 0, int PausePenalty = 0, bool Shared = false);
 
 /// <summary>SQLite storage. Every call opens a pooled connection, so it can be used from any thread.</summary>
 public sealed partial class Store
@@ -126,6 +126,8 @@ public sealed partial class Store
         // How a run that isn't a clear ended. All of them have failed = 1, so none ever counts
         AddColumn("scores", "ending TEXT NOT NULL DEFAULT ''");
         AddColumn("scores", "pausePenalty INTEGER NOT NULL DEFAULT 0");
+        // Attempts their player lets everybody see
+        AddColumn("scores", "shared INTEGER NOT NULL DEFAULT 0");
         // When the run began, by its recording. 0: it doesn't say. setAt is when it came here, which can be much later
         AddColumn("scores", "playedAt INTEGER NOT NULL DEFAULT 0");
         Run("UPDATE scores SET ending = 'failed' WHERE failed = 1 AND ending = ''");
@@ -743,7 +745,7 @@ public sealed partial class Store
         int Between(double from, double below) => best.Count(b => b.Accuracy >= from && b.Accuracy < below);
         return new
         {
-            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, p.Clans, p.Country, p.CountryRank, bio = BioAt(p.Id, p.Pp), moved = MovedBy(p.Id), awards, numbers = Numbers(p, history), pinned = Pinned(p.Id), fullCombos = best.Count(b => b.Clean),
+            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, p.Clans, p.Country, p.CountryRank, bio = BioAt(p.Id, p.Pp), moved = MovedBy(p.Id), awards, sharedAttempts = Number("SELECT COUNT(*) FROM scores WHERE player = $id AND failed = 1 AND shared = 1 AND rejected = 0", ("$id", p.Id)) ?? 0, numbers = Numbers(p, history), pinned = Pinned(p.Id), fullCombos = best.Count(b => b.Clean),
             skills = Skills.Of(best.Select(b => b.Parts)),
             level = Levels.Of(List("SELECT baseScore, failed FROM scores WHERE player = $id AND rejected = 0 AND ending IN ('', 'failed')", r => Levels.Xp(r.GetInt32(0), r.GetBoolean(1)), ("$id", p.Id)).Sum()),
             grades = new[] { new { name = "SSS", count = Between(.98, 2) }, new { name = "SS+", count = Between(.95, .98) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },
@@ -768,7 +770,7 @@ public sealed partial class Store
     const string ScoreColumns = """
         s.id, s.player, p.shown, s.difficulty, d.hash, d.mode, d.name, d.song, d.stars, d.state, s.setAt, s.baseScore, s.replayMaxScore, s.accuracy,
         s.pp, s.passPp, s.accPp, s.techPp, s.modifiers, s.failed, s.misses, s.badCuts, s.bombs, s.walls, s.pauses, s.maxCombo, s.fullCombo, s.hmd, s.controller,
-        (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.lengthPp, s.ending, d.maxScore, s.pausePenalty
+        (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.lengthPp, s.ending, d.maxScore, s.pausePenalty, s.shared
         """;
     const string ScoreJoins = "JOIN players p ON p.id = s.player JOIN difficulties d ON d.id = s.difficulty";
 
@@ -784,7 +786,7 @@ public sealed partial class Store
             r.GetInt32(23), r.GetInt32(24), r.GetInt32(25), r.GetBoolean(26), r.GetString(27), r.GetString(28), rank, !r.IsDBNull(29), r.GetDouble(30), r.GetDouble(31),
             // One from BeatLeader is fetched when somebody opens it
             !r.IsDBNull(29) && r.GetString(29).Length > 0 || HasReplay(r.GetInt64(0)),
-            r.GetString(32), r.GetBoolean(19) && r.GetInt32(33) > 0 ? Math.Min(1, r.GetInt32(12) / (double)r.GetInt32(33)) : 0, r.GetInt32(34));
+            r.GetString(32), r.GetBoolean(19) && r.GetInt32(33) > 0 ? Math.Min(1, r.GetInt32(12) / (double)r.GetInt32(33)) : 0, r.GetInt32(34), r.GetBoolean(35));
     }
 
     /// <summary>Null when the same recording is already stored.</summary>
@@ -828,7 +830,7 @@ public sealed partial class Store
         return List($"""
             WITH {Best.Replace("s.rejected = 0)", "s.rejected = 0 AND s.difficulty = $id" + kind + ")")} SELECT {ScoreColumns}, RANK() OVER (ORDER BY s.pp DESC, s.accuracy DESC) FROM best s {ScoreJoins}
             WHERE s.place = 1 AND s.player NOT IN {Hidden}{only} ORDER BY s.pp DESC, s.accuracy DESC, s.setAt
-            """, r => ReadScore(r, r.GetInt32(35)), ("$id", difficulty), ("$only", JsonSerializer.Serialize(filter?.Only)), ("$from", filter?.During?.From ?? 0), ("$until", filter?.During?.Until ?? 0));
+            """, r => ReadScore(r, r.GetInt32(36)), ("$id", difficulty), ("$only", JsonSerializer.Serialize(filter?.Only)), ("$from", filter?.During?.From ?? 0), ("$until", filter?.During?.Until ?? 0));
     }
 
     /// <summary>One of more than 100% can still be looked at. It just has no place.</summary>
@@ -859,9 +861,9 @@ public sealed partial class Store
         List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.rejected = 0 AND s.ending IN ('', 'failed') ORDER BY s.accuracy, s.id LIMIT $count",
             r => ReadScore(r, 0), ("$id", player), ("$count", count));
 
-    /// <summary>What the player failed, quit or restarted, newest first. For their own eyes.</summary>
-    public List<ScoreRow> Attempts(long player, int count, int skip = 0) =>
-        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.failed = 1 ORDER BY s.setAt DESC, s.id DESC LIMIT $count OFFSET $skip",
+    /// <summary>What the player failed, quit, restarted or didn't beat their best with, newest first. Others only see what is shared.</summary>
+    public List<ScoreRow> Attempts(long player, bool shared, int count, int skip = 0) =>
+        List($"SELECT {ScoreColumns} FROM scores s {ScoreJoins} WHERE s.player = $id AND s.failed = 1{(shared ? " AND s.shared = 1 AND s.rejected = 0" : "")} ORDER BY s.setAt DESC, s.id DESC LIMIT $count OFFSET $skip",
             r => ReadScore(r, 0), ("$id", player), ("$count", count), ("$skip", skip));
 
     /// <summary>The runs of the player on one map that count.</summary>
@@ -877,6 +879,12 @@ public sealed partial class Store
     /// <summary>The runs that aren't clears, beyond the newest ones to keep.</summary>
     public List<long> OldAttempts(long player, long difficulty, int keep) =>
         List("SELECT id FROM scores WHERE player = $id AND difficulty = $difficulty AND failed = 1 ORDER BY setAt DESC, id DESC LIMIT -1 OFFSET $keep", r => r.GetInt64(0), ("$id", player), ("$difficulty", difficulty), ("$keep", keep));
+
+    /// <summary>Whether only the player who played it may see this run.</summary>
+    public bool IsPrivate(long score) => Number("SELECT failed = 1 AND shared = 0 FROM scores WHERE id = $id", ("$id", score)) == 1;
+
+    /// <summary>Lets everybody see an attempt, or only its player again.</summary>
+    public void Share(long score, bool on) => Run("UPDATE scores SET shared = $on WHERE id = $id AND failed = 1", ("$on", on), ("$id", score));
 
     public bool IsAttempt(long score) => Number("SELECT failed FROM scores WHERE id = $id", ("$id", score)) == 1;
 

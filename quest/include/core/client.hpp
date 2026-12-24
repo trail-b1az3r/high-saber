@@ -33,7 +33,7 @@ namespace HighSaber {
         int pausePenalty = 0;
         double accuracy = 0, pp = 0, passPp = 0, accPp = 0, techPp = 0, staminaPp = 0, lengthPp = 0;
         bool failed = false, fullCombo = false;
-        /// How it stopped: failed, quit or restart. Empty for a clear
+        /// How it stopped: failed, quit or restart, or lower for a clear that didn't beat the best. Empty for a clear that counts
         std::string ending;
         /// How much of the map was played, up to 1
         double reached = 1;
@@ -200,12 +200,12 @@ namespace HighSaber {
     /// The map's stars as they are with these modifiers. The same ones when the server doesn't say
     Stars StarsWith(Server const& server, std::string const& hash, std::string const& mode, std::string const& difficulty, std::string const& modifiers, Stars const& plain);
     /// Whether a finished run beats the player's best on its map, and what that is worth
-    struct Worth { bool send = true; double pp = 0, accuracy = 0; };
-    /// `bsrp` says in its INFO section what was played. No value when it doesn't, or the server can't tell
+    struct Worth { bool send = true; double pp = 0, accuracy = 0; bool all = false; };
+    /// all: the server keeps every run of this player whole, also the attempts. `bsrp` says in its INFO section what was played. No value when it doesn't, or the server can't tell
     Answer<Worth> GetWorth(Server const& server, std::string const& bsrp);
     Answer<Score> SendScore(Server const& server, std::string const& bsrp);
-    /// A run that was failed, quit or restarted. `ending` as in Score
-    Answer<Score> SendAttempt(Server const& server, std::string const& bsor, std::string const& ending);
+    /// A run that was failed, quit or restarted, as a BSOR or BSRP. `ending` as in Score
+    Answer<Score> SendAttempt(Server const& server, std::string const& file, std::string const& ending);
     /// Adds or removes a friend. Gives whether they are one now
     Answer<bool> SetFriend(Server const& server, int64_t player, bool on);
     Answer<std::string> GetReplay(Server const& server, int64_t score);

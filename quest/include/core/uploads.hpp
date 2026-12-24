@@ -26,9 +26,9 @@ namespace HighSaber {
         /// `server` is asked before each try; `changed` is called on the worker's thread.
         Uploads(std::filesystem::path folder, std::function<Server()> server, std::function<void(State const&)> changed);
         /// Stores a recording and sends it. Returns false when it could not be stored.
-        bool Add(std::string const& bsrp) { return Store(bsrp, "", ".bsrp"); }
-        /// The same for a run that was failed, quit or restarted, as a BSOR
-        bool AddAttempt(std::string const& bsor, std::string const& ending) { return Store(bsor, "-" + ending, ".bsor"); }
+        bool Add(std::string const& bsrp) { return Store(bsrp, ""); }
+        /// The same for a run that was failed, quit or restarted. Its name says how it ended
+        bool AddAttempt(std::string const& bsrp, std::string const& ending) { return Store(bsrp, "-" + ending); }
         /// Tries again now, for when the headset was just linked
         void Wake();
         /// Starts the worker. It runs until the game closes.
@@ -37,7 +37,7 @@ namespace HighSaber {
         int SendAll();
 
        private:
-        bool Store(std::string const& bytes, std::string const& ending, char const* kind);
+        bool Store(std::string const& bytes, std::string const& ending);
         std::vector<std::filesystem::path> Pending() const;
         std::filesystem::path folder;
         std::function<Server()> server;

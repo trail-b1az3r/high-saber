@@ -440,7 +440,7 @@ namespace HighSaber::Details {
         asked++;
         current = score;
         // Only a player's best run has a rank
-        title->text = score.failed ? "<color=#FF8B7A>" + Format::Ending(score) + "</color>" : score.rank > 0 ? fmt::format("<color=#B0A8D6>#{}</color>  {}", score.rank, Format::Plain(score.player, 24)) : Format::Plain(score.player, 24);
+        title->text = score.failed ? (score.ending == "lower" ? "<color=#5FD38A>" : "<color=#FF8B7A>") + Format::Ending(score) + "</color>" : score.rank > 0 ? fmt::format("<color=#B0A8D6>#{}</color>  {}", score.rank, Format::Plain(score.player, 24)) : Format::Plain(score.player, 24);
         if (!score.failed && !score.clans.empty()) title->text = title->text + "   <size=70%>" + Format::Clans(score.clans) + "</size>";
         Pictures::Show(portrait, score.playerId, score.picture, score.player);
         when->text = fmt::format("{}{}", Format::Ago(score.setAt), score.headset.empty() ? "" : "   <color=#B0A8D6>on</color>   " + Format::Plain(score.headset, 30));

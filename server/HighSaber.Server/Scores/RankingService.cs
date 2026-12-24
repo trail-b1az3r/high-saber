@@ -169,7 +169,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
     {
         foreach (var score in store.ScoresOf(map.Id))
         {
-            var (accuracy, pp, validity) = Judge(map, score.BaseScore, score.ReplayMaxScore, score.Modifiers, score.Failed);
+            var (accuracy, pp, validity) = Judge(map, score.BaseScore, score.ReplayMaxScore, score.Modifiers, score.Failed && score.Ending != ScoreService.Lower);
             store.Rescore(score.Id, accuracy, pp, validity);
         }
     }

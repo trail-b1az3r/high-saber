@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using HighSaber.Server;
 using System.Text.Json.Nodes;
 using System.Text.Json;
@@ -398,7 +399,7 @@ public class ApiTests
 
         foreach (string path in new[] { "", "/replay.bsor", "/replay.packed", "/scene", "/coach" })
             foreach (var who in new[] { bob, app.CreateClient() }) Assert.Equal(HttpStatusCode.NotFound, (await who.GetAsync($"/api/scores/{id}{path}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync("/api/players/1/attempts")).StatusCode);
+        Assert.Empty((await App.Json(await bob.GetAsync("/api/players/1/attempts")))["scores"]!.AsArray());
         string mine = $"/api/attempts/{Fixtures.Hash}/Standard/Expert";
         Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync(mine)).StatusCode);
         Assert.Empty((await App.Json(await bob.GetAsync(mine)))["scores"]!.AsArray());
@@ -424,6 +425,65 @@ public class ApiTests
         Assert.Equal(HttpStatusCode.BadRequest, (await Attempt(ann, "won", Part(40))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Attempt(ann, "quit", Fixtures.Bsor(Fixtures.Replay(notes: 0)))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Attempt(app.CreateClient(), "quit", quit)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Of_a_strong_player_every_run_is_kept_and_attempts_can_be_made_public()
+    {
+        using var app = new App();
+        // As if the best run here was worth thousands
+        app.Settings["Attempts:KeepAllPp"] = "1";
+        var ann = await app.Headset("Ann");
+        var bob = await app.Headset("Bob");
+        string worth = $"/api/worth/{Fixtures.Hash}/Standard/Expert?score=1";
+        long best = (long)(await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay()))))["id"]!;
+        var ask = await App.Json(await ann.GetAsync(worth));
+        Assert.Equal((true, true), ((bool)ask["send"]!, (bool)ask["all"]!));
+        Assert.False((bool)(await App.Json(await bob.GetAsync(worth)))["all"]!);
+
+        // A clear that beats nothing: an attempt with all of its BSRP and what it would be worth
+        var lower = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay(result: i => i % 9 == 5 ? NoteEventType.miss : NoteEventType.good))));
+        long id = (long)lower["id"]!;
+        Assert.Equal(("lower", true, false), ((string?)lower["ending"], (bool)lower["failed"]!, (bool)lower["shared"]!));
+        Assert.True((double)lower["pp"]! > 0);
+        Assert.Equal(HttpStatusCode.OK, (await ann.GetAsync($"/api/scores/{id}/replay.bsrp")).StatusCode);
+        var me = await App.Json(await bob.GetAsync("/api/players/1"));
+        Assert.Equal((1, 0), ((int)me["plays"]!, (int)me["sharedAttempts"]!));
+        Assert.Equal(best, (long)Assert.Single((await App.Json(await bob.GetAsync("/api/players/1/scores?sort=recent")))["scores"]!.AsArray())!["id"]!);
+        Assert.Equal(best, (long)Assert.Single((await App.Json(await bob.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert")))["scores"]!.AsArray())!["id"]!);
+
+        // A failed one as a BSRP, and what beats the best makes the old one no poorer
+        var failed = await App.Json(await ann.PostAsync("/api/attempts?ending=failed", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(notes: 30, change: r => r.info.failTime = 8)))));
+        Assert.Equal(("failed", 0), ((string?)failed["ending"], (double)failed["pp"]!));
+        Assert.Equal(3, Directory.GetFiles(app.Replays, "*.bsrp").Length);
+        // Of others only the recording stays
+        var bobs = await App.Json(await bob.PostAsync("/api/attempts?ending=quit", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(notes: 31, change: r => r.info.failTime = 8)))));
+        Assert.True(File.Exists(Path.Combine(app.Replays, bobs["id"] + ".bsor")));
+
+        // Private until the player says so, also where links are looked at
+        string[] paths = [$"/api/scores/{id}", $"/api/scores/{id}/replay.bsor", $"/api/oembed?url={Uri.EscapeDataString($"http://localhost/watch/{id}")}"];
+        foreach (string path in paths) Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync(path)).StatusCode);
+        Assert.Empty((await App.Json(await bob.GetAsync("/api/players/1/attempts")))["scores"]!.AsArray());
+        Assert.Equal(2, (await App.Json(await ann.GetAsync("/api/players/1/attempts")))["scores"]!.AsArray().Count);
+        HttpClient Browser(long player)
+        {
+            var client = app.CreateClient();
+            client.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + app.Services.GetRequiredService<HighSaber.Server.Data.Store>().AddSession(player));
+            return client;
+        }
+        var (site, others) = (Browser(1), Browser(2));
+        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().PutAsync($"/api/scores/{id}/shared", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await others.PutAsync($"/api/scores/{id}/shared", null)).StatusCode);
+        // A clear that counts is public anyway
+        Assert.Equal(HttpStatusCode.NotFound, (await site.PutAsync($"/api/scores/{best}/shared", null)).StatusCode);
+        Assert.True((bool)(await App.Json(await site.PutAsync($"/api/scores/{id}/shared", null)))["shared"]!);
+        foreach (string path in paths) Assert.Equal(HttpStatusCode.OK, (await bob.GetAsync(path)).StatusCode);
+        Assert.Equal(id, (long)Assert.Single((await App.Json(await bob.GetAsync("/api/players/1/attempts")))["scores"]!.AsArray())!["id"]!);
+        me = await App.Json(await bob.GetAsync("/api/players/1"));
+        // It still counts for nothing
+        Assert.Equal((1, 1), ((int)me["plays"]!, (int)me["sharedAttempts"]!));
+        Assert.Equal(HttpStatusCode.OK, (await site.DeleteAsync($"/api/scores/{id}/shared")).StatusCode);
+        foreach (string path in paths) Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync(path)).StatusCode);
     }
 
     [Fact]

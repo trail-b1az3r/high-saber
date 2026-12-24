@@ -105,7 +105,7 @@ An event has `t` (song time, like every other), `v` (brightness, degrees, distan
 
 ## Attempts
 
-Only a player's best score on a map is a BSRP. Runs that were failed, quit or restarted, and clears that aren't the best (any more), are plain BSOR files.
+Only a player's best score on a map is a BSRP. Runs that were failed, quit or restarted, and clears that aren't the best (any more), are plain BSOR files. Players from 6,500 PP are the exception: all their runs stay BSRP. For runs that weren't finished, this needs mod 0.1.37.
 
 ## What it doesn't hold
 

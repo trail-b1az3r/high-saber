@@ -96,7 +96,7 @@ public sealed class ClipService : BackgroundService
 
     /// <summary>
     /// The replay to make a video of now. Those without any come first, as their links play nothing of the run: what was asked for, then the newest.
-    /// Then whole videos, in the same order, while there is room. Attempts that weren't finished only get their beginning, unless asked for.
+    /// Then whole videos, in the same order, while there is room. Attempts only get their beginning, and none while only their player can see them, unless asked for.
     /// </summary>
     internal (long Id, bool Beginning)? Next()
     {
@@ -104,7 +104,7 @@ public sealed class ClipService : BackgroundService
         {
             asked.RemoveAll(Whole);
             if (asked.Find(id => !Has(id)) is > 0 and var first) return (first, true);
-            var able = !ahead || Used() >= room ? [] : replays.Sizes().Keys.OrderDescending().Where(id => !Whole(id) && !(failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(1))).ToList();
+            var able = !ahead || Used() >= room ? [] : replays.Sizes().Keys.OrderDescending().Where(id => !Whole(id) && !store.IsPrivate(id) && !(failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(1))).ToList();
             if (able.Where(id => !Has(id)).OrderBy(id => store.IsAttempt(id)).FirstOrDefault() is > 0 and var missing) return (missing, true);
             if (asked.Count > 0) return (asked[0], false);
             return able.Find(id => !store.IsAttempt(id)) is > 0 and var next ? (next, false) : null;

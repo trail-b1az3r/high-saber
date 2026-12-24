@@ -348,7 +348,7 @@ namespace HighSaber {
             + "?score=" + std::to_string(Int(info, "score")) + "&pauses=" + std::to_string(Int(info, "pauses")) + "&modifiers=" + Escape(Text(info, "modifiers"));
         return Read<Worth>(Http::Get(url, server.token), [](Json const& v) {
             auto& best = Child(v, "best");
-            return Worth{!v.HasMember("send") || Flag(v, "send"), Number(best, "pp"), Number(best, "accuracy")};
+            return Worth{!v.HasMember("send") || Flag(v, "send"), Number(best, "pp"), Number(best, "accuracy"), Flag(v, "all")};
         });
     }
 
@@ -356,8 +356,8 @@ namespace HighSaber {
         return Read<Score>(Http::Post(server.address + "/api/scores", server.token, bsrp, 180), ReadScore);
     }
 
-    Answer<Score> SendAttempt(Server const& server, std::string const& bsor, std::string const& ending) {
-        return Read<Score>(Http::Post(server.address + "/api/attempts?ending=" + Escape(ending), server.token, bsor, 180), ReadScore);
+    Answer<Score> SendAttempt(Server const& server, std::string const& file, std::string const& ending) {
+        return Read<Score>(Http::Post(server.address + "/api/attempts?ending=" + Escape(ending), server.token, file, 180), ReadScore);
     }
 
     Answer<bool> SetFriend(Server const& server, int64_t player, bool on) {

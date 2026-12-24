@@ -153,8 +153,10 @@ export const playlistRow = (l, by) => h('li.row.listed', {}, cover(l.cover), h('
 export const tabs = (options, chosen, href) => h('div.tabs', {}, options.map(([key, name]) => h('a', { href: href(key), 'aria-current': key === chosen && 'true' }, name)));
 
 const endings = { failed: 'Failed', quit: 'Quit', restart: 'Restarted' };
+/** A whole run that isn't the player's best. Like every attempt it only counts for them. */
+export const lower = s => s.ending === 'lower';
 export const ended = s => (endings[s.ending] ?? 'Failed') + (s.reached > 0 ? ` at ${Math.round(s.reached * 100)}%` : '');
 
-export const result = s => s.failed ? h('span.tag.wrong', { title: 'How much of the map was played' }, ended(s)) : s.state === 'ranked' ? h('span.tag.pp', {}, pp(s.pp)) : s.state === 'rated' ? h('span') : h('span.tag.dim', {}, s.state === 'pending' ? 'Rating…' : 'Unranked');
+export const result = s => s.failed && !lower(s) ? h('span.tag.wrong', { title: 'How much of the map was played' }, ended(s)) : s.state === 'ranked' ? h('span.tag.pp', {}, pp(s.pp)) : s.state === 'rated' ? h('span') : h('span.tag.dim', {}, s.state === 'pending' ? 'Rating…' : 'Unranked');
 
 export const figure = (name, value) => h('div', {}, h('dt', {}, name), h('dd', {}, value));

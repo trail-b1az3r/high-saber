@@ -1,5 +1,5 @@
 // The page of one play: what it was worth, what went wrong, and how it was cut.
-import { h, api, whole, percent, pp, clock, ago, difficultyTag, starsTag, typeTag, cover, glow, mapLink, avatar, ended, viewersOf, share, figure, gradeOf, grades, gradeColors } from './ui.js';
+import { h, api, whole, percent, pp, clock, ago, difficultyTag, starsTag, typeTag, cover, glow, mapLink, avatar, ended, lower, viewersOf, share, figure, gradeOf, grades, gradeColors } from './ui.js';
 import { kinds } from './progress.js';
 import { clanTags } from './clans.js';
 import { scoreRow } from './map.js';
@@ -23,14 +23,18 @@ export async function score(id) {
   }
   const gear = more.headset && `Played on ${/^[AEIOU]/.test(more.headset) ? 'an' : 'a'} ${more.headset}`;
   const pages = more.around;
+  // A link to an attempt only works for others while it is public
+  const sharing = replay && share(s.id);
+  if (sharing) sharing.hidden = s.failed && !s.shared;
   return { title: `${s.playerName} on ${s.song}`, content: [
     h('section.hero.playhero', {}, glow(s.cover), cover(s.cover), h('div.what', {}, h('h1', {}, h('a', { href: mapLink(s) }, s.song || s.hash)),
       h('div.line', {}, difficultyTag(s.difficulty, s.mode), starsTag(s.stars, s.state), typeTag(m), s.modifiers && h('span.tag', {}, s.modifiers.replaceAll(',', ' '))),
       h('div.line.who', {}, avatar(s.playerId, s.playerName, pages?.looks[s.playerId]), h('a', { href: '#/player/' + s.playerId }, s.playerName), clanTags(more.clans), h('span.dim', {}, ago(s.setAt))),
       gear && h('p.dim', {}, gear)),
-      dial(s), h('div.worth', {}, s.failed ? h('strong', {}, ended(s)) : s.pp > 0 ? h('strong.much', {}, pp(s.pp)) : s.state !== 'rated' && h('strong', {}, 'No PP'), !s.failed && s.rank > 0 && h('span', {}, `#${whole(s.rank)}${pages ? ` of ${whole(pages.total)}` : ''}`), h('span.dim', {}, whole(s.baseScore) + ' points'))),
+      dial(s), h('div.worth', {}, s.failed && !lower(s) ? h('strong', {}, ended(s)) : s.pp > 0 ? h('strong.much', {}, pp(s.pp)) : s.state !== 'rated' && h('strong', {}, 'No PP'), !s.failed && s.rank > 0 && h('span', {}, `#${whole(s.rank)}${pages ? ` of ${whole(pages.total)}` : ''}`), h('span.dim', {}, whole(s.baseScore) + ' points'))),
     replay && h('div.line', {}, viewersOf(s.hash).map(([path, name, icon]) => h('a.button', { href: `#/${path}/${s.id}` }, h('img', { src: icon, alt: '', width: 22, height: 22 }), `Watch in ${name}`)), bsrp && h('a.button', { href: `/api/scores/${s.id}/replay.bsrp`, download: true }, 'Save BSRP'), h('a.button', { href: `/api/scores/${s.id}/replay.bsor`, download: true }, 'Save BSOR'), own && !s.failed && toggle(more.pinned, 'Pin to profile', 'Unpin', `/scores/${s.id}/pin`)),
-    replay && share(s.id),
+    own && s.failed && attempt(s, sharing),
+    sharing,
     replay && more.removal != null && removal(s.id, more.removal),
     h('div.two.play', {},
       h('section.panel', {}, h('h2', {}, 'General'), counts(s, hits),
@@ -76,6 +80,12 @@ function toggle(on, turnOn, turnOff, path, changed) {
     button.disabled = false;
   } }, on ? turnOff : turnOn);
   return button;
+}
+/** For the player, about a run that isn't their best. */
+function attempt(s, sharing) {
+  const text = h('span', { role: 'status' }), say = on => { text.textContent = (lower(s) ? 'This run didn\'t beat your best, so it is an attempt. ' : 'This is an attempt. ') + (on ? 'Everybody can open and watch it, and it is on your profile.' : 'Only you can see it.'); if (sharing) sharing.hidden = !on; };
+  say(s.shared);
+  return h('section.panel.judging', {}, text, toggle(s.shared, 'Make public', 'Make private', `/scores/${s.id}/shared`, say));
 }
 /** For rank admins. */
 function removal(id, on) {

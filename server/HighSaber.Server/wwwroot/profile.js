@@ -54,8 +54,10 @@ function friendButton(who, friends) {
 const sorts = [['pp', 'Top plays'], ['recent', 'Recent'], ['accuracy', 'Most accurate'], ['stars', 'Hardest'], ['mistakes', 'Cleanest']];
 
 export async function profile(id, query, { playRow, tabs, blockButton, rolesForm, banForm }) {
-  const me = await api('/account'), own = me.player?.id === +id, options = own ? [...sorts, ['attempts', 'Attempts']] : sorts, sort = options.some(([key]) => key === query.get('sort')) ? query.get('sort') : 'pp', at = +(query.get('page') ?? 1);
+  const me = await api('/account'), own = me.player?.id === +id, sort = query.get('sort') === 'attempts' || sorts.some(([key]) => key === query.get('sort')) ? query.get('sort') : 'pp', at = +(query.get('page') ?? 1);
   const [who, { scores, more }, history, { playlists: lists }, months] = await Promise.all([api('/players/' + id), api(sort === 'attempts' ? `/players/${id}/attempts?page=${at}` : `/players/${id}/scores?` + new URLSearchParams({ sort, page: at })), api(`/players/${id}/history`), api('/playlists?player=' + id), api(`/players/${id}/skills`)]);
+  // Others only find attempts here that the player made public
+  const options = own || who.sharedAttempts > 0 || sort === 'attempts' ? [...sorts, ['attempts', 'Attempts']] : sorts;
   // What admins see of a player who sent more than 100%
   const marked = me.roles?.admin && (await api('/suspects')).find(s => s.player === +id);
   const other = me.player && !own, invite = other && me.leads && await inviteButton(me.leads, who.id);
@@ -76,8 +78,8 @@ export async function profile(id, query, { playRow, tabs, blockButton, rolesForm
     me.player?.badge?.kind === 'owner' && !own && rolesForm(who, me.launched),
     me.roles?.admin && !own && who.badge?.kind !== 'owner' && (!who.roles?.admin || me.player.badge?.kind === 'owner') && banForm(who),
     h('div.bar', { 'data-stay': '' }, tabs(options, sort, key => `#/player/${id}?sort=${key}`)),
-    sort === 'attempts' && h('p.dim', {}, 'Runs you failed, quit or restarted. Only you can see them.'),
-    scores.length ? h(sort === 'attempts' ? 'ul.rows.unfinished' : 'ul.rows', {}, scores.map(s => playRow(s))) : sort === 'attempts' ? message('No attempts yet', 'Runs you fail, quit or restart with the mod show up here.') : message(sort === 'recent' ? 'No plays yet' : 'No ranked plays yet', 'Finish a map from BeatSaver to earn PP.'),
+    sort === 'attempts' && h('p.dim', {}, own ? 'Runs you failed, quit or restarted. From 6,500 PP on, also those that didn\'t beat your best. Only you can see them, unless you open one and make it public.' : `Runs that ${who.name} made public. They don't count.`),
+    scores.length ? h(sort === 'attempts' ? 'ul.rows.unfinished' : 'ul.rows', {}, scores.map(s => playRow(s, sort === 'attempts' && own && s.shared && 'Public'))) : sort === 'attempts' ? message(own ? 'No attempts yet' : 'No public attempts', own ? 'Runs you fail, quit or restart with the mod show up here.' : 'This player hasn\'t made any public.') : message(sort === 'recent' ? 'No plays yet' : 'No ranked plays yet', 'Finish a map from BeatSaver to earn PP.'),
     (more || at > 1) && h('div.pages', {}, h('button', { disabled: at <= 1, onclick: () => go('/player/' + id, { sort, page: at - 1 }) }, 'Previous'), h('button', { disabled: !more, onclick: () => go('/player/' + id, { sort, page: at + 1 }) }, 'Next')),
   ] };
 }

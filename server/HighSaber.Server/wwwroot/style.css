@@ -270,6 +270,7 @@ details.rules { display: block; max-width: none; padding: 12px 0; border-top: 1p
 .plot svg { display: block; }
 .plot text { fill: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
 .line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.share[hidden] { display: none; }
 .triangle { width: 210px; max-width: 100%; justify-self: center; }
 .triangle text { fill: var(--text); font-size: 13px; font-weight: 600; }
 .song { position: relative; isolation: isolate; overflow: hidden; }

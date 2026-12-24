@@ -5,7 +5,7 @@ namespace HighSaber.Server.Scores;
 
 /// <summary>
 /// Stored recordings. A best score has a BSRP: saved quickly first, and <see cref="ReplayPacker"/> makes it smaller later.
-/// Every other run is an attempt, and those are ordinary BSOR files.
+/// Every other run is an attempt, and those are ordinary BSOR files, except of players of whom everything is kept.
 /// </summary>
 public sealed class ReplayFiles(string folder)
 {

@@ -385,8 +385,9 @@ int main(int count, char** args) {
     half.info.failTime = half.notes[half.notes.size() / 2].eventTime;
     half.notes.resize(half.notes.size() / 2);
     auto halfBsor = EncodeBsor(half);
+    auto halfFile = WriteBsrp({{"INFO", "{\"score\":1,\"hash\":\"" + hash + "\",\"mode\":\"Standard\",\"difficulty\":\"Expert\"}"}, {"BSOR", halfBsor}});
     now.address = "http://127.0.0.1:9";
-    Same("attempt stored", uploads.AddAttempt(halfBsor, "restart"), true);
+    Same("attempt stored", uploads.AddAttempt(halfFile, "restart"), true);
     Same("attempt kept while offline", uploads.SendAll(), 1);
     now = server;
     Same("attempt sent later", uploads.SendAll(), 0);

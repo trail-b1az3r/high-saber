@@ -27,7 +27,7 @@ public static partial class Sharing
         if (s.Pp > 0) parts.Add(s.Pp.ToString("0.0", CultureInfo.InvariantCulture) + "pp");
         parts.Add(s.FullCombo ? "full combo" : s.Misses + s.BadCuts == 1 ? "1 mistake" : $"{s.Misses + s.BadCuts} mistakes");
         if (s.Modifiers != "") parts.Add(s.Modifiers);
-        if (s.Failed) parts.Add("failed");
+        if (s.Failed && s.Ending != Scores.ScoreService.Lower) parts.Add("failed");
         return string.Join(", ", parts);
     }
 

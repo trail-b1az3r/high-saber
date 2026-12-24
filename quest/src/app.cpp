@@ -103,8 +103,8 @@ namespace HighSaber::App {
     void Post(std::string const& bsrp) {
         if (!uploads->Add(bsrp)) logger.error("The recording could not be stored");
     }
-    void PostAttempt(std::string const& bsor, std::string const& ending) {
-        if (!uploads->AddAttempt(bsor, ending)) logger.error("The attempt could not be stored");
+    void PostAttempt(std::string const& bsrp, std::string const& ending) {
+        if (!uploads->AddAttempt(bsrp, ending)) logger.error("The attempt could not be stored");
     }
     bool Sends() { return getConfig().Submit.GetValue(); }
     void SetSends(bool on) {

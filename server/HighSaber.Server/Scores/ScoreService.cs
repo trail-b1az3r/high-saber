@@ -14,6 +14,8 @@ public sealed class AttemptOptions
 {
     /// <summary>How many each player keeps of one difficulty. The oldest go first. 0: all.</summary>
     public int PerMap { get; set; } = 50;
+    /// <summary>Of players with this much pp every run is kept, also a clear that isn't their best, and each with its whole BSRP. 0: of nobody.</summary>
+    public double KeepAllPp { get; set; } = 6500;
 }
 
 /// <summary>Checks an uploaded recording, scores it and stores it.</summary>
@@ -22,6 +24,11 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     public static readonly string[] Endings = ["failed", "quit", "restart"];
+    /// <summary>The ending of a whole run that didn't beat the player's best. It is kept as an attempt.</summary>
+    public const string Lower = "lower";
+
+    /// <summary>Whether every run of this player is kept, with everything the headset sent.</summary>
+    public bool KeepsAll(long player) => attempts.KeepAllPp > 0 && store.PpOf(player) >= attempts.KeepAllPp;
 
     /// <summary>A clear, or a failed run from a mod before r10.</summary>
     public Task<ScoreRow> SubmitAsync(long player, byte[] upload, CancellationToken cancel)
@@ -32,13 +39,20 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         return AddAsync(player, file, file[BsrpFile.Bsor] ?? throw new RejectedException("The file has no recording."), "", cancel);
     }
 
-    /// <summary>A run that was failed, quit or restarted, as a BSOR.</summary>
-    public Task<ScoreRow> AttemptAsync(long player, byte[] bsor, string ending, CancellationToken cancel) => AddAsync(player, new() { [BsrpFile.Bsor] = bsor }, bsor, ending, cancel);
+    /// <summary>A run that was failed, quit or restarted, as a BSOR or a BSRP.</summary>
+    public Task<ScoreRow> AttemptAsync(long player, byte[] upload, string ending, CancellationToken cancel)
+    {
+        if (!BsrpFile.HasMagic(upload)) return AddAsync(player, new() { [BsrpFile.Bsor] = upload }, upload, ending, cancel);
+        BsrpFile file;
+        try { file = BsrpFile.Read(upload); }
+        catch (BsrpException e) { throw new RejectedException(e.Message); }
+        return AddAsync(player, file, file[BsrpFile.Bsor] ?? throw new RejectedException("The file has no recording."), ending, cancel);
+    }
 
     async Task<ScoreRow> AddAsync(long player, BsrpFile file, byte[] bsor, string ending, CancellationToken cancel)
     {
         // Before this score can lift them over the limit
-        bool limited = passwords.IsLimited(player);
+        bool limited = passwords.IsLimited(player), all = KeepsAll(player);
         string fingerprint = Convert.ToHexString(SHA256.HashData(bsor));
         // The headset sends a score again when it didn't get the answer
         if (store.FindFingerprint(fingerprint) is { } known) return Known(known, player);
@@ -79,10 +93,14 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         var (accuracy, pp, validity) = RankingService.Judge(map, score, max, modifiers, failed);
         if (validity == Validity.NotWhole) throw new RejectedException("The replay doesn't cover the whole map.");
 
+        // A clear that beats nothing is an attempt, which has no place anywhere and which the player can show or not
+        bool cleared = !failed;
+        if (cleared && all && validity == Validity.Counts && !Improves(player, map, score, modifiers).Send) (failed, ending) = (true, Lower);
+
         var hits = statistic.hitTracker;
         int misses = hits.leftMiss + hits.rightMiss, badCuts = hits.leftBadCuts + hits.rightBadCuts, bombs = hits.leftBombs + hits.rightBombs;
         var made = new NewScore(player, map.Id, fingerprint, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), score, max, accuracy, pp.Total, pp, modifiers, failed,
-            misses, badCuts, bombs, replay.walls.Count, statistic.winTracker.nbOfPause, hits.maxCombo, misses + badCuts + bombs + replay.walls.Count == 0 && !failed,
+            misses, badCuts, bombs, replay.walls.Count, statistic.winTracker.nbOfPause, hits.maxCombo, misses + badCuts + bombs + replay.walls.Count == 0 && cleared,
             Shorten(info.hmd), Shorten(info.controller), ending, penalty, PlayedAt(info.timestamp), validity);
         // What can't be shown isn't worth its room
         if (file[BsrpFile.Sabers] is { } sabers && SaberLook.Read(sabers) == null) file[BsrpFile.Sabers] = null;
@@ -95,13 +113,13 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             // The recording proved the score. Of a new account, nothing more is kept
             if (limited) { if (store.BestOf(player, map.Id) == id && before is { } earlier) files.MakePlain(earlier); }
             else if (!storage.MakeRoom(player, bsor.Length, id)) log.LogInformation("The replay of score {Id} isn't kept: player {Player} has no room left", id, player);
-            else if (store.BestOf(player, map.Id) != id) files.SavePlain(id, bsor);
+            else if (!all && store.BestOf(player, map.Id) != id) files.SavePlain(id, bsor);
             else
             {
                 await AddSceneAsync(file, map, cancel);
                 files.Save(id, file);
                 // The one it beats is an attempt from now on
-                if (before is { } beaten) files.MakePlain(beaten);
+                if (!all && before is { } beaten) files.MakePlain(beaten);
             }
         }
         catch
@@ -125,14 +143,18 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
 
     /// <summary>
     /// Whether a finished run is better than what the player has on this map, so that it is worth sending: more pp, or on a map without pp a higher
-    /// score than their runs with the same modifiers. In doubt it is.
+    /// score than their runs with the same modifiers. In doubt it is, and always for those of whom every run is kept.
     /// </summary>
     public (bool Send, ScoreRow? Best) Beats(long player, string hash, string mode, string difficulty, int score, int longPauses, string modifiers)
     {
         // Nothing is known about it yet, or it is more than there is to get, which the admins want to see
         if (store.FindDifficulty(hash, mode, difficulty) is not { } map || map.State == "pending" || map.State == "ranked" && map.MaxScore == 0 || map.MaxScore > 0 && score > map.MaxScore) return (true, null);
-        modifiers = CleanModifiers(modifiers);
-        score = PausePenalty.Apply(score, PausePenalty.Percent(longPauses));
+        var (better, best) = Improves(player, map, PausePenalty.Apply(score, PausePenalty.Percent(longPauses)), CleanModifiers(modifiers));
+        return (better || KeepsAll(player), best);
+    }
+
+    (bool Send, ScoreRow? Best) Improves(long player, Difficulty map, int score, string modifiers)
+    {
         if (map.State != "ranked")
         {
             // It may be ranked one day, and then a run with modifiers can be worth more than one with a higher score without

@@ -29,7 +29,7 @@ function ownRuns(m) {
     more.disabled = true;
     try {
       const got = await api(`/attempts/${encodeURIComponent(m.hash)}/${encodeURIComponent(m.mode)}/${m.difficulty}?page=${++at}`);
-      list.append(...got.scores.map(s => h('li.row.attempt', {}, h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, ago(s.setAt))), h('div.sub', {}, [whole(s.baseScore), s.modifiers.replaceAll(',', ' ')].filter(Boolean).join(', '))), h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), playButton(s))));
+      list.append(...got.scores.map(s => h('li.row.attempt', {}, h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, ago(s.setAt))), h('div.sub', {}, [whole(s.baseScore), s.modifiers.replaceAll(',', ' '), s.shared && 'Public'].filter(Boolean).join(', '))), h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), playButton(s))));
       box.hidden = !list.children.length;
       more.hidden = !got.more;
     } catch (error) { at--; if (error.status !== 401) more.textContent = 'Try again'; }
