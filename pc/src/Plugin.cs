@@ -28,7 +28,7 @@ namespace HighSaber.PC {
         [OnStart]
         public void OnApplicationStart() {
             Harmony = new Harmony("ing.highsaber.pc");
-            Patches.Apply(Harmony);
+            Recording.Patches.Apply(Harmony);
             App.Start();
         }
 

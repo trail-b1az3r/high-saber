@@ -133,7 +133,7 @@ namespace HighSaber.PC.Server {
             Read(await Http.Post(address + "/api/link/start", "", null, 15), v => new LinkCode { Code = Text(v, "code"), Poll = Text(v, "poll") });
 
         public static async Task<Answer<LinkState>> PollLink(string address, string poll) =>
-            Read(await Http.Get(address + "/api/link/" + Escape(poll)), ReadLink);
+            Read(await Http.Get(address + "/api/link/" + Escape(poll), ""), ReadLink);
 
         /// With the secret from the player's page on the website, however it was typed
         public static async Task<Answer<LinkState>> LinkWithSecret(string address, string secret) {
