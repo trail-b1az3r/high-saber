@@ -13,7 +13,11 @@
 #include "GlobalNamespace/PlayerTransforms.hpp"
 #include "GlobalNamespace/Saber.hpp"
 #include "GlobalNamespace/SaberType.hpp"
+#include "GlobalNamespace/VRController.hpp"
+#include "UnityEngine/XR/XRNode.hpp"
+#include "UnityEngine/Application.hpp"
 #include "UnityEngine/Camera.hpp"
+#include "UnityEngine/Events/UnityAction.hpp"
 #include "UnityEngine/Animator.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/HumanBodyBones.hpp"
@@ -26,6 +30,7 @@
 #include "beatsaber-hook/shared/utils/hooking.hpp"
 #include "beatsaber-hook/shared/utils/il2cpp-functions.hpp"
 #include "beatsaber-hook/shared/utils/logging.hpp"
+#include "custom-types/shared/delegate.hpp"
 #include "custom-types/shared/macros.hpp"
 #include "custom-types/shared/register.hpp"
 #include "hands.hpp"
@@ -103,6 +108,8 @@ namespace AvatarExtender {
     static Undo undo;
     static SafePtrUnity<GlobalNamespace::PlayerTransforms> player;
     static SafePtrUnity<GlobalNamespace::Saber> sabers[2];
+    /// The hands outside of songs, where the menu's pointers stick out of them as sabers do
+    static SafePtrUnity<GlobalNamespace::VRController> controllers[2];
     static SafePtrUnity<UnityEngine::GameObject> replayFigure;
     static fs::path worn;
     static fs::file_time_type wornSince;
@@ -347,6 +354,13 @@ namespace AvatarExtender {
             if (!saber) continue;
             sabers[saber->get_saberType() == GlobalNamespace::SaberType::SaberA ? 0 : 1] = saber;
         }
+        if (!controllers[0] || !controllers[1] || !controllers[0]->get_isActiveAndEnabled() || !controllers[1]->get_isActiveAndEnabled())
+            for (auto controller : UnityEngine::Object::FindObjectsOfType<GlobalNamespace::VRController*>()) {
+                if (!controller || !controller->get_isActiveAndEnabled()) continue;
+                auto const node = controller->get_node();
+                if (node == UnityEngine::XR::XRNode::LeftHand) controllers[0] = controller;
+                else if (node == UnityEngine::XR::XRNode::RightHand) controllers[1] = controller;
+            }
         if (settings.replays && !replayFigure) replayFigure = UnityEngine::GameObject::Find("ReplayCustomAvatar").unsafePtr();
     }
 
@@ -383,7 +397,7 @@ namespace AvatarExtender {
     }
 
     /// A hand on its saber's handle, the arm reaching for it, and the fingers around it
-    static void Holding(Body::Side& side, UnityEngine::Transform* root, GlobalNamespace::Saber* saber, float sign, Quat facing) {
+    static void Holding(Body::Side& side, UnityEngine::Transform* root, UnityEngine::Transform* held, float sign, Quat facing) {
         if (!side.ready || !side.upper || !side.lower || !side.hand) return;
         Quat const turn = From(root->get_rotation());
         float const scale = root->get_lossyScale().x;
@@ -392,7 +406,7 @@ namespace AvatarExtender {
         Vec const shoulder = From(side.upper->get_position()), elbow = From(side.lower->get_position());
         float const a = Length(elbow - shoulder), b = Length(From(side.hand->get_position()) - elbow);
         if (a < 1e-5f || b < 1e-5f) return;
-        auto const made = Hold(side.rest, side.grip, turn, scale, PoseOf(saber->get_transform().ptr()), shoulder, a, b, facing, sign);
+        auto const made = Hold(side.rest, side.grip, turn, scale, PoseOf(held), shoulder, a, b, facing, sign);
         side.upper->set_rotation(To(made.upper));
         side.lower->set_rotation(To(made.lower));
         for (size_t i = 0; i < side.twists.size(); i++) if (side.twists[i]) side.twists[i]->set_rotation(To(Around(made.axis, made.twist * .5f) * made.lower * side.twistRest[i]));
@@ -409,9 +423,11 @@ namespace AvatarExtender {
         if (player && player->_headTransform) facing = Upright(From(player->_headTransform->get_rotation()));
         else if (body.head) facing = Upright(From(body.head->get_rotation()));
         for (int k = 0; k < 2; k++) {
-            auto& saber = sabers[k];
-            if (!saber || !saber->get_isActiveAndEnabled()) continue;
-            Holding(body.sides[k], rig->root.ptr(), saber.ptr(), k ? 1.f : -1.f, facing);
+            // In a song or a replay the saber, which the replay moves; in the menus the controller with its pointer
+            UnityEngine::Transform* held = nullptr;
+            if (sabers[k] && sabers[k]->get_isActiveAndEnabled()) held = sabers[k]->get_transform().ptr();
+            else if (controllers[k] && controllers[k]->get_isActiveAndEnabled()) held = controllers[k]->get_transform().ptr();
+            if (held) Holding(body.sides[k], rig->root.ptr(), held, k ? 1.f : -1.f, facing);
         }
     }
 
@@ -451,13 +467,26 @@ namespace AvatarExtender {
             if (Look()) { set_enabled(false); set_enabled(true); }
         });
     }
-    void Mover::LateUpdate() {
-        Safely([] {
-            float const seconds = UnityEngine::Time::get_unscaledDeltaTime();
-            // The body first: what swings hangs on it
-            Posing();
-            Swinging(seconds);
-        });
+    /// Once a frame, after everything else has moved: the body first, and then what hangs on it
+    static int lastFrame = -1;
+    static bool beforeRender = false;
+    static void Frame() {
+        int const frame = UnityEngine::Time::get_frameCount();
+        if (frame == lastFrame) return;
+        lastFrame = frame;
+        Posing();
+        Swinging(UnityEngine::Time::get_unscaledDeltaTime());
+    }
+
+    // Just before the picture is made comes after every LateUpdate, the other mod's too, and after the headset has said where the controllers are at last.
+    // If that can't be had, LateUpdate does it, after the other mod's as long as this one was switched on after it.
+    void Mover::LateUpdate() { if (!beforeRender) Safely(Frame); }
+
+    static void Hook() {
+        try {
+            UnityEngine::Application::add_onBeforeRender(custom_types::MakeDelegate<UnityEngine::Events::UnityAction*>(std::function<void()>([] { Safely(Frame); })));
+            beforeRender = true;
+        } catch (std::exception const& error) { logger.warn("No call before each picture, so LateUpdate moves the avatar: {}", error.what()); }
     }
 }
 
@@ -470,6 +499,7 @@ MAKE_HOOK_MATCH(MenuShown, &GlobalNamespace::MainMenuViewController::DidActivate
     own = UnityEngine::GameObject::New_ctor("AvatarExtender");
     UnityEngine::Object::DontDestroyOnLoad(own.ptr());
     own->AddComponent<AvatarExtender::Mover*>();
+    AvatarExtender::Hook();
 }
 
 extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) noexcept {

@@ -203,12 +203,12 @@ namespace AvatarExtender {
             };
             add(int(i), -1, 0);
             if (row.bones.size() + row.tips.size() < 2) continue;
-            // Little damping and a soft pull back: it overshoots and settles in a few bounces. More strength is softer still.
+            // A firm pull back with little damping: it overshoots and settles in a few quick bounces without going far. More strength is softer.
             row.rate = 60;
-            row.damping = std::clamp(.14f - .05f * strength, .03f, .2f);
-            row.elasticity = std::clamp(.09f - .03f * strength, .02f, .1f);
-            row.stiffness = std::clamp(.75f - .15f * strength, .4f, .9f);
-            row.inert = .1f;
+            row.damping = std::clamp(.15f - .03f * strength, .05f, .2f);
+            row.elasticity = std::clamp(.16f - .04f * strength, .04f, .16f);
+            row.stiffness = std::clamp(.84f - .12f * strength, .5f, .92f);
+            row.inert = .15f;
             row.friction = 0;
             row.radius = 0;
             row.gravity = {0, -.0004f * strength, 0};
