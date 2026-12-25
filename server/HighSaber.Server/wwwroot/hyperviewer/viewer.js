@@ -131,7 +131,8 @@ const icons = { play: 'M7 4l13 8-13 8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', fu
 
 async function start() {
   const Context = window.AudioContext ?? window.webkitAudioContext, context = new Context(), known = store.get('lights');
-  let calm = known === 'calm' && !filming;
+  // A copied link can bring its own lights, as all of its settings. Settings that come with a link aren't kept for the next replay
+  let calm = (query.get('lights') ?? known) === 'calm' && !filming;
   // The map is on its way while the question is on the screen
   const coming = gather();
   coming.catch(() => {});
@@ -164,7 +165,7 @@ async function start() {
   $('who').hidden = $('controls').hidden = false;
   // Shown on another site: a way to the replay on HighSaber, where there is more about it
   if (query.has('embed')) { $('home').href = `/#/${score ? 'score/' + score.id : 'maps'}`; $('home').hidden = false; }
-  for (const id of ['hits', 'counters']) { $(id).checked = store.get(id) !== 'off'; $(id).onchange = () => { store.set(id, $(id).checked ? 'on' : 'off'); $('qounters').hidden = !$('counters').checked; }; }
+  for (const id of ['hits', 'counters']) { $(id).checked = (query.get(id) ?? store.get(id)) !== 'off'; $(id).onchange = () => { store.set(id, $(id).checked ? 'on' : 'off'); $('qounters').hidden = !$('counters').checked; }; }
   $('qounters').hidden = !$('counters').checked;
   // Graphics: simple, or closer to the game with glow, film-like colours, game-like notes and walls, and full resolution. Advanced+ is realistic with avatars whose whole bodies have weight, jump and walk
   const graphics = () => { realistic = $('graphics').value !== 'simple'; shown.stage.realistic = realistic; shown.stage.glow = realistic ? Math.max(shown.stage.ownGlow, shown.own ? .4 : .8) : shown.stage.ownGlow; if (game.avatar && game.avatar.physics !== realistic) game.avatar.physics = realistic; if (game.avatar) game.avatar.advanced = $('graphics').value === 'advanced'; };
@@ -190,7 +191,7 @@ async function start() {
   if (!theirs) $('avatar').options[0].remove();
   $('avatar').append(...mine.map(one => new Option(`Yours: ${one.name}`, one.stamp)));
   $('self').hidden = $('dressed').hidden = !theirs && !noted && !mine.length;
-  $('avatar').value = store.get('avatar') ?? 'player';
+  $('avatar').value = (['player', 'none'].includes(query.get('avatar')) ? query.get('avatar') : null) ?? store.get('avatar') ?? 'player';
   if (!$('avatar').value) $('avatar').value = theirs ? 'player' : 'none';
   $('avatar').onchange = () => { store.set('avatar', $('avatar').value); worn(); };
   $('within').checked = (query.get('within') ?? store.get('within')) === 'on';
@@ -240,7 +241,7 @@ async function start() {
   $('seek').max = sound.length;
   $('calm').checked = calm;
   $('volume').value = store.get('volume') ?? .7;
-  $('camera').value = store.get('camera') ?? 'player';
+  $('camera').value = query.get('camera') ?? store.get('camera') ?? 'player';
   if (!$('camera').value) $('camera').value = 'player';
   worn();
   sound.volume = +$('volume').value;
@@ -343,6 +344,18 @@ async function start() {
     if (!filming && !rendering && before && now - before < 250) { slow += now - before; if (++seen === 90) { if (slow / seen > 26 && detail > .45) detail *= .8; seen = slow = 0; } }
     before = now;
   };
+  // ---- a link to this moment, with these settings ----
+  $('link').hidden = filming;
+  $('link').onclick = async () => {
+    const on = id => $(id).checked ? 'on' : 'off', settings = new URLSearchParams({ t: (Math.floor(sound.time * 10) / 10).toString(), camera: $('camera').value, speed: $('speed').value, graphics: $('graphics').value, lights: calm ? 'calm' : 'all', hits: on('hits'), counters: on('counters'), mirrors: on('mirrors'), headset: $('headset').value });
+    // Others can see the player's avatar or none, never the ones that are yours alone
+    if (!$('dressed').hidden && ['player', 'none'].includes($('avatar').value)) { settings.set('avatar', $('avatar').value); settings.set('within', on('within')); settings.set('torso', on('torso')); }
+    const link = score ? `${location.origin}/watch/${score.id}?${settings}` : `${location.origin}/hyperviewer/index.html?${new URLSearchParams({ map: query.get('map') ?? '', mode: query.get('mode') ?? '', difficulty: query.get('difficulty') ?? '' })}&${settings}`;
+    const copied = await navigator.clipboard?.writeText(link).then(() => true, () => false);
+    note(copied ? 'Link copied, with this moment and these settings.' : 'Copy this link: ' + link);
+    setTimeout(note, copied ? 3000 : 15000, '');
+  };
+
   // ---- videos of the replay ----
   $('video').hidden = !replay || filming;
   const made = (text, link) => { $('made').replaceChildren(text); if (link) { const a = document.createElement('a'); a.href = link.href; a.textContent = link.text; if (link.file) a.download = link.file; $('made').append(' ', a); } };
@@ -405,6 +418,7 @@ async function start() {
   };
   const loop = now => { try { draw(now); } catch (error) { if (!shown.gpu.problem && !shown.gpu.gl?.isContextLost()) { sound.pause(); return fail(error); } shown.gpu.problem ??= error.message; } requestAnimationFrame(loop); };
   await sound.seek(+query.get('t') || 0);
+  if ([...$('speed').options].some(o => o.value === query.get('speed'))) { $('speed').value = query.get('speed'); sound.speed(+$('speed').value); }
   $('loading').hidden = true;
   if (!filming) await sound.play().catch(() => {});
   button();
