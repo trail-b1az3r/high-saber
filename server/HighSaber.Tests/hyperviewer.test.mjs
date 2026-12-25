@@ -102,6 +102,13 @@ test('the player of a preview cuts every note and moves like a person', async ()
       assert.ok(Math.acos(ahead) > .75, `${gap} s apart, ${t.toFixed(2)} s after cut ${i}: ${Math.acos(ahead).toFixed(2)}`);
     }
   }
+  // Up and ready to cut down before the first note, not in the middle, and so is a hand with nothing to cut
+  const up = (pose, name) => rotate(pose[name].rotation, [0, 0, 1])[1];
+  for (const name of ['left', 'right']) for (const t of [0, .8, 1.4]) assert.ok(up(player.at(t), name) > .5, `${name} at ${t}: ${up(player.at(t), name).toFixed(2)}`);
+  assert.ok(up(new Autoplay(notes.filter(n => n.side)).at(5), 'left') > .5);
+  // In a long break it soon gets ready for the next cut and waits there
+  const waits = new Autoplay([1, 6].map(time => ({ time, side: 1, spot: [.3, 1.2, 1.05], way: [0, -1] })));
+  for (const t of [2.2, 4, 5.5]) assert.ok(up(waits.at(t), 'right') > .4, `waiting at ${t}: ${up(waits.at(t), 'right').toFixed(2)}`);
   assert.deepEqual(new Autoplay(notes, walls).at(12.34), player.at(12.34));
   assert.ok(new Autoplay([]).at(3).left.position.every(Number.isFinite));
 });

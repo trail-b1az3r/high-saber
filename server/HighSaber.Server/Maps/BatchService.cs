@@ -149,8 +149,11 @@ public sealed partial class BeatLeaderBatches(IHttpClientFactory clients) : IBat
     }
 }
 
-/// <summary>Rates BeatLeader's ranked batches with HighSaber's own stars, one batch after the other with a pause between them.</summary>
-public sealed class BatchService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchOptions options, ILogger<BatchService> log) : BackgroundService
+/// <summary>
+/// Rates BeatLeader's ranked batches with HighSaber's own stars, one batch after the other with a pause between them.
+/// A range without an end, such as "all", goes on: each monthly batch of HighSaber also ranks what BeatLeader ranked in its batches since.
+/// </summary>
+public sealed class BatchService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchOptions options, TimeProvider time, ILogger<BatchService> log) : BackgroundService
 {
     static readonly TimeSpan Again = TimeSpan.FromMinutes(5);
     /// <summary>So many maps in a row without an answer: BeatSaver is down or wants a break.</summary>
@@ -177,11 +180,20 @@ public sealed class BatchService(Store store, IBatchSource source, IMapSource ma
         {
             try
             {
-                if (await RunAsync(first, last, stopping)) return;
+                if (await RunAsync(first, last, stopping))
+                {
+                    if (last != int.MaxValue) return;
+                    // The maps BeatLeader adds meanwhile come with the next monthly batch. A minute late, so that it has surely begun on this PC's clock
+                    var next = RequestService.MonthOf(time, 1);
+                    log.LogInformation("BeatLeader's new ranked maps are ranked with the next batch, on {Day:yyyy-MM-dd}", next);
+                    await Task.Delay(next - time.GetUtcNow() + TimeSpan.FromMinutes(1), time, stopping);
+                    log.LogInformation("The batch of {Month:yyyy-MM} ranks what BeatLeader ranked since the last one", next);
+                    continue;
+                }
             }
             catch (Exception e) when (!stopping.IsCancellationRequested) { log.LogWarning("The batches will go on in {Minutes} minutes: {Reason}", Again.TotalMinutes, e.Message); }
             State = State with { State = "waiting" };
-            await Task.Delay(Again, stopping);
+            await Task.Delay(Again, time, stopping);
         }
     }
 
