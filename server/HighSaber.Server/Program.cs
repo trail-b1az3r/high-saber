@@ -327,6 +327,9 @@ app.MapGet("/clips/{id:long}.mp4", (long id, HttpContext context, Store store, C
     if (!clips.Whole(id)) context.Response.Headers.CacheControl = "no-store";
     return clips.Playable(id) == null ? Results.NotFound() : Results.File(clips.Has(id) ? clips.VideoOf(id) : clips.StillOf(id), "video/mp4", enableRangeProcessing: true);
 });
+// AV2 copies, for the owner alone: SVT-AV2 is too slow to make them for everyone, and nothing plays them yet
+app.MapGet("/clips/{id:long}.av2.ivf", (long id, HttpContext context, Store store, ClipService clips, BeatLeaderOptions accounts) =>
+    SignedIn(context, store) is { } me && me == accounts.Owner && File.Exists(clips.Av2Of(id)) ? Results.File(clips.Av2Of(id), "video/x-ivf", $"{id}.av2.ivf") : NotYet(context));
 app.MapGet("/clips/{id:long}.jpg", (long id, HttpContext context, Store store, ClipService clips) => !IsPrivate(context, store, id) && File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : NotYet(context));
 // The trailer, if this server has one: trailer.mp4 and trailer.jpg in its data folder
 foreach (var (kind, type) in new[] { ("mp4", "video/mp4"), ("jpg", "image/jpeg") })
@@ -1164,6 +1167,14 @@ run.MapPost("/clip", (long id, HttpContext context, Store store, ClipService cli
     string state = clips.Ask(id);
     if (state is "making" or "waiting") store.AddRender(me, id);
     return Results.Ok(new { state, whole = clips.Whole(id), renders = Renders(me, store, accounts) });
+});
+run.MapGet("/clip/av2", (long id, HttpContext context, Store store, ClipService clips, BeatLeaderOptions accounts) =>
+    SignedIn(context, store) is { } me && me == accounts.Owner ? Results.Ok(new { state = clips.Av2State(id) }) : Problem(403, "Only the owner can have AV2 copies made."));
+run.MapPost("/clip/av2", (long id, HttpContext context, Store store, ClipService clips, BeatLeaderOptions accounts) =>
+{
+    if (SignedIn(context, store) is not { } me || me != accounts.Owner) return Problem(403, "Only the owner can have AV2 copies made.");
+    if (store.GetScore(id) is not { Replay: true }) return Problem(404, "This play has no replay.");
+    return Results.Ok(new { state = clips.AskAv2(id) });
 });
 run.MapGet("/scene", async (long id, HttpContext context, Store store, ScoreService scores, AvatarFiles avatars, CancellationToken cancel) =>
 {

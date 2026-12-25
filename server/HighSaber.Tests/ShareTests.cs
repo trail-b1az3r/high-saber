@@ -136,6 +136,30 @@ public sealed class ShareTests
     }
 
     [Fact]
+    public async Task Only_the_owner_can_ask_for_and_fetch_AV2_copies()
+    {
+        using var app = new App();
+        long id = await Played(app);
+        var store = app.Services.GetRequiredService<HighSaber.Server.Data.Store>();
+        var owner = app.CreateClient();
+        owner.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + store.AddSession(1));
+        var bea = app.CreateClient();
+        bea.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + store.AddSession(store.AddPlayer("Bea")));
+        Assert.Equal(HttpStatusCode.Forbidden, (await bea.PostAsync($"/api/scores/{id}/clip/av2", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await bea.GetAsync($"/api/scores/{id}/clip/av2")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await app.CreateClient().PostAsync($"/api/scores/{id}/clip/av2", null)).StatusCode);
+        // This computer has no encoder in the tests
+        Assert.Equal("off", (await App.Json(await owner.PostAsync($"/api/scores/{id}/clip/av2", null)))["state"]!.ToString());
+        // Once there, only the owner can fetch it
+        await File.WriteAllBytesAsync(Path.Combine(app.Data, "clips", $"{id}.av2.ivf"), [1, 2, 3]);
+        Assert.Equal("ready", (await App.Json(await owner.GetAsync($"/api/scores/{id}/clip/av2")))["state"]!.ToString());
+        var mine = await owner.GetAsync($"/clips/{id}.av2.ivf");
+        Assert.Equal((HttpStatusCode.OK, "video/x-ivf"), (mine.StatusCode, mine.Content.Headers.ContentType!.MediaType));
+        Assert.Equal(HttpStatusCode.NotFound, (await bea.GetAsync($"/clips/{id}.av2.ivf")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync($"/clips/{id}.av2.ivf")).StatusCode);
+    }
+
+    [Fact]
     public async Task A_link_pasted_before_there_is_a_video_plays_the_song()
     {
         using var app = new App();
