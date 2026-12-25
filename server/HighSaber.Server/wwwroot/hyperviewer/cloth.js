@@ -21,9 +21,9 @@ const KINDS = {
 export class Cloth {
   /**
    * nodes: as in Body. rest: where each is, { p, r }. bones: a human's by name. used: bone → [middle of what it carries, how much], from the meshes.
-   * around: bone → how thick the body is there. eyes: how high they are.
+   * around: bone → how thick the body is there. pelvis: the hips as a bar across, { from, to, wide }, or nothing. eyes: how high they are.
    */
-  constructor({ nodes, rest, bones, own, used, around, eyes }) {
+  constructor({ nodes, rest, bones, own, used, around, pelvis, eyes }) {
     this.nodes = nodes; this.rest = rest; this.eyes = eyes;
     const below = nodes.map(() => []), carries = i => used.has(i) || below[i].some(carries), points = this.points = [];
     nodes.forEach((n, i) => { if (n.parent >= 0) below[n.parent].push(i); });
@@ -57,10 +57,12 @@ export class Cloth {
     const joint = name => bones[name], bar = (a, b, wide, open = 0) => joint(a) >= 0 && joint(b) >= 0 ? [{ a: joint(a), b: joint(b), wide, open }] : [], thick = (name, or) => clamp(around.get(joint(name)) ?? or * eyes, .5 * or * eyes, 1.2 * or * eyes);
     this.bars = [...['left', 'right'].flatMap(s => [...bar(s + 'UpperLeg', s + 'LowerLeg', thick(s + 'UpperLeg', .048)), ...bar(s + 'LowerLeg', s + 'Foot', thick(s + 'LowerLeg', .034)), ...bar(s + 'UpperArm', s + 'LowerArm', thick(s + 'UpperArm', .028))]),
       ...bar('hips', 'spine', thick('hips', .062)), ...bar('spine', joint('chest') >= 0 ? 'chest' : 'neck', thick('spine', .058)), ...bar('chest', 'neck', thick('chest', .058)), ...bar('neck', 'head', thick('neck', .03)), ...bar('leftUpperArm', 'rightUpperArm', .035 * eyes)];
-    if (joint('head') >= 0) this.bars.push({ a: joint('head'), b: joint('head'), wide: .062 * eyes, lift: [0, .06 * eyes, 0] });
+    if (joint('head') >= 0) this.bars.push({ a: joint('head'), b: joint('head'), wide: .062 * eyes, ends: [[0, .06 * eyes, 0], [0, .06 * eyes, 0]] });
+    // The hips between the legs and around them, where a skirt hangs. It goes with the hips: ends are from where they are
+    if (pelvis && joint('hips') >= 0) this.bars.push({ a: joint('hips'), b: joint('hips'), wide: clamp(pelvis.wide, .04 * eyes, .1 * eyes), ends: [less(pelvis.from, rest[joint('hips')].p), less(pelvis.to, rest[joint('hips')].p)] });
     // What is inside of the body on the model itself may stay as deep
     for (const point of points) for (const [n, one] of this.bars.entries()) {
-      const a = add(rest[one.a].p, one.lift ?? [0, 0, 0]), b = add(rest[one.b].p, one.lift ?? [0, 0, 0]), off = size(less(point.rest, along(a, b, point.rest)));
+      const [a, b] = one.ends ? one.ends.map(e => add(rest[one.a].p, e)) : [rest[one.a].p, rest[one.b].p], off = size(less(point.rest, along(a, b, point.rest)));
       if (one.a === point.on && point.kind === 'short') continue;
       const wide = Math.min(one.wide + .006 * eyes, off * .97);
       if (wide > .008 * eyes) point.limits.push([n, wide]);
@@ -112,7 +114,7 @@ export class Cloth {
 
   #step(here, last, h, gravity) {
     const { points, rest, bars, eyes } = this, floor = .006 * eyes;
-    const lines = bars.map(b => { const a = here.get(b.a), c = here.get(b.b), up = b.lift ? rotate(a.r, b.lift) : null; return up ? [add(a.p, up), add(a.p, up)] : [a.p, c.p]; });
+    const lines = bars.map(b => { const a = here.get(b.a); return b.ends ? b.ends.map(e => add(a.p, rotate(a.r, e))) : [a.p, here.get(b.b).p]; });
     for (const p of points) {
       const { drag, along: share } = KINDS[p.kind], on = here.get(p.on), was = last.get(p.on), keep = Math.exp(-drag * h);
       p.old = p.at; p.hit = null; p.pull = [0, 0, 0];

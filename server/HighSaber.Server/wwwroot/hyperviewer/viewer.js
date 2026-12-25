@@ -192,7 +192,12 @@ async function start() {
   if (!$('avatar').value) $('avatar').value = theirs ? 'player' : 'none';
   $('avatar').onchange = () => { store.set('avatar', $('avatar').value); worn(); };
   $('within').checked = (query.get('within') ?? store.get('within')) === 'on';
-  $('within').onchange = () => { store.set('within', $('within').checked ? 'on' : 'off'); worn(); };
+  $('torso').checked = (query.get('torso') ?? store.get('torso')) === 'on';
+  // The torso is a choice only for an avatar in first person
+  const chest = () => { $('chest').hidden = $('self').hidden || !$('within').checked; };
+  $('within').onchange = () => { store.set('within', $('within').checked ? 'on' : 'off'); chest(); worn(); };
+  $('torso').onchange = () => { store.set('torso', $('torso').checked ? 'on' : 'off'); worn(); };
+  chest();
   const dressed = chosen => {
     const { game, shapes } = shown;
     if (game.dressing?.chosen === chosen) return game.dressing.done;
@@ -221,6 +226,7 @@ async function start() {
     // Nobody wears a headset over an avatar's face, unless it is asked for
     game.dressed = $('avatar').value !== 'none';
     game.within = $('within').checked;
+    game.torso = $('torso').checked;
     if (game.dressed && (game.outside || game.within)) await dressed($('avatar').value);
     if (chosen === 'own' && game.dressed && game.avatar) { game.headset = game.wears = null; return; }
     if (!name) game.headset = game.wears = null;

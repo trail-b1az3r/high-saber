@@ -569,6 +569,11 @@ test('in first person an avatar has arms, hands, hips and legs, but no head or c
   for (const name of ['hips', 'leftUpperLeg', 'rightFoot', 'leftUpperArm', 'rightLowerArm', 'leftHand']) assert.ok(seen(bones[name]), name);
   for (const name of ['head', 'neck', 'chest', 'spine']) assert.ok(!seen(bones[name]), name);
   assert.ok(!seen(model.nodes.length - 2) && seen(model.nodes.length - 1), 'hair goes with the head and a skirt stays with the hips');
+  // With the torso, the body up to the neck is there too, and still no head or hair
+  const torso = on => limbs(model, { node: 0, points: new Float32Array(9), indices: new Uint32Array([0, 1, 2]), skin: { bones: [on], joints: new Uint16Array(12), weights: new Float32Array(12).map((_, i) => +!(i % 4)) } }, true).some(i => i > 0);
+  for (const name of ['spine', 'chest', 'hips', 'leftHand']) assert.ok(torso(bones[name]), name);
+  for (const name of ['head', 'neck']) assert.ok(!torso(bones[name]), name);
+  assert.ok(!torso(model.nodes.length - 2), 'hair stays away with the head');
 });
 
 test('a saber runs through the fist', async () => {
@@ -606,16 +611,22 @@ test('wrists turn and bend no further than a person\'s, however the saber is tur
   }
 });
 
+/** A stick figure in cloth: each piece is [shape, bones], and shape(around, down) gives a corner and its weights on those bones. */
+function dressed({ readAvatar, rig, carried }, pieces) {
+  const model = readAvatar(stickVrm()), stands = i => { const p = [0, 0, 0]; for (; i >= 0; i = model.nodes[i].parent) model.nodes[i].position.forEach((v, k) => { p[k] += v; }); return p; };
+  model.meshes = pieces.map(([shape, bones]) => {
+    const points = [], indices = [], joints = [], weights = [], around = 24, high = 12;
+    for (let y = 0; y <= high; y++) for (let a = 0; a < around; a++) { const [x, h, z, w] = shape(a / around * 2 * Math.PI, y / high); points.push(x, h, z); joints.push(0, 1, 2, 0); weights.push(...w, 0); if (y < high) { const p = y * around + a, q = y * around + (a + 1) % around; indices.push(p, q, p + around, q, q + around, p + around); } }
+    const list = bones.map(b => model.bones[b]);
+    return { node: 0, count: points.length / 3, points: Float32Array.from(points), normals: null, indices: Uint32Array.from(indices), parts: [], skin: { bones: list, binds: list.map(i => { const p = stands(i); return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -p[0], -p[1], -p[2], 1]); }), joints: Uint16Array.from(joints), weights: Float32Array.from(weights) } };
+  });
+  model.rigged = rig(model);
+  return Object.assign(model, carried(model));
+}
+
 test('cloth without bones gets some, hangs down and stays outside of the legs', async () => {
   const { readAvatar } = await from('avatar'), { rig, carried } = await from('rig'), { Body } = await from('body');
-  const dress = (shape, bones) => {
-    const model = readAvatar(stickVrm()), points = [], indices = [], joints = [], weights = [], around = 24, high = 12;
-    for (let y = 0; y <= high; y++) for (let a = 0; a < around; a++) { const [x, h, z, w] = shape(a / around * 2 * Math.PI, y / high); points.push(x, h, z); joints.push(0, 1, 2, 0); weights.push(...w, 0); if (y < high) { const p = y * around + a, q = y * around + (a + 1) % around; indices.push(p, q, p + around, q, q + around, p + around); } }
-    const list = bones.map(b => model.bones[b]), stands = i => { const p = [0, 0, 0]; for (; i >= 0; i = model.nodes[i].parent) model.nodes[i].position.forEach((v, k) => { p[k] += v; }); return p; };
-    model.meshes = [{ node: 0, count: points.length / 3, points: Float32Array.from(points), normals: null, indices: Uint32Array.from(indices), parts: [], skin: { bones: list, binds: list.map(i => { const p = stands(i); return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -p[0], -p[1], -p[2], 1]); }), joints: Uint16Array.from(joints), weights: Float32Array.from(weights) } }];
-    model.rigged = rig(model);
-    return Object.assign(model, carried(model));
-  };
+  const dress = (shape, bones) => dressed({ readAvatar, rig, carried }, [[shape, bones]]);
   const legs = ['hips', 'leftUpperLeg', 'rightUpperLeg'], skirt = dress((a, y) => [Math.sin(a) * (.15 + y * .12), 1 - y * .5, Math.cos(a) * (.13 + y * .12), y < .2 ? [1, 0, 0] : [0, Math.sin(a) < 0 ? 1 : 0, Math.sin(a) < 0 ? 0 : 1]], legs);
   assert.deepEqual(skirt.rigged, ['skirt']);
   assert.ok(skirt.meshes[0].skin.plain, 'the old bending is kept for simple graphics');
@@ -646,6 +657,29 @@ test('cloth without bones gets some, hangs down and stays outside of the legs', 
   body.cloth.points.forEach((p, i) => assert.ok(Math.hypot(...p.at.map((v, k) => v - jumped[i][k])) < .08));
   // Without physics nothing of it is worked out
   body.moves = false; const before = body.cloth.points[0].at; body.pose(3, pose(3)); assert.equal(body.cloth.points[0].at, before);
+});
+
+test('a skirt stays outside of the hips', async () => {
+  const { readAvatar, rig, carried } = await from('rig').then(async r => ({ ...r, ...(await from('avatar')) })), { Body } = await from('body');
+  // Round hips, 13 cm to each side, from the hips down to where the legs begin, and a skirt over them that is tight at the top
+  const hips = (a, y) => [Math.sin(a) * .13, .97 - y * .07, Math.cos(a) * .1, [1, 0, 0]], skirt = (a, y) => [Math.sin(a) * (.15 + y * .1), .98 - y * .45, Math.cos(a) * (.12 + y * .1), y < .1 ? [1, 0, 0] : [0, Math.sin(a) < 0 ? 1 : 0, Math.sin(a) < 0 ? 0 : 1]];
+  const model = dressed({ readAvatar, rig, carried }, [[hips, ['hips', 'leftUpperLeg', 'rightUpperLeg']], [skirt, ['hips', 'leftUpperLeg', 'rightUpperLeg']]]);
+  assert.ok(model.pelvis, 'the hips are found');
+  assert.ok(Math.abs(model.pelvis.from[1] - .935) < .02 && model.pelvis.wide > .07 && model.pelvis.wide < .15, JSON.stringify(model.pelvis));
+  const body = new Body(model), bar = body.cloth.bars.at(-1);
+  assert.ok(bar.ends && bar.a === model.bones.hips, 'the hips are a bar that goes with them');
+  // Swaying fast from side to side, and turning
+  const pose = t => { const x = Math.sin(t * 6) * .2, a = Math.sin(t * 4) * .7; return { head: { position: [x, 1.6, 0], rotation: [0, Math.sin(a / 2), 0, Math.cos(a / 2)] }, left: { position: [x - .3, 1.1, .35], rotation: [0, 0, 0, 1] }, right: { position: [x + .3, 1.1, .35], rotation: [0, 0, 0, 1] } }; };
+  body.walk(pose, 8);
+  for (let t = 1; t < 7; t += 1 / 60) {
+    body.pose(t, pose(t));
+    const m = body.matrices[model.bones.hips], ends = bar.ends.map(e => [0, 1, 2].map(k => m[12 + k] + m[k] * e[0] / Math.hypot(m[0], m[1], m[2]) + m[4 + k] * e[1] / Math.hypot(m[4], m[5], m[6]) + m[8 + k] * e[2] / Math.hypot(m[8], m[9], m[10])));
+    for (const p of body.cloth.points) {
+      const d = ends[1].map((v, k) => v - ends[0][k]), share = Math.min(1, Math.max(0, d.reduce((sum, v, k) => sum + v * (p.at[k] - ends[0][k]), 0) / d.reduce((sum, v) => sum + v * v, 0)));
+      const off = Math.hypot(...p.at.map((v, k) => v - ends[0][k] - d[k] * share)), limit = p.limits.find(([n]) => n === body.cloth.bars.length - 1)?.[1] ?? 0;
+      assert.ok(off > limit - 1e-3, `a point of the skirt is ${limit - off} inside of the hips at ${t}`);
+    }
+  }
 });
 
 test('an avatar holds the sabers and stands on its feet', async () => {
