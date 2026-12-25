@@ -34,9 +34,9 @@ public sealed record RuleReport(int Version, List<Finding> Findings)
 public static class RankingRules
 {
     /// <summary>Goes up when a rule changes, so that waiting maps are checked again.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
     const double Together = 0.002, Depth = 0.5, Tolerance = 0.005;
-    const double Shortest = 45, Before = 1.5, After = 2, ThinWall = 0.0138, TrailLegal = 0.25, TrailAny = 0.1;
+    const double Shortest = 45, Before = 1.5, After = 0.75, AfterTip = 1.5, ThinWall = 0.0138, TrailLegal = 0.25, TrailAny = 0.1;
     const int FirstNotes = 16, SmallestCover = 256, Places = 5;
     static readonly HashSet<string> Mods = ["Noodle Extensions", "Chroma", "Vivify", "Cinema"];
 
@@ -77,6 +77,7 @@ public static class RankingRules
         if (song == null) Add("song", "look", "The song file can't be read.");
         else if (last > song) Add("padding", "breaks", "Notes come after the end of the song.");
         else if (song - last < After - Tolerance) Add("padding", "breaks", $"The song ends {song - last:0.##} seconds after the last note. It takes {After}.");
+        else if (song - last < AfterTip - Tolerance) Add("padding", "look", $"The song ends {song - last:0.##} seconds after the last note. {AfterTip} or more is better.");
 
         if (files.Info["_songTimeOffset"].Num() != 0 || files.Info["_shuffle"].Num() != 0) Add("settings", "breaks", "The song time offset and shuffle must be 0.");
         if (MapSceneReader.Inside(folder, files.Cover) is not { } cover || PictureSize(cover) is not { } size) Add("cover", "look", "The cover can't be read. It should be a PNG or JPEG picture.");
@@ -142,8 +143,9 @@ public static class RankingRules
         if (chains.Count == 0) return;
         double free = map.Notes.Count > FirstNotes ? map.Notes[FirstNotes - 1].T : double.MaxValue;
         add("chains", "breaks", $"Chains are among the first {FirstNotes} notes.", chains.Where(c => c.T <= free).Select(c => (double)c.T));
-        add("chains", "breaks", "Chains have no links, no size, run backwards or begin outside the grid.",
-            chains.Where(c => c.N < 2 || c.S <= 0 || c.Tt < c.T || c.X is < 0 or > 3 || c.Y is < 0 or > 2).Select(c => (double)c.T));
+        // A chain without links is only its head, and allowed
+        add("chains", "breaks", "Chains have no size, run backwards or begin outside the grid.",
+            chains.Where(c => c.S <= 0 || c.Tt < c.T || c.X is < 0 or > 3 || c.Y is < 0 or > 2).Select(c => (double)c.T));
         add("chains", "look", "A note follows a chain in less time than the chain takes.", chains.Where(c =>
             map.Notes.Any(n => n.C == c.C && n.T > c.Tt + Together && n.T - c.Tt < c.Tt - c.T - Tolerance)).Select(c => (double)c.T));
     }

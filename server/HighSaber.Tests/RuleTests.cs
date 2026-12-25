@@ -102,6 +102,31 @@ public sealed class RuleTests : IDisposable
         Assert.False(Check(Map(m => Add(m, "colorNotes", Note(30.5, x, y, 0, way), Note(30.5, x2, y2, 1, way2)))).Breaks);
     }
 
+    [Theory]
+    // The last note is at 61.5 seconds
+    [InlineData(62.2, "breaks")]
+    [InlineData(62.25, "look")]
+    [InlineData(62.75, "look")]
+    [InlineData(63, null)]
+    [InlineData(63.38, null)]
+    [InlineData(65, null)]
+    public void The_song_goes_on_for_three_quarters_of_a_second_after_the_last_note_and_one_and_a_half_is_better(double song, string? level)
+    {
+        var padding = Check(Map(song: song)).Findings.Where(f => f.Rule == "padding").ToList();
+        Assert.Equal(level, padding.SingleOrDefault()?.Level);
+        if (song == 62.75) Assert.Equal("The song ends 1.25 seconds after the last note. 1.5 or more is better.", padding[0].Text);
+        Assert.Equal(level == "breaks", Check(Map(song: song)).Breaks);
+    }
+
+    [Fact]
+    public void Chains_without_links_are_allowed()
+    {
+        foreach (int links in new[] { 0, 1 })
+            Assert.DoesNotContain(Check(Map(m => Add(m, "burstSliders", Chain(50, links, 50.1)))).Findings, f => f.Rule == "chains");
+        // The other rules for chains still count
+        Assert.Contains(Check(Map(m => Add(m, "burstSliders", Chain(5, 1, 5.1)))).Findings, f => f.Rule == "chains" && f.Level == "breaks");
+    }
+
     [Fact]
     public void Each_broken_rule_is_named()
     {
@@ -109,7 +134,7 @@ public sealed class RuleTests : IDisposable
             Assert.Contains(Check(Map(change, info, song)).Findings, f => f.Rule == rule && f.Level == "breaks");
         Breaks("length", m => { while (m["colorNotes"]!.AsArray().Count > 80) m["colorNotes"]!.AsArray().RemoveAt(80); });
         Breaks("padding", m => Add(m, "colorNotes", Note(2, 0, 0, 0, 1)));
-        Breaks("padding", song: 63);
+        Breaks("padding", song: 62.2);
         Breaks("outside", m => Add(m, "bombNotes", new JsonObject { ["b"] = 140, ["x"] = 0, ["y"] = 0 }));
         Breaks("overlap", m => Add(m, "colorNotes", Note(30.02, 1, 0, 1, 1)));
         Breaks("overlap", m => Add(m, "obstacles", Wall(29.5, 2, 1, 0, 1, 5)));
@@ -117,7 +142,7 @@ public sealed class RuleTests : IDisposable
         Breaks("walls", m => Add(m, "obstacles", Wall(30, 0, 0, 0, 1, 5)));
         Breaks("walls", m => Add(m, "obstacles", Wall(30, 0.01, 0, 0, 1, 5)));
         Breaks("chains", m => Add(m, "burstSliders", Chain(5, 4, 5.1)));
-        Breaks("chains", m => Add(m, "burstSliders", Chain(50, 1, 50.1)));
+        Breaks("chains", m => Add(m, "burstSliders", Chain(50, 4, 49.9)));
         Breaks("settings", info: i => i["_songTimeOffset"] = 0.1);
         // A wall to duck under, one at the side with bombs in it, a chain, and a thin wall after another one
         Assert.False(Check(Map(m =>

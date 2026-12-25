@@ -621,7 +621,11 @@ void ViewControllers::SongListController::UpdateDetails() {
 
     // downloadButton.set.text = "Download";
     SetIsDownloaded(downloaded);
-    bool ranked = std::all_of(song->begin(), song->end(), [](auto const& diff) { return HighSaber::Stars(&diff).has_value(); });
+    // Light shows have nothing to play, so they can't be asked for and don't count
+    auto playable = [](auto const& diff) { return diff.characteristic != SongDetailsCache::MapCharacteristic::LightShow; };
+    bool lights = std::none_of(song->begin(), song->end(), playable);
+    bool ranked = std::all_of(song->begin(), song->end(), [&](auto const& diff) { return !playable(diff) || HighSaber::Stars(&diff).has_value(); });
+    requestButton->get_gameObject()->set_active(!lights);
     ShowRequest(ranked ? "Ranked" : "Request rank", ranked ? "This map is ranked on HighSaber" : "Ask for this map to be ranked on HighSaber", !ranked);
     selectedSongDiffInfo->set_text(fmt::format("{:.2f} - {:.2f} NPS \n {:.2f} - {:.2f} NJS", minNPS, maxNPS, minNJS, maxNJS));
     selectedSongName->set_text(song->songName());

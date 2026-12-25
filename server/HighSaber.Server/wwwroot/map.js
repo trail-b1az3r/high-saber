@@ -11,6 +11,7 @@ const seconds = [5, 10, 15, 20, 30, 60, 120, 300, 600, 1200];
 
 /** On the page of a map that isn't ranked yet. */
 function notRequested(m, request) {
+  if (/^lightshow$/i.test(m.mode)) return message('Light shows aren\'t ranked', 'There is nothing to play in a light show, so it can\'t be requested.');
   const says = { open: `${request?.count === 1 ? '1 player has' : whole(request?.count ?? 0) + ' players have'} asked for it. A rank admin decides.`, approved: 'It is approved and gets ranked with the next monthly batch.', declined: request?.until ? `A rank admin declined it. It can be requested again from ${new Date(request.until * 1000).toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'The request for it was declined.' }[request?.state];
   const text = h('span', {}, says ?? 'Request it, and a rank admin decides. Scores set before then get their PP once it is ranked.');
   const button = !request?.mine && request?.state !== 'declined' && h('button.primary', { onclick: async () => {

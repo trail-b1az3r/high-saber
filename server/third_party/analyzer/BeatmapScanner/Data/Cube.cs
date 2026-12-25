@@ -30,6 +30,8 @@ namespace Analyzer.BeatmapScanner.Data
         public bool Tail { get; set; } = false;
         public bool Pattern { get; set; } = false;
         public bool Chain { get; set; } = false;
+        // A chain head without links (HighSaber)
+        public bool NoLinks { get; set; } = false;
         public bool Forehand { get; set; } = true;
         public bool ParityErrors { get; set; } = false;
         public bool BombAvoidance { get; set; } = false;
@@ -62,6 +64,7 @@ namespace Analyzer.BeatmapScanner.Data
             Tail = cube.Tail;
             Pattern = cube.Pattern;
             Chain = cube.Chain;
+            NoLinks = cube.NoLinks;
             Forehand = cube.Forehand;
             ParityErrors = cube.ParityErrors;
             BombAvoidance = cube.BombAvoidance;

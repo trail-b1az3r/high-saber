@@ -36,6 +36,8 @@ namespace Analyzer.BeatmapScanner.Algorithm
         private const double WALL_EXTRA_DURATION = 0.5f;
         private const double DODGE_WALL_BUFF = 1.1;
         private const double CROUCH_WALL_BUFF = 2.0;
+        // HighSaber: a chain without links is harder to hit than one with links, so its swing counts this much more
+        private const double NO_LINK_CHAIN_BUFF = 1.05;
 
         public static void CalcSwingDiff(List<SwingData> swingData, Modifiers modifiers, List<Wall> dodgeWalls = null, List<Wall> crouchWalls = null)
         {
@@ -87,6 +89,11 @@ namespace Analyzer.BeatmapScanner.Algorithm
                     swing.IsStream = true;
                 }
                 previousHand = currentHand;
+
+                if (swing.Cubes.Exists(c => c.Chain && c.NoLinks))
+                {
+                    swing.SwingDiff *= NO_LINK_CHAIN_BUFF;
+                }
 
                 if (otherHandGap[i] / Math.Max(modifiers.speedMult, 0.01) <= BOTH_HANDS_GAP)
                 {
