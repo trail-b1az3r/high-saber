@@ -23,20 +23,22 @@ public sealed class ClipService : BackgroundService
     // Where a video is pasted, a large one starts slowly or not at all
     const double MostBits = 48e6 * 8, MostRate = 4e6, Sound = 128e3;
 
-    readonly string folder, stills, browser, ffmpeg, local;
+    readonly string folder, stills, browser, ffmpeg, av2, local;
     readonly Store store;
     readonly ReplayFiles replays;
     readonly IMapSource maps;
     readonly ILogger<ClipService> log;
-    readonly List<long> asked = [];
+    readonly List<long> asked = [], av2Asked = [];
     readonly SemaphoreSlim wake = new(0), drawing = new(2);
     readonly bool ahead, card;
     readonly long room;
     readonly Dictionary<long, DateTime> failed = [];
-    long making;
+    long making, makingAv2;
 
     /// <summary>Whether this computer can make videos: it has the browser and ffmpeg.</summary>
     public bool Enabled { get; }
+    /// <summary>Whether it can also make AV2 copies: it has SVT-AV2's svtav2 (Clips:SvtAv2, or on the PATH). Only the owner can ask for them.</summary>
+    public bool Av2Enabled => Enabled && File.Exists(av2);
 
     public ClipService(IConfiguration settings, string data, int port, Store store, ReplayFiles replays, IMapSource maps, ILogger<ClipService> log)
     {
@@ -48,6 +50,7 @@ public sealed class ClipService : BackgroundService
         local = $"http://127.0.0.1:{port}";
         browser = settings["Clips:Browser"] is { Length: > 0 } b ? b : Find("chromium", "chromium-browser", "google-chrome") ?? "";
         ffmpeg = !settings.GetValue("Clips:Enabled", true) ? "" : settings["Clips:Ffmpeg"] is { Length: > 0 } f ? f : Find("ffmpeg") ?? "";
+        av2 = settings["Clips:SvtAv2"] is { Length: > 0 } a ? a : Find("svtav2") ?? "";
         ahead = settings.GetValue("Clips:Ahead", true);
         room = (long)(settings.GetValue("Clips:Gigabytes", 20.0) * 1e9);
         card = settings.GetValue("Clips:GraphicsCard", Directory.Exists("/dev/dri"));
@@ -64,6 +67,44 @@ public sealed class ClipService : BackgroundService
     string MarkOf(long id) => Path.Combine(folder, $"{id}.beginning");
     public bool Whole(long id) => Has(id) && !File.Exists(MarkOf(id));
     public string StillOf(long id) => Path.Combine(stills, $"{id}.mp4");
+    /// <summary>An AV2 copy of the whole video, without sound, as IVF: SVT-AV2 writes only that, and no player or browser plays AV2 yet.</summary>
+    public string Av2Of(long id) => Path.Combine(folder, $"{id}.av2.ivf");
+
+    /// <summary>ready, making, waiting (also while the whole video it is made from is on its way), failed, or off.</summary>
+    public string Av2State(long id)
+    {
+        if (File.Exists(Av2Of(id))) return "ready";
+        lock (asked)
+        {
+            if (Interlocked.Read(ref makingAv2) == id) return "making";
+            if (av2Asked.Contains(id)) return "waiting";
+            if (failed.TryGetValue(-id, out var when) && DateTime.UtcNow - when < TimeSpan.FromHours(1)) return "failed";
+        }
+        return Av2Enabled ? "none" : "off";
+    }
+
+    /// <summary>Asks for an AV2 copy, made from the whole video, which is asked for too when it isn't there.</summary>
+    public string AskAv2(long id)
+    {
+        if (!Av2Enabled || File.Exists(Av2Of(id))) return Av2State(id);
+        if (!Whole(id)) Ask(id);
+        lock (asked)
+        {
+            failed.Remove(-id);
+            if (!av2Asked.Contains(id) && Interlocked.Read(ref makingAv2) != id) { av2Asked.Add(id); wake.Release(); }
+        }
+        return Av2State(id);
+    }
+
+    /// <summary>The next AV2 copy whose whole video is there.</summary>
+    long? NextAv2()
+    {
+        lock (asked)
+        {
+            av2Asked.RemoveAll(id => File.Exists(Av2Of(id)) || !replays.Has(id));
+            return av2Asked.Find(Whole) is > 0 and var id ? id : null;
+        }
+    }
 
     /// <summary>What a link can play now, as the end of the video's address, which differs so that nobody keeps the shorter one. Null: nothing.</summary>
     public string? Playable(long id) => Whole(id) ? "" : Has(id) ? "?v=beginning" : File.Exists(StillOf(id)) ? "?v=still" : null;
@@ -124,6 +165,8 @@ public sealed class ClipService : BackgroundService
         while (!stop.IsCancellationRequested)
         {
             bool quiet; lock (asked) quiet = asked.Count == 0;
+            // AV2 copies are only made when asked for, and only of whole videos, once those asked for are made
+            if (quiet && NextAv2() is { } copy) { await MakeAv2Safely(copy, stop); continue; }
             if (quiet && Busy() || Next() is not var (id, beginning)) { await wake.WaitAsync(TimeSpan.FromSeconds(30), stop); continue; }
             Interlocked.Exchange(ref making, id);
             try
@@ -149,6 +192,57 @@ public sealed class ClipService : BackgroundService
         }
     }
 
+    async Task MakeAv2Safely(long id, CancellationToken stop)
+    {
+        Interlocked.Exchange(ref makingAv2, id);
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            // SVT-AV2 is slow: its fastest preset uses fewer than three threads
+            limit.CancelAfter(TimeSpan.FromHours(6));
+            var watch = Stopwatch.StartNew();
+            await MakeAv2Async(id, limit.Token);
+            log.LogInformation("Made the AV2 copy of replay {Id} in {Seconds:0} s", id, watch.Elapsed.TotalSeconds);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !stop.IsCancellationRequested)
+        {
+            log.LogWarning("The AV2 copy of replay {Id} couldn't be made: {Why}", id, e.Message);
+            lock (asked) failed[-id] = DateTime.UtcNow;
+        }
+        finally
+        {
+            lock (asked) av2Asked.Remove(id);
+            Interlocked.Exchange(ref makingAv2, 0);
+        }
+    }
+
+    /// <summary>ffmpeg turns the whole video back into pictures, and SVT-AV2 encodes them at its fastest preset, at the lowest priority.</summary>
+    async Task MakeAv2Async(long id, CancellationToken cancel)
+    {
+        string part = Av2Of(id) + ".tmp";
+        using var decoder = Start(ffmpeg, ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", VideoOf(id), "-map", "0:v:0", "-pix_fmt", "yuv420p", "-f", "yuv4mpegpipe", "-"], false, output: true);
+        using var encoder = Start(av2, ["-i", "stdin", "-b", part, "--preset", "5", "--crf", "140", "--lp", "0"], true);
+        try
+        {
+            var pipe = decoder.StandardOutput.BaseStream.CopyToAsync(encoder.StandardInput.BaseStream, cancel).ContinueWith(_ => encoder.StandardInput.Close(), TaskScheduler.Default);
+            // what the encoder says goes on all the time, so it is read as it comes, and its end kept
+            var said = encoder.StandardError.ReadToEndAsync(cancel);
+            await pipe;
+            await decoder.WaitForExitAsync(cancel);
+            await encoder.WaitForExitAsync(cancel);
+            if (decoder.ExitCode != 0) throw new InvalidOperationException("ffmpeg stopped.");
+            if (encoder.ExitCode != 0) throw new InvalidOperationException("svtav2 stopped: " + string.Join(' ', (await said).Trim().Split('\n').TakeLast(3)));
+            File.Move(part, Av2Of(id), true);
+        }
+        catch
+        {
+            try { decoder.Kill(true); } catch (InvalidOperationException) { }
+            try { encoder.Kill(true); } catch (InvalidOperationException) { }
+            throw;
+        }
+        finally { File.Delete(part); }
+    }
+
     /// <summary>Videos of replays that are gone go too, and the oldest when there are too many. Those are made again when asked for.</summary>
     internal void Tidy()
     {
@@ -161,6 +255,7 @@ public sealed class ClipService : BackgroundService
             old.Delete();
             File.Delete(Path.ChangeExtension(old.FullName, ".jpg"));
             File.Delete(Path.ChangeExtension(old.FullName, ".beginning"));
+            File.Delete(Path.ChangeExtension(old.FullName, ".av2.ivf"));
         }
         if (Directory.Exists(stills)) foreach (string still in Directory.EnumerateFiles(stills, "*.mp4")) if (long.TryParse(Path.GetFileNameWithoutExtension(still), out long id) && (Has(id) || !replays.Has(id))) File.Delete(still);
     }
@@ -273,9 +368,9 @@ public sealed class ClipService : BackgroundService
     }
 
     /// <summary>A program at the lowest priority.</summary>
-    static Process Start(string program, IEnumerable<string> arguments, bool input)
+    static Process Start(string program, IEnumerable<string> arguments, bool input, bool output = false)
     {
-        var info = new ProcessStartInfo("nice") { RedirectStandardInput = input, RedirectStandardError = input, UseShellExecute = false };
+        var info = new ProcessStartInfo("nice") { RedirectStandardInput = input, RedirectStandardError = input, RedirectStandardOutput = output, UseShellExecute = false };
         foreach (string a in (string[])["-n", "19", program, .. arguments]) info.ArgumentList.Add(a);
         return Process.Start(info) ?? throw new InvalidOperationException("Couldn't start " + Path.GetFileName(program));
     }
