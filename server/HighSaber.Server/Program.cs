@@ -483,6 +483,16 @@ api.MapPut("/account/avatars", async (string? name, HttpContext context, AvatarF
     if (context.Request.ContentLength > AvatarFiles.MostBytes || await ReadAsync(context, AvatarFiles.MostBytes, cancel) is not { } file) return Problem(413, "This avatar is over 40 MB.");
     return avatars.Save(id, name ?? "", file) is { } wrong ? Problem(400, wrong) : Results.Ok(avatars.Of(id));
 });
+// Whether others see the player's avatar in the player's replays, and whether others who wore the same file are shown with it
+api.MapGet("/account/avatar-settings", (HttpContext context, AvatarFiles avatars, Store store) => SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : Results.Ok(new { shown = avatars.Shown(id) }));
+api.MapPut("/account/avatar-settings", (bool shown, HttpContext context, AvatarFiles avatars, Store store) =>
+{
+    if (SignedIn(context, store) is not { } id) return Problem(401, "Sign in first.");
+    avatars.Show(id, shown);
+    return Results.Ok(new { shown = avatars.Shown(id) });
+});
+api.MapPut("/account/avatars/{stamp}/shared", (string stamp, bool on, HttpContext context, AvatarFiles avatars, Store store) =>
+    SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : avatars.Share(id, stamp, on) ? Results.Ok(avatars.Of(id)) : Problem(404, "This avatar isn't there anymore."));
 api.MapGet("/account/avatars/{stamp}", (string stamp, HttpContext context, AvatarFiles avatars, Store store) =>
     SignedIn(context, store) is not { } id ? Problem(401, "Sign in first.") : AvatarFile(context, avatars.Open(id, stamp)));
 api.MapPut("/account/avatars/{stamp}/pick", (string stamp, HttpContext context, AvatarFiles avatars, Store store) =>
@@ -1155,17 +1165,17 @@ run.MapPost("/clip", (long id, HttpContext context, Store store, ClipService cli
     if (state is "making" or "waiting") store.AddRender(me, id);
     return Results.Ok(new { state, whole = clips.Whole(id), renders = Renders(me, store, accounts) });
 });
-run.MapGet("/scene", async (long id, Store store, ScoreService scores, AvatarFiles avatars, CancellationToken cancel) =>
+run.MapGet("/scene", async (long id, HttpContext context, Store store, ScoreService scores, AvatarFiles avatars, CancellationToken cancel) =>
 {
     if (store.GetScore(id) is not { } score || await scores.SceneAsync(score, cancel) is not { } scene) return Problem(404, "The map isn't available.");
     // What every accuracy is worth, for the pp that counts along
     var curve = store.GetDifficulty(score.DifficultyId) is { State: "ranked" } map ? PpV1.PpCurve(score.Modifiers, map.Ratings) : [];
-    var look = avatars.For(score.PlayerId, scene.Avatar);
+    var look = avatars.For(score.PlayerId, scene.Avatar, SignedIn(context, store));
     // The first two are JSON already
     return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"tricks":{{JsonSerializer.Serialize(scene.Tricks, JsonSerializerOptions.Web)}},"avatar":{{JsonSerializer.Serialize(look?.Stamp)}},"worn":{{JsonSerializer.Serialize(scene.Avatar is { } worn ? new { name = worn.Name, here = look is { Worn: true } } : null)}},"pp":{{JsonSerializer.Serialize(curve)}}}""", "application/json");
 });
 run.MapGet("/avatar", (long id, Store store, ScoreService scores, AvatarFiles avatars, HttpContext context) =>
-    AvatarFile(context, store.GetScore(id) is { Replay: true } score && avatars.For(score.PlayerId, scores.WornIn(score)) is { } look ? avatars.Open(look.Player, look.Stamp) : null));
+    AvatarFile(context, store.GetScore(id) is { Replay: true } score && avatars.For(score.PlayerId, scores.WornIn(score), SignedIn(context, store)) is { } look ? avatars.Open(look.Player, look.Stamp) : null));
 // A replay that breaks no rule but shouldn't stay. It goes when the next batch begins, so that it can be thought over
 IResult Removal(long id, HttpContext context, Store store, BeatLeaderOptions accounts, bool on)
 {
