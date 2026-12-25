@@ -380,8 +380,8 @@ async function start() {
   const ready = `/clips/${score?.id}.mp4`;
   if (score && replay && !filming) asked().then(({ state, whole, renders }) => {
     $('server').hidden = state === 'off';
-    // The owner alone may have the server make AV2 copies
-    if (renders?.month === null) fetch(`/api/scores/${score.id}/clip/av2`).then(r => r.ok ? r.json() : null, () => null).then(av2 => { if (av2 && av2.state !== 'off') { $('av2').hidden = false; if (av2.state === 'ready') made('There is an AV2 copy.', av2Link); } });
+    // The owner alone may have the server make copies in other formats
+    if (renders?.month === null) for (const kind of ['av2', 'hevc']) fetch(`/api/scores/${score.id}/clip/${kind}`).then(r => r.ok ? r.json() : null, () => null).then(copy => { if (copy && copy.state !== 'off') { $(kind).hidden = false; if (copy.state === 'ready') made(`There is ${kind === 'av2' ? 'an AV2' : 'an HEVC'} copy.`, copyLink(kind)); } });
     if (state === 'ready' && whole) made('HighSaber has a video of it.', { href: ready, text: 'Open the video' });
     else if (renders) made(left(renders).trim());
   }, () => {});
@@ -402,21 +402,26 @@ async function start() {
     } catch (error) { made(error.message); }
   };
 
-  // AV2 copies: made from the whole video by SVT-AV2, which is slow, so this only watches every minute
-  const av2Link = { href: `/clips/${score?.id}.av2.ivf`, text: 'Save the AV2 copy', file: `${score?.id}.av2.ivf` };
-  let watchingAv2 = 0;
-  $('av2').onclick = async () => {
+  // Copies for the owner, made from the whole video: AV2 by SVT-AV2, which is slow, and HEVC by x265. This only watches every minute
+  const copies = {
+    av2: { name: 'AV2', ending: 'av2.ivf', long: 'It can take most of a day', off: 'This server has no AV2 encoder.' },
+    hevc: { name: 'HEVC', ending: 'hevc.mp4', long: 'It can take a while', off: 'This server can\'t make HEVC copies now.' },
+  };
+  const copyLink = kind => ({ href: `/clips/${score?.id}.${copies[kind].ending}`, text: `Save the ${copies[kind].name} copy`, file: `${score?.id}.${copies[kind].ending}` });
+  const watchingCopy = {};
+  for (const kind of Object.keys(copies)) $(kind).onclick = async () => {
+    const { name, long, off } = copies[kind];
     try {
-      const r = await fetch(`/api/scores/${score.id}/clip/av2`, { method: 'POST' }), body = await r.json().catch(() => ({}));
+      const r = await fetch(`/api/scores/${score.id}/clip/${kind}`, { method: 'POST' }), body = await r.json().catch(() => ({}));
       if (!r.ok) return made(body.error ?? 'The server didn\'t answer.');
-      if (body.state === 'ready') return made('Ready.', av2Link);
-      if (body.state === 'off') return made('This server has no AV2 encoder.');
-      made('The server is making the AV2 copy, after the whole video. It can take most of a day; you can leave this page.');
-      clearInterval(watchingAv2);
-      watchingAv2 = setInterval(async () => {
-        const now = await fetch(`/api/scores/${score.id}/clip/av2`).then(r => r.json(), () => null);
-        if (now?.state === 'ready') { clearInterval(watchingAv2); made('Ready.', av2Link); }
-        else if (now?.state === 'failed') { clearInterval(watchingAv2); made('The AV2 copy couldn\'t be made.'); }
+      if (body.state === 'ready') return made('Ready.', copyLink(kind));
+      if (body.state === 'off') return made(off);
+      made(`The server is making the ${name} copy, after the whole video. ${long}; you can leave this page.`);
+      clearInterval(watchingCopy[kind]);
+      watchingCopy[kind] = setInterval(async () => {
+        const now = await fetch(`/api/scores/${score.id}/clip/${kind}`).then(r => r.json(), () => null);
+        if (now?.state === 'ready') { clearInterval(watchingCopy[kind]); made('Ready.', copyLink(kind)); }
+        else if (now?.state === 'failed') { clearInterval(watchingCopy[kind]); made(`The ${name} copy couldn't be made.`); }
       }, 60000);
     } catch (error) { made(error.message); }
   };

@@ -48,6 +48,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Clips:Gigabytes` | 20 | How much room the videos may take. The oldest go first. |
 | `Clips:GraphicsCard` | when there is one | Without it, only the first half minute of a replay is made. |
 | `Clips:SvtAv2` | `svtav2` on the PATH | SVT-AV2's encoder. With it, the owner alone can have an AV2 copy of a whole video made (Video > Make an AV2 copy in HyperViewer): IVF, without sound, at preset 5, its fastest. It takes far longer than the video itself, and no browser plays AV2 yet. |
+| (none) | | HEVC copies need only ffmpeg with libx265: the owner can have one of a whole video made (Video > Make an HEVC copy), an MP4 with the same sound, made on the processor with two threads at the lowest priority. |
 | (files) | none | `trailer.mp4` and `trailer.jpg` in the data folder are the video at `/trailer`, which plays inside Discord too. |
 | `NewAccounts:FreeAbovePp` | 1700 | Accounts with only a password have the limits below, and no replays are kept, until they have more pp than this or connect Steam or BeatLeader |
 | `NewAccounts:ScoresPerHour`, `NewAccounts:AttemptsPerHour`, `NewAccounts:RequestsPerDay` | 20, 20, 3 | The most such an account can send. The headset sends the rest later |
