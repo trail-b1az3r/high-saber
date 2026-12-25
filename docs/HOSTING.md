@@ -187,9 +187,11 @@ The free plan takes uploads of [up to 100 MB](https://developers.cloudflare.com/
 
 **Mods Before Sunday** is at `mbs.` under the same name: add the public hostname `mbs.highsaber.ing` to the tunnel with the same service.
 
+**Search engines** find `robots.txt` and `sitemap.xml` at the site's name and at `mbs.`, written by the server for each name, and at `mods.mbs.` as files of its page. Submit each `https://…/sitemap.xml` in Google Search Console. With Cloudflare's managed robots.txt on, Cloudflare puts its lines in front of the server's.
+
 **The list of mods at `mods.mbs.`** is a page on Cloudflare (`cloudflare/mbs-mods`). It shows the mods that MBS can install for each version of Beat Saber, read in the browser from ModsBeforeFriday's list, HighSaber's releases and this server. Its form sends requests to put a mod on MBS to this server, which keeps them in its database. Admins approve or decline them on their account page (**Mods asked for on Mods Before Sunday**). An approved mod is then in MBS's list and on the page, for the version of Beat Saber it was asked for; **Take off MBS** removes it again. One address can send 3 requests a day, and up to 200 can wait at once.
 
-1. Put your domain into `cloudflare/mbs-mods/wrangler.toml`, and your server's address into the `home` line of `public/index.html` and the `connect-src` of `public/_headers`.
+1. Put your domain into `cloudflare/mbs-mods/wrangler.toml`, `public/robots.txt` and `public/sitemap.xml`, and your server's address into the `home` line of `public/index.html` and the `connect-src` of `public/_headers`.
 2. Run `npx wrangler deploy` in `cloudflare/mbs-mods`. Cloudflare adds the name and a certificate of its own for it. A name two levels down, like `mods.mbs.`, isn't covered by the free certificate of the domain, so it can't go through the tunnel instead. It works on the free plan.
 3. `PublicUrl` has to be the https address, so that this server lets the page at `https://mods.mbs.` read its answers.
 

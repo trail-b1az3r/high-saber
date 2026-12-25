@@ -332,6 +332,17 @@ app.MapGet("/clips/{id:long}.jpg", (long id, HttpContext context, Store store, C
 foreach (var (kind, type) in new[] { ("mp4", "video/mp4"), ("jpg", "image/jpeg") })
     app.MapGet($"/trailer.{kind}", (HttpContext context) => File.Exists(Path.Combine(data, "trailer." + kind)) ? Results.File(Path.Combine(data, "trailer." + kind), type, enableRangeProcessing: true) : NotYet(context));
 app.MapGet("/trailer", (HttpContext context) => File.Exists(Path.Combine(data, "trailer.mp4")) ? Results.Content(Sharing.Trailer(OriginOf(context)), "text/html; charset=utf-8") : Results.Redirect("/"));
+// For search engines: every public page that has an address of its own. The rest of the site is behind a #, which they treat as the first page.
+// Plays aren't listed: each visit to one asks for a video of it. MBS's name gets its own. Cloudflare's managed robots.txt goes in front of this one.
+app.MapGet("/robots.txt", (HttpContext context) => Results.Text($"User-agent: *\nAllow: /\n\nSitemap: {SiteOf(context)}/sitemap.xml\n", "text/plain; charset=utf-8"));
+app.MapGet("/sitemap.xml", (HttpContext context) =>
+{
+    string site = SiteOf(context);
+    var pages = site != "https://" + mbs.Host && File.Exists(Path.Combine(data, "trailer.mp4")) ? new[] { "/", "/trailer" } : new[] { "/" };
+    string urls = string.Concat(pages.Select(p => $"  <url><loc>{System.Security.SecurityElement.Escape(site + p)}</loc></url>\n"));
+    return Results.Text($"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n{urls}</urlset>\n", "application/xml; charset=utf-8");
+});
+string SiteOf(HttpContext context) => mbs.Host != null && context.Request.Host.Host.Equals(mbs.Host, StringComparison.OrdinalIgnoreCase) ? "https://" + mbs.Host : OriginOf(context);
 // What other sites put in a frame
 app.MapGet("/embed/{id:long}", (long id) => Results.Redirect($"/hyperviewer/index.html?score={id}&embed=1"));
 app.MapGet("/api/oembed", (string? url, int? maxwidth, int? maxheight, string? format, HttpContext context, Store store) =>
