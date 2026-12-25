@@ -1,0 +1,13 @@
+<vertical child-control-height='false' child-expand-height='false' spacing='1.5' pad='3' vertical-fit='PreferredSize'
+          xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
+  <text text='~status' word-wrapping='true' align='Center' font-size='3.6' preferred-width='100'/>
+  <text text='~code' align='Center' font-size='9' color='#FF8AF5'/>
+  <horizontal spacing='2' horizontal-fit='PreferredSize'>
+    <button text='~link-text' on-click='link' interactable='~buttons' preferred-width='34'/>
+  </horizontal>
+  <string-setting text='Link with my secret' value='secret' apply-on-change='true' hover-hint='Your secret is on your page on the website: click your name, then Edit profile.'/>
+  <string-setting text='Server address' value='address' apply-on-change='true' hover-hint='Empty: highsaber.ing, then HighSaber on this PC.'/>
+  <bool-setting text='Send scores' value='submit' apply-on-change='true'/>
+  <bool-setting text='Show the HighSaber leaderboard' value='show-panel' apply-on-change='true'/>
+  <text text='PC beta: untested. Tell us what breaks.' align='Center' font-size='2.6' color='#B0A8D6'/>
+</vertical>
