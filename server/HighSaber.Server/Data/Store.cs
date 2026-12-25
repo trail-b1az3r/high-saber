@@ -140,6 +140,7 @@ public sealed partial class Store
         AddColumn("players", "countryFrom INTEGER NOT NULL DEFAULT 0");
         Run("CREATE TABLE IF NOT EXISTS bios (player INTEGER PRIMARY KEY REFERENCES players(id), html TEXT NOT NULL, css TEXT NOT NULL, js TEXT NOT NULL, at INTEGER NOT NULL)");
         MakeDeletionTable();
+        MakeRenderTable();
         MakeEmailTables();
         MakeClanTables();
         MakeRunTables();

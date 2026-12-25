@@ -759,3 +759,28 @@ test('sound that a phone put to sleep is made anew', async () => {
   made[1].currentTime = 2.03;
   assert.ok(Math.abs(sound.time - 24) < .01, 'goes on from where it was');
 });
+
+test('a video made on this device is a WebM file whose index points at its pieces', async () => {
+  const { __test: { webm } } = await from('render');
+  const chunk = (time, key, n) => ({ time, key, data: new Uint8Array(n).fill(7) }), opus = new Uint8Array(19);
+  opus.set([...'OpusHead'].map(c => c.charCodeAt(0))); new DataView(opus.buffer).setUint16(10, 312, true);
+  const out = { video: [chunk(0, true, 300), chunk(33333, false, 100), chunk(2000000, true, 300), chunk(2033333, false, 100)], audio: [0, 20000, 2000000].map(t => chunk(t, true, 50)), opus, delay: 312 };
+  const bytes = new Uint8Array(await webm({ width: 1280, height: 720, codec: 'V_VP9', duration: 2.1, out }).arrayBuffer());
+  // Every element: an id of 1 to 4 bytes, then its length in 8
+  const read = at => { const first = bytes[at], wide = first >= 0x80 ? 1 : first >= 0x40 ? 2 : first >= 0x20 ? 3 : 4; let id = 0; for (let i = 0; i < wide; i++) id = id * 256 + bytes[at + i]; let length = 0; for (let i = 1; i < 8; i++) length = length * 256 + bytes[at + wide + i]; return { id, start: at + wide + 8, end: at + wide + 8 + length }; };
+  const children = (from, to) => { const all = []; for (let at = from; at < to;) { const e = read(at); all.push(e); at = e.end; } return all; };
+  const [head, segment] = children(0, bytes.length);
+  assert.deepEqual([head.id, segment.id, segment.end], [0x1A45DFA3, 0x18538067, bytes.length]);
+  const parts = children(segment.start, segment.end), named = id => parts.filter(p => p.id === id);
+  assert.deepEqual(parts.map(p => p.id).filter((id, i, a) => a.indexOf(id) === i), [0x114D9B74, 0x1549A966, 0x1654AE6B, 0x1F43B675, 0x1C53BB6B]);
+  assert.equal(named(0x1F43B675).length, 2, 'a cluster for each key picture');
+  // Each cue says where a cluster begins, from the start of the segment
+  const positions = children(named(0x1C53BB6B)[0].start, named(0x1C53BB6B)[0].end).map(cue => { const track = children(cue.start, cue.end).find(c => c.id === 0xB7), place = children(track.start, track.end).find(c => c.id === 0xF1); let v = 0; for (let i = place.start; i < place.end; i++) v = v * 256 + bytes[i]; return v; });
+  assert.deepEqual(positions, named(0x1F43B675).map(c => c.start - 12 - segment.start));
+  // And the seek head where the index is
+  const seeks = children(parts[0].start, parts[0].end).map(s => children(s.start, s.end)), at = seeks.map(([id, place]) => { let v = 0; for (let i = place.start; i < place.end; i++) v = v * 256 + bytes[i]; return v; });
+  assert.deepEqual(at, [0x1549A966, 0x1654AE6B, 0x1C53BB6B].map(id => named(id)[0].start - 12 - segment.start));
+  // The blocks: track, time within the cluster, and whether a picture can be shown by itself
+  const blocks = named(0x1F43B675).flatMap(c => children(c.start, c.end).filter(b => b.id === 0xA3)).map(b => [bytes[b.start] & 0x7f, new DataView(bytes.buffer, b.start + 1, 2).getInt16(0), bytes[b.start + 3]]);
+  assert.deepEqual(blocks, [[1, 0, 128], [2, 0, 128], [2, 20, 128], [1, 33, 0], [1, 0, 128], [2, 0, 128], [1, 33, 0]]);
+});
