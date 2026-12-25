@@ -1,0 +1,10 @@
+# The list of mods on Mods Before Sunday, with a form to ask for a mod to be put on it. See docs/HOSTING.md
+# Only files: the list is read in the browser, and the form goes to the HighSaber server named in public/index.html.
+name = "mbs-mods"
+compatibility_date = "2026-12-01"
+# A Worker's own name gets its own certificate, which mods.mbs. needs: Cloudflare's free one only covers names one level down
+routes = [{ pattern = "mods.mbs.highsaber.ing", custom_domain = true }]
+
+[assets]
+directory = "./public"
+not_found_handling = "404-page"

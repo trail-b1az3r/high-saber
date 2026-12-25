@@ -1,4 +1,5 @@
-// MBS: The mods that are not on ModsBeforeFriday's list: Vivify, Replay4Vivify and HighSaber, and test builds of Vivify and VTR.
+// MBS: The mods that are not on ModsBeforeFriday's list: Vivify, Replay4Vivify and HighSaber, test builds of Vivify and VTR, and mods that
+// HighSaber's admins approved when their makers asked for them at mods.mbs.highsaber.ing.
 // All of it is read when the list of mods is loaded, so a new release shows up by itself.
 
 import { Log } from "./Logging";
@@ -153,6 +154,18 @@ export async function loadOwnMods(gameVersion: string): Promise<OwnMods> {
             }
             if(replay !== null) {
                 add(entry(about.replay, "Replay4Vivify", replay.version, replay.url));
+            }
+        }),
+        attempt("Requested mods", async () => {
+            // On the same server too. By version of the game, then ID, then version
+            const requested = await getJson<{ [game: string]: VersionedModRepo }>("/api/mbs/mods");
+            for(const [version, repo] of Object.entries(requested)) {
+                if(trimGameVersion(version) !== game) {
+                    continue;
+                }
+                for(const versions of Object.values(repo)) {
+                    Object.values(versions).forEach(add);
+                }
             }
         }),
         attempt("Vivify nightly", async () => { nightly.push(...builds(about.vivify, "Vivify", "Vivify", "nightly", await release(VIVIFY, "tags/nightly"))); }),

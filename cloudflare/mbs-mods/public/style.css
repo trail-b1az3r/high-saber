@@ -1,0 +1,48 @@
+/* HighSaber's colours, from server/HighSaber.Server/wwwroot/style.css */
+:root { color-scheme: dark; --ground: #121014; --panel: #1a171d; --raised: #28242d; --line: #37323e; --text: #f3f0f5; --dim: #aaa3b2; --magenta: #ff3df2; --accent: #ff8af5; --bad: #ff8b9a; --gap: 18px; }
+html { background: var(--ground); }
+body { margin: 0; min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; background: var(--ground); color: var(--text); font: 400 15px/1.5 Saira, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 4px; }
+h1, h2, h3 { margin: 0; line-height: 1.2; }
+h1 { font-size: 30px; }
+h2 { font-size: 21px; }
+h3 { font-size: 16px; }
+p { margin: 0; }
+.dim { color: var(--dim); }
+.bad { color: var(--bad); }
+.bad:empty { display: none; }
+.small { font-size: 13px; }
+.top { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); }
+.top .inside { display: flex; align-items: center; gap: 22px; max-width: 1240px; height: 53px; margin: 0 auto; padding: 0 var(--gap); }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; white-space: nowrap; }
+nav { display: flex; align-self: stretch; overflow-x: auto; }
+nav a { display: flex; align-items: center; padding: 0 12px; color: var(--dim); font-weight: 550; white-space: nowrap; border-block: 3px solid transparent; }
+nav a:hover { color: var(--text); text-decoration: none; }
+nav a[aria-current] { color: var(--text); border-bottom-color: var(--magenta); }
+main { width: 100%; max-width: 1240px; margin: 0 auto; padding: 22px var(--gap) 60px; box-sizing: border-box; display: grid; align-content: start; gap: 28px; }
+.intro { display: grid; gap: 8px; max-width: 760px; }
+.stack { display: grid; gap: 14px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 20px; scroll-margin-top: 70px; }
+#list { scroll-margin-top: 70px; }
+.bar, .line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.bar label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+input, select, textarea { background: var(--ground); border: 1px solid var(--line); border-radius: 4px; color: var(--text); font: inherit; padding: 6px 11px; min-width: 0; box-sizing: border-box; }
+input::placeholder, textarea::placeholder { color: var(--dim); opacity: 1; }
+#find { flex: 1 1 220px; max-width: 360px; }
+button { display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 4px; background: var(--raised); color: var(--text); font: inherit; font-weight: 600; padding: 7px 14px; cursor: pointer; }
+button.primary { background: var(--magenta); color: #140414; }
+button:disabled { opacity: .6; cursor: default; }
+.mods { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.mod { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+.mod > div { display: grid; gap: 4px; align-content: start; }
+.mod img, .mod .blank { width: 72px; height: 72px; border-radius: 6px; object-fit: cover; background: var(--raised); }
+.mod p:not(.line) { overflow-wrap: anywhere; }
+.tag { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--text); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.grid label { display: grid; gap: 4px; font-weight: 600; }
+.grid .wide { grid-column: 1 / -1; }
+.away { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+footer { padding: 18px var(--gap) 28px; text-align: center; font-size: 13px; }
+.gone { place-content: center; justify-items: start; gap: 10px; }

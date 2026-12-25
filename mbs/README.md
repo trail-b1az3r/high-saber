@@ -5,7 +5,7 @@ Like MBF, it is under the AGPL 3.0: see [LICENSE](LICENSE). It started from MBF'
 
 Changed for HighSaber in December 2026:
 
-- The list of mods also has Vivify, Replay4Vivify and HighSaber, read from their releases, and a menu of nightly and dev builds of Vivify and VTR (`mbf-site/src/OwnMods.ts`). The rest is MBF's list, read each time from where MBF has it.
+- The list of mods also has Vivify, Replay4Vivify and HighSaber, read from their releases, a menu of nightly and dev builds of Vivify and VTR, and mods that HighSaber's admins approved when their makers asked at https://mods.mbs.highsaber.ing (`mbf-site/src/OwnMods.ts`, `/api/mbs/mods`). The rest is MBF's list, read each time from where MBF has it.
 - The background has HighSaber's colour and more kinds of notes, drawn for MBS after custom notes in Vivify maps (`mbf-site/src/FallingNotes.ts`).
 - The settings have an emergency switch that lets a downgrade go on when the game's files don't have the expected CRC-32. The result is then checked for damage before the installed game is replaced (`mbf-agent/src/downgrading.rs`).
 - Firefox works with the extension [awawausb](https://github.com/ArcaneNibble/awawausb), and the page says how to get it. ADB packets are kept to 256 KiB there, because the extension can't pass on bigger ones than about 768 KiB (`mbf-site/src/FirefoxUsb.tsx`).
