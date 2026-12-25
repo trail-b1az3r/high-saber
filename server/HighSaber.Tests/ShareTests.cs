@@ -135,8 +135,9 @@ public sealed class ShareTests
         Assert.Equal((2, 0), (store.RendersThisMonth(other), store.RendersThisMonth(1)));
     }
 
-    [Fact]
-    public async Task Only_the_owner_can_ask_for_and_fetch_AV2_copies()
+    [Theory]
+    [InlineData("av2", "av2.ivf", "video/x-ivf"), InlineData("hevc", "hevc.mp4", "video/mp4")]
+    public async Task Only_the_owner_can_ask_for_and_fetch_copies(string kind, string ending, string type)
     {
         using var app = new App();
         long id = await Played(app);
@@ -145,18 +146,20 @@ public sealed class ShareTests
         owner.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + store.AddSession(1));
         var bea = app.CreateClient();
         bea.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + store.AddSession(store.AddPlayer("Bea")));
-        Assert.Equal(HttpStatusCode.Forbidden, (await bea.PostAsync($"/api/scores/{id}/clip/av2", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await bea.GetAsync($"/api/scores/{id}/clip/av2")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await app.CreateClient().PostAsync($"/api/scores/{id}/clip/av2", null)).StatusCode);
-        // This computer has no encoder in the tests
-        Assert.Equal("off", (await App.Json(await owner.PostAsync($"/api/scores/{id}/clip/av2", null)))["state"]!.ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await bea.PostAsync($"/api/scores/{id}/clip/{kind}", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await bea.GetAsync($"/api/scores/{id}/clip/{kind}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await app.CreateClient().PostAsync($"/api/scores/{id}/clip/{kind}", null)).StatusCode);
+        // This computer can't make videos in the tests
+        Assert.Equal("off", (await App.Json(await owner.PostAsync($"/api/scores/{id}/clip/{kind}", null)))["state"]!.ToString());
         // Once there, only the owner can fetch it
-        await File.WriteAllBytesAsync(Path.Combine(app.Data, "clips", $"{id}.av2.ivf"), [1, 2, 3]);
-        Assert.Equal("ready", (await App.Json(await owner.GetAsync($"/api/scores/{id}/clip/av2")))["state"]!.ToString());
-        var mine = await owner.GetAsync($"/clips/{id}.av2.ivf");
-        Assert.Equal((HttpStatusCode.OK, "video/x-ivf"), (mine.StatusCode, mine.Content.Headers.ContentType!.MediaType));
-        Assert.Equal(HttpStatusCode.NotFound, (await bea.GetAsync($"/clips/{id}.av2.ivf")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync($"/clips/{id}.av2.ivf")).StatusCode);
+        await File.WriteAllBytesAsync(Path.Combine(app.Data, "clips", $"{id}.{ending}"), [1, 2, 3]);
+        Assert.Equal("ready", (await App.Json(await owner.GetAsync($"/api/scores/{id}/clip/{kind}")))["state"]!.ToString());
+        var mine = await owner.GetAsync($"/clips/{id}.{ending}");
+        Assert.Equal((HttpStatusCode.OK, type), (mine.StatusCode, mine.Content.Headers.ContentType!.MediaType));
+        Assert.Equal(HttpStatusCode.NotFound, (await bea.GetAsync($"/clips/{id}.{ending}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync($"/clips/{id}.{ending}")).StatusCode);
+        // A copy is not the video itself
+        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync($"/clips/{id}.mp4")).StatusCode);
     }
 
     [Fact]

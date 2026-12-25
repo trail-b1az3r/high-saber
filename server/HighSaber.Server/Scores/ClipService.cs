@@ -28,17 +28,20 @@ public sealed class ClipService : BackgroundService
     readonly ReplayFiles replays;
     readonly IMapSource maps;
     readonly ILogger<ClipService> log;
-    readonly List<long> asked = [], av2Asked = [];
+    readonly List<long> asked = [];
+    readonly List<(long Id, CopyKind Kind)> copiesAsked = [];
+    readonly Dictionary<(long, CopyKind), DateTime> copiesFailed = [];
+    (long Id, CopyKind Kind)? makingCopy;
     readonly SemaphoreSlim wake = new(0), drawing = new(2);
     readonly bool ahead, card;
     readonly long room;
     readonly Dictionary<long, DateTime> failed = [];
-    long making, makingAv2;
+    long making;
 
     /// <summary>Whether this computer can make videos: it has the browser and ffmpeg.</summary>
     public bool Enabled { get; }
-    /// <summary>Whether it can also make AV2 copies: it has SVT-AV2's svtav2 (Clips:SvtAv2, or on the PATH). Only the owner can ask for them.</summary>
-    public bool Av2Enabled => Enabled && File.Exists(av2);
+    /// <summary>Whether it can make copies of this kind. AV2 needs SVT-AV2's svtav2 (Clips:SvtAv2, or on the PATH); HEVC needs only ffmpeg.</summary>
+    public bool CopiesEnabled(CopyKind kind) => Enabled && (kind != CopyKind.Av2 || File.Exists(av2));
 
     public ClipService(IConfiguration settings, string data, int port, Store store, ReplayFiles replays, IMapSource maps, ILogger<ClipService> log)
     {
@@ -67,42 +70,45 @@ public sealed class ClipService : BackgroundService
     string MarkOf(long id) => Path.Combine(folder, $"{id}.beginning");
     public bool Whole(long id) => Has(id) && !File.Exists(MarkOf(id));
     public string StillOf(long id) => Path.Combine(stills, $"{id}.mp4");
-    /// <summary>An AV2 copy of the whole video, without sound, as IVF: SVT-AV2 writes only that, and no player or browser plays AV2 yet.</summary>
-    public string Av2Of(long id) => Path.Combine(folder, $"{id}.av2.ivf");
+    /// <summary>
+    /// A copy of the whole video in another format, made only when the owner asks. AV2: without sound, as IVF, as SVT-AV2 writes only that and no
+    /// player or browser plays AV2 yet. HEVC: an MP4 with the same sound, smaller than the H264 one.
+    /// </summary>
+    public string CopyOf(long id, CopyKind kind) => Path.Combine(folder, kind == CopyKind.Av2 ? $"{id}.av2.ivf" : $"{id}.hevc.mp4");
 
     /// <summary>ready, making, waiting (also while the whole video it is made from is on its way), failed, or off.</summary>
-    public string Av2State(long id)
+    public string CopyState(long id, CopyKind kind)
     {
-        if (File.Exists(Av2Of(id))) return "ready";
+        if (File.Exists(CopyOf(id, kind))) return "ready";
         lock (asked)
         {
-            if (Interlocked.Read(ref makingAv2) == id) return "making";
-            if (av2Asked.Contains(id)) return "waiting";
-            if (failed.TryGetValue(-id, out var when) && DateTime.UtcNow - when < TimeSpan.FromHours(1)) return "failed";
+            if (makingCopy == (id, kind)) return "making";
+            if (copiesAsked.Contains((id, kind))) return "waiting";
+            if (copiesFailed.TryGetValue((id, kind), out var when) && DateTime.UtcNow - when < TimeSpan.FromHours(1)) return "failed";
         }
-        return Av2Enabled ? "none" : "off";
+        return CopiesEnabled(kind) ? "none" : "off";
     }
 
-    /// <summary>Asks for an AV2 copy, made from the whole video, which is asked for too when it isn't there.</summary>
-    public string AskAv2(long id)
+    /// <summary>Asks for a copy, made from the whole video, which is asked for too when it isn't there.</summary>
+    public string AskCopy(long id, CopyKind kind)
     {
-        if (!Av2Enabled || File.Exists(Av2Of(id))) return Av2State(id);
+        if (!CopiesEnabled(kind) || File.Exists(CopyOf(id, kind))) return CopyState(id, kind);
         if (!Whole(id)) Ask(id);
         lock (asked)
         {
-            failed.Remove(-id);
-            if (!av2Asked.Contains(id) && Interlocked.Read(ref makingAv2) != id) { av2Asked.Add(id); wake.Release(); }
+            copiesFailed.Remove((id, kind));
+            if (!copiesAsked.Contains((id, kind)) && makingCopy != (id, kind)) { copiesAsked.Add((id, kind)); wake.Release(); }
         }
-        return Av2State(id);
+        return CopyState(id, kind);
     }
 
-    /// <summary>The next AV2 copy whose whole video is there.</summary>
-    long? NextAv2()
+    /// <summary>The next copy whose whole video is there, in the order they were asked for.</summary>
+    (long Id, CopyKind Kind)? NextCopy()
     {
         lock (asked)
         {
-            av2Asked.RemoveAll(id => File.Exists(Av2Of(id)) || !replays.Has(id));
-            return av2Asked.Find(Whole) is > 0 and var id ? id : null;
+            copiesAsked.RemoveAll(c => File.Exists(CopyOf(c.Id, c.Kind)) || !replays.Has(c.Id));
+            return copiesAsked.Find(c => Whole(c.Id)) is { Id: > 0 } next ? next : null;
         }
     }
 
@@ -165,8 +171,8 @@ public sealed class ClipService : BackgroundService
         while (!stop.IsCancellationRequested)
         {
             bool quiet; lock (asked) quiet = asked.Count == 0;
-            // AV2 copies are only made when asked for, and only of whole videos, once those asked for are made
-            if (quiet && NextAv2() is { } copy) { await MakeAv2Safely(copy, stop); continue; }
+            // Copies are only made when asked for, and only of whole videos, once the videos asked for are made
+            if (quiet && NextCopy() is { } copy) { await MakeCopySafely(copy.Id, copy.Kind, stop); continue; }
             if (quiet && Busy() || Next() is not var (id, beginning)) { await wake.WaitAsync(TimeSpan.FromSeconds(30), stop); continue; }
             Interlocked.Exchange(ref making, id);
             try
@@ -192,53 +198,72 @@ public sealed class ClipService : BackgroundService
         }
     }
 
-    async Task MakeAv2Safely(long id, CancellationToken stop)
+    async Task MakeCopySafely(long id, CopyKind kind, CancellationToken stop)
     {
-        Interlocked.Exchange(ref makingAv2, id);
+        lock (asked) makingCopy = (id, kind);
         try
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            // SVT-AV2 is slow: its fastest preset uses fewer than three threads
-            limit.CancelAfter(TimeSpan.FromHours(6));
+            // SVT-AV2 is slow: its fastest preset uses fewer than three threads, and made 11 pictures a second of 128 x 128 on the owner's
+            // computer, so a whole 720p video can take most of a day
+            limit.CancelAfter(kind == CopyKind.Av2 ? TimeSpan.FromHours(24) : TimeSpan.FromHours(2));
             var watch = Stopwatch.StartNew();
-            await MakeAv2Async(id, limit.Token);
-            log.LogInformation("Made the AV2 copy of replay {Id} in {Seconds:0} s", id, watch.Elapsed.TotalSeconds);
+            await MakeCopyAsync(id, kind, limit.Token);
+            log.LogInformation("Made the {Kind} copy of replay {Id} in {Seconds:0} s", kind, id, watch.Elapsed.TotalSeconds);
         }
         catch (Exception e) when (e is not OperationCanceledException || !stop.IsCancellationRequested)
         {
-            log.LogWarning("The AV2 copy of replay {Id} couldn't be made: {Why}", id, e.Message);
-            lock (asked) failed[-id] = DateTime.UtcNow;
+            log.LogWarning("The {Kind} copy of replay {Id} couldn't be made: {Why}", kind, id, e.Message);
+            lock (asked) copiesFailed[(id, kind)] = DateTime.UtcNow;
         }
         finally
         {
-            lock (asked) av2Asked.Remove(id);
-            Interlocked.Exchange(ref makingAv2, 0);
+            lock (asked) { copiesAsked.Remove((id, kind)); makingCopy = null; }
         }
     }
 
-    /// <summary>ffmpeg turns the whole video back into pictures, and SVT-AV2 encodes them at its fastest preset, at the lowest priority.</summary>
-    async Task MakeAv2Async(long id, CancellationToken cancel)
+    /// <summary>
+    /// AV2: ffmpeg turns the whole video back into pictures, and SVT-AV2 encodes them at its fastest preset. HEVC: ffmpeg's x265 encodes it on
+    /// the processor, with two threads, and copies the sound. Both at the lowest priority.
+    /// </summary>
+    async Task MakeCopyAsync(long id, CopyKind kind, CancellationToken cancel)
     {
-        string part = Av2Of(id) + ".tmp";
-        using var decoder = Start(ffmpeg, ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", VideoOf(id), "-map", "0:v:0", "-pix_fmt", "yuv420p", "-f", "yuv4mpegpipe", "-"], false, output: true);
-        using var encoder = Start(av2, ["-i", "stdin", "-b", part, "--preset", "5", "--crf", "140", "--lp", "0"], true);
+        string part = CopyOf(id, kind) + ".tmp";
         try
         {
-            var pipe = decoder.StandardOutput.BaseStream.CopyToAsync(encoder.StandardInput.BaseStream, cancel).ContinueWith(_ => encoder.StandardInput.Close(), TaskScheduler.Default);
-            // what the encoder says goes on all the time, so it is read as it comes, and its end kept
-            var said = encoder.StandardError.ReadToEndAsync(cancel);
-            await pipe;
-            await decoder.WaitForExitAsync(cancel);
-            await encoder.WaitForExitAsync(cancel);
-            if (decoder.ExitCode != 0) throw new InvalidOperationException("ffmpeg stopped.");
-            if (encoder.ExitCode != 0) throw new InvalidOperationException("svtav2 stopped: " + string.Join(' ', (await said).Trim().Split('\n').TakeLast(3)));
-            File.Move(part, Av2Of(id), true);
-        }
-        catch
-        {
-            try { decoder.Kill(true); } catch (InvalidOperationException) { }
-            try { encoder.Kill(true); } catch (InvalidOperationException) { }
-            throw;
+            if (kind == CopyKind.Hevc)
+            {
+                using var x265 = Start(ffmpeg, ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", VideoOf(id), "-map", "0:v:0", "-map", "0:a?",
+                    "-c:v", "libx265", "-preset", "medium", "-crf", "26", "-x265-params", "pools=2:log-level=error", "-pix_fmt", "yuv420p", "-tag:v", "hvc1",
+                    "-c:a", "copy", "-movflags", "+faststart", "-f", "mp4", part], true);
+                x265.StandardInput.Close();
+                var said = x265.StandardError.ReadToEndAsync(cancel);
+                try { await x265.WaitForExitAsync(cancel); }
+                catch { try { x265.Kill(true); } catch (InvalidOperationException) { } throw; }
+                if (x265.ExitCode != 0) throw new InvalidOperationException("ffmpeg stopped: " + (await said).Trim());
+                File.Move(part, CopyOf(id, kind), true);
+                return;
+            }
+            using var decoder = Start(ffmpeg, ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", VideoOf(id), "-map", "0:v:0", "-pix_fmt", "yuv420p", "-f", "yuv4mpegpipe", "-"], false, output: true);
+            using var encoder = Start(av2, ["-i", "stdin", "-b", part, "--preset", "5", "--crf", "140", "--lp", "0"], true);
+            try
+            {
+                var pipe = decoder.StandardOutput.BaseStream.CopyToAsync(encoder.StandardInput.BaseStream, cancel).ContinueWith(_ => encoder.StandardInput.Close(), TaskScheduler.Default);
+                // what the encoder says goes on all the time, so it is read as it comes, and its end kept
+                var said = encoder.StandardError.ReadToEndAsync(cancel);
+                await pipe;
+                await decoder.WaitForExitAsync(cancel);
+                await encoder.WaitForExitAsync(cancel);
+                if (decoder.ExitCode != 0) throw new InvalidOperationException("ffmpeg stopped.");
+                if (encoder.ExitCode != 0) throw new InvalidOperationException("svtav2 stopped: " + string.Join(' ', (await said).Trim().Split('\n').TakeLast(3)));
+                File.Move(part, CopyOf(id, kind), true);
+            }
+            catch
+            {
+                try { decoder.Kill(true); } catch (InvalidOperationException) { }
+                try { encoder.Kill(true); } catch (InvalidOperationException) { }
+                throw;
+            }
         }
         finally { File.Delete(part); }
     }
@@ -247,15 +272,17 @@ public sealed class ClipService : BackgroundService
     internal void Tidy()
     {
         long used = Used();
-        foreach (var old in new DirectoryInfo(folder).GetFiles("*.mp4").OrderBy(f => f.LastWriteTimeUtc))
+        // The videos themselves: copies, such as {id}.hevc.mp4, go with them
+        foreach (var old in new DirectoryInfo(folder).GetFiles("*.mp4").Where(f => long.TryParse(Path.GetFileNameWithoutExtension(f.Name), out _)).OrderBy(f => f.LastWriteTimeUtc))
         {
-            bool gone = long.TryParse(Path.GetFileNameWithoutExtension(old.Name), out long id) && !replays.Has(id);
+            long id = long.Parse(Path.GetFileNameWithoutExtension(old.Name));
+            bool gone = !replays.Has(id);
             if (!gone && used <= room) continue;
             used -= old.Length;
             old.Delete();
             File.Delete(Path.ChangeExtension(old.FullName, ".jpg"));
             File.Delete(Path.ChangeExtension(old.FullName, ".beginning"));
-            File.Delete(Path.ChangeExtension(old.FullName, ".av2.ivf"));
+            foreach (var kind in Enum.GetValues<CopyKind>()) File.Delete(CopyOf(id, kind));
         }
         if (Directory.Exists(stills)) foreach (string still in Directory.EnumerateFiles(stills, "*.mp4")) if (long.TryParse(Path.GetFileNameWithoutExtension(still), out long id) && (Has(id) || !replays.Has(id))) File.Delete(still);
     }
@@ -430,3 +457,6 @@ public sealed class ClipService : BackgroundService
         }
     }
 }
+
+/// <summary>The formats that whole videos can be copied into, for the owner.</summary>
+public enum CopyKind { Av2, Hevc }
