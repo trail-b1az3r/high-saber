@@ -133,11 +133,51 @@ public sealed class SaberFileTests
         Assert.Equal((false, null), await Seen());
         await Put(his, "Mine.avatar", worn);
         Assert.Equal((true, "UnityFS a cat"), await Seen());
+        // Made private, his serves only his own replays
+        async Task<JsonNode> His(string name) => (await App.Json(await his.GetAsync("/api/account/avatars"))).AsArray().First(a => (string?)a!["name"] == name)!;
+        string stamp = (string)(await His("Mine"))["stamp"]!;
+        Assert.True((bool)(await His("Mine"))["shared"]!);
+        Assert.Equal(HttpStatusCode.OK, (await his.PutAsync($"/api/account/avatars/{stamp}/shared?on=false", null)).StatusCode);
+        Assert.False((bool)(await His("Mine"))["shared"]!);
+        Assert.Equal((false, null), await Seen());
+        Assert.Equal(HttpStatusCode.NotFound, (await his.PutAsync("/api/account/avatars/nothing/shared?on=true", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await his.PutAsync($"/api/account/avatars/{stamp}/shared?on=true", null)).StatusCode);
+        Assert.Equal((true, "UnityFS a cat"), await Seen());
         // Her own of that name comes first, and the one she picked is only for replays that don't say
         await Put(hers, "Dog.avatar", dog);
         Assert.Equal((true, "UnityFS a cat"), await Seen());
         await Put(hers, "cat.vrm", "glTF a cat"u8.ToArray());
         Assert.Equal((true, "glTF a cat"), await Seen());
+        // She can keep others from seeing her avatar in her replays. She still sees it there herself
+        Assert.True((bool)(await App.Json(await hers.GetAsync("/api/account/avatar-settings")))["shown"]!);
+        Assert.Equal(HttpStatusCode.OK, (await hers.PutAsync("/api/account/avatar-settings?shown=false", null)).StatusCode);
+        Assert.False((bool)(await App.Json(await hers.GetAsync("/api/account/avatar-settings")))["shown"]!);
+        Assert.Null((await App.Json(await his.GetAsync($"/api/scores/{id}/scene")))["avatar"]);
+        Assert.Equal(HttpStatusCode.NotFound, (await his.GetAsync($"/api/scores/{id}/avatar")).StatusCode);
+        Assert.NotNull((await App.Json(await hers.GetAsync($"/api/scores/{id}/scene")))["avatar"]);
+        Assert.Equal("glTF a cat", await (await hers.GetAsync($"/api/scores/{id}/avatar")).Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_quest_avatar_uploaded_in_its_zip_is_found_by_the_zip_that_the_recording_names()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        await app.Headset("Bob");
+        var bob = app.CreateClient();
+        bob.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + app.Services.GetRequiredService<Store>().AddSession(2));
+        byte[] fox;
+        using (var bytes = new MemoryStream())
+        {
+            using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true)) { using var to = zip.CreateEntry("fox.avatar").Open(); to.Write("UnityFS a fox"u8); }
+            fox = bytes.ToArray();
+        }
+        Assert.Equal(HttpStatusCode.OK, (await bob.PutAsync("/api/account/avatars?name=Fox.qavatar", new ByteArrayContent(fox))).StatusCode);
+        var file = HighSaber.Server.Bsrp.BsrpFile.Read(Fixtures.Bsrp(Fixtures.Replay()));
+        file["INFO"] = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { mod = "HighSaber 0.1.36", avatar = new { name = "Fox", bytes = fox.Length, sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(fox)) } });
+        long id = (long)(await App.Json(await ann.PostAsync("/api/scores", new ByteArrayContent(file.Write()))))["id"]!;
+        Assert.True((bool)(await App.Json(await ann.GetAsync($"/api/scores/{id}/scene")))["worn"]!["here"]!);
+        Assert.Equal("UnityFS a fox", await (await ann.GetAsync($"/api/scores/{id}/avatar")).Content.ReadAsStringAsync());
     }
 
     [Theory]
