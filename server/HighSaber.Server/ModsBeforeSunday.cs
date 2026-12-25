@@ -34,6 +34,9 @@ public sealed class ModsBeforeSunday
     /// <summary>Its own name, such as mbs.example.com. Null without an https address.</summary>
     public string? Host => host;
 
+    /// <summary>Addresses that HighSaber answers for this name too: what search engines read.</summary>
+    public HashSet<string> Own { get; } = ["/robots.txt", "/sitemap.xml"];
+
     /// <summary>The page with the list of mods and the form to ask for one, on Cloudflare at mods. under MBS's name (cloudflare/mbs-mods). Null without an https address.</summary>
     public string? ModsOrigin => host == null ? null : "https://mods." + host;
 
@@ -49,8 +52,8 @@ public sealed class ModsBeforeSunday
             return true;
         }
         // It asks which mods can be downloaded, and which were approved on request. Nothing else of HighSaber is there,
-        // and what search engines read: robots.txt and sitemap.xml, which HighSaber writes for each name
-        if (path == "/api/downloads" || path == "/api/mbs/mods" || path == "/robots.txt" || path == "/sitemap.xml") return false;
+        // and what search engines read (SearchEngines), which HighSaber writes for each name
+        if (path == "/api/downloads" || path == "/api/mbs/mods" || Own.Contains(path.Value ?? "")) return false;
         // Which of HighSaber's answers fits the address was found before this, so that has to go too
         context.SetEndpoint(null);
         context.Request.Path = Root + (path == "/" ? "/index.html" : path.Value);

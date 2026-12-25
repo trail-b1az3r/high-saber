@@ -189,10 +189,12 @@ The free plan takes uploads of [up to 100 MB](https://developers.cloudflare.com/
 
 **Search engines** find `robots.txt` and `sitemap.xml` at the site's name and at `mbs.`, written by the server for each name, and at `mods.mbs.` as files of its page. Submit each `https://…/sitemap.xml` in Google Search Console. With Cloudflare's managed robots.txt on, Cloudflare puts its lines in front of the server's.
 
+**IndexNow** tells Bing (and with it DuckDuckGo, Yahoo and Ecosia), Yandex, Seznam and Naver at once that pages changed. Put a key of your own, 32 letters and digits (`openssl rand -hex 16`), as `IndexNow=…` into `~/.config/highsaber.env` on both servers. The server then serves it at `/{key}.txt` for the site's name and `mbs.`, and each new version tells IndexNow about their pages once, from the server that isn't the backup (the log says `IndexNow for …: 200`; 202 means the key is checked later). `cloudflare/mbs-mods/deploy.sh` puts the same key on `mods.mbs.` and tells IndexNow after each deploy. Keep the key out of the repository.
+
 **The list of mods at `mods.mbs.`** is a page on Cloudflare (`cloudflare/mbs-mods`). It shows the mods that MBS can install for each version of Beat Saber, read in the browser from ModsBeforeFriday's list, HighSaber's releases and this server. Its form sends requests to put a mod on MBS to this server, which keeps them in its database. Admins approve or decline them on their account page (**Mods asked for on Mods Before Sunday**). An approved mod is then in MBS's list and on the page, for the version of Beat Saber it was asked for; **Take off MBS** removes it again. One address can send 3 requests a day, and up to 200 can wait at once.
 
 1. Put your domain into `cloudflare/mbs-mods/wrangler.toml`, `public/robots.txt` and `public/sitemap.xml`, and your server's address into the `home` line of `public/index.html` and the `connect-src` of `public/_headers`.
-2. Run `npx wrangler deploy` in `cloudflare/mbs-mods`. Cloudflare adds the name and a certificate of its own for it. A name two levels down, like `mods.mbs.`, isn't covered by the free certificate of the domain, so it can't go through the tunnel instead. It works on the free plan.
+2. Run `./deploy.sh` in `cloudflare/mbs-mods` (it runs `npx wrangler deploy` with the IndexNow key, see below). Cloudflare adds the name and a certificate of its own for it. A name two levels down, like `mods.mbs.`, isn't covered by the free certificate of the domain, so it can't go through the tunnel instead. It works on the free plan.
 3. `PublicUrl` has to be the https address, so that this server lets the page at `https://mods.mbs.` read its answers.
 
 ## A second server for when the PC is off

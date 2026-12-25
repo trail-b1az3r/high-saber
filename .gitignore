@@ -19,3 +19,7 @@ obj/
 *.user
 /quest/mod.json
 __pycache__/
+# The IndexNow key, written by cloudflare/mbs-mods/deploy.sh
+/cloudflare/mbs-mods/public/*.txt
+!/cloudflare/mbs-mods/public/robots.txt
+/cloudflare/mbs-mods/.wrangler/
