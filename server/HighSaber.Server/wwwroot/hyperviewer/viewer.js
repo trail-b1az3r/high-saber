@@ -116,15 +116,25 @@ function size(canvas) {
 }
 
 /** Where it is seen from. */
-function eyeAt(kind, player, replay, time) {
+function eyeAt(kind, player, replay, time, chest = false) {
   if (kind === 'behind') return { position: [0, 2.5, -2.6], rotation: facing([0, -.16, 1]), angle: 70 };
   if (kind === 'side') return { position: [3.2, 2.2, -1.4], rotation: facing([-.75, -.2, 1]), angle: 70 };
-  if (!replay) return { ...player.at(time).head, angle: 80 };
-  // A head shakes more than a screen can take, so this is where it was on average
   let position = [0, 0, 0], rotation = null;
-  const steps = 9;
-  for (let i = 0; i < steps; i++) { const { head } = posesAt(replay, time + (i / (steps - 1) - .5) * .24); position = position.map((v, k) => v + head.position[k] / steps); rotation = rotation ? slerp(rotation, head.rotation, 1 / (i + 1)) : head.rotation; }
-  return { position, rotation: facing(rotate(rotation, [0, 0, 1])), angle: 80 };
+  if (!replay) ({ position, rotation } = player.at(time).head);
+  else {
+    // A head shakes more than a screen can take, so this is where it was on average
+    const steps = 9;
+    for (let i = 0; i < steps; i++) { const { head } = posesAt(replay, time + (i / (steps - 1) - .5) * .24); position = position.map((v, k) => v + head.position[k] / steps); rotation = rotation ? slerp(rotation, head.rotation, 1 / (i + 1)) : head.rotation; }
+  }
+  if (!chest) return replay ? { position, rotation: facing(rotate(rotation, [0, 0, 1])), angle: 80 } : { position, rotation, angle: 80 };
+  return { position, rotation: facing(lowered(rotate(rotation, [0, 0, 1]))), angle: CHEST.angle };
+}
+
+/** A headset sees far lower than a screen does. With the torso on, the picture looks lower and wider, so that the chest is in it as the player saw it. */
+const CHEST = { down: 18, angle: 96 };
+function lowered([x, y, z]) {
+  const across = Math.hypot(x, z) || 1, pitch = Math.max(-80, Math.asin(Math.max(-1, Math.min(1, y))) * 180 / Math.PI - CHEST.down) * Math.PI / 180;
+  return [x / across * Math.cos(pitch), Math.sin(pitch), z / across * Math.cos(pitch)];
 }
 
 const icons = { play: 'M7 4l13 8-13 8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', back: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' };
@@ -312,7 +322,7 @@ async function start() {
     const picture = (time, beat, delta, now) => {
       live.time = time;
       const { things, blits, ...more } = events.update(beat, stage.painter);
-      eye = game.carried(eyeAt($('camera').value, game.player, replay?.times.length ? replay : null, time), beat);
+      eye = game.carried(eyeAt($('camera').value, game.player, replay?.times.length ? replay : null, time, game.within && game.torso && game.dressed && !!game.avatar), beat);
       game.eye = eye.position;
       if (now) shown.films.show(things, sound.playing ? +$('speed').value : 0);
       // Calm: no effects over the whole picture, which is where the flashing is
