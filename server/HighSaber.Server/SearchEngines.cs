@@ -24,12 +24,12 @@ public sealed partial class SearchEngines(string publicUrl, string? mbsHost, str
     /// <summary>The site's pages with addresses of their own, which the website opens without a # (Paths in app.js). Nothing behind a sign-in.</summary>
     public static readonly string[] Fixed = ["/", "/maps", "/players", "/clans", "/clans/map", "/events", "/playlists", "/requests", "/rules", "/get", "/credits"];
 
-    /// <summary>Every public page: the fixed ones, the trailer, and each player, map, clan, event, playlist and play.</summary>
+    /// <summary>Every public page: the fixed ones, the trailers, and each player, map, clan, event, playlist and play.</summary>
     public List<string> PagesOf(string origin)
     {
         if (origin == "https://" + mbsHost) return ["/"];
         var (players, maps, clans, playlists, plays) = store.Listed();
-        return [.. Fixed, .. (File.Exists(Path.Combine(data, "trailer.mp4")) ? new[] { "/trailer" } : Array.Empty<string>()),
+        return [.. Fixed, .. Sharing.Trailers.Where(t => File.Exists(Path.Combine(data, t.File + ".mp4"))).Select(t => t.Path),
             .. players.Select(id => $"/player/{id}"), .. maps.Select(m => $"/map/{Uri.EscapeDataString(m.Hash)}/{Uri.EscapeDataString(m.Mode)}/{Uri.EscapeDataString(m.Name)}"),
             .. clans.Select(id => $"/clan/{id}"), .. events.All.Select(e => $"/event/{Uri.EscapeDataString(e.Id)}"), .. playlists.Select(id => $"/playlist/{id}"), .. plays.Select(id => $"/score/{id}")];
     }

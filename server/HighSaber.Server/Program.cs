@@ -338,10 +338,13 @@ foreach (var (kind, ending, type) in new[] { (CopyKind.Av2, "av2.ivf", "video/x-
     app.MapGet($"/clips/{{id:long}}.{ending}", (long id, HttpContext context, Store store, ClipService clips, BeatLeaderOptions accounts) =>
         SignedIn(context, store) is { } me && me == accounts.Owner && File.Exists(clips.CopyOf(id, kind)) ? Results.File(clips.CopyOf(id, kind), type, $"{id}.{ending}", enableRangeProcessing: true) : NotYet(context));
 app.MapGet("/clips/{id:long}.jpg", (long id, HttpContext context, Store store, ClipService clips) => !IsPrivate(context, store, id) && File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : NotYet(context));
-// The trailer, if this server has one: trailer.mp4 and trailer.jpg in its data folder
-foreach (var (kind, type) in new[] { ("mp4", "video/mp4"), ("jpg", "image/jpeg") })
-    app.MapGet($"/trailer.{kind}", (HttpContext context) => File.Exists(Path.Combine(data, "trailer." + kind)) ? Results.File(Path.Combine(data, "trailer." + kind), type, enableRangeProcessing: true) : NotYet(context));
-app.MapGet("/trailer", (HttpContext context) => File.Exists(Path.Combine(data, "trailer.mp4")) ? Results.Content(Sharing.Trailer(OriginOf(context)), "text/html; charset=utf-8") : Results.Redirect("/"));
+// The trailers, if this server has them: trailer.mp4 and trailer.jpg in its data folder, and trailer-pc.mp4 and trailer-pc.jpg for the PC beta
+foreach (var trailer in Sharing.Trailers)
+{
+    foreach (var (kind, type) in new[] { ("mp4", "video/mp4"), ("jpg", "image/jpeg") })
+        app.MapGet($"{trailer.Path}.{kind}", (HttpContext context) => File.Exists(Path.Combine(data, $"{trailer.File}.{kind}")) ? Results.File(Path.Combine(data, $"{trailer.File}.{kind}"), type, enableRangeProcessing: true) : NotYet(context));
+    app.MapGet(trailer.Path, (HttpContext context) => File.Exists(Path.Combine(data, trailer.File + ".mp4")) ? Results.Content(Sharing.Trailer(OriginOf(context), trailer), "text/html; charset=utf-8") : Results.Redirect("/"));
+}
 // For search engines. MBS's name gets its own. Cloudflare's managed robots.txt goes in front of this one.
 var searchEngines = app.Services.GetRequiredService<SearchEngines>();
 app.MapGet("/robots.txt", (HttpContext context) => Results.Text(SearchEngines.Robots(SiteOf(context)), "text/plain; charset=utf-8"));

@@ -70,16 +70,26 @@ public static partial class Sharing
     [GeneratedRegex("""<title>.*?</title>\s*|<meta (name="description"|property="og:)[^>]*>\s*""")]
     private static partial Regex OwnTags();
 
-    /// <summary>The page of the trailer, which plays where its link is pasted, as replays do.</summary>
-    public static string Trailer(string origin)
+    /// <summary>A trailer: its page's address, the name of its files in the data folder (with .mp4 and .jpg), its title and what it is about.</summary>
+    public record TrailerPage(string Path, string File, string Title, string About);
+
+    /// <summary>The trailers this server can show, each once its video is in the data folder.</summary>
+    public static readonly TrailerPage[] Trailers =
+    [
+        new("/trailer", "trailer", "HighSaber trailer", "Scores, replays and PP for Beat Saber on Quest."),
+        new("/trailer/pc", "trailer-pc", "HighSaber PC beta trailer", "HighSaber for Beat Saber 1.45.3 and 1.40.8 on PC, in beta from January 1."),
+    ];
+
+    /// <summary>The page of a trailer, which plays where its link is pasted, as replays do.</summary>
+    public static string Trailer(string origin, TrailerPage trailer)
     {
-        const string about = "Scores, replays and PP for Beat Saber on Quest.";
-        string clip = origin + "/trailer.mp4", picture = origin + "/trailer.jpg", tags = string.Join("\n", new (string Kind, string Name, string Value)[]
+        string about = trailer.About, title = trailer.Title;
+        string clip = origin + trailer.Path + ".mp4", picture = origin + trailer.Path + ".jpg", tags = string.Join("\n", new (string Kind, string Name, string Value)[]
         {
-            ("name", "description", about), ("property", "og:site_name", "HighSaber"), ("property", "og:type", "video.other"), ("property", "og:title", "HighSaber trailer"), ("property", "og:description", about), ("property", "og:url", origin + "/trailer"),
+            ("name", "description", about), ("property", "og:site_name", "HighSaber"), ("property", "og:type", "video.other"), ("property", "og:title", title), ("property", "og:description", about), ("property", "og:url", origin + trailer.Path),
             ("property", "og:image", picture), ("property", "og:image:width", "1920"), ("property", "og:image:height", "1080"),
             ("property", "og:video", clip), ("property", "og:video:secure_url", clip), ("property", "og:video:type", "video/mp4"), ("property", "og:video:width", "1920"), ("property", "og:video:height", "1080"),
-            ("name", "twitter:card", "player"), ("name", "twitter:title", "HighSaber trailer"), ("name", "twitter:description", about), ("name", "twitter:image", picture),
+            ("name", "twitter:card", "player"), ("name", "twitter:title", title), ("name", "twitter:description", about), ("name", "twitter:image", picture),
             ("name", "twitter:player", clip), ("name", "twitter:player:width", "1920"), ("name", "twitter:player:height", "1080"), ("name", "twitter:player:stream", clip), ("name", "twitter:player:stream:content_type", "video/mp4"),
         }.Select(t => $"<meta {t.Kind}=\"{t.Name}\" content=\"{E(t.Value)}\">"));
         return $$"""
@@ -88,7 +98,7 @@ public static partial class Sharing
             <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width">
-            <title>HighSaber trailer</title>
+            <title>{{E(title)}}</title>
             {{tags}}
             <link rel="icon" href="/icon.png">
             <style>
@@ -99,7 +109,7 @@ public static partial class Sharing
             </head>
             <body>
             <a href="/" aria-label="HighSaber, home"><img src="/logo.webp" alt=""></a>
-            <video src="/trailer.mp4" poster="/trailer.jpg" controls playsinline preload="metadata"></video>
+            <video src="{{trailer.Path}}.mp4" poster="{{trailer.Path}}.jpg" controls playsinline preload="metadata"></video>
             </body>
             </html>
             """;

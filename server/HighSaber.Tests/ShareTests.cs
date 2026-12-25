@@ -49,6 +49,16 @@ public sealed class ShareTests
         using var part = new HttpRequestMessage(HttpMethod.Get, "/trailer.mp4") { Headers = { Range = new(2, 6) } };
         var answer = await browser.SendAsync(part);
         Assert.Equal((HttpStatusCode.PartialContent, "video"), (answer.StatusCode, await answer.Content.ReadAsStringAsync()));
+        // The PC beta's trailer has a page of its own, once it is there, and the main one stays as it was
+        Assert.Equal("/", (await browser.GetAsync("/trailer/pc")).Headers.Location!.ToString());
+        File.WriteAllText(Path.Combine(app.Data, "trailer-pc.mp4"), "a PC video");
+        string pc = await browser.GetStringAsync("/trailer/pc");
+        Assert.Contains("<title>HighSaber PC beta trailer</title>", pc);
+        Assert.Contains("<meta property=\"og:video\" content=\"http://localhost/trailer/pc.mp4\">", pc);
+        Assert.Contains("<video src=\"/trailer/pc.mp4\" poster=\"/trailer/pc.jpg\"", pc);
+        Assert.Equal("a PC video", await browser.GetStringAsync("/trailer/pc.mp4"));
+        Assert.Contains("<title>HighSaber trailer</title>", await browser.GetStringAsync("/trailer"));
+        Assert.Contains("/trailer/pc", await browser.GetStringAsync("/sitemap.xml"));
     }
 
     [Fact]
