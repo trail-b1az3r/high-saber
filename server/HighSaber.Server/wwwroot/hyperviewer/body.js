@@ -297,6 +297,8 @@ const SOFT = .94, stretched = share => share > SOFT ? share / (SOFT + (.993 - SO
 const SIDES = [['left', -1, 0], ['right', 1, 1]];
 // Where a wrist is on a saber's handle, and how far the hand is tilted on it
 const GRIP = .07, TILT = .6;
+// How far a saber leans forward in a fist it goes through
+const LEAN = .35;
 // From the shoulder to the wrist, as a share of how high the eyes are
 const ARM = .345;
 
@@ -305,7 +307,7 @@ const ARM = .345;
  * tracked: nodes that go where the head, a hand or the body is. targets: how a hand or the head is held, as nodes below those. eyes: from the head's bone, without tracked ones.
  */
 export class Body {
-  constructor({ nodes, bones = {}, fingers = {}, tracked = {}, targets = {}, eyes = [0, .06, .08], used, around }) {
+  constructor({ nodes, bones = {}, fingers = {}, tracked = {}, targets = {}, eyes = [0, .06, .08], used, around, meshes = [], knuckles = {} }) {
     this.nodes = nodes;
     this.bones = bones;
     this.tracked = tracked;
@@ -322,14 +324,23 @@ export class Body {
     const { rest } = this, held = (target, device) => ({ position: rotate(back(rest[device].r), less(rest[target].p, rest[device].p)), rotation: spin(back(rest[device].r), rest[target].r) });
     this.eyes = tracked.head >= 0 ? rest[tracked.head].p[1] : rest[bones.head].p[1] + eyes[1];
     this.grips = { head: targets.head >= 0 && tracked.head >= 0 ? held(targets.head, tracked.head) : tracked.head >= 0 ? held(bones.head, tracked.head) : { position: eyes.map(v => -v), rotation: rest[bones.head].r } };
+    for (const [side, sign] of SIDES) this.#fist(fingers[side], sign);
+    /** Where the middle of the handle is on a saber. */
+    this.middles = {};
     for (const [side, sign] of SIDES) {
+      const fist = this.#hollow(side, sign, meshes, knuckles[side]);
+      if (fist) {
+        const { along, across, hollow } = fist, turn = spin(facing([0, -Math.cos(LEAN), Math.sin(LEAN)], [0, Math.sin(LEAN), Math.cos(LEAN)]), back(facing(along, across)));
+        this.middles[side] = [0, 0, -.02];
+        this.grips[side] = { position: less(this.middles[side], rotate(turn, hollow)), rotation: spin(turn, rest[bones[side + 'Hand']].r) };
+        continue;
+      }
       if (targets[side] >= 0 && tracked[side] >= 0) { this.grips[side] = held(targets[side], tracked[side]); continue; }
       // A fist around the handle: the thumb's side towards the blade, the palm inwards
       const along = unit(less(rest[bones[side + 'Hand']].p, rest[bones[side + 'LowerArm']].p)), point = [0, -Math.cos(TILT), Math.sin(TILT)], thumb = [0, Math.sin(TILT), Math.cos(TILT)];
       const turn = spin(facing(point, thumb), back(facing(along, [0, 0, 1])));
       this.grips[side] = { position: add([sign * .015, 0, 0], point, -GRIP), rotation: spin(turn, rest[bones[side + 'Hand']].r) };
     }
-    for (const [side, sign] of SIDES) this.#fist(fingers[side], sign);
     this.back = ['spine', 'chest', 'upperChest', 'neck'].map(b => bones[b]).filter(i => i >= 0);
     this.tall = size(less(rest[bones.head].p, rest[bones.hips].p));
     const between = (a, b) => size(less(rest[bones[a]].p, rest[bones[b]].p));
@@ -413,7 +424,7 @@ export class Body {
       SIDES.forEach(([side], k) => { own[k] = add(own[k], rotate(back(chest), less(this.#world(bones[side + 'UpperArm']).p.map(v => v * scale), neck)), 1 / some.length); });
     }
     return SIDES.map(([side, sign], k) => {
-      const grip = this.grips[side], [upper, lower] = this.lengths[side].arm.map(v => v * scale), out = own[k], axis = this.after(side + 'LowerArm'), names = [side + 'UpperArm', side + 'LowerArm'], restHand = back(rest[bones[side + 'Hand']].r);
+      const grip = this.grips[side], [upper, lower] = this.lengths[side].arm.map(v => v * scale), out = own[k], axis = unit(this.after(side + 'LowerArm')), names = [side + 'UpperArm', side + 'LowerArm'], restHand = back(rest[bones[side + 'Hand']].r);
       const thumb = unit(add([0, 0, 1], axis, -axis[2])), palm = cross(thumb, axis).map(v => v * (cross(thumb, axis)[1] > 0 ? -1 : 1)), lists = n => Array.from({ length: n }, () => new Float64Array(count));
       const ways = lists(3), holds = lists(4), from = [], hands = [];
       moments.forEach(({ pose, neck, chest, m }, i) => {
@@ -444,13 +455,15 @@ export class Body {
         costs = next.map(n => n[0]); came.push(next.map(n => n[1]));
       });
       for (let i = count - 1, k = costs.indexOf(Math.min(...costs)); i >= 0; k = came[i][k], i--) all[i].twist += (k - 1) * 2 * Math.PI;
+      // A saber that keeps turning has to be let go of and taken again: that takes a moment
+      const twists = soft(Float64Array.from(all, w => eased(w.twist, 1.1, 1.55)), .025 * rate);
       all.forEach((w, i) => {
-        const twist = eased(w.twist, 1.1, 1.55), much = Math.hypot(w.flex / 1.2, w.side / .65), less = much > 0 ? eased(much, .7, 1) / much : 1, bend = Math.hypot(w.flex, w.side), to = bend > 1e-6 ? unit(add(palm.map(v => v * w.flex), thumb, w.side)) : palm;
+        const twist = twists[i], much = Math.hypot(w.flex / 1.2, w.side / .65), less = much > 0 ? eased(much, .7, 1) / much : 1, bend = Math.hypot(w.flex, w.side), to = bend > 1e-6 ? unit(add(palm.map(v => v * w.flex), thumb, w.side)) : palm;
         const held = spin(spin(w.turn, spin(around(axis, twist), around(unit(cross(axis, to)), bend * less))), back(restHand)), hold = spin(back(moments[i].pose[side].rotation), held), same = i && holds.reduce((sum, l, k) => sum + l[i - 1] * hold[k], 0) < 0 ? -1 : 1;
         hold.forEach((v, k) => { holds[k][i] = v * same; });
       });
       if (this.advanced) this.#loosely(ways, hands, from, upper, rate);
-      return { rate, count, twist: soft(Float64Array.from(all, w => eased(w.twist, 1.1, 1.55)), .035 * rate), ways: ways.map(l => soft(l, .045 * rate)), holds: holds.map(l => soft(l, .035 * rate)) };
+      return { rate, count, twist: twists, ways: ways.map(l => soft(l, .045 * rate)), holds: holds.map(l => soft(l, .035 * rate)) };
     });
   }
 
@@ -485,6 +498,50 @@ export class Body {
   #turn(i, rotation) { const { parent } = this.nodes[i]; this.r[i] = parent >= 0 ? spin(back(this.#world(parent).r), rotation) : rotation; }
   #move(i, position) { const { parent } = this.nodes[i]; if (!(parent >= 0)) { this.p[i] = position; return; } const w = this.#world(parent); this.p[i] = rotate(back(w.r), less(position, w.p)).map((v, a) => v / (w.k[a] || 1)); }
 
+  /**
+   * The hollow of a closed hand, where a handle goes: the widest round space between the palm and the fingers, looked at from the side of the thumb.
+   * Measured on the mesh, because hands are often closed in there while their bones are straight. From the wrist, with where the hand and its thumb's side point.
+   */
+  #hollow(side, sign, meshes, knuckles) {
+    const { rest, bones, nodes } = this, hand = bones[side + 'Hand'], wrist = rest[hand].p, inside = new Map([[hand, hand]]), first = nodes.map((_, i) => i).filter(i => nodes[i].parent === hand);
+    nodes.forEach((n, i) => { if (inside.has(n.parent)) inside.set(i, n.parent === hand ? i : inside.get(n.parent)); });
+    const named = (given, name) => given >= 0 ? given : first.find(i => name.test(nodes[i].name ?? '')), index = named(knuckles?.[0], /index/i), little = named(knuckles?.[1], /little|pinky/i);
+    if (!(index >= 0 && little >= 0)) return null;
+    const across = unit(less(rest[index].p, rest[little].p)), middle = less(add(rest[index].p, rest[little].p).map(v => v / 2), wrist), along = unit(add(middle, across, -dot(middle, across))), palm = cross(along, across).map(v => v * sign);
+    const thumb = new Set([...inside].filter(([i, top]) => /thumb/i.test(nodes[i].name ?? '') || /thumb/i.test(nodes[top].name ?? '')).map(([i]) => i)), now = new Map(), points = [];
+    for (const { points: all, skin, indices } of meshes) {
+      if (!skin) continue;
+      const own = Array.from(skin.bones, (b, k) => { if (!inside.has(b) || !skin.binds[k]) return null; if (!now.has(b)) { const w = this.#world(b); now.set(b, place(w.p, w.r, w.k)); } return times(now.get(b), skin.binds[k]); });
+      const placed = new Map();
+      for (let v = 0; v < all.length / 3; v++) {
+        const sum = [0, 0, 0]; let much = 0, thumbs = 0;
+        for (let k = v * 4; k < v * 4 + 4; k++) {
+          const m = own[skin.joints[k]], w = skin.weights[k];
+          if (!m || !(w > 0)) continue;
+          for (let r = 0; r < 3; r++) sum[r] += w * (m[r] * all[v * 3] + m[r + 4] * all[v * 3 + 1] + m[r + 8] * all[v * 3 + 2] + m[r + 12]);
+          much += w; if (thumb.has(skin.bones[skin.joints[k]])) thumbs += w;
+        }
+        if (much > .6 && thumbs < .3) { const p = less(sum.map(x => x / much), wrist); const q = [dot(p, along), dot(p, palm), dot(p, across)]; points.push(q); placed.set(v, q); }
+      }
+      // Simple models have few corners, so the middles of the edges count too
+      for (let i = 0; indices && i < indices.length; i++) { const a = placed.get(indices[i]), b = placed.get(indices[i % 3 === 2 ? i - 2 : i + 1]); if (a && b) points.push(a.map((v, k) => (v + b[k]) / 2)); }
+    }
+    if (points.length < 60) return null;
+    const range = k => { const l = points.map(p => p[k]).sort((a, b) => a - b); return [l[Math.floor(l.length * .01)], l[Math.floor(l.length * .99)]]; }, [a0, a1] = range(0), [p0, p1] = range(1), [c0, c1] = range(2);
+    // Closed in on most sides, or it would find the open air next to the wrist. How large a hand is comes from its length
+    let best = null;
+    const reach = ((a1 - a0) * .45) ** 2, sides = 16;
+    for (let i = 0; i <= 30; i++) for (let j = 0; j <= 20; j++) {
+      const a = a0 + (a1 - a0) * (.3 + .65 * i / 30), p = p0 + (p1 - p0) * (.15 + .75 * j / 20), around = new Uint8Array(sides);
+      let near = Infinity;
+      for (const q of points) { const x = q[0] - a, y = q[1] - p, d = x * x + y * y; if (d < near) near = d; if (d < reach) around[Math.floor((Math.atan2(y, x) / Math.PI + 1) * sides / 2) % sides] = 1; }
+      let gap = 0, open = 0; for (let k = 0; k < sides * 2; k++) { open = around[k % sides] ? 0 : open + 1; gap = Math.max(gap, open); }
+      if (gap <= 4 && (!best || near > best[0])) best = [near, a, p];
+    }
+    if (!best) return null;
+    return { along, across, hollow: add(add(along.map(v => v * best[1]), palm, best[2]), across, (c0 + c1) / 2) };
+  }
+
   /** Closes a hand that is open. */
   #fist(list, sign) {
     if (!list) return;
@@ -501,7 +558,7 @@ export class Body {
       if (dot(first, last) < .8) continue;
       if (!finger) {
         // The thumb goes across, over the other fingers
-        const side = unit(cross(along, palm)), towards = [[.7, .45, .15], [.55, .8, 0], [.8, .35, 0]], own = dot(side, first) < 0 ? -1 : 1;
+        const side = unit(cross(along, palm)), towards = [[.85, .4, .15], [.95, .3, -.05], [.95, .1, -.25]], own = dot(side, first) < 0 ? -1 : 1;
         towards.forEach(([a, p, s], k) => { const i = list[k]; if (i >= 0) this.#turn(i, spin(between(k ? last : first, add(add(along.map(v => v * a), palm, p), side, s * own)), rest[i].r)); });
         continue;
       }
@@ -509,7 +566,7 @@ export class Body {
       for (let k = 0, all = 0; k < 3; k++) {
         const i = list[finger * 3 + k];
         if (!(i >= 0)) continue;
-        all += [1.05, 1.35, .9][k];
+        all += [.8, 1.35, 1][k];
         this.#turn(i, spin(around(axis, all), rest[i].r));
       }
     }
@@ -574,7 +631,7 @@ export class Body {
   #holding(devices, side, k, time) {
     const d = devices[side], g = this.grips[side], plan = this.arms[k], i = clamp(time * plan.rate, 0, plan.count - 1.001), a = Math.floor(i), t = i - a, mix = l => l[a] + (l[a + 1] - l[a]) * t, hold = plan.holds.map(mix), l = Math.hypot(...hold) || 1, r = hold.map(v => v / l);
     // It turns around the middle of the handle in the palm
-    const along = rotate(g.rotation, rotate(back(this.rest[this.bones[side + 'Hand']].r), this.after(side + 'LowerArm'))), middle = [0, 0, g.position[2] + along[2] * GRIP], from = less(g.position, middle);
+    const along = rotate(g.rotation, rotate(back(this.rest[this.bones[side + 'Hand']].r), this.after(side + 'LowerArm'))), middle = this.middles[side] ?? [0, 0, g.position[2] + along[2] * GRIP], from = less(g.position, middle);
     const at = turn => add(d.position, add(rotate(d.rotation, middle), rotate(spin(turn, back(g.rotation)), from))), turn = spin(d.rotation, r);
     return { p: at(turn), r: turn, at, twist: mix(plan.twist), way: plan.ways.map(mix) };
   }

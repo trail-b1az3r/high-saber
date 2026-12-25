@@ -51,6 +51,8 @@ export class Game {
   /** The headset the player wears, as a mesh, and whether it is seen. */
   headset = null;
   outside = false;
+  /** Whether who looks from the player's eyes sees the player's arms and legs. */
+  within = false;
   /** The player's own avatar, and whether it is shown. */
   avatar = null;
   dressed = true;
@@ -277,8 +279,8 @@ export class Game {
       if (at.shown <= 0 || o.fake && at.life > 1 && o.kind !== 'arc') continue;
       this.#one(painter, o, at, calm);
     }
-    // Only for who looks from outside: from inside, it would be in the way
-    if (this.outside && this.avatar && this.dressed) this.avatar.add(painter, time, this.player.at(time), this.events.player(beat) ?? IDENTITY);
+    // From inside, the head and chest would be in the way
+    if (this.avatar && this.dressed && (this.outside || this.within)) { this.avatar.within = !this.outside; this.avatar.add(painter, time, this.player.at(time), this.events.player(beat) ?? IDENTITY); }
     if (this.outside && this.headset) { painter.tracks = []; this.#put(painter, shapes.worn, this.headset, place(pose.head.position, pose.head.rotation, ONE), new Map()); }
     this.#sabers(painter, pose, time, beat);
   }

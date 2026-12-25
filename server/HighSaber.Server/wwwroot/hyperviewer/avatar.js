@@ -25,6 +25,7 @@ export async function openAvatar(bytes) {
 /** nodes, bones and looks of a file, before anything is on the GPU. */
 export function readAvatar(bytes) {
   const model = readModel(bytes);
+  model.knuckles = Object.fromEntries(Object.entries(model.fingers).filter(([, list]) => list).map(([side, list]) => [side, [list[3], list[12] >= 0 ? list[12] : list[9]]]));
   for (const side of Object.keys(model.fingers)) model.fingers[side] = held(model, model.fingers[side]) ? null : model.fingers[side];
   if (model.bones.hips >= 0) {
     joints(model);
@@ -263,10 +264,20 @@ export class Avatar {
     this.body = new Body(model);
     this.gpu = gpu;
     this.time = null;
+    this.inside = false;
+    this.model = model;
     this.meshes = model.meshes.map(mesh => {
       const { count, points, normals = null, spots, indices, skin, node, parts } = mesh, attributes = new Map([['in_POSITION0', { size: 3, data: points.slice() }], ['in_NORMAL0', { size: 3, data: normals?.slice() ?? new Float32Array(count * 3) }], ['in_TEXCOORD0', { size: 2, data: spots ?? new Float32Array(count * 2) }]]);
-      return { node, points, normals, skin: skin && { ...skin, now: new Float32Array(skin.bones.length * 16) }, plain: skin?.plain && { ...skin.plain, now: new Float32Array(skin.plain.bones.length * 16) }, drawn: gpu.mesh({ attributes, indices }), moved: new Map([...attributes].slice(0, 2)), parts: parts.map(p => ({ start: p.start, count: p.count, material: materials[p.look] })) };
+      return { node, points, normals, indices, skin: skin && { ...skin, now: new Float32Array(skin.bones.length * 16) }, plain: skin?.plain && { ...skin.plain, now: new Float32Array(skin.plain.bones.length * 16) }, drawn: gpu.mesh({ attributes, indices }), moved: new Map([...attributes].slice(0, 2)), parts: parts.map(p => ({ start: p.start, count: p.count, material: materials[p.look] })) };
     });
+  }
+
+  /** Whether only what the player sees of themselves is there: arms, hands, hips and legs, with what hangs on those. */
+  get within() { return this.inside; }
+  set within(on) {
+    if (this.inside === on) return;
+    this.inside = on;
+    for (const mesh of this.meshes) { mesh.limbs ??= limbs(this.model, mesh); this.gpu.move(mesh.drawn, NOTHING, on ? mesh.limbs : mesh.indices); }
   }
 
   /** Whether hair and clothes move by themselves. */
@@ -301,6 +312,23 @@ export class Avatar {
 const NONE = new Map();
 
 /** Every corner follows its bones. */
+const NOTHING = new Map(), LIMBS = /^(hips|(left|right)(UpperLeg|LowerLeg|Foot|Toes|UpperArm|LowerArm|Hand))$/;
+/** The triangles of a mesh on arms, hips and legs. The others shrink to nothing, so that every part stays where it was in the list. */
+export function limbs({ nodes, bones }, { node, indices, skin, points }) {
+  const kinds = new Map(Object.entries(bones).filter(([, i]) => i >= 0).map(([name, i]) => [i, LIMBS.test(name)]));
+  // Skirts belong to the hips, and hair to the head
+  const seen = nodes.map((_, i) => { for (; i >= 0; i = nodes[i].parent) if (kinds.has(i)) return kinds.get(i); return false; });
+  const own = Uint8Array.from({ length: points.length / 3 }, (_, v) => {
+    if (!skin) return +seen[node];
+    let sum = 0, all = 0;
+    for (let k = v * 4; k < v * 4 + 4; k++) { const w = skin.weights[k]; if (w > 0) { all += w; if (seen[skin.bones[skin.joints[k]]]) sum += w; } }
+    return +(sum > all / 2);
+  });
+  const out = new Uint32Array(indices.length);
+  for (let i = 0; i + 2 < indices.length; i += 3) if (own[indices[i]] && own[indices[i + 1]] && own[indices[i + 2]]) out.set(indices.subarray(i, i + 3), i);
+  return out;
+}
+
 function bend({ points, normals, moved }, matrices, { bones, binds, weights, joints, now }) {
   const one = new Float32Array(16), to = moved.get('in_POSITION0').data, ways = moved.get('in_NORMAL0').data;
   bones.forEach((bone, i) => { if (binds[i]) now.set(times(matrices[bone], binds[i], one), i * 16); });

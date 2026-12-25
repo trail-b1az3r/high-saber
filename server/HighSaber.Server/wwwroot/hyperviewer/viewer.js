@@ -187,10 +187,12 @@ async function start() {
   if (noted && !noted.here) { const missing = new Option(`Worn: ${noted.name} (not uploaded)`, 'missing'); missing.disabled = true; $('avatar').options[0].after(missing); }
   if (!theirs) $('avatar').options[0].remove();
   $('avatar').append(...mine.map(one => new Option(`Yours: ${one.name}`, one.stamp)));
-  $('dressed').hidden = !theirs && !noted && !mine.length;
+  $('self').hidden = $('dressed').hidden = !theirs && !noted && !mine.length;
   $('avatar').value = store.get('avatar') ?? 'player';
   if (!$('avatar').value) $('avatar').value = theirs ? 'player' : 'none';
   $('avatar').onchange = () => { store.set('avatar', $('avatar').value); worn(); };
+  $('within').checked = (query.get('within') ?? store.get('within')) === 'on';
+  $('within').onchange = () => { store.set('within', $('within').checked ? 'on' : 'off'); worn(); };
   const dressed = chosen => {
     const { game, shapes } = shown;
     if (game.dressing?.chosen === chosen) return game.dressing.done;
@@ -218,7 +220,8 @@ async function start() {
     game.outside = $('camera').value !== 'player';
     // Nobody wears a headset over an avatar's face, unless it is asked for
     game.dressed = $('avatar').value !== 'none';
-    if (game.dressed && game.outside) await dressed($('avatar').value);
+    game.within = $('within').checked;
+    if (game.dressed && (game.outside || game.within)) await dressed($('avatar').value);
     if (chosen === 'own' && game.dressed && game.avatar) { game.headset = game.wears = null; return; }
     if (!name) game.headset = game.wears = null;
     if (!name || !game.outside || game.wears === name) return;

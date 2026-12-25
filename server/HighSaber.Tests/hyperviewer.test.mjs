@@ -562,6 +562,31 @@ test('a VRM\'s triangles face outwards', async () => {
   }
 });
 
+test('in first person an avatar has arms, hands, hips and legs, but no head or chest', async () => {
+  const { readAvatar, limbs } = await from('avatar'), model = readAvatar(stickVrm()), { bones } = model;
+  model.nodes.push({ ...model.nodes[bones.head], name: 'hair', parent: bones.head }, { ...model.nodes[bones.hips], name: 'skirt', parent: bones.hips });
+  const seen = on => { return limbs(model, { node: 0, points: new Float32Array(9), indices: new Uint32Array([0, 1, 2]), skin: { bones: [on], joints: new Uint16Array(12), weights: new Float32Array(12).map((_, i) => +!(i % 4)) } }).some(i => i > 0); };
+  for (const name of ['hips', 'leftUpperLeg', 'rightFoot', 'leftUpperArm', 'rightLowerArm', 'leftHand']) assert.ok(seen(bones[name]), name);
+  for (const name of ['head', 'neck', 'chest', 'spine']) assert.ok(!seen(bones[name]), name);
+  assert.ok(!seen(model.nodes.length - 2) && seen(model.nodes.length - 1), 'hair goes with the head and a skirt stays with the hips');
+});
+
+test('a saber runs through the fist', async () => {
+  const { readAvatar } = await from('avatar'), { Body } = await from('body'), { rotate, spin } = await from('math'), model = readAvatar(stickVrm()), { nodes, bones } = model;
+  // A fist: a palm, and a tube around a hollow, 6 cm from the wrist and 3 cm under it
+  const hand = bones.rightHand, finger = (name, z) => nodes.push({ ...nodes[hand], name, parent: hand, position: [.08, 0, z] });
+  finger('Index', .03); finger('Little', -.03);
+  const wrist = new Body(model).rest[hand].p, points = [], bind = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...wrist.map(v => -v), 1]);
+  for (let z = 0; z < 9; z++) for (let a = 0; a < 24; a++) points.push(wrist[0] + .06 + Math.cos(a / 12 * Math.PI) * .03, wrist[1] - .03 + Math.sin(a / 12 * Math.PI) * .03, wrist[2] - .04 + z * .01);
+  for (let x = 0; x < 10; x++) for (let z = 0; z < 9; z++) points.push(wrist[0] + x * .01, wrist[1], wrist[2] - .04 + z * .01);
+  const count = points.length / 3;
+  model.meshes = [{ node: 0, points: Float32Array.from(points), indices: new Uint32Array(0), skin: { bones: [hand], binds: [bind], joints: new Uint16Array(count * 4), weights: new Float32Array(count * 4).map((_, i) => +!(i % 4)) } }];
+  const body = new Body(model), { position, rotation } = body.grips.right, back = ([x, y, z, w]) => [-x, -y, -z, w];
+  // Where the middle of the handle is, seen from the wrist
+  const at = rotate(back(spin(rotation, back(body.rest[hand].r))), body.middles.right.map((v, i) => v - position[i]));
+  assert.ok(Math.hypot(at[0] - .06, at[1] + .03) < .006, at.join());
+});
+
 test('wrists turn and bend no further than a person\'s, however the saber is turned', async () => {
   const { readAvatar } = await from('avatar'), { Body } = await from('body'), { rotate, spin } = await from('math'), model = readAvatar(stickVrm()), body = new Body(model), back = ([x, y, z, w]) => [-x, -y, -z, w], spun = (axis, a) => [...axis.map(v => v * Math.sin(a / 2)), Math.cos(a / 2)];
   // The sabers go round and round, and over
