@@ -1,0 +1,12 @@
+<vertical child-control-height='false' child-expand-height='false' spacing='1' pad='2' preferred-width='100'
+          xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
+  <horizontal spacing='1' horizontal-fit='PreferredSize'>
+    <button text='Everyone' on-click='everyone' preferred-width='20'/>
+    <button text='Friends' on-click='friends' preferred-width='20'/>
+    <button text='Clan' on-click='clan' preferred-width='16'/>
+    <button text='▲' on-click='up' interactable='~can-up' preferred-width='9'/>
+    <button text='▼' on-click='down' interactable='~can-down' preferred-width='9'/>
+  </horizontal>
+  <text text='~rows' font-size='3.2' rich-text='true' word-wrapping='false' preferred-width='96'/>
+  <button text='~request-text' on-click='request' active='~can-request' preferred-width='44'/>
+</vertical>
