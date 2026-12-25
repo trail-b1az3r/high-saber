@@ -105,11 +105,11 @@ export async function rules() {
       h('div.pictures', {}, picture('Side by side', false, [12, 33], [54, 33]), picture('One above the other', true, [33, 10], [33, 54]))),
     h('section.main', {}, h('h2', {}, 'What HighSaber checks'), h('p', {}, 'A difficulty that breaks one of these can\'t be ranked. The page of the map says what is wrong, and where in the song.'), list([
       'There are at least 45 seconds from the first to the last note.',
-      'The first note comes after 1.5 seconds or later, and the song goes on for 2 seconds after the last one.',
+      'The first note comes after 1.5 seconds or later, and the song goes on for at least 0.75 seconds after the last one. 1.5 seconds or more is recommended.',
       'Nothing comes before the start or after the end of the song.',
       'Notes and bombs aren\'t inside each other: at least half a meter apart in the same place. Notes aren\'t inside walls.',
       'Walls have a width, height and length, and never block both middle lanes. A wall shorter than 13.8 milliseconds closely follows another one.',
-      'Chains have links, stay on the grid, don\'t run backwards, and aren\'t among the first 16 notes.',
+      'Chains stay on the grid, don\'t run backwards, and aren\'t among the first 16 notes. A chain may have no links: then it counts 1.05 times as much as other chains for the stars.',
       'The song time offset and shuffle are 0.']),
       h('p.dim', {}, 'In maps with Noodle Extensions, notes move and disappear, so a person looks at the rules about overlaps, walls and chains there.')),
     h('section.main', {}, h('h2', {}, 'What rank admins look at'), h('p', {}, 'These need ears, eyes or taste, so a person decides. The checker points out what it notices. Open a topic to read its rules.'),

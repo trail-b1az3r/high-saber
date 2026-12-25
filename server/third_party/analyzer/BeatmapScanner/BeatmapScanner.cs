@@ -43,6 +43,7 @@ namespace Analyzer.BeatmapScanner
                 if (found != null)
                 {
                     found.Chain = true;
+                    found.NoLinks = chain.SliceCount < 2;
                     found.TailLine = chain.tx;
                     found.TailLayer = chain.ty;
                     found.TailCutDirection = chain.TailCutDirection;

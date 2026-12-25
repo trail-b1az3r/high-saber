@@ -76,6 +76,9 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
                 return (null, 0, 503, "The map couldn't be looked up. Try again in a few minutes.");
             }
             if (found.Count == 0) return (null, 0, 404, hash != null ? "BeatSaver doesn't have this map." : "There is no map behind this link.");
+            // Light shows have nothing to play, so they can't be asked for
+            found = [.. found.Where(m => !IsLightShow(m.Mode))];
+            if (found.Count == 0) return (null, 0, 409, "Light shows can't be ranked.");
             var left = found.Where(m => store.FindDifficulty(m.Song.Hash, m.Mode, m.Difficulty)?.State != "ranked").ToList();
             if (left.Count == 0) return (null, 0, 409, "This map is already ranked.");
             hash = found[0].Song.Hash;
@@ -93,6 +96,8 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
         }
         finally { asking.TryRemove(player, out _); }
     }
+
+    public static bool IsLightShow(string mode) => mode.Equals("Lightshow", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether the rules allow none of what is asked for in this state.</summary>
     public bool IsBroken(string hash, string from) => rules.InForce && store.Requests(null, from, int.MaxValue).FirstOrDefault(r => r.Song.Hash == hash)?.Difficulties.All(d => d.Check is { Breaks: true, Version: RankingRules.Version }) == true;
@@ -116,6 +121,7 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
             {
                 store.CloseRanked();
                 RemoveReplays();
+                if (store.ReopenRuleDeclined(RankingRules.Version) is > 0 and var reopened) log.LogInformation("{Count} requested difficulties are checked again against new rules", reopened);
                 if (rules.InForce && store.DeclineBroken(RankingRules.Version) is > 0 and var count) log.LogInformation("{Count} requested difficulties break the ranking rules", count);
                 if (store.NextUnchecked(RankingRules.Version) is { Count: > 0 } fresh)
                 {

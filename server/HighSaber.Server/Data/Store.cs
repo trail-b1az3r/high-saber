@@ -546,6 +546,12 @@ public sealed partial class Store
         return [.. waiting.TakeWhile(m => m.Song.Hash == waiting[0].Song.Hash)];
     }
 
+    /// <summary>Opens again what older rules declined, so that the rules of this version look at it again. What a person declined stays.</summary>
+    public int ReopenRuleDeclined(int version) => Run("""
+        UPDATE requests SET state = 'open', judged = 0 WHERE state = 'declined' AND judge IS NULL
+            AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.hash = requests.hash AND c.mode = requests.mode AND c.name = requests.name AND c.version = $version)
+        """, ("$version", version));
+
     /// <summary>Declines what the rules of this version don't allow. Nobody is named as the judge.</summary>
     public int DeclineBroken(int version) => Run("""
         UPDATE requests SET state = 'declined', judge = NULL, judged = $now WHERE state IN ('open', 'approved')

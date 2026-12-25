@@ -17,9 +17,10 @@ public sealed class RequestTests
     {
         public TaskCompletionSource Batches { get; } = new();
         public bool Offline { get; set; }
+        public string Mode { get; set; } = "Standard";
         public async Task<List<BatchMap>> GetAsync(int first, int last, CancellationToken cancel) { await Batches.Task.WaitAsync(cancel); return []; }
         public Task<List<BatchMap>> GetLinkedAsync(string link, CancellationToken cancel) => Offline ? throw new HttpRequestException("offline")
-            : Task.FromResult(link.EndsWith("/404") ? [] : new[] { "Expert", "Easy" }.Select(d => new BatchMap(BeatLeaderBatches.Linked, new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), "Standard", d)).ToList());
+            : Task.FromResult(link.EndsWith("/404") ? [] : new[] { "Expert", "Easy" }.Select(d => new BatchMap(BeatLeaderBatches.Linked, new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), Mode, d)).ToList());
         public Task<List<BatchMap>> GetMapAsync(string hash, CancellationToken cancel) => GetLinkedAsync(hash == Fixtures.Hash ? "" : "/404", cancel);
     }
 
@@ -61,6 +62,19 @@ public sealed class RequestTests
     static async Task<HttpStatusCode> Answer(HttpClient who, bool approve, string from = "open") => (await who.PostAsJsonAsync("/api/requests/" + Fixtures.Hash, new { approve, from })).StatusCode;
     static async Task<HttpStatusCode> SetRoles(HttpClient who, long player, bool admin, bool ranker) => (await who.PutAsJsonAsync($"/api/players/{player}/roles", new { admin, ranker })).StatusCode;
     static async Task<int> Count(HttpClient who, string state) => (await App.Json(await who.GetAsync("/api/requests/all")))[state]!.AsArray().Count;
+
+    [Fact]
+    public async Task Light_shows_cant_be_asked_for()
+    {
+        var (app, _, second, _) = await Start();
+        using var _app = app;
+        links.Mode = "Lightshow";
+        var answer = await second.PostAsJsonAsync("/api/requests", new { link = Link });
+        Assert.Equal(HttpStatusCode.Conflict, answer.StatusCode);
+        Assert.Contains("Light shows", await answer.Content.ReadAsStringAsync());
+        links.Mode = "Standard";
+        Assert.Equal(HttpStatusCode.OK, await Ask(second));
+    }
 
     [Fact]
     public async Task Private_links_are_for_the_owner_and_those_they_put_in_but_not_for_admins()
