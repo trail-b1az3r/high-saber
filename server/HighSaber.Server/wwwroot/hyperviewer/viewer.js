@@ -411,7 +411,7 @@ async function start() {
       if (!r.ok) return made(body.error ?? 'The server didn\'t answer.');
       if (body.state === 'ready') return made('Ready.', av2Link);
       if (body.state === 'off') return made('This server has no AV2 encoder.');
-      made('The server is making the AV2 copy, after the whole video. It can take hours; you can leave this page.');
+      made('The server is making the AV2 copy, after the whole video. It can take most of a day; you can leave this page.');
       clearInterval(watchingAv2);
       watchingAv2 = setInterval(async () => {
         const now = await fetch(`/api/scores/${score.id}/clip/av2`).then(r => r.json(), () => null);

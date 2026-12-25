@@ -198,8 +198,9 @@ public sealed class ClipService : BackgroundService
         try
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            // SVT-AV2 is slow: its fastest preset uses fewer than three threads
-            limit.CancelAfter(TimeSpan.FromHours(6));
+            // SVT-AV2 is slow: its fastest preset uses fewer than three threads, and made 11 pictures a second of 128 x 128 on the owner's
+            // computer, so a whole 720p video can take most of a day
+            limit.CancelAfter(TimeSpan.FromHours(24));
             var watch = Stopwatch.StartNew();
             await MakeAv2Async(id, limit.Token);
             log.LogInformation("Made the AV2 copy of replay {Id} in {Seconds:0} s", id, watch.Elapsed.TotalSeconds);
