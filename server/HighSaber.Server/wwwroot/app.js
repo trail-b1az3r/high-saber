@@ -216,7 +216,7 @@ async function replay(id, query) {
   const map = new URL(`/api/maps/${encodeURIComponent(score.hash)}/files.zip`, location), run = new URL(`/api/scores/${id}/replay.bsor`, location), start = +query.get('t') > 0 && { time: Math.round(+query.get('t') * 1000) };
   // Firefox on Linux is one of the browsers without WebGPU, and some have it but find no graphics card for it. BeatLeader's older viewer does with WebGL
   const modern = await navigator.gpu?.requestAdapter().catch(() => null);
-  const address = modern ? 'replayer/index.html?' + new URLSearchParams({ map, bsor: run, sabers: `/api/scores/${id}/reesabers`, autoplay: 'true', ...start }) : 'webreplays/index.html?' + new URLSearchParams({ link: run, mapLink: map, cover: score.cover, autoplay: 'true', ...start });
+  const address = modern ? 'replayer/index.html?' + new URLSearchParams({ map, bsor: run, sabers: `/api/scores/${id}/reesabers`, avatar: `/api/scores/${id}/avatar`, autoplay: 'true', ...start }) : 'webreplays/index.html?' + new URLSearchParams({ link: run, mapLink: map, cover: score.cover, autoplay: 'true', ...start });
   return { title, wide: true, content: h('div.watch', {}, wholeWindow(h('iframe.viewer.whole', { src: address, title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write', allowfullscreen: '' }))) };
 }
 

@@ -9,6 +9,12 @@ source=${1:-$(mktemp -d)/BeatLeader-Replayer}
 cd "$source"
 git checkout --quiet "$commit"
 git apply --check "$here/highsaber.patch" 2>/dev/null && git apply "$here/highsaber.patch"
+# Avatars move and look as in HyperViewer: its own modules, as they are in this repository
+hv="$here/../HighSaber.Server/wwwroot/hyperviewer" avatar=site/src/app/avatar/hv
+mkdir -p "$avatar/bcdec"
+for module in avatar body cloth rig mesh unity unpack math picture astc crunch people values; do cp "$hv/$module.js" "$avatar/"; done
+cp "$hv/bcdec/unpack.wasm" "$avatar/bcdec/"
+cp "$hv/LICENSE" "$avatar/LICENSE"
 rustup target add wasm32-unknown-unknown
 command -v wasm-bindgen > /dev/null || cargo install wasm-bindgen-cli --version 0.2.130 --locked
 target=${CARGO_TARGET_DIR:-$source/target}

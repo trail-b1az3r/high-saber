@@ -7,6 +7,1898 @@ https://github.com/BeatLeader/BeatLeader-Replayer/archive/9d387bd4ff4a1b85be9951
 
 HighSaber's changes to it, under the same licence, as a patch for that commit:
 
+diff --git a/crates/bsr-player/src/avatar.rs b/crates/bsr-player/src/avatar.rs
+new file mode 100644
+index 0000000..44608a4
+--- /dev/null
++++ b/crates/bsr-player/src/avatar.rs
+@@ -0,0 +1,53 @@
++//! HighSaber: the poses a replay recorded, for a body that the page works out ahead (HyperViewer's avatars).
++use crate::Player;
++use bsr_game::replay::Tracked;
++
++/// Head, left hand and right hand: position xyz and rotation xyzw each.
++const PER_TIME: usize = 21;
++
++impl Player {
++    /// The recorded poses at `count` times from `from`, `step` apart, in Unity space; empty without frames.
++    pub fn recorded_poses(&self, from: f32, step: f32, count: u32) -> Vec<f32> {
++        let Some(session) = &self.session else {
++            return Vec::new();
++        };
++        let track = &session.game.level().replay;
++        if track.times.is_empty() {
++            return Vec::new();
++        }
++        let count = count.min(1 << 20) as usize;
++        let mut out = Vec::with_capacity(count * PER_TIME);
++        for i in 0..count {
++            let t = from + step * i as f32;
++            for which in [Tracked::Head, Tracked::Left, Tracked::Right] {
++                let Some(p) = track.pose_at(t, which) else {
++                    return Vec::new();
++                };
++                out.extend_from_slice(&[
++                    p.position.x,
++                    p.position.y,
++                    p.position.z,
++                    p.rotation.x,
++                    p.rotation.y,
++                    p.rotation.z,
++                    p.rotation.w,
++                ]);
++            }
++        }
++        out
++    }
++
++    /// [first frame's time, last frame's time, 1 when every frame is in else 0]; empty without frames.
++    pub fn recorded_span(&self) -> Vec<f32> {
++        let Some(session) = &self.session else {
++            return Vec::new();
++        };
++        let track = &session.game.level().replay;
++        match (track.times.first(), track.times.last()) {
++            (Some(&first), Some(&last)) => {
++                vec![first, last, if track.frames_complete() { 1.0 } else { 0.0 }]
++            }
++            _ => Vec::new(),
++        }
++    }
++}
+diff --git a/crates/bsr-player/src/lib.rs b/crates/bsr-player/src/lib.rs
+index def4583..0f550ec 100644
+--- a/crates/bsr-player/src/lib.rs
++++ b/crates/bsr-player/src/lib.rs
+@@ -1,4 +1,5 @@
+ mod audio;
++mod avatar;
+ mod camera;
+ mod cinema;
+ mod editor;
+diff --git a/crates/bsr-web/src/player/avatar.rs b/crates/bsr-web/src/player/avatar.rs
+new file mode 100644
+index 0000000..e4f2aaa
+--- /dev/null
++++ b/crates/bsr-web/src/player/avatar.rs
+@@ -0,0 +1,18 @@
++// HighSaber: what the page's avatars need of the replay (site/src/app/avatar).
++use wasm_bindgen::prelude::*;
++
++use super::Player;
++
++#[wasm_bindgen]
++impl Player {
++    /// Head, left and right hand as recorded, 21 numbers per time (position xyz, rotation xyzw each, Unity space) at
++    /// `count` times from `from`, `step` apart; empty without frames.
++    pub fn recorded_poses(&self, from: f32, step: f32, count: u32) -> Vec<f32> {
++        self.core.recorded_poses(from, step, count)
++    }
++
++    /// [first frame's time, last frame's time, 1 when every frame is in else 0]; empty without frames.
++    pub fn recorded_span(&self) -> Vec<f32> {
++        self.core.recorded_span()
++    }
++}
+diff --git a/crates/bsr-web/src/player/mod.rs b/crates/bsr-web/src/player/mod.rs
+index 5476b88..4a1a251 100644
+--- a/crates/bsr-web/src/player/mod.rs
++++ b/crates/bsr-web/src/player/mod.rs
+@@ -1,4 +1,5 @@
+ mod audio;
++mod avatar;
+ mod camera;
+ mod cinema;
+ mod editor;
+diff --git a/site/src/app/avatar/avatar-ext.ts b/site/src/app/avatar/avatar-ext.ts
+new file mode 100644
+index 0000000..802db59
+--- /dev/null
++++ b/site/src/app/avatar/avatar-ext.ts
+@@ -0,0 +1,132 @@
++// HighSaber: the player takes one extension module. This one is ReeSabers' module, when it runs, with the avatar's
++// commands after its own; the avatar's alone otherwise. ReeSabers starts and stops it through setExtension.
++import type { AvatarScene } from "./avatar-scene.ts";
++import * as wire from "./wire.ts";
++
++interface ExtPlayer {
++  set_extension(call: ((message: Uint8Array) => Uint8Array) | null): string;
++}
++type Call = (message: Uint8Array) => Uint8Array;
++
++const state = {
++  player: null as ExtPlayer | null,
++  reesabers: null as Call | null,
++  scene: null as AvatarScene | null,
++  installed: false,
++  /** ReeSabers' last HideVanilla payload: the player keeps the last one it got */
++  theirHide: null as Uint8Array | null,
++  sentHide: null as boolean | null,
++  leaving: [] as AvatarScene[],
++};
++
++const NOTHING: Uint8Array = new Uint8Array(0);
++
++function joined(a: Uint8Array, b: Uint8Array) {
++  if (!a.length) return b;
++  if (!b.length) return a;
++  const out = new Uint8Array(a.length + b.length);
++  out.set(a);
++  out.set(b, a.length);
++  return out;
++}
++
++function mux(message: Uint8Array): Uint8Array {
++  const tag =
++    message.length >= 4
++      ? new DataView(message.buffer, message.byteOffset, 4).getUint32(0, true)
++      : -1;
++  let theirs: Uint8Array = NOTHING;
++  if (state.reesabers) {
++    try {
++      theirs = state.reesabers(message);
++    } catch (error) {
++      // its own page code takes it away; the avatar stays
++      console.warn("avatar: ReeSabers' module stopped", error);
++      state.reesabers = null;
++    }
++  }
++  if (tag === wire.MESSAGE.hello) {
++    state.scene?.reset();
++    state.theirHide = null;
++    state.sentHide = null;
++    if (theirs.length) return theirs;
++    const w = new wire.Writer();
++    wire.version(w, "HighSaber avatars");
++    return w.done();
++  }
++  if (tag !== wire.MESSAGE.frame) return theirs;
++  let theyHid = false;
++  for (const c of wire.commands(theirs))
++    if (c.tag === wire.TAG.hideVanilla) {
++      state.theirHide = theirs.slice(c.from, c.to);
++      theyHid = true;
++    }
++  const ours = new wire.Writer();
++  for (const gone of state.leaving.splice(0)) gone.free(ours);
++  let hide = false;
++  if (state.scene) {
++    // a command cut off would stop the whole module, ReeSabers' too
++    const scene = new wire.Writer();
++    try {
++      hide = state.scene.frame(scene, wire.readFrame(message));
++      const done = scene.done();
++      ours.room(done.length);
++      ours.bytes.set(done, ours.at);
++      ours.at += done.length;
++    } catch (error) {
++      console.warn("avatar: this frame can't be drawn", error);
++    }
++  }
++  if (theyHid || hide !== state.sentHide) {
++    const payload = (state.theirHide ?? wire.hiddenNothing(false)).slice();
++    if (hide) payload[wire.HIDE_HEADSET] = 1;
++    wire.hideVanilla(ours, payload);
++    state.sentHide = hide;
++  }
++  return joined(theirs, ours.done());
++}
++
++function install(): string | null {
++  const player = state.player;
++  if (!player) return null;
++  if (!state.reesabers && !state.scene) {
++    if (state.installed) player.set_extension(null);
++    state.installed = false;
++    return null;
++  }
++  state.installed = true;
++  try {
++    return player.set_extension(mux);
++  } catch (error) {
++    state.installed = false;
++    throw error;
++  }
++}
++
++/** What ReeSabers' page code calls in place of the player's set_extension. */
++export function setExtension(
++  player: ExtPlayer,
++  call: Call | null,
++): string | null {
++  state.player = player;
++  state.reesabers = call;
++  return install();
++}
++
++/** null: the avatar goes. */
++export function showAvatar(player: ExtPlayer, scene: AvatarScene | null) {
++  state.player = player;
++  if (state.scene === scene) return;
++  const old = state.scene;
++  state.scene = scene;
++  if (state.installed && state.reesabers) {
++    // ReeSabers keeps running: the old avatar's GPU things go with the next frame
++    if (old) state.leaving.push(old);
++    return;
++  }
++  if (old && state.installed && scene) {
++    state.leaving.push(old);
++    return;
++  }
++  install();
++}
+diff --git a/site/src/app/avatar/avatar-load.ts b/site/src/app/avatar/avatar-load.ts
+new file mode 100644
+index 0000000..46463fd
+--- /dev/null
++++ b/site/src/app/avatar/avatar-load.ts
+@@ -0,0 +1,300 @@
++// HighSaber: an avatar file read the way HyperViewer reads it (site/src/app/avatar/hv, copied from HighSaber's
++// wwwroot/hyperviewer at build time): its nodes, bones, meshes and looks, and its pictures as plain texels.
++// @ts-nocheck: HyperViewer's modules are plain JavaScript
++import { limbs, openAvatar, readAvatar } from "./hv/avatar.js";
++import { readTexture, ready } from "./hv/picture.js";
++import unpackUrl from "./hv/bcdec/unpack.wasm?url";
++import { FORMAT } from "./wire.ts";
++
++export interface Picture {
++  width: number;
++  height: number;
++  format: number;
++  /** bytes per texel */
++  texel: number;
++  levels: Uint8Array[];
++  /** 0 clamp, 1 repeat, 2 mirror */
++  address: [number, number];
++  smooth: boolean;
++}
++
++export interface Look {
++  picture: number;
++  color: number[];
++  place: number[];
++  cut: number;
++  own: number;
++  clear: boolean;
++  both: boolean;
++}
++
++export interface Bending {
++  bones: number[];
++  binds: (Float32Array | undefined)[];
++  /** each corner's 4 joints (u16) and 4 weights (f32) */
++  stream: Uint8Array;
++}
++
++export interface Mesh {
++  node: number;
++  count: number;
++  /** position, normal and picture place of each corner */
++  corners: Float32Array;
++  indices: Uint32Array;
++  /** only the arms, hips and legs, for the player's own eyes */
++  limbs: Uint32Array;
++  skin: Bending;
++  /** how it bends when nothing moves by itself, if that is another way */
++  plain: Bending | null;
++  parts: { start: number; count: number; look: number }[];
++}
++
++export interface Prepared {
++  model: any;
++  meshes: Mesh[];
++  pictures: Picture[];
++  looks: Look[];
++}
++
++const IDENTITY = Float32Array.from([
++  1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
++]);
++// The largest side a browser's GPU always takes
++const LARGEST = 8192;
++const WRAP: Record<string, number> = { clamp: 0, repeat: 1, mirror: 2 };
++
++let unpacking: Promise<void> | null = null;
++function unpacker() {
++  unpacking ??= fetch(unpackUrl)
++    .then((r) => r.arrayBuffer())
++    .then((bytes) => ready(bytes));
++  return unpacking;
++}
++
++function bending(
++  count: number,
++  bones: number[],
++  binds: (Float32Array | undefined)[],
++  joints?: Uint16Array,
++  weights?: Float32Array,
++): Bending {
++  const stream = new Uint8Array(count * 24),
++    view = new DataView(stream.buffer);
++  for (let v = 0; v < count; v++) {
++    for (let k = 0; k < 4; k++) {
++      view.setUint16(
++        v * 24 + k * 2,
++        joints ? Math.min(1023, joints[v * 4 + k]) : 0,
++        true,
++      );
++      view.setFloat32(
++        v * 24 + 8 + k * 4,
++        weights ? weights[v * 4 + k] || 0 : k ? 0 : 1,
++        true,
++      );
++    }
++  }
++  return { bones, binds, stream };
++}
++
++/** Smaller copies down to one texel, each a quarter of the one before. */
++function halves(
++  width: number,
++  height: number,
++  first: Uint8Array,
++): Uint8Array[] {
++  const levels = [first];
++  let w = width,
++    h = height,
++    from = first;
++  while (w > 1 || h > 1) {
++    const nw = Math.max(1, w >> 1),
++      nh = Math.max(1, h >> 1),
++      to = new Uint8Array(nw * nh * 4);
++    for (let y = 0; y < nh; y++)
++      for (let x = 0; x < nw; x++) {
++        const x0 = Math.min(w - 1, x * 2),
++          x1 = Math.min(w - 1, x * 2 + 1),
++          y0 = Math.min(h - 1, y * 2),
++          y1 = Math.min(h - 1, y * 2 + 1);
++        for (let c = 0; c < 4; c++)
++          to[(y * nw + x) * 4 + c] =
++            (from[(y0 * w + x0) * 4 + c] +
++              from[(y0 * w + x1) * 4 + c] +
++              from[(y1 * w + x0) * 4 + c] +
++              from[(y1 * w + x1) * 4 + c] +
++              2) >>
++            2;
++      }
++    levels.push(to);
++    from = to;
++    w = nw;
++    h = nh;
++  }
++  return levels;
++}
++
++/** What readTexture gives a GPU: here, the texels themselves. */
++const plainGpu = {
++  can: () => false,
++  texture: (made: any) => made,
++};
++
++function fromBundle(texture: any, bundle: any): Picture | null {
++  const made = readTexture(texture, bundle, plainGpu);
++  if (made.kind === "samplerCube" || !made.levels?.length) return null;
++  const format =
++    made.format === "rgba16f"
++      ? FORMAT.rgba16f
++      : made.format === "r8"
++        ? FORMAT.r8
++        : made.srgb
++          ? FORMAT.rgba8srgb
++          : FORMAT.rgba8;
++  const texel = format === FORMAT.rgba16f ? 8 : format === FORMAT.r8 ? 1 : 4;
++  let { width, height } = made,
++    levels: Uint8Array[] = made.levels.map(
++      (l: ArrayBufferView) =>
++        new Uint8Array(l.buffer, l.byteOffset, l.byteLength),
++    );
++  // too big for a browser: its smaller sizes
++  while ((width > LARGEST || height > LARGEST) && levels.length > 1) {
++    levels = levels.slice(1);
++    width = Math.max(1, width >> 1);
++    height = Math.max(1, height >> 1);
++  }
++  if (width > LARGEST || height > LARGEST) return null;
++  // every level whole, or none after the first
++  const full = levels.findIndex(
++    (l, i) =>
++      l.length < Math.max(1, width >> i) * Math.max(1, height >> i) * texel,
++  );
++  if (full > 0) levels = levels.slice(0, full);
++  if (levels.length === 1 && texel === 4 && (width > 1 || height > 1))
++    levels = halves(width, height, levels[0]);
++  const wrap = made.wrap ?? ["repeat", "repeat"];
++  return {
++    width,
++    height,
++    format,
++    texel,
++    levels,
++    address: [WRAP[wrap[0]] ?? 1, WRAP[wrap[1]] ?? 1],
++    smooth: made.smooth !== false,
++  };
++}
++
++/** A VRM's PNG or JPEG, its bottom row first as HyperViewer gives it to the GPU. */
++async function fromPhoto(file: Blob): Promise<Picture> {
++  const bitmap = await createImageBitmap(file, {
++    premultiplyAlpha: "none",
++    colorSpaceConversion: "none",
++  });
++  const by = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height)),
++    width = Math.max(1, Math.round(bitmap.width * by)),
++    height = Math.max(1, Math.round(bitmap.height * by));
++  const canvas = new OffscreenCanvas(width, height),
++    paint = canvas.getContext("2d", { willReadFrequently: true })!;
++  paint.translate(0, height);
++  paint.scale(1, -1);
++  paint.drawImage(bitmap, 0, 0, width, height);
++  bitmap.close();
++  const texels = new Uint8Array(
++    paint.getImageData(0, 0, width, height).data.buffer,
++  );
++  return {
++    width,
++    height,
++    format: FORMAT.rgba8srgb,
++    texel: 4,
++    levels: halves(width, height, texels),
++    address: [1, 1],
++    smooth: true,
++  };
++}
++
++/** An .avatar, .qavatar or .vrm file, ready for the GPU. */
++export async function prepareAvatar(bytes: Uint8Array): Promise<Prepared> {
++  await unpacker();
++  const model = readAvatar(await openAvatar(bytes));
++  const used = new Set<number>(
++    model.meshes.flatMap((m: any) => m.parts.map((p: any) => p.look)),
++  );
++  const pictures: Picture[] = [],
++    known = new Map<unknown, number>();
++  const looks: Look[] = [];
++  for (const [i, look] of model.looks.entries()) {
++    let picture = -1;
++    if (used.has(i)) {
++      const key = look.texture ?? look.image;
++      try {
++        if (key !== undefined && key !== null && known.has(key))
++          picture = known.get(key)!;
++        else if (look.texture || look.file) {
++          const made = look.texture
++            ? fromBundle(look.texture, model.bundle)
++            : await fromPhoto(look.file);
++          if (made) {
++            picture = pictures.length;
++            pictures.push(made);
++          }
++          known.set(key, picture);
++        }
++      } catch (error) {
++        console.warn("A picture of an avatar can't be shown:", error);
++      }
++    }
++    looks.push({
++      picture,
++      color: look.color ?? [1, 1, 1, 1],
++      place: look.place ?? [1, 1, 0, 0],
++      cut: look.cut ?? 0,
++      own: look.own ?? 0,
++      clear: !!look.clear,
++      both: !!look.both,
++    });
++  }
++  const meshes: Mesh[] = model.meshes.map((mesh: any) => {
++    const { count, points, normals, spots, skin, node, parts } = mesh;
++    const corners = new Float32Array(count * 8);
++    for (let v = 0; v < count; v++) {
++      corners.set(points.subarray(v * 3, v * 3 + 3), v * 8);
++      if (normals) corners.set(normals.subarray(v * 3, v * 3 + 3), v * 8 + 3);
++      if (spots) corners.set(spots.subarray(v * 2, v * 2 + 2), v * 8 + 6);
++    }
++    const indices = Uint32Array.from(mesh.indices);
++    let within: Uint32Array;
++    try {
++      within = Uint32Array.from(limbs(model, mesh));
++    } catch {
++      within = new Uint32Array(indices.length);
++    }
++    const own = skin
++      ? bending(count, skin.bones, skin.binds, skin.joints, skin.weights)
++      : bending(count, [node], [IDENTITY]);
++    const plain = skin?.plain
++      ? bending(
++          count,
++          skin.plain.bones,
++          skin.plain.binds,
++          skin.plain.joints,
++          skin.plain.weights,
++        )
++      : null;
++    return {
++      node,
++      count,
++      corners,
++      indices,
++      limbs: within,
++      skin: own,
++      plain,
++      parts: parts.map((p: any) => ({
++        start: p.start,
++        count: p.count,
++        look: p.look,
++      })),
++    };
++  });
++  return { model, meshes, pictures, looks };
++}
+diff --git a/site/src/app/avatar/avatar-scene.ts b/site/src/app/avatar/avatar-scene.ts
+new file mode 100644
+index 0000000..f2f4f23
+--- /dev/null
++++ b/site/src/app/avatar/avatar-scene.ts
+@@ -0,0 +1,546 @@
++// HighSaber: an avatar drawn by the player's own renderer, through the extension protocol (crates/bsr-ext): its body
++// moves as HyperViewer's does (hv/body.js, with hair and cloth that swing), its hands hold the sabers as they are drawn,
++// and it is lit the way HyperViewer lights avatars.
++// @ts-nocheck: HyperViewer's modules are plain JavaScript
++import { Body } from "./hv/body.js";
++import { place, rotate, spin, times } from "./hv/math.js";
++import type { Prepared } from "./avatar-load.ts";
++import * as wire from "./wire.ts";
++import FRAME_WGSL from "../../../../crates/bsr-ext/src/frame.wgsl?raw";
++
++const BONES = 1024;
++const PALETTE = BONES * 64;
++/** At most this much of the avatar goes to the GPU in one frame, so that the replay keeps going while it loads. */
++const BUDGET = 12 << 20;
++/** The replay's poses, this many a second, for the body worked out ahead. */
++const RATE = 60;
++
++const SHADER = `${FRAME_WGSL}
++struct Bones { m: array<mat4x4<f32>, ${BONES}> };
++@group(1) @binding(0) var<uniform> bones: Bones;
++struct Look { color: vec4<f32>, place: vec4<f32>, look: vec4<f32> };
++@group(2) @binding(0) var<uniform> look: Look;
++@group(2) @binding(1) var picture: texture_2d<f32>;
++@group(2) @binding(2) var picture_sampler: sampler;
++
++struct Corner {
++  @location(0) position: vec3<f32>,
++  @location(1) normal: vec3<f32>,
++  @location(2) uv: vec2<f32>,
++  @location(3) joints: vec4<u32>,
++  @location(4) weights: vec4<f32>,
++};
++struct Shown {
++  @builtin(position) clip: vec4<f32>,
++  @location(0) normal: vec3<f32>,
++  @location(1) uv: vec2<f32>,
++  @location(2) world: vec3<f32>,
++};
++
++@vertex fn bend(c: Corner) -> Shown {
++  var m = mat4x4<f32>(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0));
++  var all = 0.0;
++  for (var k = 0u; k < 4u; k++) {
++    let w = c.weights[k];
++    if (w > 0.0) {
++      m += bones.m[min(c.joints[k], ${BONES - 1}u)] * w;
++      all += w;
++    }
++  }
++  if (all <= 0.0) {
++    m = bones.m[0];
++    all = 1.0;
++  }
++  m = m * (1.0 / all);
++  let world = m * vec4<f32>(c.position, 1.0);
++  var out: Shown;
++  out.clip = frame.view_proj * world;
++  out.normal = (m * vec4<f32>(c.normal, 0.0)).xyz;
++  out.uv = c.uv;
++  out.world = world.xyz;
++  return out;
++}
++
++// HyperViewer's light for avatars (shapes.js, SKIN): what of a material can be shown without its shader
++@fragment fn paint(s: Shown) -> @location(0) vec4<f32> {
++  let c = textureSample(picture, picture_sampler, s.uv * look.place.xy + look.place.zw) * look.color;
++  if (c.a < look.look.x) {
++    discard;
++  }
++  var n = normalize(s.normal + vec3<f32>(0.0, 0.00001, 0.0));
++  let v = normalize(frame.camera_pos.xyz - s.world);
++  if (dot(n, v) < 0.0) {
++    n = -n;
++  }
++  let light = 0.5 + 0.12 * n.y + 0.42 * max(dot(n, normalize(vec3<f32>(0.35, 0.8, -0.5))), 0.0) + 0.15 * max(dot(n, normalize(vec3<f32>(-0.6, 0.3, 0.7))), 0.0);
++  // the alpha is the bloom mask: avatars don't glow
++  return vec4<f32>(c.rgb * mix(light, 0.95, look.look.y), select(0.0, c.a, look.look.z > 0.5));
++}
++`;
++
++type Pose = { position: number[]; rotation: number[] };
++type Poses = { head: Pose; left: Pose; right: Pose };
++
++/** The poses the replay recorded, as HyperViewer's body asks for them. */
++export class Recorded {
++  constructor(
++    readonly data: Float32Array,
++    readonly count: number,
++    readonly end: number,
++  ) {}
++
++  static read(player: {
++    recorded_poses(from: number, step: number, count: number): Float32Array;
++    recorded_span(): Float32Array;
++  }): Recorded | null {
++    const span = player.recorded_span();
++    if (span.length < 3 || !(span[1] > 0)) return null;
++    const count = Math.ceil(span[1] * RATE) + 2,
++      data = player.recorded_poses(0, 1 / RATE, count);
++    return data.length === count * 21
++      ? new Recorded(data, count, span[1])
++      : null;
++  }
++
++  at(time: number): Poses {
++    const i = Math.min(this.count - 1.001, Math.max(0, time * RATE)),
++      a = Math.floor(i),
++      t = i - a,
++      d = this.data;
++    const one = (k: number): Pose => {
++      const p = a * 21 + k * 7,
++        q = p + 21;
++      const sign =
++        d[p + 3] * d[q + 3] +
++          d[p + 4] * d[q + 4] +
++          d[p + 5] * d[q + 5] +
++          d[p + 6] * d[q + 6] <
++        0
++          ? -1
++          : 1;
++      const rotation = [3, 4, 5, 6].map(
++          (n) => d[p + n] * (1 - t) + d[q + n] * t * sign,
++        ),
++        length = Math.hypot(...rotation) || 1;
++      return {
++        position: [0, 1, 2].map((n) => d[p + n] * (1 - t) + d[q + n] * t),
++        rotation: rotation.map((v) => v / length),
++      };
++    };
++    return { head: one(0), left: one(1), right: one(2) };
++  }
++}
++
++export interface Options {
++  /** hair and cloth move by themselves */
++  physics: boolean;
++  /** the whole body has weight, jumps and walks */
++  fullBody: boolean;
++  hideHeadset: boolean;
++  /** from the player's own eyes: arms, hips and legs */
++  firstPerson: boolean;
++}
++
++const back = ([x, y, z, w]: number[]) => [-x, -y, -z, w];
++
++export class AvatarScene {
++  readonly body: any;
++  #ids: { kind: number; id: number }[] = [];
++  #next = 0x48530001;
++  #jobs: ((w: wire.Writer) => number)[] = [];
++  #ready = false;
++  #meshes: {
++    palette: number;
++    group: number;
++    corners: number;
++    skin: number;
++    plain: number;
++    indices: number;
++    limbs: number;
++  }[] = [];
++  #looks: number[] = [];
++  #pipelines: number[][] = [];
++  #time: number | null = null;
++  #physics: boolean | null = null;
++  #moved = false;
++  #recorded: Recorded | null = null;
++  #palette = new Float32Array(BONES * 16);
++
++  constructor(
++    readonly prepared: Prepared,
++    readonly options: Options,
++  ) {
++    this.body = new Body(prepared.model);
++    this.body.moves = options.physics;
++    this.body.advanced = options.fullBody;
++  }
++
++  get walked() {
++    return !!this.#recorded;
++  }
++
++  /** How the body moves in the whole replay: again when more of it came in, or the full body was switched. */
++  walk(recorded: Recorded) {
++    this.#recorded = recorded;
++    this.body.advanced = this.options.fullBody;
++    this.body.walk((time: number) => recorded.at(time), recorded.end);
++    this.#time = null;
++  }
++
++  set(options: Partial<Options>) {
++    Object.assign(this.options, options);
++    if (options.physics !== undefined && this.body.moves !== options.physics) {
++      this.body.moves = options.physics;
++      if (this.body.cloth) this.body.cloth.time = null;
++      this.#time = null;
++    }
++    if (
++      options.fullBody !== undefined &&
++      this.body.advanced !== options.fullBody &&
++      this.#recorded
++    )
++      this.walk(this.#recorded);
++  }
++
++  #id(kind: number) {
++    const id = this.#next++;
++    this.#ids.push({ kind, id });
++    return id;
++  }
++
++  /** For a viewer whose extension started again: everything goes up anew. */
++  reset() {
++    this.#ids = [];
++    this.#jobs = [];
++    this.#ready = false;
++    this.#meshes = [];
++    this.#looks = [];
++    this.#pipelines = [];
++  }
++
++  /** What of it is on the GPU goes. */
++  free(w: wire.Writer) {
++    for (const { kind, id } of [...this.#ids].reverse()) wire.free(w, kind, id);
++    this.reset();
++  }
++
++  #plan() {
++    const { pictures, looks, meshes } = this.prepared;
++    this.#jobs.push((w) => {
++      const shader = this.#id(wire.KIND.shader);
++      wire.shader(w, shader, SHADER);
++      const bonesLayout = this.#id(wire.KIND.layout),
++        lookLayout = this.#id(wire.KIND.layout);
++      wire.layout(w, bonesLayout, [
++        { binding: 0, stage: wire.STAGE.vertex, kind: "uniform" },
++      ]);
++      wire.layout(w, lookLayout, [
++        { binding: 0, stage: wire.STAGE.fragment, kind: "uniform" },
++        { binding: 1, stage: wire.STAGE.fragment, kind: "texture" },
++        { binding: 2, stage: wire.STAGE.fragment, kind: "sampler" },
++      ]);
++      const buffers = [
++        {
++          stride: 32,
++          attributes: [
++            { format: wire.VERTEX.float32x3, offset: 0, location: 0 },
++            { format: wire.VERTEX.float32x3, offset: 12, location: 1 },
++            { format: wire.VERTEX.float32x2, offset: 24, location: 2 },
++          ],
++        },
++        {
++          stride: 24,
++          attributes: [
++            { format: wire.VERTEX.uint16x4, offset: 0, location: 3 },
++            { format: wire.VERTEX.float32x4, offset: 8, location: 4 },
++          ],
++        },
++      ];
++      this.#pipelines = [false, true].map((clear) =>
++        [false, true].map((both) => {
++          const id = this.#id(wire.KIND.renderPipeline);
++          wire.renderPipeline(w, {
++            id,
++            shader,
++            vertex: "bend",
++            fragment: "paint",
++            layouts: [bonesLayout, lookLayout],
++            buffers,
++            cull: both ? wire.CULL.none : wire.CULL.back,
++            depth: { write: !clear },
++            blend: clear,
++          });
++          return id;
++        }),
++      );
++      this.layouts = { bonesLayout, lookLayout };
++      return SHADER.length;
++    });
++    const views: number[] = [];
++    this.#jobs.push((w) => {
++      const texture = this.#id(wire.KIND.texture),
++        view = this.#id(wire.KIND.view);
++      wire.texture(w, texture, wire.FORMAT.rgba8srgb, 1, 1, 1);
++      wire.writeTexture(
++        w,
++        texture,
++        0,
++        1,
++        1,
++        4,
++        new Uint8Array([255, 255, 255, 255]),
++      );
++      wire.view(w, view, texture, 1);
++      this.white = view;
++      return 4;
++    });
++    pictures.forEach((picture, i) =>
++      this.#jobs.push((w) => {
++        const texture = this.#id(wire.KIND.texture),
++          view = this.#id(wire.KIND.view);
++        wire.texture(
++          w,
++          texture,
++          picture.format,
++          picture.width,
++          picture.height,
++          picture.levels.length,
++        );
++        let size = 0;
++        picture.levels.forEach((level, mip) => {
++          wire.writeTexture(
++            w,
++            texture,
++            mip,
++            Math.max(1, picture.width >> mip),
++            Math.max(1, picture.height >> mip),
++            picture.texel,
++            level,
++          );
++          size += level.length;
++        });
++        wire.view(w, view, texture, picture.levels.length);
++        views[i] = view;
++        return size;
++      }),
++    );
++    this.#jobs.push((w) => {
++      for (const look of looks) {
++        const picture = look.picture >= 0 ? pictures[look.picture] : null,
++          buffer = this.#id(wire.KIND.buffer),
++          sampler = this.#id(wire.KIND.sampler),
++          group = this.#id(wire.KIND.bindGroup);
++        wire.buffer(w, buffer, 48, wire.BUFFER.uniform);
++        const values = new Float32Array([
++          ...look.color,
++          ...look.place,
++          look.cut,
++          look.own,
++          look.clear ? 1 : 0,
++          0,
++        ]);
++        wire.writeBuffer(w, buffer, 0, new Uint8Array(values.buffer));
++        wire.sampler(
++          w,
++          sampler,
++          picture ? picture.address : [1, 1],
++          picture ? picture.smooth : true,
++        );
++        wire.bindGroup(w, group, this.layouts.lookLayout, [
++          { buffer },
++          {
++            view:
++              picture && views[look.picture] !== undefined
++                ? views[look.picture]
++                : this.white,
++          },
++          { sampler },
++        ]);
++        this.#looks.push(group);
++      }
++      return looks.length * 48;
++    });
++    for (const mesh of meshes)
++      this.#jobs.push((w) => {
++        const corners = this.#id(wire.KIND.buffer),
++          skin = this.#id(wire.KIND.buffer),
++          indices = this.#id(wire.KIND.buffer),
++          limbs = this.#id(wire.KIND.buffer);
++        const palette = this.#id(wire.KIND.buffer),
++          group = this.#id(wire.KIND.bindGroup);
++        wire.buffer(w, corners, mesh.corners.byteLength, wire.BUFFER.vertex);
++        wire.writeBuffer(
++          w,
++          corners,
++          0,
++          new Uint8Array(
++            mesh.corners.buffer,
++            mesh.corners.byteOffset,
++            mesh.corners.byteLength,
++          ),
++        );
++        wire.buffer(w, skin, mesh.skin.stream.byteLength, wire.BUFFER.vertex);
++        wire.writeBuffer(w, skin, 0, mesh.skin.stream);
++        let plain = skin;
++        if (mesh.plain) {
++          plain = this.#id(wire.KIND.buffer);
++          wire.buffer(
++            w,
++            plain,
++            mesh.plain.stream.byteLength,
++            wire.BUFFER.vertex,
++          );
++          wire.writeBuffer(w, plain, 0, mesh.plain.stream);
++        }
++        for (const [id, list] of [
++          [indices, mesh.indices],
++          [limbs, mesh.limbs],
++        ] as const) {
++          wire.buffer(w, id, list.byteLength, wire.BUFFER.index);
++          wire.writeBuffer(
++            w,
++            id,
++            0,
++            new Uint8Array(list.buffer, list.byteOffset, list.byteLength),
++          );
++        }
++        wire.buffer(w, palette, PALETTE, wire.BUFFER.uniform);
++        wire.bindGroup(w, group, this.layouts.bonesLayout, [
++          { buffer: palette, offset: 0, size: PALETTE },
++        ]);
++        this.#meshes.push({
++          palette,
++          group,
++          corners,
++          skin,
++          plain,
++          indices,
++          limbs,
++        });
++        return (
++          mesh.corners.byteLength +
++          mesh.skin.stream.byteLength * 2 +
++          mesh.indices.byteLength * 2
++        );
++      });
++  }
++
++  /** Where the replay's own space is now: a map can move the player away from where they were recorded. */
++  #root(drawn: { position: number[]; rotation: number[] }, recorded: Pose) {
++    const turn = spin(drawn.rotation, back(recorded.rotation)),
++      turned = rotate(turn, recorded.position),
++      move = drawn.position.map((v, k) => v - turned[k]);
++    const far = Math.hypot(...move),
++      angle = 2 * Math.acos(Math.min(1, Math.abs(turn[3])));
++    // Smoothing moves the drawn head a little: only a real move counts, and it ends once it is small again
++    this.#moved = this.#moved
++      ? far > 0.05 || angle > 0.05
++      : far > 0.15 || angle > 0.17;
++    return this.#moved ? { turn, move } : null;
++  }
++
++  /** This frame's commands: the avatar's uploads while there are any, then its bones and draws. Whether the headset is to be hidden. */
++  frame(w: wire.Writer, f: wire.Frame): boolean {
++    if (!this.#ready && !this.#jobs.length) this.#plan();
++    if (!this.#ready) {
++      for (let sent = 0; this.#jobs.length && sent < BUDGET;)
++        sent += this.#jobs.shift()!(w);
++      this.#ready = !this.#jobs.length;
++      return false;
++    }
++    const recorded = this.#recorded;
++    if (!recorded || !this.body.motion) return false;
++    const time = f.songTime,
++      rec = recorded.at(time),
++      root = this.#root(f.head, rec.head);
++    const local = (p: wire.Pose): Pose =>
++      root
++        ? {
++            position: rotate(
++              back(root.turn),
++              p.position.map((v, k) => v - root.move[k]),
++            ),
++            rotation: spin(back(root.turn), p.rotation),
++          }
++        : { position: [...p.position], rotation: [...p.rotation] };
++    const { body, options, prepared } = this;
++    if (this.#time !== time || this.#physics !== options.physics) {
++      this.#time = time;
++      this.#physics = options.physics;
++      body.pose(time, {
++        head: rec.head,
++        left: local(f.hands[0]),
++        right: local(f.hands[1]),
++      });
++      const s = body.scale,
++        whole = times(
++          root
++            ? place(root.move, root.turn, [1, 1, 1])
++            : place([0, 0, 0], [0, 0, 0, 1], [1, 1, 1]),
++          place([0, 0, 0], [0, 0, 0, 1], [s, s, s]),
++        );
++      const one = new Float32Array(16),
++        two = new Float32Array(16);
++      prepared.meshes.forEach((mesh, k) => {
++        const bending = options.physics || !mesh.plain ? mesh.skin : mesh.plain,
++          count = Math.min(BONES, bending.bones.length);
++        for (let i = 0; i < count; i++) {
++          const matrix =
++              body.matrices[bending.bones[i]] ?? body.matrices[mesh.node],
++            bind = bending.binds[i];
++          times(whole, matrix, one);
++          this.#palette.set(bind ? times(one, bind, two) : one, i * 16);
++        }
++        wire.writeBuffer(
++          w,
++          this.#meshes[k].palette,
++          0,
++          new Uint8Array(this.#palette.buffer, 0, count * 64),
++        );
++      });
++    }
++    // The player's own eyes see only arms, hips and legs, if anything
++    let own = 0,
++      all = 0;
++    for (const view of f.views) {
++      const bit = 1 << view.index,
++        d = Math.hypot(...view.position.map((v, k) => v - f.head.position[k]));
++      if ((view.kind === 0 || view.kind === 3) && d < 0.25) own |= bit;
++      else all |= bit;
++    }
++    if (!options.firstPerson) own = 0;
++    prepared.meshes.forEach((mesh, k) => {
++      const gpu = this.#meshes[k],
++        skin = options.physics || !mesh.plain ? gpu.skin : gpu.plain;
++      for (const part of mesh.parts) {
++        const look = prepared.looks[part.look] ?? {
++          clear: false,
++          both: false,
++          cut: 0,
++        };
++        const pipeline = this.#pipelines[look.clear ? 1 : 0][look.both ? 1 : 0],
++          queue = look.clear ? 3000 : look.cut ? 2450 : 2000;
++        const groups = [gpu.group, this.#looks[part.look] ?? this.#looks[0]];
++        for (const [views, index] of [
++          [all, gpu.indices],
++          [own, gpu.limbs],
++        ] as const)
++          if (views)
++            wire.draw(w, {
++              views,
++              queue,
++              pipeline,
++              groups,
++              vertex: [gpu.corners, skin],
++              index,
++              count: part.count,
++              first: part.start,
++            });
++      }
++    });
++    return options.hideHeadset;
++  }
++
++  declare layouts: { bonesLayout: number; lookLayout: number };
++  declare white: number;
++}
+diff --git a/site/src/app/avatar/avatar-ui.ts b/site/src/app/avatar/avatar-ui.ts
+new file mode 100644
+index 0000000..ef8647a
+--- /dev/null
++++ b/site/src/app/avatar/avatar-ui.ts
+@@ -0,0 +1,289 @@
++// HighSaber: the Avatar button by the Home button. It loads a Custom Avatars .avatar (PC), a .qavatar (Quest) or a
++// .vrm, keeps it in this browser for the next replays, and holds the avatar's switches. ?avatar=<address> loads one too.
++import { prepareAvatar } from "./avatar-load.ts";
++import { AvatarScene, Recorded, type Options } from "./avatar-scene.ts";
++import { showAvatar } from "./avatar-ext.ts";
++
++interface AvatarPlayer {
++  set_extension(call: ((message: Uint8Array) => Uint8Array) | null): string;
++  recorded_poses(from: number, step: number, count: number): Float32Array;
++  recorded_span(): Float32Array;
++}
++
++const KEY = "highsaber-avatar";
++const MAX = 128 << 20;
++const DEFAULTS: Options & { on: boolean } = {
++  on: true,
++  physics: true,
++  fullBody: false,
++  hideHeadset: true,
++  firstPerson: true,
++};
++
++function saved(): Options & { on: boolean } {
++  try {
++    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
++  } catch {
++    return { ...DEFAULTS };
++  }
++}
++
++function keep(options: Options & { on: boolean }) {
++  try {
++    localStorage.setItem(KEY, JSON.stringify(options));
++  } catch {}
++}
++
++/** The chosen file, in IndexedDB: undefined to read it, null to forget it. */
++function stored(
++  write?: { name: string; bytes: ArrayBuffer } | null,
++): Promise<{ name: string; bytes: ArrayBuffer } | undefined> {
++  return new Promise((resolve, reject) => {
++    const open = indexedDB.open(KEY, 1);
++    open.onupgradeneeded = () => open.result.createObjectStore("file");
++    open.onerror = () => reject(open.error);
++    open.onsuccess = () => {
++      const db = open.result,
++        tx = db.transaction(
++          "file",
++          write === undefined ? "readonly" : "readwrite",
++        ),
++        store = tx.objectStore("file");
++      const request =
++        write === undefined
++          ? store.get("avatar")
++          : write === null
++            ? store.delete("avatar")
++            : store.put(write, "avatar");
++      tx.oncomplete = () => {
++        db.close();
++        resolve(
++          request.result as { name: string; bytes: ArrayBuffer } | undefined,
++        );
++      };
++      tx.onerror = tx.onabort = () => {
++        db.close();
++        reject(tx.error);
++      };
++    };
++  });
++}
++
++const css = `
++#hsAvatarButton { display: inline-flex; align-items: center; gap: 6px; font: inherit; }
++#hsAvatarPanel { position: fixed; z-index: 99999999; width: 280px; padding: 14px; border-radius: var(--radius, 16px);
++  background: var(--panel-bg, rgba(16,16,24,.8)); backdrop-filter: var(--panel-blur, none); -webkit-backdrop-filter: var(--panel-blur, none);
++  border: var(--panel-border, 1px solid rgba(255,255,255,.09)); box-shadow: var(--panel-shadow, none); color: var(--text, #fff); font-size: 14px; }
++#hsAvatarPanel[hidden] { display: none; }
++#hsAvatarPanel h3 { margin: 0 0 4px; font-size: 15px; }
++#hsAvatarPanel .hsStatus { color: var(--dim, #aaa); margin: 0 0 10px; overflow-wrap: anywhere; }
++#hsAvatarPanel .hsStatus.failed { color: #ff8a8a; }
++#hsAvatarPanel .hsRow { display: flex; gap: 8px; margin-bottom: 10px; }
++#hsAvatarPanel button { flex: 1; font: inherit; color: var(--text, #fff); background: var(--glass-hi, rgba(255,255,255,.06));
++  border: 1px solid var(--glass-border, rgba(255,255,255,.09)); border-radius: var(--radius-s, 10px); padding: 7px 10px; cursor: pointer; }
++#hsAvatarPanel button.primary { background: var(--accent, #e8317d); color: var(--on-accent, #fff); border-color: transparent; }
++#hsAvatarPanel button:disabled { opacity: .45; cursor: default; }
++#hsAvatarPanel label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
++#hsAvatarPanel input[type=checkbox] { accent-color: var(--accent, #e8317d); }
++`;
++
++export function startAvatars(player: AvatarPlayer) {
++  const options = saved();
++  let scene: AvatarScene | null = null,
++    name = "",
++    status = "No avatar",
++    failed = false,
++    busy = false,
++    walkedAt = "";
++
++  const style = document.createElement("style");
++  style.textContent = css;
++  document.head.append(style);
++  const button = document.createElement("button");
++  button.id = "hsAvatarButton";
++  button.className = "glassButton";
++  button.title = "Avatar: show a Custom Avatars or VRM model as the player";
++  button.textContent = "Avatar";
++  const panel = document.createElement("div");
++  panel.id = "hsAvatarPanel";
++  panel.hidden = true;
++  panel.innerHTML = `<h3>Avatar</h3><p class="hsStatus"></p>
++<div class="hsRow"><button class="primary" data-act="load">Load avatar</button><button data-act="remove">Remove</button></div>
++<label><input type="checkbox" data-opt="physics"> Hair and clothes move</label>
++<label><input type="checkbox" data-opt="fullBody"> Full body: weight, jumps and steps</label>
++<label><input type="checkbox" data-opt="hideHeadset"> Hide the headset</label>
++<label><input type="checkbox" data-opt="firstPerson"> Arms and legs in first person</label>`;
++  const picker = document.createElement("input");
++  picker.type = "file";
++  picker.accept = ".avatar,.qavatar,.vrm";
++  picker.hidden = true;
++  document.body.append(panel, picker);
++
++  const shown = () => {
++    const line = panel.querySelector(".hsStatus")!;
++    line.textContent = status;
++    line.classList.toggle("failed", failed);
++    (panel.querySelector('[data-act="load"]') as HTMLButtonElement).disabled =
++      busy;
++    (panel.querySelector('[data-act="remove"]') as HTMLButtonElement).disabled =
++      busy || !scene;
++    for (const box of panel.querySelectorAll<HTMLInputElement>("[data-opt]"))
++      box.checked = !!options[box.dataset.opt as keyof Options];
++  };
++
++  const place = () => {
++    const r = button.getBoundingClientRect();
++    panel.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 296))}px`;
++    panel.style.top = `${r.bottom + 8}px`;
++  };
++
++  // The Home button's corner comes with the chrome
++  const attach = () => {
++    const corner = document.getElementById("corner");
++    if (!corner) return false;
++    const home = document.getElementById("homeButton");
++    if (home && home.parentElement === corner) home.after(button);
++    else corner.prepend(button);
++    return true;
++  };
++  if (!attach()) {
++    const watch = new MutationObserver(() => attach() && watch.disconnect());
++    watch.observe(document.body, { childList: true, subtree: true });
++  }
++  button.onclick = (event) => {
++    event.stopPropagation();
++    panel.hidden = !panel.hidden;
++    if (!panel.hidden) {
++      place();
++      shown();
++    }
++  };
++  panel.onclick = (event) => event.stopPropagation();
++  document.addEventListener("click", () => (panel.hidden = true));
++  addEventListener("resize", () => !panel.hidden && place());
++
++  const walk = () => {
++    if (!scene) return;
++    const span = player.recorded_span();
++    if (span.length < 3) return;
++    const at = `${span[0]} ${span[1]} ${span[2]}`;
++    if (at === walkedAt) return;
++    // while the frames come in: once there are some, and again when all are in
++    if (!(span[2] > 0) && scene.walked) return;
++    if (!(span[2] > 0) && span[1] < 4) return;
++    const recorded = Recorded.read(player);
++    if (!recorded) return;
++    walkedAt = at;
++    try {
++      scene.walk(recorded);
++    } catch (error) {
++      console.warn("avatar: the body can't follow this replay", error);
++    }
++  };
++  setInterval(walk, 1000);
++
++  async function use(bytes: ArrayBuffer, file: string, keepIt: boolean) {
++    if (bytes.byteLength > MAX)
++      throw new Error("The file is larger than 128 MiB.");
++    busy = true;
++    failed = false;
++    status = `Loading ${file}…`;
++    shown();
++    try {
++      const prepared = await prepareAvatar(new Uint8Array(bytes.slice(0)));
++      const made = new AvatarScene(prepared, {
++        physics: options.physics,
++        fullBody: options.fullBody,
++        hideHeadset: options.hideHeadset,
++        firstPerson: options.firstPerson,
++      });
++      if (!made.body.human)
++        console.info(
++          "avatar: it has no human bones, so only its head and hands follow the player",
++        );
++      scene = made;
++      name = file;
++      walkedAt = "";
++      showAvatar(player, scene);
++      walk();
++      status = name;
++      options.on = true;
++      keep(options);
++      if (keepIt)
++        await stored({ name, bytes }).catch((e) =>
++          console.warn("avatar: it isn't kept for the next replays", e),
++        );
++    } catch (error) {
++      failed = true;
++      status = String((error as Error)?.message || error);
++      console.warn("avatar", error);
++    } finally {
++      busy = false;
++      shown();
++    }
++  }
++
++  panel.addEventListener("click", (event) => {
++    const act = (event.target as HTMLElement).dataset?.act;
++    if (act === "load") picker.click();
++    if (act === "remove") {
++      scene = null;
++      walkedAt = "";
++      showAvatar(player, null);
++      options.on = false;
++      keep(options);
++      stored(null).catch(() => {});
++      status = "No avatar";
++      failed = false;
++      shown();
++    }
++  });
++  panel.addEventListener("change", (event) => {
++    const box = event.target as HTMLInputElement,
++      key = box.dataset?.opt as keyof Options | undefined;
++    if (!key) return;
++    options[key] = box.checked;
++    keep(options);
++    scene?.set({ [key]: box.checked });
++  });
++  picker.onchange = async () => {
++    const file = picker.files?.[0];
++    picker.value = "";
++    if (file) await use(await file.arrayBuffer(), file.name, true);
++  };
++
++  const fromStore = () =>
++    options.on &&
++    stored()
++      .then((file) => file && use(file.bytes, file.name, false))
++      .catch(() => {});
++  // The player's own avatar, from the page that opened the viewer; without one, the one kept here
++  const query = new URLSearchParams(location.search),
++    address = query.get("avatar");
++  const url = address ? new URL(address, location.href) : null;
++  if (url && ["https:", "http:", "blob:"].includes(url.protocol))
++    fetch(url)
++      .then(async (r) => {
++        if (r.status === 404) return fromStore();
++        if (!r.ok)
++          throw new Error(
++            `The player's avatar couldn't be downloaded (${r.status}).`,
++          );
++        const last = decodeURIComponent(url.pathname.split("/").pop() || "");
++        await use(
++          await r.arrayBuffer(),
++          query.get("avatarName") ||
++            (/\.(avatar|qavatar|vrm)$/i.test(last)
++              ? last
++              : "The player's avatar"),
++          false,
++        );
++      })
++      .catch((error) => {
++        failed = true;
++        status = String(error?.message || error);
++        shown();
++      });
++  else fromStore();
++  shown();
++}
+diff --git a/site/src/app/avatar/wire.ts b/site/src/app/avatar/wire.ts
+new file mode 100644
+index 0000000..fb8b448
+--- /dev/null
++++ b/site/src/app/avatar/wire.ts
+@@ -0,0 +1,475 @@
++// HighSaber: the commands and messages of the extension protocol (crates/bsr-ext) that the avatars use, in its byte form:
++// little-endian numbers, u32-counted lists and strings, a u8 flag before an option, each command a u16 tag and a u32
++// length before its payload.
++
++export const VERSION = 10;
++
++export const TAG = {
++  version: 0,
++  log: 1,
++  shader: 2,
++  layout: 3,
++  renderPipeline: 4,
++  buffer: 6,
++  texture: 7,
++  view: 8,
++  sampler: 9,
++  bindGroup: 10,
++  free: 11,
++  writeBuffer: 12,
++  writeTexture: 13,
++  draw: 17,
++  hideVanilla: 18,
++} as const;
++
++export const KIND = {
++  shader: 0,
++  layout: 1,
++  renderPipeline: 2,
++  buffer: 4,
++  texture: 5,
++  view: 6,
++  sampler: 7,
++  bindGroup: 8,
++} as const;
++
++export const FORMAT = { r8: 0, rgba8: 2, rgba8srgb: 3, rgba16f: 6 } as const;
++export const BUFFER = { vertex: 1, index: 2, uniform: 4 } as const;
++export const STAGE = { vertex: 1, fragment: 2 } as const;
++
++const utf8 = new TextEncoder();
++
++export class Writer {
++  bytes = new Uint8Array(1 << 12);
++  view = new DataView(this.bytes.buffer);
++  at = 0;
++
++  room(n: number) {
++    if (this.at + n <= this.bytes.length) return;
++    let size = this.bytes.length * 2;
++    while (size < this.at + n) size *= 2;
++    const bigger = new Uint8Array(size);
++    bigger.set(this.bytes.subarray(0, this.at));
++    this.bytes = bigger;
++    this.view = new DataView(bigger.buffer);
++  }
++  u8(v: number) {
++    this.room(1);
++    this.bytes[this.at++] = v;
++    return this;
++  }
++  bool(v: boolean) {
++    return this.u8(v ? 1 : 0);
++  }
++  u16(v: number) {
++    this.room(2);
++    this.view.setUint16(this.at, v, true);
++    this.at += 2;
++    return this;
++  }
++  u32(v: number) {
++    this.room(4);
++    this.view.setUint32(this.at, v >>> 0, true);
++    this.at += 4;
++    return this;
++  }
++  i32(v: number) {
++    this.room(4);
++    this.view.setInt32(this.at, v, true);
++    this.at += 4;
++    return this;
++  }
++  u64(v: number) {
++    this.room(8);
++    this.view.setBigUint64(this.at, BigInt(Math.max(0, Math.floor(v))), true);
++    this.at += 8;
++    return this;
++  }
++  f32(v: number) {
++    this.room(4);
++    this.view.setFloat32(this.at, v, true);
++    this.at += 4;
++    return this;
++  }
++  data(v: Uint8Array) {
++    this.u32(v.length);
++    this.room(v.length);
++    this.bytes.set(v, this.at);
++    this.at += v.length;
++    return this;
++  }
++  str(v: string) {
++    return this.data(utf8.encode(v));
++  }
++  list<T>(items: readonly T[], put: (item: T) => void) {
++    this.u32(items.length);
++    for (const item of items) put(item);
++    return this;
++  }
++  option<T>(v: T | null | undefined, put: (item: T) => void) {
++    if (v === null || v === undefined) return this.u8(0);
++    this.u8(1);
++    put(v);
++    return this;
++  }
++
++  /** A command: its tag, then its payload's length, then the payload. */
++  command(tag: number, payload: (w: Writer) => void) {
++    this.u16(tag);
++    const length = this.at;
++    this.u32(0);
++    payload(this);
++    this.view.setUint32(length, this.at - length - 4, true);
++    return this;
++  }
++
++  done(): Uint8Array {
++    return this.bytes.slice(0, this.at);
++  }
++}
++
++// ---- what the avatars send ----
++
++export type Binding =
++  | { binding: number; stage: number; kind: "uniform" }
++  | { binding: number; stage: number; kind: "texture" }
++  | { binding: number; stage: number; kind: "sampler" };
++
++export interface Attribute {
++  format: number;
++  offset: number;
++  location: number;
++}
++export interface BufferLayout {
++  stride: number;
++  attributes: Attribute[];
++}
++
++/** Vertex formats */
++export const VERTEX = {
++  float32x2: 1,
++  float32x3: 2,
++  float32x4: 3,
++  uint16x4: 17,
++} as const;
++/** Compare, BlendFactor, Cull */
++export const GREATER_EQUAL = 6;
++export const BLEND = {
++  zero: 0,
++  one: 1,
++  srcAlpha: 4,
++  oneMinusSrcAlpha: 5,
++} as const;
++export const CULL = { none: 0, back: 2 } as const;
++
++export function version(w: Writer, name: string) {
++  w.command(TAG.version, (w) => w.u32(VERSION).str(name));
++}
++
++export function log(w: Writer, level: 0 | 1 | 2 | 3, text: string) {
++  w.command(TAG.log, (w) => w.u8(level).str(text));
++}
++
++export function shader(w: Writer, id: number, source: string) {
++  w.command(TAG.shader, (w) => w.u32(id).str(source));
++}
++
++export function layout(w: Writer, id: number, entries: Binding[]) {
++  w.command(TAG.layout, (w) =>
++    w.u32(id).list(entries, (e) => {
++      w.u32(e.binding).u8(e.stage);
++      if (e.kind === "uniform") w.u8(0);
++      // a filterable float texture, 2D, one sample
++      else if (e.kind === "texture") w.u8(2).u8(0).u8(0).bool(false);
++      else w.u8(4).u8(0);
++    }),
++  );
++}
++
++export interface Pipeline {
++  id: number;
++  shader: number;
++  vertex: string;
++  fragment: string;
++  layouts: number[];
++  buffers: BufferLayout[];
++  cull: number;
++  /** null: no depth test */
++  depth: { write: boolean } | null;
++  /** over what is behind it, keeping its bloom mask */
++  blend: boolean;
++}
++
++export function renderPipeline(w: Writer, p: Pipeline) {
++  w.command(TAG.renderPipeline, (w) => {
++    w.u32(p.id)
++      .u32(p.shader)
++      .str(p.vertex)
++      .option(p.fragment, (f) => w.str(f));
++    // Target::Scene
++    w.u8(0);
++    w.list(p.layouts, (l) => w.u32(l));
++    w.list(p.buffers, (b) =>
++      w
++        .u64(b.stride)
++        .bool(false)
++        .list(b.attributes, (a) =>
++          w.u8(a.format).u64(a.offset).u32(a.location),
++        ),
++    );
++    // a triangle list; Unity's front faces wind clockwise
++    w.u8(0).u8(p.cull).bool(false);
++    w.option(p.depth, (d) => w.bool(d.write).u8(GREATER_EQUAL));
++    w.option(p.blend ? true : null, () => {
++      w.u8(BLEND.srcAlpha).u8(BLEND.oneMinusSrcAlpha).u8(0);
++      w.u8(BLEND.zero).u8(BLEND.one).u8(0);
++    });
++    w.u8(15);
++  });
++}
++
++export function buffer(w: Writer, id: number, size: number, usage: number) {
++  w.command(TAG.buffer, (w) => w.u32(id).u64(size).u8(usage));
++}
++
++export function texture(
++  w: Writer,
++  id: number,
++  format: number,
++  width: number,
++  height: number,
++  mips: number,
++) {
++  // 2D, one layer, sampled
++  w.command(TAG.texture, (w) =>
++    w.u32(id).u8(0).u8(format).u32(width).u32(height).u32(1).u32(mips).u8(1),
++  );
++}
++
++export function view(w: Writer, id: number, texture: number, mips: number) {
++  w.command(TAG.view, (w) =>
++    w.u32(id).u32(texture).u8(0).u32(0).u32(mips).u32(0).u32(1),
++  );
++}
++
++/** address: 0 clamp, 1 repeat, 2 mirror */
++export function sampler(
++  w: Writer,
++  id: number,
++  address: [number, number],
++  smooth: boolean,
++) {
++  const filter = smooth ? 1 : 0;
++  w.command(TAG.sampler, (w) =>
++    w
++      .u32(id)
++      .u8(address[0])
++      .u8(address[1])
++      .u8(0)
++      .u8(filter)
++      .u8(filter)
++      .u8(1)
++      .f32(0)
++      .f32(32)
++      .u8(0)
++      .u16(smooth ? 8 : 1),
++  );
++}
++
++export type Resource =
++  | { buffer: number; offset?: number; size?: number }
++  | { view: number }
++  | { sampler: number };
++
++export function bindGroup(
++  w: Writer,
++  id: number,
++  layout: number,
++  entries: Resource[],
++) {
++  w.command(TAG.bindGroup, (w) =>
++    w
++      .u32(id)
++      .u32(layout)
++      .list(entries, (r) => {
++        w.u32(entries.indexOf(r));
++        if ("buffer" in r)
++          w.u8(0)
++            .u32(r.buffer)
++            .u64(r.offset ?? 0)
++            .u64(r.size ?? 0);
++        else if ("view" in r) w.u8(1).u32(r.view);
++        else w.u8(2).u32(r.sampler);
++      }),
++  );
++}
++
++export function free(w: Writer, kind: number, id: number) {
++  w.command(TAG.free, (w) => w.u8(kind).u32(id));
++}
++
++export function writeBuffer(
++  w: Writer,
++  id: number,
++  offset: number,
++  data: Uint8Array,
++) {
++  w.command(TAG.writeBuffer, (w) => w.u32(id).u64(offset).data(data));
++}
++
++export function writeTexture(
++  w: Writer,
++  id: number,
++  mip: number,
++  width: number,
++  height: number,
++  texel: number,
++  data: Uint8Array,
++) {
++  w.command(TAG.writeTexture, (w) =>
++    w
++      .u32(id)
++      .u32(mip)
++      .u32(0)
++      .u32(0)
++      .u32(0)
++      .u32(width)
++      .u32(height)
++      .u32(1)
++      .u32(width * texel)
++      .data(data),
++  );
++}
++
++export interface Draw {
++  views: number;
++  queue: number;
++  pipeline: number;
++  groups: number[];
++  vertex: number[];
++  index: number;
++  count: number;
++  first: number;
++}
++
++export function draw(w: Writer, d: Draw) {
++  w.command(TAG.draw, (w) => {
++    w.u32(d.views).i32(d.queue).i32(0).u32(d.pipeline);
++    w.list(d.groups, (g) => w.u32(g));
++    w.list(d.vertex, (b) => w.u32(b).u64(0));
++    // Uint32 indices
++    w.option(d.index, (b) => w.u32(b).u64(0).u8(1));
++    w.u32(d.count).u32(1).u32(d.first).i32(0).u32(0);
++  });
++}
++
++/** HideVanilla's payload: what of the game the modules hide. Byte 10 is whether the headset is hidden. */
++export const HIDE_SIZE_EMPTY = 21;
++export const HIDE_HEADSET = 10;
++
++export function hideVanilla(w: Writer, payload: Uint8Array) {
++  w.command(TAG.hideVanilla, (w) => {
++    w.room(payload.length);
++    w.bytes.set(payload, w.at);
++    w.at += payload.length;
++  });
++}
++
++/** sabers, trails, notes, bomb, scene, headset, debris, effects, then each effect's layer: none. */
++export function hiddenNothing(headset: boolean): Uint8Array {
++  const out = new Uint8Array(HIDE_SIZE_EMPTY);
++  out[HIDE_HEADSET] = headset ? 1 : 0;
++  return out;
++}
++
++// ---- what the viewer sends ----
++
++export const MESSAGE = {
++  hello: 0,
++  asset: 1,
++  dropAsset: 2,
++  replay: 3,
++  frame: 4,
++} as const;
++
++export interface Pose {
++  position: [number, number, number];
++  rotation: [number, number, number, number];
++}
++export interface View {
++  kind: number;
++  index: number;
++  position: [number, number, number];
++}
++export interface Frame {
++  songTime: number;
++  seek: boolean;
++  redraw: boolean;
++  hands: [Pose, Pose];
++  head: Pose;
++  views: View[];
++}
++
++/** Message::Frame up to its views; what comes after them isn't read. */
++export function readFrame(message: Uint8Array): Frame {
++  const v = new DataView(
++    message.buffer,
++    message.byteOffset,
++    message.byteLength,
++  );
++  let at = 4;
++  const f32 = () => {
++    const n = v.getFloat32(at, true);
++    at += 4;
++    return n;
++  };
++  const pose = (): Pose => ({
++    position: [f32(), f32(), f32()],
++    rotation: [f32(), f32(), f32(), f32()],
++  });
++  // index u64, clock f64
++  at += 16;
++  const songTime = f32();
++  // dt f32, target_fps i32
++  at += 8;
++  const seek = message[at++] === 1,
++    redraw = message[at++] === 1;
++  const hands = [0, 1].map(() => {
++    const p = pose();
++    // color, visible, closest note time
++    at += 16 + 1 + 4;
++    return p;
++  }) as [Pose, Pose];
++  const head = pose();
++  // the game's state
++  at += 20;
++  const events = v.getUint32(at, true);
++  at += 4 + events * 27;
++  const count = v.getUint32(at, true);
++  at += 4;
++  const views: View[] = [];
++  for (let i = 0; i < count; i++) {
++    const kind = message[at],
++      index = message[at + 1];
++    at += 2 + 64 + 64;
++    const position: [number, number, number] = [f32(), f32(), f32()];
++    // size, layers, eye
++    at += 8 + 4 + 1;
++    views.push({ kind, index, position });
++  }
++  return { songTime, seek, redraw, hands, head, views };
++}
++
++/** Each command of an answer: its tag, and where its payload is. */
++export function* commands(
++  answer: Uint8Array,
++): Generator<{ tag: number; from: number; to: number }> {
++  const v = new DataView(answer.buffer, answer.byteOffset, answer.byteLength);
++  for (let at = 0; at + 6 <= answer.length;) {
++    const tag = v.getUint16(at, true),
++      length = v.getUint32(at + 2, true),
++      from = at + 6;
++    yield { tag, from, to: from + length };
++    at = from + length;
++  }
++}
+diff --git a/site/src/app/main.ts b/site/src/app/main.ts
+index 1b145a1..eae6ee0 100644
+--- a/site/src/app/main.ts
++++ b/site/src/app/main.ts
+@@ -202,6 +202,12 @@ async function main() {
+   bsr.renderVideo = async (options?: RenderOptions) =>
+     (await import("./render/render.ts")).renderVideo(options);
+   setUp(player);
++  // HighSaber: avatars from HyperViewer, drawn by the player
++  if (!renderFrame && !atEditorPath())
++    import("./avatar/avatar-ui.ts").then(
++      (m) => m.startAvatars(player),
++      (e) => console.warn("avatar", e),
++    );
+   // what setUp's callbacks on settled promises start comes before the embed's start
+   await Promise.resolve();
+   if (renderFrame) {
 diff --git a/site/src/app/net/net.ts b/site/src/app/net/net.ts
 index 416cf1a..1815259 100644
 --- a/site/src/app/net/net.ts
@@ -21,6 +1913,33 @@ index 416cf1a..1815259 100644
  const PROXIED_HOSTS =
    /(^|\.)(beatleader\.(com|xyz|net|pro)|beatsaver\.com|totalbs\.dev)$/;
  
+diff --git a/site/src/app/reesabers/ext.ts b/site/src/app/reesabers/ext.ts
+index 6d30d45..81bcefc 100644
+--- a/site/src/app/reesabers/ext.ts
++++ b/site/src/app/reesabers/ext.ts
+@@ -4,6 +4,7 @@ import { dataUrl, getApiUrl, net } from "../net/net.ts";
+ import type { ExtPlan } from "../pkg-reesabers/bsr_reesabers_web.js";
+ import type { Player } from "../pkg/bsr_web.js";
+ import { isLocalId } from "./ids.ts";
++import { setExtension } from "../avatar/avatar-ext.ts";
+ import type { PresetFile, PresetRecord } from "./types.ts";
+ 
+ // bsr-ext's Command::Log (tag 1; payload: level u8 Error 0 / Warn 1 / Info 2 / Debug 3, text u32-counted UTF-8)
+@@ -233,11 +234,12 @@ function runOp(
+ ): string[] {
+   switch (op.op) {
+     case "start":
+-      state.module = player.set_extension(call);
++      // HighSaber: the avatar draws through the same extension
++      state.module = setExtension(player, call);
+       state.call = call;
+       return [];
+     case "stop":
+-      player.set_extension(null);
++      setExtension(player, null);
+       state.module = null;
+       state.call = null;
+       return [];
 diff --git a/site/src/app/reesabers/reesabers.svelte.ts b/site/src/app/reesabers/reesabers.svelte.ts
 index f1acd44..a0444ee 100644
 --- a/site/src/app/reesabers/reesabers.svelte.ts
@@ -146,6 +2065,12 @@ source=${1:-$(mktemp -d)/BeatLeader-Replayer}
 cd "$source"
 git checkout --quiet "$commit"
 git apply --check "$here/highsaber.patch" 2>/dev/null && git apply "$here/highsaber.patch"
+# Avatars move and look as in HyperViewer: its own modules, as they are in this repository
+hv="$here/../HighSaber.Server/wwwroot/hyperviewer" avatar=site/src/app/avatar/hv
+mkdir -p "$avatar/bcdec"
+for module in avatar body cloth rig mesh unity unpack math picture astc crunch people values; do cp "$hv/$module.js" "$avatar/"; done
+cp "$hv/bcdec/unpack.wasm" "$avatar/bcdec/"
+cp "$hv/LICENSE" "$avatar/LICENSE"
 rustup target add wasm32-unknown-unknown
 command -v wasm-bindgen > /dev/null || cargo install wasm-bindgen-cli --version 0.2.130 --locked
 target=${CARGO_TARGET_DIR:-$source/target}

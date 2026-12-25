@@ -46,7 +46,7 @@ The mod looks for a newer version when the game starts, at the address in `quest
 
 ## BeatLeader's viewer
 
-Replays also open in BeatLeader's web viewer of December 2026, which this server hosts in `wwwroot/replayer`. It needs a browser with WebGPU, and loads the game's models and sounds from BeatLeader. `server/replayer/build.sh` builds it from the commit in `server/replayer/COMMIT`.
+Replays also open in BeatLeader's web viewer of December 2026, which this server hosts in `wwwroot/replayer`. It needs a browser with WebGPU, and loads the game's models and sounds from BeatLeader. `server/replayer/build.sh` builds it from the commit in `server/replayer/COMMIT`. HighSaber's changes to it add avatars: the player's own, or one loaded with the Avatar button beside Home (`.avatar`, `.qavatar` or `.vrm`), drawn by BeatLeader's renderer and moved with HyperViewer's body, hair and cloth.
 
 Mods Before Sunday, at `mbs.` under the site's name (`/mbs/` without https), puts mods on a Quest from the browser. It is a changed version of [ModsBeforeFriday](https://github.com/Lauriethefish/ModsBeforeFriday): see [mbs/README.md](mbs/README.md).
 
