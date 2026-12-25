@@ -84,7 +84,9 @@ public sealed class ModRequestTests
         Assert.Equal("someone#1", (string?)listed["open"]![0]!["contact"]);
         Assert.Null(listed["open"]![0]!["address"]);
         // A form on another site can't answer for the admin: it can only send text
-        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await admin.PostAsync("/api/mbs/requests/1", new StringContent("{\"approve\":true}", Encoding.UTF8, "text/plain"))).StatusCode);
+        // (routing finds no answer that takes text, and the request stays open)
+        Assert.NotEqual(HttpStatusCode.OK, (await admin.PostAsync("/api/mbs/requests/1", new StringContent("{\"approve\":true}", Encoding.UTF8, "text/plain"))).StatusCode);
+        Assert.Equal(3, store.OpenModRequests());
 
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/mbs/requests/1", new { approve = true })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/mbs/requests/1", new { approve = false })).StatusCode);
