@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace DynamicBones {
+namespace AvatarExtender {
     /// Anything a type tree describes. What isn't there reads as nothing: 0, "" or an empty list.
     struct Value {
         double number = 0;

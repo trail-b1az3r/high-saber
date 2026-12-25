@@ -1,7 +1,7 @@
 #pragma once
 #include <cmath>
 
-namespace DynamicBones {
+namespace AvatarExtender {
     struct Vec { float x = 0, y = 0, z = 0; };
     struct Quat { float x = 0, y = 0, z = 0, w = 1; };
 

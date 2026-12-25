@@ -8,7 +8,7 @@
 
 namespace fs = std::filesystem;
 
-namespace DynamicBones {
+namespace AvatarExtender {
     [[noreturn]] static void Damaged() { throw std::runtime_error("the bundle is damaged"); }
 
     static Value const nothing;

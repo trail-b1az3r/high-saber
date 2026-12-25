@@ -7,7 +7,7 @@
 
 #include "vector.hpp"
 
-namespace DynamicBones {
+namespace AvatarExtender {
     struct Key { float time, value, in, out; };
     /// How a setting changes along a row of bones. Without keys it is 1 everywhere.
     struct Curve { std::vector<Key> keys; float At(float time) const; };
@@ -34,10 +34,25 @@ namespace DynamicBones {
         std::vector<int> colliders;
     };
 
-    struct Physics { std::string root; std::vector<Row> rows; std::vector<Collider> colliders; };
+    /// One object of the avatar as its maker left it, inside of the one above. The topmost is first, and each comes after the one above it.
+    struct Joint { Path path; std::string name; int parent; Vec position; Quat rotation; float scale; };
+
+    struct Physics {
+        std::string root;
+        std::vector<Row> rows;
+        std::vector<Collider> colliders;
+        std::vector<Joint> joints;
+        /// How many of the rows the maker set up. The rest were added by AddJiggle.
+        size_t made = 0;
+    };
 
     /// Throws std::runtime_error when the file can't be read. Rows are empty when the avatar has no Dynamic Bone.
     Physics ReadPhysics(std::filesystem::path const& avatar);
+
+    /// Whether a bone is one of those that jiggle: breasts and the bottom
+    bool Jiggles(std::string const& name);
+    /// Rows for the breasts and bottom when the maker gave them none, so that they bounce. strength: 1 as it comes, 0 for none, up to 2 for more.
+    void AddJiggle(Physics& physics, float strength);
 
     /// The parts of a row that aren't the body's own bones, each hanging on the one above it. held: the numbers of the body's bones in the row.
     std::vector<Row> Apart(Row const& row, std::set<int> const& held);

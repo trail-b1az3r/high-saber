@@ -8,7 +8,7 @@
   "modloader": "Scotland2",
   "packageId": "com.beatgames.beatsaber",
   "packageVersion": "1.40.8_7379",
-  "description": "Hair, skirts and tails of avatars swing, as their makers set up with Dynamic Bone. For the CustomAvatars mod.",
+  "description": "For the CustomAvatars mod: hands that hold the sabers in a fist, avatars that stand where the player was in replays, hair, skirts and tails that swing as their makers set up with Dynamic Bone, and breasts that jiggle.",
   "dependencies": [],
   "lateModFiles": [
     "${binary}"

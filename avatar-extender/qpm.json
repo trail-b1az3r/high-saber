@@ -1,15 +1,15 @@
 {
   "$schema": "https://raw.githubusercontent.com/QuestPackageManager/QPM.Package/refs/heads/main/qpm.schema.json",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "sharedDir": "shared",
   "dependenciesDir": "extern",
   "info": {
-    "name": "DynamicBones",
-    "id": "dynamicbones",
-    "version": "1.0.0",
+    "name": "AvatarExtender",
+    "id": "avatarextender",
+    "version": "1.1.0",
     "url": "https://github.com/trail-b1az3r/high-saber",
     "additionalData": {
-      "overrideSoName": "libdynamicbones.so",
+      "overrideSoName": "libavatarextender.so",
       "cmake": true
     }
   },

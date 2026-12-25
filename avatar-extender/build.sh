@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the mod and packs DynamicBones.qmod. Needs qpm, CMake, Ninja, zip and the Android NDK (qpm ndk resolve, or ANDROID_NDK_HOME).
+# Builds the mod and packs AvatarExtender-b<BUILD>.qmod, where BUILD is the build's number (CI gives its run number; "local" otherwise). Needs qpm, CMake, Ninja, zip and the Android NDK (qpm ndk resolve, or ANDROID_NDK_HOME).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -13,10 +13,11 @@ if [ -f ndkpath.txt ]; then ANDROID_NDK_HOME=$(cat ndkpath.txt); export ANDROID_
 cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -B build "$@" . > /dev/null
 cmake --build build
 
-rm -rf build/qmod DynamicBones.qmod
+out="AvatarExtender-b${BUILD:-local}.qmod"
+rm -rf build/qmod AvatarExtender-b*.qmod
 mkdir -p build/qmod
 qpm qmod manifest
 mv mod.json build/qmod/
-cp build/libdynamicbones.so build/qmod/
-(cd build/qmod && zip -q -X ../../DynamicBones.qmod ./*)
-echo "Built $(pwd)/DynamicBones.qmod"
+cp build/libavatarextender.so build/qmod/
+(cd build/qmod && zip -q -X "../../$out" ./*)
+echo "Built $(pwd)/$out"
