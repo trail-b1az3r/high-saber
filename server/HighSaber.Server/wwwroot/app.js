@@ -599,19 +599,31 @@ async function request() {
 
 /** Only for rank admins. The server tells everyone else that this doesn't exist. */
 async function requests(query) {
-  const all = await api('/requests/all'), status = h('p', { role: 'status', hidden: true }), wanted = query.get('map');
+  const all = await api('/requests/all'), me = (await whoAmI().catch(() => null))?.player, status = h('p', { role: 'status', hidden: true }), wanted = query.get('map');
   const answer = (r, approve, name) => h(approve ? 'button.primary' : 'button', { 'aria-label': `${name} ${r.song.name}`, onclick: async e => {
     const buttons = e.target.parentElement.querySelectorAll('button');
     buttons.forEach(b => { b.disabled = true; });
     try { await api('/requests/' + r.song.hash, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approve, from: r.state }) }); await whoAmI(); if (location.hash === '#/requests') open(); else if (location.hash.startsWith('#/requests?')) location.hash = '/requests'; }
     catch (error) { status.hidden = false; status.className = 'wrong'; status.textContent = error.message; buttons.forEach(b => { b.disabled = false; }); }
   } }, name);
-  const by = r => ['First requested by ', h('a', { href: '#/player/' + r.player }, r.playerName), ' ' + ago(r.at), r.judgeName ? `, ${r.state === 'declined' ? 'declined' : 'approved'} by ${r.judgeName}` : r.state === 'declined' && ', declined by the checker'];
+  const votesOf = r => all.overrules?.[r.song.hash] ?? [], needed = all.overruleVotes ?? 3;
+  const overruled = r => votesOf(r).length >= needed;
+  const by = r => ['First requested by ', h('a', { href: '#/player/' + r.player }, r.playerName), ' ' + ago(r.at), r.judgeName ? `, ${r.state === 'declined' ? 'declined' : 'approved'} by ${r.judgeName}` : r.state === 'declined' && ', declined by the checker',
+    votesOf(r).length > 0 && `. ${overruled(r) ? 'The checker is overruled' : 'Votes to overrule the checker'}: ${votesOf(r).map(v => v.name).join(', ')}`];
+  // A map that the checker declined can be approved once enough rank admins vote for it
+  const overrule = r => {
+    const mine = votesOf(r).some(v => v.player === me?.id), count = votesOf(r).length;
+    return h('button', { disabled: mine, 'aria-label': `Overrule the check for ${r.song.name}`, title: `Needs ${needed} rank admins`, onclick: async e => {
+      e.target.disabled = true;
+      try { const { votes } = await api('/requests/' + r.song.hash + '/overrule', { method: 'POST' }); status.hidden = false; status.className = ''; status.textContent = votes >= needed ? `The check is overruled on ${r.song.name}. It waits for an answer again.` : `Your vote is in: ${votes} of ${needed}.`; if (votes >= needed) open(); else e.target.textContent = `Overrule the check (${votes} of ${needed})`; }
+      catch (error) { status.hidden = false; status.className = 'wrong'; status.textContent = error.message; e.target.disabled = false; }
+    } }, mine ? `You voted (${count} of ${needed})` : `Overrule the check (${count} of ${needed})`);
+  };
   const section = (title, about, rows, ...buttons) => rows.length > 0 && h('section.main', {}, h('div.bar', {}, h('h2', {}, title), about && h('span.dim', {}, about)), h('ul.rows', {}, rows.map(r => requestRow(r, true, by(r), onBeatSaver(r), ...buttons.map(make => make(r))))));
   const content = [h('h1', {}, 'Requests'), status,
     all.open.length ? section('Waiting for your answer', null, all.open, r => answer(r, true, 'Approve'), r => answer(r, false, 'Decline')) : message('Nothing to answer', 'New requests from players show up here.'),
     section('Approved', (all.running ? 'This month\'s batch is being ranked. ' : '') + 'The next monthly batch is on ' + monthDay(all.next), all.approved, r => answer(r, false, 'Decline')),
-    section('Finished', null, all.done), section('Declined', null, all.declined, r => !(!r.judgeName && r.difficulties.every(d => d.check?.breaks)) && answer(r, true, 'Approve'))].filter(Boolean);
+    section('Finished', null, all.done), section('Declined', null, all.declined, r => !(!r.judgeName && r.difficulties.every(d => d.check?.breaks)) && answer(r, true, 'Approve'), r => !r.judgeName && overrule(r))].filter(Boolean);
   // The map that was clicked on the public page
   const row = wanted && content.flatMap(part => [...part.querySelectorAll('[data-hash]')]).find(one => one.dataset.hash === wanted);
   if (row) { row.classList.add('chosen'); setTimeout(() => row.scrollIntoView({ block: 'center' })); }

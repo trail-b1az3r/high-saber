@@ -21,6 +21,8 @@ public sealed class MonthlyOptions
 public sealed class RequestService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchService batches, RuleService rules, MonthlyOptions monthly, ReplayFiles files, TimeProvider time, ILogger<RequestService> log) : BackgroundService
 {
     public const int MostOpen = 20, MonthsDeclined = 6;
+    /// <summary>How many rank admins, the owner among them, must vote before a map that the checker declined can be approved.</summary>
+    public const int OverruleVotes = 3;
     static readonly TimeSpan Look = TimeSpan.FromSeconds(10), Again = TimeSpan.FromMinutes(5);
     readonly ConcurrentDictionary<long, bool> asking = new();
 
@@ -100,7 +102,17 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
     public static bool IsLightShow(string mode) => mode.Equals("Lightshow", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether the rules allow none of what is asked for in this state.</summary>
-    public bool IsBroken(string hash, string from) => rules.InForce && store.Requests(null, from, int.MaxValue).FirstOrDefault(r => r.Song.Hash == hash)?.Difficulties.All(d => d.Check is { Breaks: true, Version: RankingRules.Version }) == true;
+    public bool IsBroken(string hash, string from) => rules.InForce && store.OverruleCount(hash) < OverruleVotes && store.Requests(null, from, int.MaxValue).FirstOrDefault(r => r.Song.Hash == hash)?.Difficulties.All(d => d.Check is { Breaks: true, Version: RankingRules.Version }) == true;
+
+    /// <summary>A rank admin votes to overrule the checker. Null when the checker declined nothing of this map. With enough votes, its requests wait for an answer again.</summary>
+    public int? Overrule(string hash, long judge)
+    {
+        if (!store.DeclinedByRules(hash) && store.OverruleCount(hash) == 0) return null;
+        int votes = store.Overrule(hash, judge);
+        log.LogInformation("Player {Player} voted to overrule the checker on {Hash} ({Votes} of {Needed})", judge, hash, votes, OverruleVotes);
+        if (votes >= OverruleVotes && store.ReopenOverruled(OverruleVotes) > 0) log.LogInformation("The checker is overruled on {Hash}: its requests wait for an answer again", hash);
+        return votes;
+    }
 
     /// <summary>False when there is no such request, or it is already answered that way.</summary>
     public bool Judge(string hash, string from, bool approve, long judge)
@@ -122,7 +134,7 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
                 store.CloseRanked();
                 RemoveReplays();
                 if (store.ReopenRuleDeclined(RankingRules.Version) is > 0 and var reopened) log.LogInformation("{Count} requested difficulties are checked again against new rules", reopened);
-                if (rules.InForce && store.DeclineBroken(RankingRules.Version) is > 0 and var count) log.LogInformation("{Count} requested difficulties break the ranking rules", count);
+                if (rules.InForce && store.DeclineBroken(RankingRules.Version, OverruleVotes) is > 0 and var count) log.LogInformation("{Count} requested difficulties break the ranking rules", count);
                 if (store.NextUnchecked(RankingRules.Version) is { Count: > 0 } fresh)
                 {
                     if (await CheckAsync(fresh, stopping)) continue;

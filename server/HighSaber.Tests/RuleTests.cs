@@ -200,6 +200,42 @@ public sealed class RuleTests : IDisposable
         Assert.Equal(inForce, (bool)(await App.Json(await owner.GetAsync("/api/rules")))["inForce"]!);
     }
 
+    [Fact]
+    public async Task Three_rank_admins_can_overrule_the_checker()
+    {
+        using var app = new App { Extra = s => s.Replace(ServiceDescriptor.Singleton<IBatchSource>(new Links())) };
+        app.Settings["Ranking:RulesFrom"] = "2000-01-01";
+        string file = Path.Combine((await app.Source.GetFolderAsync(Fixtures.Hash, default))!, "Expert.dat");
+        var map = JsonNode.Parse(await File.ReadAllTextAsync(file))!.AsObject();
+        Add(map, "colorNotes", Note(3, 0, 0, 0, 1), Note(3, 1, 0, 0, 1));
+        await File.WriteAllTextAsync(file, map.ToJsonString());
+        foreach (string name in new[] { "One", "Two", "Three", "Four" }) using (await app.Headset(name)) { }
+        var store = app.Services.GetRequiredService<Store>();
+        HttpClient Browser(long id) { var client = app.CreateClient(); client.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + store.AddSession(id)); return client; }
+        var (owner, second, third, player) = (Browser(1), Browser(2), Browser(3), Browser(4));
+        foreach (long id in new long[] { 2, 3 }) (await owner.PutAsJsonAsync($"/api/players/{id}/roles", new { admin = false, ranker = true })).EnsureSuccessStatusCode();
+        (await owner.PostAsJsonAsync("/api/requests", new { link = "https://beatsaver.com/maps/1a" })).EnsureSuccessStatusCode();
+        async Task<JsonArray> Rows(string state) => (await App.Json(await owner.GetAsync("/api/requests/all")))[state]!.AsArray();
+        for (int i = 0; i < 400 && (await Rows("declined")).Count == 0; i++) await Task.Delay(50);
+        Assert.Single(await Rows("declined"));
+        Task<HttpResponseMessage> Overrule(HttpClient who) => who.PostAsync($"/api/requests/{Fixtures.Hash}/overrule", null);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Overrule(player)).StatusCode);
+        Assert.Equal(1, (int)(await App.Json(await Overrule(owner)))["votes"]!);
+        // One vote each
+        Assert.Equal(1, (int)(await App.Json(await Overrule(owner)))["votes"]!);
+        Assert.Equal(2, (int)(await App.Json(await Overrule(second)))["votes"]!);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync("/api/requests/" + Fixtures.Hash, new { approve = true, from = "declined" })).StatusCode);
+        Assert.Equal(3, (int)(await App.Json(await Overrule(third)))["votes"]!);
+        // It waits for an answer again, and the checker leaves it there
+        await Task.Delay(1500);
+        Assert.Single(await Rows("open"));
+        Assert.Equal(3, (await App.Json(await owner.GetAsync("/api/requests/all")))["overrules"]![Fixtures.Hash]!.AsArray().Count);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PostAsJsonAsync("/api/requests/" + Fixtures.Hash, new { approve = true, from = "open" })).StatusCode);
+        Assert.True(app.Services.GetRequiredService<RuleService>().IsOverruled(Fixtures.Hash));
+        Assert.Null(app.Services.GetRequiredService<RuleService>().Broken(store.AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60))));
+    }
+
     [Theory]
     [InlineData("2000-01-01", true, false, "ranked")]
     [InlineData("2000-01-01", true, true, "unranked")]
