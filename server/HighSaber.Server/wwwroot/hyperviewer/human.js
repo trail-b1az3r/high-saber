@@ -16,12 +16,12 @@ const chance = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.545
  * ready and wind are for long breaks: how much of the next wind-up the saber waits in, and how many seconds before the cut the rest begins.
  */
 export const habits = {
-  quick: .114, quickBy: .32, shareAgain: .148, before: 2, beforeBy: .116, fastest: 53.1, after: 1.96,
-  afterBy: .26, bow: .403, bowBy: 1.19, gripX: .249, followX: .31, gripY: 1.2, followY: .169,
-  gripZ: .405, arm: .444, backZ: .0418, onZ: .122, armFast: 13, lead: .0166, loose: .0756,
-  looseFrom: .992, loosest: .442, rollBy: .381, leanBy: .328, bend: 1.94, driftAcross: 6.21, drift: -.982,
-  leanTo: .235, turnAt: .418, turnFast: 2.12, swayX: .00476, swayX2: .0114, swayY: .00143, swayY2: .00363,
-  clear: 1.4, ahead: .139, lift: .253, stay: .0505, raise: .579, ready: .55, wind: .3,
+  quick: .125, quickBy: .194, shareAgain: .204, before: 2.2, beforeBy: .0705, fastest: 32.2, after: 1.76,
+  afterBy: .158, bow: .245, bowBy: .723, gripX: .249, followX: .251, gripY: 1.2, followY: .19,
+  gripZ: .247, arm: .444, backZ: .0631, onZ: .184, armFast: 7.9, lead: .0101, loose: .0756,
+  looseFrom: .992, loosest: .442, rollBy: .381, leanBy: .199, bend: 1.46, driftAcross: 4.66, drift: -.662,
+  leanTo: .323, turnAt: .522, turnFast: 2.12, swayX: .00476, swayX2: .0114, swayY: .00143, swayY2: .00363,
+  clear: 1.93, ahead: .139, lift: .253, stay: .0379, raise: .391, ready: .833, wind: .183,
   leans: [.107, .0237, -.23, -.193, .321, .0999, -.0561, -.132], rolls: [.194, .654, 1.29, 1.68, .16, .642, 1.4, 2.17],
 };
 /** Takes over newer numbers, such as those of /api/habits. Whatever isn't a number for one of the habits is left out. */
@@ -41,6 +41,8 @@ const CUT_DOWN = [0, -1], START = .55, SOME = .4;
 const EYES = 1.7, STEP = .05, ROOM = .24, FAR = .95;
 // Bombs: a blade nearer than CLOSE could touch one. People see them coming, so they are out of the way before, and further than they must be
 const CLOSE = .28, TICK = .04;
+// Nor does it wait among bombs with the saber straight ahead, nearer than MIDDLE radians: that costs AHEAD on every TICK
+const MIDDLE = .6, AHEAD = .3;
 
 const ofWay = (list, [x, y], out) => { const at = (Math.atan2(y, x * out) / (Math.PI / 4) + 8) % 8, i = Math.floor(at); return out * (list[i % 8] + (list[(i + 1) % 8] - list[i % 8]) * (at - i)); };
 
@@ -282,7 +284,7 @@ class Hand {
     const A = arms.length, T = turns.length, blades = turns.map(t => rotate(turned(t), [0, 0, 1])), near = bombs.filter(o => o.time > start - .3 && o.time < end + habits.ahead && Math.abs(o.spot[0]) < 2), hard = 1 + path.round, keep = CLOSE + .1 + .04 * path.round, until = Math.max(...near.map(o => o.time).filter(t => t < end), path.last);
     const apart = (hand, blade, spot, z) => { const x = spot[0] - hand[0], y = spot[1] - hand[1], w = z - hand[2], along = clamp(x * blade[0] + y * blade[1] + w * blade[2], .05, 1); return Math.hypot(x - blade[0] * along, y - blade[1] * along, w - blade[2] * along); };
     const between = (from, to, much) => from.map(p => to.map(q => p.reduce((sum, v, k) => sum + (v - q[k]) ** 2, 0) * much / tick)), turning = between(turns, turns, .02), moving = between(arms, arms, .16);
-    const goal = lifted(a.arm, habits.lift), wish = mix(a.turn, [clamp(a.turn[0], -.6, .6), 1.4], habits.raise), stray = turns.map(t => habits.stay * Math.min(4, (t[0] - wish[0]) ** 2 + (t[1] - wish[1]) ** 2)), off = arms.map(v => .5 * v.reduce((sum, q, k) => sum + (q - goal[k]) ** 2, 0));
+    const goal = lifted(a.arm, habits.lift), wish = mix(a.turn, [clamp(a.turn[0], -.6, .6), 1.4], habits.raise), stray = turns.map(t => habits.stay * Math.min(4, (t[0] - wish[0]) ** 2 + (t[1] - wish[1]) ** 2) + (Math.hypot(...t) < MIDDLE ? AHEAD : 0)), off = arms.map(v => .5 * v.reduce((sum, q, k) => sum + (q - goal[k]) ** 2, 0));
     let cost = new Float64Array(A * T).fill(1e9), half = new Float64Array(A * T);
     cost[0] = 0;
     const backs = [];
@@ -299,7 +301,7 @@ class Hand {
         for (let t = 0; t < T; t++) {
           let best = Infinity, from = 0;
           for (let k = 0; k < A; k++) { const c = half[k * T + t] + moving[k][m]; if (c < best) { best = c; from = k; } }
-          let more = time < until ? stray[t] + off[m] : 0;
+          let more = time < until ? stray[t] + off[m] : Math.hypot(...turns[t]) < MIDDLE ? AHEAD : 0;
           for (const o of now) {
             let least = Infinity;
             // Where it goes past during this step, and before that where it will arrive

@@ -9,13 +9,26 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url)), viewer = path.resolve(here, '../../server/HighSaber.Server/wwwroot/hyperviewer');
 const args = Object.fromEntries(process.argv.slice(2).map(a => a.replace(/^--/, '').split('=')));
 const folder = args.data ?? path.join(process.env.HOME, '.cache/highsaber-habits'), workers = Number(args.workers ?? 4), seconds = Number(args.seconds ?? 70), step = Number(args.step ?? .05);
-const { habits: defaults } = await import(pathToFileURL(path.join(viewer, 'human.js')));
+const made = await import(pathToFileURL(path.join(viewer, 'human.js'))), { rotate } = await import(pathToFileURL(path.join(viewer, 'math.js')));
+const defaults = structuredClone(made.habits);
+// As the tests ask (hyperviewer.test.mjs): the tip of a saber never faster than 75 m/s, nor 25 m/s faster or slower from one 5 ms to the next
+const sample = Array.from({ length: 80 }, (_, i) => [0, 1].map(side => ({ time: 2 + i * (i < 40 ? .4 : .2) + (i < 40 ? 0 : 8), side, spot: [(side ? .3 : -.3) + (i % 3 ? 0 : side ? .6 : -.6), 1.2 + i % 3 * .3, 1.05], way: i % 7 === 0 ? null : [0, i % 2 ? 1 : -1] }))).flat().sort((a, b) => a.time - b.time);
+function steady(habits) {
+  made.learn(habits);
+  const player = new made.Autoplay(sample, [{ from: 40, to: 41, left: -.6, right: .6, low: .1 }, { from: 45, to: 46, left: -1.2, right: 1.2, low: 1.3 }]);
+  for (const key of Object.keys(defaults)) made.habits[key] = structuredClone(defaults[key]);
+  const tip = (t, name) => { const p = player.at(t)[name], r = rotate(p.rotation, [0, 0, 1]); return p.position.map((v, i) => v + r[i]); };
+  const speed = (t, name) => Math.hypot(...tip(t + .002, name).map((v, i) => v - tip(t - .002, name)[i])) / .004;
+  for (let t = 0; t < 47; t += .005) for (const name of ['left', 'right']) { const s = speed(t, name); if (s > 70 || Math.abs(speed(t + .005, name) - s) > 22) return false; }
+  return true;
+}
 const start = structuredClone(args.from ? { ...defaults, ...JSON.parse(await readFile(args.from, 'utf8')) } : defaults);
 const manifest = JSON.parse(await readFile(path.join(folder, 'manifest.json'), 'utf8'));
 const least = Number(args.least ?? manifest.least ?? .764), plays = manifest.plays.filter(p => p.accuracy > least);
 
-// Whole maps are kept out for checking, a quarter of them
-const boards = [...new Set(plays.map(p => p.leaderboard))].sort(), checked = new Set(boards.filter((_, i) => i % 4 === 3));
+// Whole maps are kept out for checking, a quarter of them: always the same ones, also when more are gathered
+const quarter = id => [...String(id)].reduce((sum, c) => sum * 31 + c.charCodeAt(0) >>> 0, 7) % 4 === 3;
+const boards = [...new Set(plays.map(p => p.leaderboard))].sort(), checked = new Set(boards.filter(quarter));
 const train = plays.filter(p => !checked.has(p.leaderboard)), test = plays.filter(p => checked.has(p.leaderboard));
 
 function team(list, count, human = viewer) {
@@ -47,7 +60,7 @@ for (const change of (args.steps ?? '.25,.1').split(',').map(Number).filter(Bool
       const value = Number((best[name] * by).toPrecision(3));
       if (Math.abs(value) > Math.abs(defaults[name]) * 2 || Math.abs(value) < Math.abs(defaults[name]) * .5) continue;
       const tried = { ...best, [name]: value }, got = await ask(crew, tried);
-      if (cost(got) < cost(now) - 1e-4) { best = tried; now = got; console.log(`${name} ${value}: ${cost(now).toFixed(4)}`); break; }
+      if (cost(got) < cost(now) - 1e-4 && steady(tried)) { best = tried; now = got; console.log(`${name} ${value}: ${cost(now).toFixed(4)}`); break; }
     }
   }
 }
