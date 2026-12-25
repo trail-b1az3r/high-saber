@@ -198,7 +198,11 @@ namespace HighSaber::Leaderboard {
         static constexpr char const* How = "Rank admins decide, and approved maps are ranked once a month.";
         Color const green{0.37f, 0.83f, 0.54f, 0.9f}, red{1, 1, 1, 0.9f};
         // A light show has nothing to play, so it can't be asked for
+#ifdef BEAT_SABER_1_45_3
+        bool lights = board && ModeName(board->_beatmapKey) == "Lightshow";
+#else
         bool lights = board && board->_beatmapKey.beatmapCharacteristic && ModeName(board->_beatmapKey) == "Lightshow";
+#endif
         if (lights || HasStars(data.state) || data.state == "unrated") HideRequest();
         else if (data.state == "pending") SetRequest("done", Faded, "This map is being rated right now.", false);
         else if (data.state == "unranked") SetRequest("lock", Faded, "This map can't be ranked: it breaks the ranking rules.", false);
