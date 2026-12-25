@@ -27,7 +27,8 @@ jobs:
       - run: qpm restore
       - run: bash test/run.sh
       - run: bash build.sh
-        env: { BUILD: "${{ github.run_number }}" }
+        env:
+          BUILD: ${{ github.run_number }}
       - name: Check the package
         run: |
           qmod=AvatarExtender-b${{ github.run_number }}.qmod
@@ -38,7 +39,11 @@ jobs:
       - uses: actions/upload-artifact@v7
         id: mod
         continue-on-error: true
-        with: { path: avatar-extender/AvatarExtender-b${{ github.run_number }}.qmod, archive: false, if-no-files-found: error, retention-days: 3 }
+        with:
+          path: avatar-extender/AvatarExtender-b${{ github.run_number }}.qmod
+          archive: false
+          if-no-files-found: error
+          retention-days: 3
       - name: Say so if it could not be stored
         if: steps.mod.outcome == 'failure'
         run: echo "::warning title=No download for this build::The build passed, but GitHub didn't store the file. The upload step says why, and it is mostly full storage."
