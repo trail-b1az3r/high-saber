@@ -127,11 +127,13 @@ function eyeAt(kind, player, replay, time, chest = false) {
     for (let i = 0; i < steps; i++) { const { head } = posesAt(replay, time + (i / (steps - 1) - .5) * .24); position = position.map((v, k) => v + head.position[k] / steps); rotation = rotation ? slerp(rotation, head.rotation, 1 / (i + 1)) : head.rotation; }
   }
   if (!chest) return replay ? { position, rotation: facing(rotate(rotation, [0, 0, 1])), angle: 80 } : { position, rotation, angle: 80 };
-  return { position, rotation: facing(lowered(rotate(rotation, [0, 0, 1]))), angle: CHEST.angle };
+  const ahead = rotate(rotation, [0, 0, 1]), across = Math.hypot(ahead[0], ahead[2]) || 1;
+  // From a little behind the eyes, as a headset sees it from the face, the chest is in front of the picture and not under it
+  return { position: [position[0] - ahead[0] / across * CHEST.back, position[1] + CHEST.up, position[2] - ahead[2] / across * CHEST.back], rotation: facing(lowered(ahead)), angle: CHEST.angle };
 }
 
 /** A headset sees far lower than a screen does. With the torso on, the picture looks lower and wider, so that the chest is in it as the player saw it. */
-const CHEST = { down: 18, angle: 96 };
+const CHEST = { down: 18, angle: 96, back: .15, up: 0 };
 function lowered([x, y, z]) {
   const across = Math.hypot(x, z) || 1, pitch = Math.max(-80, Math.asin(Math.max(-1, Math.min(1, y))) * 180 / Math.PI - CHEST.down) * Math.PI / 180;
   return [x / across * Math.cos(pitch), Math.sin(pitch), z / across * Math.cos(pitch)];
