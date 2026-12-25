@@ -730,6 +730,16 @@ public sealed partial class Store
             ORDER BY d.mode <> 'Standard', d.mode, CASE d.name WHEN 'Easy' THEN 1 WHEN 'Normal' THEN 2 WHEN 'Hard' THEN 3 WHEN 'Expert' THEN 4 ELSE 5 END
             """, r => new OtherDifficulty(r.GetString(0), r.GetString(1), r.GetDouble(2), r.GetString(3)), ("$hash", map.Hash), ("$id", map.Id));
 
+    /// <summary>What search engines may list: players who aren't banned for good or leaving, rated or played maps, clans,
+    /// playlists with maps, and plays that count. Failed runs and attempts stay out, also those made public.</summary>
+    public (List<long> Players, List<(string Hash, string Mode, string Name)> Maps, List<long> Clans, List<long> Playlists, List<long> Plays) Listed() => (
+        List($"SELECT id FROM players WHERE id NOT IN {Hidden} AND id NOT IN (SELECT player FROM deletions) ORDER BY id", r => r.GetInt64(0)),
+        List("SELECT DISTINCT d.hash, d.mode, d.name FROM difficulties d WHERE d.state IN ('ranked', 'rated') OR EXISTS (SELECT 1 FROM scores s WHERE s.difficulty = d.id AND s.rejected = 0 AND s.failed = 0) ORDER BY d.hash, d.mode, d.name",
+            r => (r.GetString(0), r.GetString(1), r.GetString(2))),
+        List("SELECT id FROM clans ORDER BY id", r => r.GetInt64(0)),
+        List($"SELECT l.id FROM playlists l WHERE l.player NOT IN {Hidden} AND EXISTS (SELECT 1 FROM playlistMaps m WHERE m.playlist = l.id) ORDER BY l.id", r => r.GetInt64(0)),
+        List($"SELECT id FROM scores WHERE rejected = 0 AND failed = 0 AND player NOT IN {Hidden} AND player NOT IN (SELECT player FROM deletions) ORDER BY id", r => r.GetInt64(0)));
+
     public object Counts() => new
     {
         maps = Number("SELECT COUNT(DISTINCT hash) FROM difficulties WHERE state = 'ranked'") ?? 0,

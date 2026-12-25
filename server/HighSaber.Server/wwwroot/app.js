@@ -23,15 +23,17 @@ const routes = [
   [/^\/events$/, 'events', events], [/^\/make(?:\?.*)?$/, 'events', make], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod], [/^\/credits$/, 'credits', credits],
 ];
 
-/** Where the page is. Plays have addresses that Discord and others can read, without the #. */
-const shared = /^\/(watch|replay|score)\/\d+(\?.*)?$/, here = () => location.hash.length > 1 ? location.hash.slice(1) : shared.test(location.pathname + location.search) ? location.pathname + location.search : '';
+/** Where the page is. Plays, and the pages that search engines list, have addresses without the #, which Discord, search engines and others can read.
+ * The server opens this page at each of them (SearchEngines.Fixed and the routes beside it in Program.cs). */
+const shared = /^\/(?:(?:watch|replay|score)\/\d+|maps|players|clans|clans\/map|events|playlists|requests|rules|get|credits|player\/\d+|map\/[^/?#]+\/[^/?#]+\/\w+|clan\/\d+|event\/[\w-]+|playlist\/\d+)(\?.*)?$/;
+const here = () => location.hash.length > 1 ? location.hash.slice(1) : shared.test(location.pathname + location.search) ? location.pathname + location.search : '';
 let opened = null;
 
 async function open() {
   const path = decodeURI(here()), mine = ++visit;
   opened = path;
   // The address as it can be pasted elsewhere
-  if (location.hash.length > 1 && (shared.test(path) || location.pathname !== '/')) history.replaceState(history.state, '', shared.test(path) ? path : '/' + location.hash);
+  if (location.hash.length > 1 && (shared.test(path) || location.pathname !== '/')) history.replaceState(history.state, '', shared.test(path) ? path : path === '/' ? '/' : '/' + location.hash);
   leave?.(); leave = null;
   const [pattern, section, show] = routes.find(r => r[0].test(path)) ?? [];
   mark();

@@ -186,7 +186,7 @@ services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionL
 
 services.AddHttpClient("indexnow", c => { c.Timeout = TimeSpan.FromSeconds(30); c.DefaultRequestHeaders.UserAgent.ParseAdd("HighSaber/0.1"); });
 services.AddSingleton(s => new SearchEngines(publicUrl, Uri.TryCreate(publicUrl, UriKind.Absolute, out var searchSite) && searchSite.Scheme == "https" ? "mbs." + searchSite.Host : null, data,
-    builder.Configuration["IndexNow"] ?? "", relay?.Options.Backup == true, s.GetRequiredService<IHttpClientFactory>(), s.GetRequiredService<ILogger<SearchEngines>>()));
+    builder.Configuration["IndexNow"] ?? "", relay?.Options.Backup == true, s.GetRequiredService<Store>(), s.GetRequiredService<Events>(), s.GetRequiredService<IHttpClientFactory>(), s.GetRequiredService<ILogger<SearchEngines>>()));
 services.AddHostedService(s => s.GetRequiredService<SearchEngines>());
 var app = builder.Build();
 app.Services.GetRequiredService<Store>().BadgeOf = app.Services.GetRequiredService<BeatLeaderOptions>().BadgeOf;
@@ -314,10 +314,11 @@ string OriginOf(HttpContext context) => publicUrl.Length > 0 ? publicUrl.TrimEnd
 foreach (string kind in (string[])["watch", "replay", "score"]) app.MapGet($"/{kind}/{{id:long}}", async (long id, HttpContext context, Store store, ClipService clips, CancellationToken cancel) =>
 {
     if (store.GetScore(id) is not { } score || IsPrivate(context, store, id)) return Results.Redirect($"/#/{kind}/{id}");
-    // Somebody is about to share it, or just did
-    if (score.Replay) clips.Ask(id);
+    // Somebody is about to share it, or just did. Search engines read every play, and get no video made for them
+    bool crawler = SearchEngines.IsCrawler(context.Request.Headers.UserAgent.ToString());
+    if (score.Replay && !crawler) clips.Ask(id);
     // Whoever makes a card of the link looks only once, so it waits a moment for something to play. People don't have to
-    if (score.Replay && clips.Playable(id) == null && System.Text.RegularExpressions.Regex.IsMatch(context.Request.Headers.UserAgent.ToString(), "bot|facebookexternalhit|preview|embed", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+    if (score.Replay && !crawler && clips.Playable(id) == null && System.Text.RegularExpressions.Regex.IsMatch(context.Request.Headers.UserAgent.ToString(), "bot|facebookexternalhit|preview|embed", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
         await clips.StillAsync(id, Path.Combine(app.Environment.WebRootPath ?? "", "logo.webp"), cancel);
     context.Response.Headers.CacheControl = "no-cache";
     return Results.Content(Sharing.Page(score, OriginOf(context), siteFiles.Main, clips.Playable(id)), "text/html; charset=utf-8");
@@ -346,6 +347,9 @@ var searchEngines = app.Services.GetRequiredService<SearchEngines>();
 app.MapGet("/robots.txt", (HttpContext context) => Results.Text(SearchEngines.Robots(SiteOf(context)), "text/plain; charset=utf-8"));
 app.MapGet("/sitemap.xml", (HttpContext context) => Results.Text(searchEngines.Sitemap(SiteOf(context)), "application/xml; charset=utf-8"));
 if (searchEngines.KeyPath is { } indexNowKey) app.MapGet(indexNowKey, () => Results.Text(searchEngines.Key!, "text/plain; charset=utf-8"));
+// The website's own pages at addresses without a #, so that search engines can tell them apart (Paths in app.js)
+foreach (string path in (string[])[.. SearchEngines.Fixed.Skip(1), "/player/{id:long}", "/map/{hash}/{mode}/{difficulty}", "/clan/{id:long}", "/event/{plan}", "/playlist/{id:long}"])
+    app.MapGet(path, () => Results.Content(siteFiles.Main, "text/html; charset=utf-8"));
 string SiteOf(HttpContext context) => mbs.Host != null && context.Request.Host.Host.Equals(mbs.Host, StringComparison.OrdinalIgnoreCase) ? "https://" + mbs.Host : OriginOf(context);
 // What other sites put in a frame
 app.MapGet("/embed/{id:long}", (long id) => Results.Redirect($"/hyperviewer/index.html?score={id}&embed=1"));
