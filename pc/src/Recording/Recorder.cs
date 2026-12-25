@@ -42,7 +42,29 @@ namespace HighSaber.PC.Recording {
         private readonly Dictionary<int, WallEvent> _wallEventCache = new Dictionary<int, WallEvent>();
         private int _wallId;
 
-        public void Initialize() {
+        /// Set when a part of the game this was built for isn't there: the run goes on without being recorded
+        private bool _broken;
+
+        /// Every call from the game goes through here, so that a game version this wasn't built against can't break the run
+        private void Safe(Action work) {
+            if (_broken) return;
+            try {
+                work();
+            } catch (Exception e) {
+                _broken = true;
+                _stopRecording = true;
+                Plugin.Log.Error("Recording stopped: " + e);
+            }
+        }
+
+        public void Initialize() => Safe(Start);
+        public void Dispose() {
+            if (Current == this) Current = null;
+            Safe(Stop);
+        }
+        public void LateTick() => Safe(Tick);
+
+        private void Start() {
             _practice = _setup.practiceSettings != null;
             if (_practice) {
                 Plugin.Log.Info("Practice runs aren't recorded");
@@ -69,7 +91,7 @@ namespace HighSaber.PC.Recording {
             if (_playerHeightDetector != null) _playerHeightDetector.playerHeightDidChangeEvent += OnPlayerHeightChange;
         }
 
-        public void Dispose() {
+        private void Stop() {
             if (_practice) return;
             _beatmapObjectManager.noteWasAddedEvent -= OnNoteWasAdded;
             _beatmapObjectManager.obstacleWasSpawnedEvent -= OnObstacleWasSpawned;
@@ -82,10 +104,9 @@ namespace HighSaber.PC.Recording {
                 _pauseController.didResumeEvent -= OnResume;
             }
             if (_playerHeightDetector != null) _playerHeightDetector.playerHeightDidChangeEvent -= OnPlayerHeightChange;
-            if (Current == this) Current = null;
         }
 
-        public void LateTick() {
+        private void Tick() {
             if (_practice || _timeSyncController == null || _playerTransforms == null || _currentPause != null || _stopRecording) return;
             RecordFrame();
             if (_currentWallEvent != null && !_phaoi.playerHeadIsInObstacle) {
@@ -156,7 +177,9 @@ namespace HighSaber.PC.Recording {
 
         // ---- notes ----
 
-        private void OnNoteWasAdded(NoteData noteData, NoteSpawnData spawnData) {
+        private void OnNoteWasAdded(NoteData noteData, NoteSpawnData spawnData) => Safe(() => NoteWasAdded(noteData));
+
+        private void NoteWasAdded(NoteData noteData) {
             if (_stopRecording) return;
             var noteId = _noteId++;
             _noteIdCache[noteData] = noteId;
@@ -167,6 +190,11 @@ namespace HighSaber.PC.Recording {
         }
 
         private void OnNoteWasCut(NoteController noteController, in NoteCutInfo noteCutInfo) {
+            var cut = noteCutInfo;
+            Safe(() => NoteWasCut(noteController, cut));
+        }
+
+        private void NoteWasCut(NoteController noteController, NoteCutInfo noteCutInfo) {
             if (_stopRecording || !_noteIdCache.TryGetValue(noteCutInfo.noteData, out var noteId)) return;
             var noteEvent = _noteEventCache[noteId];
             noteEvent.noteCutInfo = CutInfo.From(noteCutInfo);
@@ -174,7 +202,10 @@ namespace HighSaber.PC.Recording {
         }
 
         /// From the patch of ScoreController.LateUpdate: notes are written in the order the game scores them
-        internal void BeforeScoreControllerLateUpdate(List<float> sortedNoteTimesWithoutScoringElements, List<ScoringElement> sortedScoringElementsWithoutMultiplier) {
+        internal void BeforeScoreControllerLateUpdate(List<float> sortedNoteTimesWithoutScoringElements, List<ScoringElement> sortedScoringElementsWithoutMultiplier) =>
+            Safe(() => ScoreOrder(sortedNoteTimesWithoutScoringElements, sortedScoringElementsWithoutMultiplier));
+
+        private void ScoreOrder(List<float> sortedNoteTimesWithoutScoringElements, List<ScoringElement> sortedScoringElementsWithoutMultiplier) {
             if (_stopRecording || sortedNoteTimesWithoutScoringElements == null || sortedScoringElementsWithoutMultiplier == null) return;
             var songTime = _timeSyncController.songTime;
             var nearestNotCutNoteTime = sortedNoteTimesWithoutScoringElements.Count > 0 ? sortedNoteTimesWithoutScoringElements[0] : float.MaxValue;
@@ -190,7 +221,9 @@ namespace HighSaber.PC.Recording {
             }
         }
 
-        private void OnScoringDidFinish(ScoringElement scoringElement) {
+        private void OnScoringDidFinish(ScoringElement scoringElement) => Safe(() => ScoringDidFinish(scoringElement));
+
+        private void ScoringDidFinish(ScoringElement scoringElement) {
             if (_stopRecording || !_noteIdCache.TryGetValue(scoringElement.noteData, out var noteId)) return;
             var noteEvent = _noteEventCache[noteId];
             var isBomb = scoringElement.noteData.colorType == ColorType.None;
@@ -216,7 +249,9 @@ namespace HighSaber.PC.Recording {
 
         // ---- walls ----
 
-        private void OnObstacleWasSpawned(ObstacleController obstacleController) {
+        private void OnObstacleWasSpawned(ObstacleController obstacleController) => Safe(() => ObstacleWasSpawned(obstacleController));
+
+        private void ObstacleWasSpawned(ObstacleController obstacleController) {
             if (_stopRecording) return;
             var wallId = _wallId++;
             _wallCache[obstacleController] = wallId;
@@ -224,7 +259,9 @@ namespace HighSaber.PC.Recording {
             _wallEventCache[wallId] = new WallEvent { wallID = data.lineIndex * 100 + (int)data.type * 10 + data.width, spawnTime = data.time };
         }
 
-        private void OnObstacle(ObstacleController obstacle) {
+        private void OnObstacle(ObstacleController obstacle) => Safe(() => HeadInObstacle(obstacle));
+
+        private void HeadInObstacle(ObstacleController obstacle) {
             if (_stopRecording || _currentWallEvent != null || !_wallCache.TryGetValue(obstacle, out var wallId)) return;
             var wallEvent = _wallEventCache[wallId];
             wallEvent.time = _timeSyncController.songTime;
@@ -234,13 +271,17 @@ namespace HighSaber.PC.Recording {
 
         // ---- pauses ----
 
-        private void OnPause() {
+        private void OnPause() => Safe(Paused);
+
+        private void Paused() {
             if (_stopRecording) return;
             _currentPause = new Pause { time = _timeSyncController.songTime };
             _pauseStartTime = DateTime.Now;
         }
 
-        private void OnResume() {
+        private void OnResume() => Safe(Resumed);
+
+        private void Resumed() {
             if (_stopRecording || _currentPause == null) return;
             _currentPause.duration = (long)(DateTime.Now - _pauseStartTime).TotalSeconds;
             _replay.pauses.Add(_currentPause);
@@ -249,11 +290,15 @@ namespace HighSaber.PC.Recording {
 
         // ---- the rest ----
 
-        private void OnBeatSpawnControllerDidInit() {
+        private void OnBeatSpawnControllerDidInit() => Safe(SpawnControllerDidInit);
+
+        private void SpawnControllerDidInit() {
             if (_movementDataProvider != null) _replay.info.jumpDistance = _movementDataProvider.jumpDistance;
         }
 
-        private void OnPlayerHeightChange(float height) {
+        private void OnPlayerHeightChange(float height) => Safe(() => HeightChanged(height));
+
+        private void HeightChanged(float height) {
             if (_stopRecording) return;
             _replay.heights.Add(new AutomaticHeight { height = height, time = _timeSyncController.songTime });
         }
@@ -263,7 +308,7 @@ namespace HighSaber.PC.Recording {
         /// From the patches of the scene setups' Finish. party: a guest of party mode, whose runs don't count
         internal static void Finished(LevelCompletionResults results, bool party) {
             var run = Current;
-            if (run == null || run._stopRecording || results == null) return;
+            if (run == null || run._stopRecording || run._broken || results == null) return;
             run._stopRecording = true;
             if (party) return;
             try {

@@ -34,15 +34,19 @@ namespace HighSaber.PC.Recording {
         }
 
         private static void ScoreControllerLateUpdate(List<float> ____sortedNoteTimesWithoutScoringElements, List<ScoringElement> ____sortedScoringElementsWithoutMultiplier) {
-            Recorder.Current?.BeforeScoreControllerLateUpdate(____sortedNoteTimesWithoutScoringElements, ____sortedScoringElementsWithoutMultiplier);
+            try { Recorder.Current?.BeforeScoreControllerLateUpdate(____sortedNoteTimesWithoutScoringElements, ____sortedScoringElementsWithoutMultiplier); } catch (Exception e) { Plugin.Log.Error(e); }
         }
 
         // Before the game moves on, while the run's scene still exists
         private static void SoloFinish(object __instance, LevelCompletionResults __0) {
-            Recorder.Finished(__0, IsParty(__instance));
+            try { Recorder.Finished(__0, IsParty(__instance)); } catch (Exception e) { Plugin.Log.Error(e); }
         }
 
         private static void MultiplayerFinish(object __0) {
+            try { MultiplayerFinished(__0); } catch (Exception e) { Plugin.Log.Error(e); }
+        }
+
+        private static void MultiplayerFinished(object __0) {
             // localPlayerResultData.multiplayerLevelCompletionResults: only a cleared run of the player's own counts
             var own = Get(Get(__0, "localPlayerResultData"), "multiplayerLevelCompletionResults");
             var reason = Get(own, "playerLevelEndReason")?.ToString() ?? Get(own, "playerLevelEndState")?.ToString();

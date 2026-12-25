@@ -29,6 +29,25 @@ namespace HighSaber.PC.Recording {
 
         /// Postfix of SaberMovementData.ComputeSwingRating(bool, float)
         public static void AfterComputeSwingRating(SaberMovementData __instance, bool overrideSegmenAngle, float overrideValue) {
+            try { Before(__instance, overrideSegmenAngle, overrideValue); } catch (System.Exception e) { Failed(e); }
+        }
+
+        public static void BeforeProcessNewData(SaberSwingRatingCounter __instance) {
+            try { MarkCut(__instance); } catch (System.Exception e) { Failed(e); }
+        }
+
+        public static void AfterProcessNewData(SaberSwingRatingCounter __instance, BladeMovementDataElement newData, BladeMovementDataElement prevData) {
+            try { After(__instance, newData, prevData); } catch (System.Exception e) { Failed(e); }
+        }
+
+        private static bool reported;
+        private static void Failed(System.Exception e) {
+            if (reported) return;
+            reported = true;
+            Plugin.Log.Warn("Swing ratings above 1 aren't recorded: " + e.Message);
+        }
+
+        private static void Before(SaberMovementData __instance, bool overrideSegmenAngle, float overrideValue) {
             var data = Field<BladeMovementDataElement[]>(__instance, "_data");
             if (data == null || data.Length == 0) return;
             int nextAddIndex = Field<int>(__instance, "_nextAddIndex"), validCount = Field<int>(__instance, "_validCount");
@@ -51,13 +70,13 @@ namespace HighSaber.PC.Recording {
         }
 
         /// Prefix of SaberSwingRatingCounter.ProcessNewData
-        public static void BeforeProcessNewData(SaberSwingRatingCounter __instance) {
+        private static void MarkCut(SaberSwingRatingCounter __instance) {
             if (!after.TryGetValue(__instance, out var rating)) after[__instance] = rating = new Rating();
             rating.AlreadyCut = Field<bool>(__instance, "_notePlaneWasCut");
         }
 
         /// Postfix of SaberSwingRatingCounter.ProcessNewData
-        public static void AfterProcessNewData(SaberSwingRatingCounter __instance, BladeMovementDataElement newData, BladeMovementDataElement prevData) {
+        private static void After(SaberSwingRatingCounter __instance, BladeMovementDataElement newData, BladeMovementDataElement prevData) {
             if (!after.TryGetValue(__instance, out var rating)) return;
             bool rateAfterCut = Field<bool>(__instance, "_rateAfterCut");
             var notePlane = Field<Plane>(__instance, "_notePlane");
