@@ -40,7 +40,8 @@ const entry = (id, name, author, description, source, version, download) => ({ [
 /** Vivify, Replay4Vivify and HighSaber, as Mods Before Sunday adds them (mbs/mbf-site/src/OwnMods.ts). */
 async function ownMods(game, missing) {
   const mods = {};
-  const add = found => Object.assign(mods, found);
+  // The same mod can come from two places, such as Replay4Vivify: all versions are kept, and the page shows the newest
+  const add = found => { for (const [id, versions] of Object.entries(found)) mods[id] = { ...mods[id], ...versions }; };
   await Promise.all([
     kept(`https://api.github.com/repos/${VIVIFY}/releases/latest`).then(release => {
       const vivify = fileOf(release.assets, 'Vivify', game), replay = fileOf(release.assets, 'Replay4Vivify', game);
@@ -51,6 +52,9 @@ async function ownMods(game, missing) {
       if (!open) return;
       const highsaber = newestOnSite(files, 'HighSaber', game, HOME);
       if (highsaber) add(entry('highsaber', 'HighSaber', 'HighSaber', 'A leaderboard with its own pp, where players choose what gets ranked, with replays.', 'https://github.com/trail-b1az3r/high-saber', highsaber.version, highsaber.url));
+      // A newer Replay4Vivify than Vivify's release can be on the site
+      const replay = newestOnSite(files, 'Replay4Vivify', game, HOME);
+      if (replay) add(entry('replay4vivify', 'Replay4Vivify', 'GRFN, changed by trail-b1az3r', 'Records your plays, plays them back with Vivify effects and renders them as videos.', `https://github.com/${VIVIFY}`, replay.version, replay.url));
     }, () => missing.push('HighSaber')),
   ]);
   return mods;
