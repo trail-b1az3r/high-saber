@@ -103,7 +103,7 @@ export async function rules() {
       'A bought song gets its stars from the first full clear that somebody sends.'])),
     h('section.main', {}, h('h2', {}, 'No doubles of one color'), h('p', {}, 'Two notes of the same color at the same moment must lie along the swing. Side by side with both arrows down, one swing can\'t go through both. One note for each hand at once is fine.'),
       h('div.pictures', {}, picture('Side by side', false, [12, 33], [54, 33]), picture('One above the other', true, [33, 10], [33, 54]))),
-    h('section.main', {}, h('h2', {}, 'What HighSaber checks'), h('p', {}, 'A difficulty that breaks one of these can\'t be ranked. The page of the map says what is wrong, and where in the song.'), list([
+    h('section.main', {}, h('h2', {}, 'What HighSaber checks'), h('p', {}, 'A difficulty that breaks one of these can\'t be ranked, unless three rank admins overrule the check. The page of the map says what is wrong, and where in the song.'), list([
       'There are at least 45 seconds from the first to the last note.',
       'The first note comes after 1.5 seconds or later, and the song goes on for at least 0.75 seconds after the last one. 1.5 seconds or more is recommended.',
       'Nothing comes before the start or after the end of the song.',

@@ -112,6 +112,8 @@ public sealed partial class Store
             CREATE TABLE IF NOT EXISTS playlistMaps (
                 playlist INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, place INTEGER NOT NULL, difficulty INTEGER NOT NULL REFERENCES difficulties(id), PRIMARY KEY (playlist, difficulty));
             -- What the ranking rules say about a map, whether or not somebody played it
+            -- Rank admins who want a map ranked although the checker says it breaks the rules
+            CREATE TABLE IF NOT EXISTS overrules (hash TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id), at INTEGER NOT NULL, PRIMARY KEY (hash, player));
             CREATE TABLE IF NOT EXISTS checks (
                 hash TEXT NOT NULL, mode TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, breaks INTEGER NOT NULL, report TEXT NOT NULL, PRIMARY KEY (hash, mode, name));
             -- How events ended
@@ -552,11 +554,34 @@ public sealed partial class Store
             AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.hash = requests.hash AND c.mode = requests.mode AND c.name = requests.name AND c.version = $version)
         """, ("$version", version));
 
-    /// <summary>Declines what the rules of this version don't allow. Nobody is named as the judge.</summary>
-    public int DeclineBroken(int version) => Run("""
+    /// <summary>Declines what the rules of this version don't allow, unless enough rank admins overruled the checker. Nobody is named as the judge.</summary>
+    public int DeclineBroken(int version, int votes) => Run("""
         UPDATE requests SET state = 'declined', judge = NULL, judged = $now WHERE state IN ('open', 'approved')
             AND EXISTS (SELECT 1 FROM checks c WHERE c.hash = requests.hash AND c.mode = requests.mode AND c.name = requests.name AND c.version = $version AND c.breaks = 1)
-        """, ("$now", Now), ("$version", version));
+            AND (SELECT COUNT(*) FROM overrules o WHERE o.hash = requests.hash) < $votes
+        """, ("$now", Now), ("$version", version), ("$votes", votes));
+
+    /// <summary>Whether the checker, and not a person, declined something of this map.</summary>
+    public bool DeclinedByRules(string hash) => Number("SELECT 1 FROM requests WHERE hash = $hash AND state = 'declined' AND judge IS NULL", ("$hash", hash)) != null;
+
+    /// <summary>A rank admin's vote to overrule the checker on this map. Gives how many have voted.</summary>
+    public int Overrule(string hash, long player)
+    {
+        Run("INSERT OR IGNORE INTO overrules (hash, player, at) VALUES ($hash, $player, $now)", ("$hash", hash), ("$player", player), ("$now", Now));
+        return OverruleCount(hash);
+    }
+
+    public int OverruleCount(string hash) => (int)(Number("SELECT COUNT(*) FROM overrules WHERE hash = $hash", ("$hash", hash)) ?? 0);
+
+    /// <summary>Who voted to overrule the checker, for each map.</summary>
+    public Dictionary<string, List<OverruleVote>> Overrules() => List("SELECT o.hash, o.player, coalesce(p.shown, '') FROM overrules o LEFT JOIN players p ON p.id = o.player ORDER BY o.at",
+        r => (Hash: r.GetString(0), Vote: new OverruleVote(r.GetInt64(1), r.GetString(2)))).GroupBy(v => v.Hash).ToDictionary(g => g.Key, g => g.Select(v => v.Vote).ToList());
+
+    /// <summary>Opens again what the checker declined of the maps that enough rank admins overruled it on.</summary>
+    public int ReopenOverruled(int votes) => Run("""
+        UPDATE requests SET state = 'open', judged = 0 WHERE state = 'declined' AND judge IS NULL
+            AND (SELECT COUNT(*) FROM overrules o WHERE o.hash = requests.hash) >= $votes
+        """, ("$votes", votes));
 
     /// <summary>How many players asked for the map.</summary>
     public int RequestCount(string hash) => (int)(Number("SELECT COUNT(*) FROM votes WHERE hash = $hash", ("$hash", hash)) ?? 0);
@@ -924,3 +949,5 @@ public sealed partial class Store
     public void SaveCoaching(long score, string report) =>
         Run("INSERT OR REPLACE INTO coaching (score, report) VALUES ($id, $report)", ("$id", score), ("$report", report));
 }
+
+public sealed record OverruleVote(long Player, string Name);

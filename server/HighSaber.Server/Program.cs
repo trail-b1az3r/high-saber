@@ -899,7 +899,11 @@ api.MapPost("/requests", async (RequestWish wish, HttpContext context, Store sto
 // Hidden: for everyone else these don't exist
 api.MapGet("/requests/all", (HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
     SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
-        : Results.Ok(new { next = requests.Next.ToUnixTimeSeconds(), running = requests.Running, open = store.Requests(null, "open"), approved = store.Requests(null, "approved"), declined = store.Requests(null, "declined", 30), done = store.Requests(null, "done", 30) }));
+        : Results.Ok(new { next = requests.Next.ToUnixTimeSeconds(), running = requests.Running, open = store.Requests(null, "open"), approved = store.Requests(null, "approved"), declined = store.Requests(null, "declined", 30), done = store.Requests(null, "done", 30), overrules = store.Overrules(), overruleVotes = RequestService.OverruleVotes }));
+api.MapPost("/requests/{hash}/overrule", (string hash, HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
+    SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
+        : requests.Overrule(hash.ToLowerInvariant(), id) is { } votes ? Results.Ok(new { votes, needed = RequestService.OverruleVotes })
+        : Problem(409, "The checker didn't decline this map."));
 api.MapPost("/requests/{hash}", (string hash, RequestAnswer answer, HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
     SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
         : answer.Approve && requests.IsBroken(hash.ToLowerInvariant(), answer.From) ? Problem(409, "This map breaks the ranking rules, so it can't be approved.")

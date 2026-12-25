@@ -58,7 +58,10 @@ public sealed class RuleService(Store store, IMapSource source, RankingOptions o
 
     static readonly RuleReport Gone = new(RankingRules.Version, [new("removed", "breaks", "The owner of HighSaber took this difficulty off the ranking.", 0, [])]);
 
-    /// <summary>What is known to break the rules of today. Null: nothing, or not checked yet.</summary>
+    /// <summary>Enough rank admins voted to rank the map although the checker says it breaks the rules.</summary>
+    public bool IsOverruled(string hash) => store.OverruleCount(hash) >= RequestService.OverruleVotes;
+
+    /// <summary>What is known to break the rules of today. Null: nothing, not checked yet, or overruled.</summary>
     public RuleReport? Broken(Difficulty map) => map.State == "unranked" && IsRemoved(map) ? Gone
-        : InForce && map.State != "ranked" && store.CheckOf(map.Hash, map.Mode, map.Name) is { Breaks: true, Version: RankingRules.Version } report ? report : null;
+        : InForce && map.State != "ranked" && !IsOverruled(map.Hash) && store.CheckOf(map.Hash, map.Mode, map.Name) is { Breaks: true, Version: RankingRules.Version } report ? report : null;
 }

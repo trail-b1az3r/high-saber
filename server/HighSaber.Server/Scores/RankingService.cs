@@ -61,7 +61,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
                     if (await source.GetFolderAsync(difficulty.Hash, cancel) is { } folder)
                     {
                         // What was ranked before the rules stays ranked
-                        if (!rules.IsRemoved(difficulty) && (difficulty.State == "ranked" || !rules.InForce || !(await rules.CheckAsync(difficulty.Hash, difficulty.Mode, difficulty.Name, cancel)).Breaks)
+                        if (!rules.IsRemoved(difficulty) && (difficulty.State == "ranked" || !rules.InForce || rules.IsOverruled(difficulty.Hash) || !(await rules.CheckAsync(difficulty.Hash, difficulty.Mode, difficulty.Name, cancel)).Breaks)
                             && !(few = difficulty.State != "ranked" && await rules.TooFewLikesAsync(difficulty.Hash, cancel) != null))
                             map = await Task.Run(() => rater.Rate(folder, difficulty.Mode, difficulty.Name), cancel);
                     }
