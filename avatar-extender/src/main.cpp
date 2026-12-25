@@ -1,5 +1,5 @@
 // Finds the avatar the CustomAvatars mod shows and swings what its maker set up with Dynamic Bone, and what should jiggle.
-// It also puts the avatar's hands on the sabers, closed around their handles, and in replays where the player was rather than where the camera is.
+// In replays it also puts the avatar where the player was rather than where the camera is. Hands and fingers are CustomAvatars' own.
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -11,11 +11,7 @@
 
 #include "GlobalNamespace/MainMenuViewController.hpp"
 #include "GlobalNamespace/PlayerTransforms.hpp"
-#include "GlobalNamespace/Saber.hpp"
-#include "GlobalNamespace/SaberType.hpp"
-#include "GlobalNamespace/VRController.hpp"
 #include "System/Delegate.hpp"
-#include "UnityEngine/XR/XRNode.hpp"
 #include "UnityEngine/Application.hpp"
 #include "UnityEngine/Camera.hpp"
 #include "UnityEngine/Events/UnityAction.hpp"
@@ -56,32 +52,14 @@ namespace AvatarExtender {
     struct Settings {
         /// 1 as it comes, 0 for none, up to 2 for more
         float jiggle = 1;
-        /// Hands on the sabers, closed around their handles
-        bool hands = true;
-        /// Arms made longer when they are short for the avatar's height, so that the hands get to the sabers
-        bool longer = true;
         /// In replays, the avatar where the player was, and the replay's own figure hidden
         bool replays = true;
     };
 
-    /// A human body: the bones that are put where the player is, and how
+    /// A human body: its head, which is put where the player's was in replays. Hands and fingers are left to CustomAvatars
     struct Body {
-        struct Side {
-            Held upper, lower, hand;
-            std::vector<Held> twists;
-            std::vector<Quat> twistRest;
-            std::vector<std::pair<Held, Quat>> fist;
-            Grip grip;
-            /// As the maker left them, in the avatar's own space
-            ArmRest rest;
-            /// Where the lower arm and the hand are in the bone above, as made, and how much longer the arm is
-            Vec lowerAt, handAt;
-            float longer = 1;
-            bool ready = false;
-        };
         Held head;
         Vec headScale{1, 1, 1};
-        Side sides[2];
     };
 
     /// The avatar as it is in the game now
@@ -108,9 +86,6 @@ namespace AvatarExtender {
     static Settings settings;
     static Undo undo;
     static SafePtrUnity<GlobalNamespace::PlayerTransforms> player;
-    static SafePtrUnity<GlobalNamespace::Saber> sabers[2];
-    /// The hands outside of songs, where the menu's pointers stick out of them as sabers do
-    static SafePtrUnity<GlobalNamespace::VRController> controllers[2];
     static SafePtrUnity<UnityEngine::GameObject> replayFigure;
     static fs::path worn;
     static fs::file_time_type wornSince;
@@ -153,10 +128,6 @@ namespace AvatarExtender {
             out << "# AvatarExtender. Changes count once the avatar is put on again, or the game starts again.\n"
                    "# How much breasts and bottoms jiggle when the avatar's maker didn't set them up: 0 for not at all, 1 as it comes, up to 2\n"
                    "jiggle=1\n"
-                   "# Hands on the sabers, closed around their handles\n"
-                   "hands=on\n"
-                   "# Arms made longer when they are too short for the avatar's height to get to the sabers\n"
-                   "longer=on\n"
                    "# In replays, the avatar where the player was instead of where the camera is, and the replay's own figure hidden\n"
                    "replays=on\n";
             return made;
@@ -169,8 +140,6 @@ namespace AvatarExtender {
             if (line.empty() || line[0] == '#' || is == std::string::npos) continue;
             std::string const key = line.substr(0, is), value = line.substr(is + 1);
             if (key == "jiggle") { try { made.jiggle = std::clamp(std::stof(value), 0.f, 2.f); } catch (...) {} }
-            else if (key == "hands") made.hands = on(value);
-            else if (key == "longer") made.longer = on(value);
             else if (key == "replays") made.replays = on(value);
         }
         return made;
@@ -221,7 +190,6 @@ namespace AvatarExtender {
         if (!animator || !animator->get_isHuman()) return std::nullopt;
         std::unordered_map<std::string, int> joints;
         for (size_t i = 0; i < physics.joints.size(); i++) joints.emplace(KeyOf(physics.joints[i].path), int(i));
-        auto const standing = Standing(physics.joints);
         auto bone = [&](int which) -> std::pair<UnityEngine::Transform*, int> {
             auto found = animator->GetBoneTransform(UnityEngine::HumanBodyBones(which));
             if (!found) return {nullptr, -1};
@@ -231,50 +199,7 @@ namespace AvatarExtender {
         };
         Body body;
         if (auto [head, joint] = bone(10); head) { body.head = head; float const own = joint >= 0 ? physics.joints[joint].scale : 1; body.headScale = {own, own, own}; }
-        // The height of the eyes, for how long the arms should be: as high as the head's bone, over the lowest foot
-        float feet = 1e9f, eyes = 0;
-        if (auto [head, joint] = bone(10); joint >= 0) eyes = standing[joint].position.y;
-        for (int foot : {5, 6}) if (auto [t, joint] = bone(foot); joint >= 0) feet = std::min(feet, standing[joint].position.y);
-        if (feet < 1e8f) eyes -= feet;
-        for (int k = 0; k < 2; k++) {
-            // Unity's numbers for the bones of a human, the left side first
-            int const upper = 13 + k, lower = 15 + k, hand = 17 + k, firstFinger = k ? 39 : 24;
-            auto& side = body.sides[k];
-            auto [u, ui] = bone(upper); auto [l, li] = bone(lower); auto [h, hi] = bone(hand);
-            if (!u || !l || !h || ui < 0 || li < 0 || hi < 0 || physics.joints[hi].parent != li || physics.joints[li].parent != ui) { logger.warn("The avatar's {} arm can't be moved", k ? "right" : "left"); continue; }
-            Arm arm;
-            arm.upper = ui; arm.lower = li; arm.hand = hi;
-            for (int f = 0; f < 15; f++) arm.fingers[f] = bone(firstFinger + f).second;
-            float const sign = k ? 1.f : -1.f;
-            side.upper = u; side.lower = l; side.hand = h;
-            side.grip = GripOf(standing, arm, sign);
-            side.rest = {standing[ui].rotation, standing[li].rotation, standing[hi].rotation, standing[li].position - standing[ui].position, standing[hi].position - standing[li].position};
-            side.lowerAt = physics.joints[li].position; side.handAt = physics.joints[hi].position;
-            float const reach = Length(side.rest.upperWay) + Length(side.rest.lowerWay);
-            // As in HighSaber's replay viewer: from the shoulder to the wrist is about a third of the eyes' height
-            if (reach > 1e-5f && eyes > 0) side.longer = std::clamp(.345f * eyes / reach, 1.f, 1.4f);
-            for (auto const& [joint, turn] : Fist(physics.joints, standing, arm, sign)) {
-                Held found;
-                for (int f = 0; f < 15; f++) if (arm.fingers[f] == joint) found = bone(firstFinger + f).first;
-                if (found) side.fist.emplace_back(std::move(found), turn);
-            }
-            // Bones that turn the forearm's skin on the way to the wrist
-            for (int i = 0, count = l->get_childCount(); i < count; i++) {
-                auto child = l->GetChild(i);
-                if (!child || child.ptr() == h) continue;
-                std::string name = child->get_name();
-                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
-                if (name.find("twist") == std::string::npos && name.find("roll") == std::string::npos) continue;
-                auto const key = KeyOf(child.ptr(), root);
-                auto const joint = key ? joints.find(*key) : joints.end();
-                if (joint == joints.end()) continue;
-                side.twists.emplace_back(child.ptr());
-                side.twistRest.push_back(physics.joints[joint->second].rotation);
-            }
-            side.ready = true;
-            logger.info("{} hand: {} finger bones close, {} twist bones, arm {:.2f} times as long", k ? "Right" : "Left", side.fist.size(), side.twists.size(), side.longer);
-        }
-        if (!body.sides[0].ready && !body.sides[1].ready && !body.head) return std::nullopt;
+        if (!body.head) return std::nullopt;
         return body;
     }
 
@@ -283,7 +208,7 @@ namespace AvatarExtender {
         if (!found) found = UnityEngine::GameObject::Find(physics.root);
         if (!found) return nullptr;
         auto* root = found->get_transform().ptr();
-        // The body's own bones are moved by the other mod, and by Pose here
+        // The body's own bones are moved by the other mod: hands and fingers too
         std::set<int> body;
         auto animator = found->GetComponentInChildren<UnityEngine::Animator*>(true);
         if (animator && animator->get_isHuman())
@@ -351,17 +276,6 @@ namespace AvatarExtender {
     /// The things of the game that say where the player is: found again twice a second while they are missing
     static void LookAround() {
         if (!player) player = UnityEngine::Object::FindObjectOfType<GlobalNamespace::PlayerTransforms*>();
-        if (!sabers[0] || !sabers[1]) for (auto saber : UnityEngine::Object::FindObjectsOfType<GlobalNamespace::Saber*>()) {
-            if (!saber) continue;
-            sabers[saber->get_saberType() == GlobalNamespace::SaberType::SaberA ? 0 : 1] = saber;
-        }
-        if (!controllers[0] || !controllers[1] || !controllers[0]->get_isActiveAndEnabled() || !controllers[1]->get_isActiveAndEnabled())
-            for (auto controller : UnityEngine::Object::FindObjectsOfType<GlobalNamespace::VRController*>()) {
-                if (!controller || !controller->get_isActiveAndEnabled()) continue;
-                auto const node = controller->get_node();
-                if (node == UnityEngine::XR::XRNode::LeftHand) controllers[0] = controller;
-                else if (node == UnityEngine::XR::XRNode::RightHand) controllers[1] = controller;
-            }
         if (settings.replays && !replayFigure) replayFigure = UnityEngine::GameObject::Find("ReplayCustomAvatar").unsafePtr();
     }
 
@@ -397,43 +311,11 @@ namespace AvatarExtender {
         }
     }
 
-    /// A hand on its saber's handle, the arm reaching for it, and the fingers around it
-    static void Holding(Body::Side& side, UnityEngine::Transform* root, UnityEngine::Transform* held, float sign, Quat facing) {
-        if (!side.ready || !side.upper || !side.lower || !side.hand) return;
-        Quat const turn = From(root->get_rotation());
-        float const scale = root->get_lossyScale().x;
-        if (settings.longer && side.longer > 1.001f) { side.lower->set_localPosition(To(side.lowerAt * side.longer)); side.hand->set_localPosition(To(side.handAt * side.longer)); }
-        for (auto& [finger, bent] : side.fist) if (finger) finger->set_localRotation(To(bent));
-        Vec const shoulder = From(side.upper->get_position()), elbow = From(side.lower->get_position());
-        float const a = Length(elbow - shoulder), b = Length(From(side.hand->get_position()) - elbow);
-        if (a < 1e-5f || b < 1e-5f) return;
-        auto const made = Hold(side.rest, side.grip, turn, scale, PoseOf(held), shoulder, a, b, facing, sign);
-        side.upper->set_rotation(To(made.upper));
-        side.lower->set_rotation(To(made.lower));
-        for (size_t i = 0; i < side.twists.size(); i++) if (side.twists[i]) side.twists[i]->set_rotation(To(Around(made.axis, made.twist * .5f) * made.lower * side.twistRest[i]));
-        side.hand->set_rotation(To(made.hand));
-    }
-
     static void Posing() {
         if (!rig || !rig->body || !rig->root) return;
         auto& body = *rig->body;
         Replayed(body);
         if (settings.replays && replayFigure && replayFigure->get_activeSelf()) replayFigure->SetActive(false);
-        if (!settings.hands) return;
-        Quat facing{};
-        if (player && player->_headTransform) facing = Upright(From(player->_headTransform->get_rotation()));
-        else if (body.head) facing = Upright(From(body.head->get_rotation()));
-        for (int k = 0; k < 2; k++) {
-            // In a song or a replay the saber, which the replay moves; in the menus the controller with its pointer
-            UnityEngine::Transform* held = nullptr;
-            if (sabers[k] && sabers[k]->get_isActiveAndEnabled()) held = sabers[k]->get_transform().ptr();
-            else if (controllers[k] && controllers[k]->get_isActiveAndEnabled()) held = controllers[k]->get_transform().ptr();
-            if (held) Holding(body.sides[k], rig->root.ptr(), held, k ? 1.f : -1.f, facing);
-            // What each hand holds, written down when it changes, so that the log tells what happened
-            int const kind = !held ? 0 : sabers[k] && held == sabers[k]->get_transform().ptr() ? 1 : 2;
-            static int said[2] = {-1, -1};
-            if (kind != said[k]) { said[k] = kind; logger.info("{} hand holds {}{}", k ? "Right" : "Left", kind == 0 ? "nothing" : kind == 1 ? "the saber" : "the controller", body.sides[k].ready ? "" : ", but that arm can't be moved"); }
-        }
     }
 
     static void Swinging(float seconds) {
