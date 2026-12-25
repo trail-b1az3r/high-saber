@@ -53,6 +53,8 @@ export class Game {
   outside = false;
   /** Whether who looks from the player's eyes sees the player's arms and legs. */
   within = false;
+  /** In first person, the avatar's body up to the neck too. */
+  torso = false;
   /** The player's own avatar, and whether it is shown. */
   avatar = null;
   dressed = true;
@@ -280,7 +282,7 @@ export class Game {
       this.#one(painter, o, at, calm);
     }
     // From inside, the head and chest would be in the way
-    if (this.avatar && this.dressed && (this.outside || this.within)) { this.avatar.within = !this.outside; this.avatar.add(painter, time, this.player.at(time), this.events.player(beat) ?? IDENTITY); }
+    if (this.avatar && this.dressed && (this.outside || this.within)) { this.avatar.within = !this.outside; this.avatar.torso = this.torso; this.avatar.add(painter, time, this.player.at(time), this.events.player(beat) ?? IDENTITY); }
     if (this.outside && this.headset) { painter.tracks = []; this.#put(painter, shapes.worn, this.headset, place(pose.head.position, pose.head.rotation, ONE), new Map()); }
     this.#sabers(painter, pose, time, beat);
   }

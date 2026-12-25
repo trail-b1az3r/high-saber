@@ -307,7 +307,7 @@ const ARM = .345;
  * tracked: nodes that go where the head, a hand or the body is. targets: how a hand or the head is held, as nodes below those. eyes: from the head's bone, without tracked ones.
  */
 export class Body {
-  constructor({ nodes, bones = {}, fingers = {}, tracked = {}, targets = {}, eyes = [0, .06, .08], used, around, meshes = [], knuckles = {} }) {
+  constructor({ nodes, bones = {}, fingers = {}, tracked = {}, targets = {}, eyes = [0, .06, .08], used, around, pelvis, meshes = [], knuckles = {} }) {
     this.nodes = nodes;
     this.bones = bones;
     this.tracked = tracked;
@@ -359,7 +359,7 @@ export class Body {
     this.twists = Object.fromEntries(SIDES.map(([side]) => [side, nodes.flatMap((n, i) => n.parent === bones[side + 'LowerArm'] && i !== bones[side + 'Hand'] && /twist|roll/i.test(n.name ?? '') ? [i] : [])]));
     this.loose = this.#hanging();
     /** What moves by itself, for models whose meshes were looked at (rig.js). */
-    this.cloth = used ? new Cloth({ nodes, rest, bones, own: this.#own(), used, around, eyes: this.eyes }) : null;
+    this.cloth = used ? new Cloth({ nodes, rest, bones, own: this.#own(), used, around, pelvis, eyes: this.eyes }) : null;
     if (!this.cloth?.points.length) this.cloth = null;
     this.moves = true;
     this.advanced = false;

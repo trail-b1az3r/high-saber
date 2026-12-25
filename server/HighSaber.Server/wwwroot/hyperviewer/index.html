@@ -46,11 +46,18 @@
         <label class="check"><input id="calm" type="checkbox"><span>Calm lights</span></label>
         <label class="pick" id="dressed" hidden><span>Avatar</span><select id="avatar"><option value="player">The player's</option><option value="none">None</option></select></label>
         <label class="check" id="self" hidden><input id="within" type="checkbox"><span>Avatar in first person</span></label>
+        <label class="check" id="chest" hidden><input id="torso" type="checkbox"><span>With torso in first person</span></label>
         <label class="pick"><span>Graphics</span><select id="graphics"><option value="simple">Simple</option><option value="realistic">Realistic</option><option value="advanced">Advanced+</option></select></label>
         <details id="advanced">
           <summary>Advanced</summary>
           <label class="check"><input id="mirrors" type="checkbox"><span>Mirrors on the floor</span></label>
           <label class="pick"><span>Headset</span><select id="headset"><option value="own">The player's own</option><option value="none">None</option></select></label>
+        </details>
+        <details id="video" hidden>
+          <summary>Video</summary>
+          <button id="here" type="button">Make a video on this device</button>
+          <button id="server" type="button" hidden>Have HighSaber make the video</button>
+          <p id="made" role="status"></p>
         </details>
       </div>
     </details>

@@ -23,6 +23,8 @@ using Microsoft.Extensions.FileProviders;
 const long MaxUpload = 64 * 1024 * 1024;
 const string ReplayType = "application/x-bsor";
 const int PageSize = 20, MapsPerPage = 24;
+// Each this many pp here allow one video a month made by the server
+const double RenderPp = 2100;
 const string SessionCookie = "highsaber_session", StateCookie = "highsaber_signin", DeviceCookie = "highsaber_device";
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
@@ -1135,10 +1137,24 @@ run.MapGet("", (long id, HttpContext context, Store store, ReplayFiles files, Be
         mistakes = replay.notes.Where(n => n.eventType != ReplayDecoder.NoteEventType.good).Select(n => new { time = n.eventTime, kind = n.eventType.ToString() }),
     });
 });
-// A video of the replay: anyone signed in can ask for one, which is made in the background
-run.MapGet("/clip", (long id, ClipService clips) => new { state = clips.State(id) });
-run.MapPost("/clip", (long id, HttpContext context, Store store, ClipService clips) =>
-    SignedIn(context, store) is null ? Problem(401, "Sign in first.") : store.GetScore(id) is not { Replay: true } ? Problem(404, "This play has no replay.") : Results.Ok(new { state = clips.Ask(id) }));
+// A video of the replay: anyone signed in can ask for one, which is made in the background. Each player may have one made a month for every
+// 2,100 pp they have here, and the owner as many as they like. A video that is made or on its way already costs nothing
+run.MapGet("/clip", (long id, HttpContext context, Store store, ClipService clips, BeatLeaderOptions accounts) =>
+    new { state = clips.State(id), whole = clips.Whole(id), renders = SignedIn(context, store) is { } me ? Renders(me, store, accounts) : null });
+run.MapPost("/clip", (long id, HttpContext context, Store store, ClipService clips, BeatLeaderOptions accounts) =>
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (store.GetScore(id) is not { Replay: true }) return Problem(404, "This play has no replay.");
+    string before = clips.State(id);
+    if (before == "off" || clips.Whole(id) || before is "making" or "waiting") return Results.Ok(new { state = before, whole = clips.Whole(id), renders = Renders(me, store, accounts) });
+    var renders = Renders(me, store, accounts);
+    if (renders.Left == 0) return Problem(429, renders.Month == 0
+        ? $"Videos on this server need at least {RenderPp:N0} pp here. You can still make one on your own device."
+        : $"You've had this month's {renders.Month} video{(renders.Month == 1 ? "" : "s")} made on this server. You can still make one on your own device.");
+    string state = clips.Ask(id);
+    if (state is "making" or "waiting") store.AddRender(me, id);
+    return Results.Ok(new { state, whole = clips.Whole(id), renders = Renders(me, store, accounts) });
+});
 run.MapGet("/scene", async (long id, Store store, ScoreService scores, AvatarFiles avatars, CancellationToken cancel) =>
 {
     if (store.GetScore(id) is not { } score || await scores.SceneAsync(score, cancel) is not { } scene) return Problem(404, "The map isn't available.");
@@ -1258,6 +1274,14 @@ static IResult SecretFor(HttpContext context, Store store, Func<long, string> ge
     return Results.Ok(new { secret = get(id) });
 }
 
+/// <summary>How many videos a player may have the server make this month, and how many are left. Null: no limit, for the owner.</summary>
+static RenderAllowance Renders(long player, Store store, BeatLeaderOptions accounts)
+{
+    if (player == accounts.Owner) return new(null, null, 0);
+    int month = (int)Math.Floor(store.PpOf(player) / RenderPp), used = store.RendersThisMonth(player);
+    return new(month, Math.Max(0, month - used), used);
+}
+
 static long? SignedIn(HttpContext context, Store store) =>
     context.Request.Cookies[SessionCookie] is { Length: > 0 } session && (HttpMethods.IsGet(context.Request.Method) || context.Request.Headers["Sec-Fetch-Site"].ToString() is "" or "same-origin")
         ? store.PlayerOfSession(session) : null;
@@ -1324,6 +1348,8 @@ static object View(Difficulty d) => new
 
 public sealed record Approval(string? Code, string? Name, string? Key = null);
 sealed record Credentials(string? Name, string? Password);
+/// <summary>Month: how many videos the server makes a month for a player, Left: of those this month. Both null: no limit.</summary>
+sealed record RenderAllowance(int? Month, int? Left, int Used);
 sealed record AccountDeletion(string? Typed);
 sealed record PasswordChange(string? Old, string? Password);
 sealed record EmailWish(string? Address, string? Password);

@@ -41,9 +41,16 @@ function pieces(at, indices, scale) {
 export function carried(model) {
   const { nodes, bones, meshes } = model, matrices = standing(model), used = new Map(), far = new Map(), spot = i => [matrices[i][12], matrices[i][13], matrices[i][14]], next = new Map();
   for (const [a, b] of [['hips', 'spine'], ['spine', 'chest'], ['chest', 'neck'], ['neck', 'head'], ...['left', 'right'].flatMap(s => [[s + 'UpperLeg', s + 'LowerLeg'], [s + 'LowerLeg', s + 'Foot'], [s + 'UpperArm', s + 'LowerArm']])]) if (bones[a] >= 0 && bones[b] >= 0) next.set(bones[a], bones[b]);
+  const hold = [bones.hips, bones.leftUpperLeg, bones.rightUpperLeg], legs = hold.every(i => i >= 0) && bones.leftLowerLeg >= 0, thigh = legs ? Math.hypot(...[0, 1, 2].map(k => spot(bones.leftLowerLeg)[k] - spot(bones.leftUpperLeg)[k])) : 0, low = legs ? spot(bones.leftUpperLeg)[1] - .35 * thigh : 0, high = legs ? spot(bones.hips)[1] + .05 * thigh : 0, pelvis = [];
   for (const mesh of meshes) {
     if (!mesh.skin) { const m = matrices[mesh.node], sum = [0, 0, 0]; for (let i = 0; i < mesh.points.length; i++) sum[i % 3] += mesh.points[i] / mesh.count; put(mesh.node, [0, 1, 2].map(r => m[r] * sum[0] + m[r + 4] * sum[1] + m[r + 8] * sum[2] + m[r + 12]), mesh.count); continue; }
     const at = corners(mesh, matrices), { joints, weights, bones: list } = mesh.skin;
+    // What of the body is around the hips: on them or on the tops of the legs
+    if (legs) for (let v = 0; v < mesh.count; v++) {
+      let own = 0;
+      for (let k = 0; k < 4; k++) if (weights[v * 4 + k] > 0 && hold.includes(list[joints[v * 4 + k]])) own += weights[v * 4 + k];
+      if (own > .7 && at[v * 3 + 1] >= low && at[v * 3 + 1] <= high) pelvis.push([at[v * 3], at[v * 3 + 1], at[v * 3 + 2]]);
+    }
     for (let v = 0; v < mesh.count; v++) for (let k = 0; k < 4; k++) {
       const w = weights[v * 4 + k], bone = list[joints[v * 4 + k]];
       if (!(w > .2)) continue;
@@ -54,7 +61,16 @@ export function carried(model) {
   }
   function put(i, p, w) { const u = used.get(i) ?? { at: [0, 0, 0], much: 0 }; u.much += w; u.at = u.at.map((v, k) => v + (p[k] - v) * w / u.much); used.set(i, u); }
   // Clothes are around the body, so not the farthest corners
-  return { used, around: new Map([...far].map(([i, list]) => [i, list.sort((a, b) => a - b)[Math.floor(list.length * .45)]])) };
+  return { used, around: new Map([...far].map(([i, list]) => [i, list.sort((a, b) => a - b)[Math.floor(list.length * .45)]])), pelvis: legs ? hipsOf(pelvis, spot(bones.leftUpperLeg), spot(bones.rightUpperLeg)) : null };
+
+  /** The hips as one round bar across, from one leg to the other, as high and as far forward as most of them. */
+  function hipsOf(list, left, right) {
+    if (list.length < 30) return null;
+    const share = (values, q) => values.sort((a, b) => a - b)[Math.floor(values.length * q)], middle = values => (share(values, .05) + share(values, .95)) / 2;
+    const off = [0, middle(list.map(p => p[1])) - (left[1] + right[1]) / 2, middle(list.map(p => p[2])) - (left[2] + right[2]) / 2], a = left.map((v, k) => v + off[k]), b = right.map((v, k) => v + off[k]);
+    // Most of the hips are inside of it, all but where they are widest
+    return { from: a, to: b, wide: share(list.map(p => { const t = clamp(p.reduce((sum, v, k) => sum + (v - a[k]) * (b[k] - a[k]), 0) / (b.reduce((sum, v, k) => sum + (v - a[k]) ** 2, 0) || 1), 0, 1); return Math.hypot(...p.map((v, k) => v - a[k] - (b[k] - a[k]) * t)); }), .75) };
+  }
 }
 
 /** How far something is from the line between two places, or null when it is before or behind it. */

@@ -265,6 +265,7 @@ export class Avatar {
     this.gpu = gpu;
     this.time = null;
     this.inside = false;
+    this.chest = false;
     this.model = model;
     this.meshes = model.meshes.map(mesh => {
       const { count, points, normals = null, spots, indices, skin, node, parts } = mesh, attributes = new Map([['in_POSITION0', { size: 3, data: points.slice() }], ['in_NORMAL0', { size: 3, data: normals?.slice() ?? new Float32Array(count * 3) }], ['in_TEXCOORD0', { size: 2, data: spots ?? new Float32Array(count * 2) }]]);
@@ -274,10 +275,18 @@ export class Avatar {
 
   /** Whether only what the player sees of themselves is there: arms, hands, hips and legs, with what hangs on those. */
   get within() { return this.inside; }
-  set within(on) {
-    if (this.inside === on) return;
-    this.inside = on;
-    for (const mesh of this.meshes) { mesh.limbs ??= limbs(this.model, mesh); this.gpu.move(mesh.drawn, NOTHING, on ? mesh.limbs : mesh.indices); }
+  set within(on) { if (this.inside !== on) { this.inside = on; this.#shown(); } }
+
+  /** In first person, also the body between the hips and the neck, with what is on it. Never the head. */
+  get torso() { return this.chest; }
+  set torso(on) { if (this.chest !== on) { this.chest = on; if (this.inside) this.#shown(); } }
+
+  #shown() {
+    for (const mesh of this.meshes) {
+      const kind = this.chest ? 'torso' : 'limbs';
+      if (this.inside) mesh[kind] ??= limbs(this.model, mesh, this.chest);
+      this.gpu.move(mesh.drawn, NOTHING, this.inside ? mesh[kind] : mesh.indices);
+    }
   }
 
   /** Whether hair and clothes move by themselves. */
@@ -312,10 +321,10 @@ export class Avatar {
 const NONE = new Map();
 
 /** Every corner follows its bones. */
-const NOTHING = new Map(), LIMBS = /^(hips|(left|right)(UpperLeg|LowerLeg|Foot|Toes|UpperArm|LowerArm|Hand))$/;
-/** The triangles of a mesh on arms, hips and legs. The others shrink to nothing, so that every part stays where it was in the list. */
-export function limbs({ nodes, bones }, { node, indices, skin, points }) {
-  const kinds = new Map(Object.entries(bones).filter(([, i]) => i >= 0).map(([name, i]) => [i, LIMBS.test(name)]));
+const NOTHING = new Map(), LIMBS = /^(hips|(left|right)(UpperLeg|LowerLeg|Foot|Toes|UpperArm|LowerArm|Hand))$/, TORSO = /^(spine|chest|upperChest|(left|right)Shoulder)$/;
+/** The triangles of a mesh on arms, hips and legs, and with torso also on the body up to the neck. The others shrink to nothing, so that every part stays where it was in the list. */
+export function limbs({ nodes, bones }, { node, indices, skin, points }, torso = false) {
+  const kinds = new Map(Object.entries(bones).filter(([, i]) => i >= 0).map(([name, i]) => [i, LIMBS.test(name) || torso && TORSO.test(name)]));
   // Skirts belong to the hips, and hair to the head
   const seen = nodes.map((_, i) => { for (; i >= 0; i = nodes[i].parent) if (kinds.has(i)) return kinds.get(i); return false; });
   const own = Uint8Array.from({ length: points.length / 3 }, (_, v) => {

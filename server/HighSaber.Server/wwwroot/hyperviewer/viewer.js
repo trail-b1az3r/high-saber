@@ -23,6 +23,7 @@ import { Stage } from './stage.js';
 import { Bundle } from './unity.js';
 import { live, slerp } from './values.js';
 import { Films } from './film.js';
+import { canRender, render } from './render.js';
 import { HEADSETS, headsetOf, loadHeadset } from './headsets.js';
 import { loadEnvironment } from './arcviewer/environment.js';
 import { colorsFor } from './stages.js';
@@ -30,7 +31,8 @@ import { openReplay } from '../replay.js';
 
 // Filming: the server steps through the replay a picture at a time, for a video
 const filming = new URLSearchParams(location.search).has('film');
-let filmTime = 0;
+// Rendering: the same, for a video made here
+let filmTime = 0, rendering = false;
 const $ = id => document.getElementById(id), query = new URLSearchParams(location.search), store = {
   // Private windows can refuse this
   get(name) { try { return localStorage.getItem('hyperviewer-' + name); } catch { return null; } },
@@ -192,7 +194,12 @@ async function start() {
   if (!$('avatar').value) $('avatar').value = theirs ? 'player' : 'none';
   $('avatar').onchange = () => { store.set('avatar', $('avatar').value); worn(); };
   $('within').checked = (query.get('within') ?? store.get('within')) === 'on';
-  $('within').onchange = () => { store.set('within', $('within').checked ? 'on' : 'off'); worn(); };
+  $('torso').checked = (query.get('torso') ?? store.get('torso')) === 'on';
+  // The torso is a choice only for an avatar in first person
+  const chest = () => { $('chest').hidden = $('self').hidden || !$('within').checked; };
+  $('within').onchange = () => { store.set('within', $('within').checked ? 'on' : 'off'); chest(); worn(); };
+  $('torso').onchange = () => { store.set('torso', $('torso').checked ? 'on' : 'off'); worn(); };
+  chest();
   const dressed = chosen => {
     const { game, shapes } = shown;
     if (game.dressing?.chosen === chosen) return game.dressing.done;
@@ -221,6 +228,7 @@ async function start() {
     // Nobody wears a headset over an avatar's face, unless it is asked for
     game.dressed = $('avatar').value !== 'none';
     game.within = $('within').checked;
+    game.torso = $('torso').checked;
     if (game.dressed && (game.outside || game.within)) await dressed($('avatar').value);
     if (chosen === 'own' && game.dressed && game.avatar) { game.headset = game.wears = null; return; }
     if (!name) game.headset = game.wears = null;
@@ -294,7 +302,7 @@ async function start() {
   let before = 0, last = -1, slow = 0, seen = 0, busy = false;
   const draw = now => {
     if (busy) return;
-    const { stage, events, canvas, assets, gpu } = shown, time = filming ? filmTime : sound.time, delta = Math.min(.1, Math.max(0, time - (last < 0 ? time : last)));
+    const { stage, events, canvas, assets, gpu } = shown, time = filming || rendering ? filmTime : sound.time, delta = Math.min(.1, Math.max(0, time - (last < 0 ? time : last)));
     if (gpu.problem) return again();
     last = time;
     size(canvas);
@@ -332,9 +340,53 @@ async function start() {
     numbers.draw(time, see);
     if (sound.playing && time >= sound.length - .01) { sound.pause(); button(); wake(); }
     // Too much for this device: fewer pixels
-    if (!filming && before && now - before < 250) { slow += now - before; if (++seen === 90) { if (slow / seen > 26 && detail > .45) detail *= .8; seen = slow = 0; } }
+    if (!filming && !rendering && before && now - before < 250) { slow += now - before; if (++seen === 90) { if (slow / seen > 26 && detail > .45) detail *= .8; seen = slow = 0; } }
     before = now;
   };
+  // ---- videos of the replay ----
+  $('video').hidden = !replay || filming;
+  const made = (text, link) => { $('made').replaceChildren(text); if (link) { const a = document.createElement('a'); a.href = link.href; a.textContent = link.text; if (link.file) a.download = link.file; $('made').append(' ', a); } };
+  const title = (score ? `${score.playerName} ${score.song}` : 'replay').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'replay';
+  let stop = false, file = null;
+  $('here').onclick = async () => {
+    if (rendering) { stop = true; return; }
+    if (!canRender()) return made('This browser can\'t make videos. Chrome or Edge on a computer can.');
+    const was = sound.time, first = replay.notes.length ? Math.min(...replay.notes.map(n => n.time)) : 0, from = Math.max(0, first - 2), to = Math.max(from + 1, Math.min(sound.length, replay.times.at(-1) ?? sound.length));
+    sound.pause(); button();
+    rendering = true; stop = false; $('here').textContent = 'Stop making the video'; $('server').disabled = true;
+    try {
+      const video = await render({ canvas: () => shown.canvas, draw: t => { filmTime = t; draw(performance.now()); }, from, to, song: sound.song, stopped: () => stop, progress: share => made(`Making the video: ${Math.round(share * 100)}%. Keep this tab in front.`) });
+      if (!video) made('Stopped.');
+      else { if (file) URL.revokeObjectURL(file); file = URL.createObjectURL(video); made(`Done, ${(video.size / 1e6).toFixed(0)} MB.`, { href: file, text: 'Save the video', file: title + '.webm' }); $('made').querySelector('a').click(); }
+    } catch (error) { console.warn(error); made('The video couldn\'t be made: ' + error.message); }
+    finally { rendering = false; $('here').textContent = 'Make a video on this device'; $('server').disabled = false; await sound.seek(was); }
+  };
+  // The server makes them for those signed in, as many a month as their pp allow
+  const asked = async (method = 'GET') => { const r = await fetch(`/api/scores/${score.id}/clip`, { method }); const body = await r.json().catch(() => ({})); if (!r.ok) throw new Error(body.error ?? (r.status === 401 ? 'Sign in on HighSaber first.' : 'The server didn\'t answer.')); return body; };
+  const left = renders => !renders ? '' : renders.month === null ? ' You have no limit.' : ` ${renders.left} of ${renders.month} left this month.`;
+  const ready = `/clips/${score?.id}.mp4`;
+  if (score && replay && !filming) asked().then(({ state, whole, renders }) => {
+    $('server').hidden = state === 'off';
+    if (state === 'ready' && whole) made('HighSaber has a video of it.', { href: ready, text: 'Open the video' });
+    else if (renders) made(left(renders).trim());
+  }, () => {});
+  let watching = 0;
+  $('server').onclick = async () => {
+    try {
+      const { state, whole, renders } = await asked('POST');
+      if (state === 'ready' && whole) return made('Ready.' + left(renders), { href: ready, text: 'Open the video' });
+      if (state === 'busy') return made('The server has many videos to make. Try again in a while, or make it on this device.');
+      if (state === 'off') return made('This server can\'t make videos now. You can make it on this device.');
+      made('The server is making it. It can take a while; you can leave this page.' + left(renders));
+      clearInterval(watching);
+      watching = setInterval(async () => {
+        const now = await asked().catch(() => null);
+        if (now?.state === 'ready' && now.whole) { clearInterval(watching); made('Ready.' + left(now.renders), { href: ready, text: 'Open the video' }); }
+        else if (now?.state === 'failed') { clearInterval(watching); made('The server couldn\'t make it. You can make it on this device.'); }
+      }, 15000);
+    } catch (error) { made(error.message); }
+  };
+
   let stops = [];
   const again = async () => {
     // The graphics card can be taken away: by a phone that shows something else, or when the driver restarts. Then all of it is made anew

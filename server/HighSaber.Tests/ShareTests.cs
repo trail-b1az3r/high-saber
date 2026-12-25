@@ -110,6 +110,32 @@ public sealed class ShareTests
     }
 
     [Fact]
+    public async Task Videos_made_by_the_server_are_one_a_month_for_each_2100_pp_and_any_number_for_the_owner()
+    {
+        using var app = new App();
+        long id = await Played(app);
+        var store = app.Services.GetRequiredService<HighSaber.Server.Data.Store>();
+        long other = store.AddPlayer("Bea");
+        var owner = app.CreateClient();
+        owner.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + store.AddSession(1));
+        var bea = app.CreateClient();
+        bea.DefaultRequestHeaders.Add("Cookie", "highsaber_session=" + store.AddSession(other));
+        // The owner has no limit, and a player without pp has none to use
+        var mine = (await App.Json(await owner.GetAsync($"/api/scores/{id}/clip")))["renders"]!;
+        Assert.Null(mine["month"]); Assert.Null(mine["left"]);
+        var hers = (await App.Json(await bea.GetAsync($"/api/scores/{id}/clip")))["renders"]!;
+        Assert.Equal((0, 0), ((int)hers["month"]!, (int)hers["left"]!));
+        Assert.Null((await App.Json(await app.CreateClient().GetAsync($"/api/scores/{id}/clip")))["renders"]);
+        // A computer that can't make them asks nobody to wait, and counts nothing
+        Assert.Equal("off", (await App.Json(await bea.PostAsync($"/api/scores/{id}/clip", null)))["state"]!.ToString());
+        Assert.Equal(0, store.RendersThisMonth(other));
+        // What was made this month counts, and only for the one who asked
+        store.AddRender(other, id);
+        store.AddRender(other, id);
+        Assert.Equal((2, 0), (store.RendersThisMonth(other), store.RendersThisMonth(1)));
+    }
+
+    [Fact]
     public async Task A_link_pasted_before_there_is_a_video_plays_the_song()
     {
         using var app = new App();
