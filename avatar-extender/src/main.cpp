@@ -14,6 +14,7 @@
 #include "GlobalNamespace/Saber.hpp"
 #include "GlobalNamespace/SaberType.hpp"
 #include "GlobalNamespace/VRController.hpp"
+#include "System/Delegate.hpp"
 #include "UnityEngine/XR/XRNode.hpp"
 #include "UnityEngine/Application.hpp"
 #include "UnityEngine/Camera.hpp"
@@ -428,6 +429,10 @@ namespace AvatarExtender {
             if (sabers[k] && sabers[k]->get_isActiveAndEnabled()) held = sabers[k]->get_transform().ptr();
             else if (controllers[k] && controllers[k]->get_isActiveAndEnabled()) held = controllers[k]->get_transform().ptr();
             if (held) Holding(body.sides[k], rig->root.ptr(), held, k ? 1.f : -1.f, facing);
+            // What each hand holds, written down when it changes, so that the log tells what happened
+            int const kind = !held ? 0 : sabers[k] && held == sabers[k]->get_transform().ptr() ? 1 : 2;
+            static int said[2] = {-1, -1};
+            if (kind != said[k]) { said[k] = kind; logger.info("{} hand holds {}{}", k ? "Right" : "Left", kind == 0 ? "nothing" : kind == 1 ? "the saber" : "the controller", body.sides[k].ready ? "" : ", but that arm can't be moved"); }
         }
     }
 
@@ -468,7 +473,7 @@ namespace AvatarExtender {
         });
     }
     /// Once a frame, after everything else has moved: the body first, and then what hangs on it
-    static int lastFrame = -1;
+    static int lastFrame = -1, culled = -100;
     static bool beforeRender = false;
     static void Frame() {
         int const frame = UnityEngine::Time::get_frameCount();
@@ -483,8 +488,21 @@ namespace AvatarExtender {
     void Mover::LateUpdate() { if (!beforeRender) Safely(Frame); }
 
     static void Hook() {
+        // The last moment of all: when the first camera of a frame is about to see what is there. Other mods that pose the avatar just before the picture
+        // too (onBeforeRender) can't come after this one then
         try {
-            UnityEngine::Application::add_onBeforeRender(custom_types::MakeDelegate<UnityEngine::Events::UnityAction*>(std::function<void()>([] { Safely(Frame); })));
+            auto ours = custom_types::MakeDelegate<UnityEngine::Camera::CameraCallback*>(std::function<void(UnityEngine::Camera*)>([](UnityEngine::Camera*) {
+                culled = UnityEngine::Time::get_frameCount();
+                Safely(Frame);
+            }));
+            UnityEngine::Camera::setStaticF_onPreCull(reinterpret_cast<UnityEngine::Camera::CameraCallback*>(System::Delegate::Combine(UnityEngine::Camera::getStaticF_onPreCull(), ours)));
+            logger.info("The avatar is posed when the camera is about to look");
+        } catch (std::exception const& error) { logger.warn("No call before the camera looks: {}", error.what()); }
+        try {
+            // Where the camera doesn't call, just before the picture is made
+            UnityEngine::Application::add_onBeforeRender(custom_types::MakeDelegate<UnityEngine::Events::UnityAction*>(std::function<void()>([] {
+                if (UnityEngine::Time::get_frameCount() - culled > 2) Safely(Frame);
+            })));
             beforeRender = true;
         } catch (std::exception const& error) { logger.warn("No call before each picture, so LateUpdate moves the avatar: {}", error.what()); }
     }
