@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Writes a made-up run the way the PC mod does, and reads it back with the server's own readers.
+       dotnet publish -c Release -r linux-x64 -self-contained -o pub -p:ModRefs=<folder with Ionic.Zip.dll> && ./pub/FormatCheck -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS0649;MSB3277;NU1701</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Recording/Bsrp.cs" />
+    <Compile Include="../../src/Recording/Replay.cs" />
+    <Reference Include="$(ModRefs)/Ionic.Zip.dll" />
+    <ProjectReference Include="../../../server/HighSaber.Server/HighSaber.Server.csproj" />
+  </ItemGroup>
+</Project>
