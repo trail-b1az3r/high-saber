@@ -40,6 +40,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="test/**;out/**;obj/**" />
+    <None Remove="test/**" />
     <EmbeddedResource Include="src/Views/*.bsml" LogicalName="HighSaber.PC.Views.%(Filename)%(Extension)" />
   </ItemGroup>
 
