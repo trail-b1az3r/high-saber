@@ -10,7 +10,7 @@
 
 #include "bundle.hpp"
 
-namespace DynamicBones {
+namespace AvatarExtender {
     static float Clamp(float v) { return std::clamp(v, 0.f, 1.f); }
     static Vec ToVec(Value const& v) { return {v["x"].Real(), v["y"].Real(), v["z"].Real()}; }
 
@@ -82,6 +82,17 @@ namespace DynamicBones {
             std::reverse(path.begin(), path.end());
             return path;
         };
+        // Everything, parents first, for the hands and for bones nobody set up
+        std::function<void(int64_t, int)> list = [&](int64_t id, int parent) {
+            if (!nodes.contains(id) || physics.joints.size() > 20000) return;
+            auto const& node = nodes.at(id);
+            auto path = way(id);
+            if (!path) return;
+            int const here = int(physics.joints.size());
+            physics.joints.push_back({std::move(*path), name(id), parent, parent < 0 ? Vec{} : node.position, parent < 0 ? Quat{} : node.rotation, parent < 0 ? 1.f : node.scale});
+            for (int64_t const child : node.children) list(child, here);
+        };
+        list(top, -1);
         auto turned = [&](int64_t id) { Quat q; for (int deep = 0; nodes.contains(id) && deep < 200; id = nodes.at(id).parent, deep++) q = nodes.at(id).rotation * q; return Unit(q); };
         auto script = [&](Value const& v) { auto const* found = at(v["m_Script"], MonoScript); return found ? (*found)["m_ClassName"].text : std::string(); };
 
@@ -150,7 +161,60 @@ namespace DynamicBones {
                 physics.rows.push_back(std::move(row));
             }
         }
+        physics.made = physics.rows.size();
         return physics;
+    }
+
+    bool Jiggles(std::string const& name) {
+        std::string low = name;
+        std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (low.find("button") != std::string::npos || low.ends_with("_end") || low.ends_with(".end")) return false;
+        for (char const* word : {"breast", "bust", "boob", "oppai", "chichi", "butt", "glute", "buttock"}) if (low.find(word) != std::string::npos) return true;
+        return false;
+    }
+
+    void AddJiggle(Physics& physics, float strength) {
+        strength = std::clamp(strength, 0.f, 2.f);
+        if (strength <= 0) return;
+        auto const& joints = physics.joints;
+        auto same = [](Path const& a, Path const& b) { return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](Step const& x, Step const& y) { return x.name == y.name; }); };
+        // What the maker set up already swings as they wanted
+        std::vector<bool> taken(joints.size());
+        for (size_t i = 0; i < joints.size(); i++) for (auto const& row : physics.rows) for (auto const& bone : row.bones) if (same(bone.path, joints[i].path)) taken[i] = true;
+        std::vector<std::vector<int>> below(joints.size());
+        for (size_t i = 1; i < joints.size(); i++) below[joints[i].parent].push_back(int(i));
+        for (size_t i = 1; i < joints.size(); i++) {
+            auto const& joint = joints[i];
+            if (taken[i] || !Jiggles(joint.name) || (joint.parent > 0 && Jiggles(joints[joint.parent].name))) continue;
+            Row row{};
+            row.holder = joints[joint.parent].path;
+            // The bone, and what hangs on it: often only its end
+            std::function<void(int, int, int)> add = [&](int at, int parent, int deep) {
+                int const here = int(row.bones.size());
+                auto const& j = joints[at];
+                row.bones.push_back({j.path, parent, j.position, j.rotation, j.scale});
+                taken[at] = true;
+                if (deep < 3) for (int child : below[at]) add(child, here, deep + 1);
+                if (int(row.bones.size()) > here + 1) return;
+                // Without a bone beyond it, a point as far out as the bone is long
+                float const scale = std::abs(j.scale) > 1e-6f ? j.scale : 1;
+                Vec const out = parent >= 0 ? Rotate(Back(j.rotation), j.position) * (1 / scale) : Vec{};
+                row.tips.push_back({here, Length(out) > 1e-5f ? out : Vec{0, 0, .08f / scale}});
+            };
+            add(int(i), -1, 0);
+            if (row.bones.size() + row.tips.size() < 2) continue;
+            // Little damping and a soft pull back: it overshoots and settles in a few bounces. More strength is softer still.
+            row.rate = 60;
+            row.damping = std::clamp(.14f - .05f * strength, .03f, .2f);
+            row.elasticity = std::clamp(.09f - .03f * strength, .02f, .1f);
+            row.stiffness = std::clamp(.75f - .15f * strength, .4f, .9f);
+            row.inert = .1f;
+            row.friction = 0;
+            row.radius = 0;
+            row.gravity = {0, -.0004f * strength, 0};
+            row.freeze = 0;
+            physics.rows.push_back(std::move(row));
+        }
     }
 
     std::vector<Row> Apart(Row const& row, std::set<int> const& held) {

@@ -4,7 +4,7 @@
 
 #include "bundle.hpp"
 
-namespace DynamicBones {
+namespace AvatarExtender {
     [[noreturn]] static void Damaged() { throw std::runtime_error("the file is damaged"); }
 
     /// LZ4 without a frame
