@@ -48,7 +48,7 @@ The mod looks for a newer version when the game starts, at the address in `quest
 
 Replays also open in BeatLeader's web viewer of December 2026, which this server hosts in `wwwroot/replayer`. It needs a browser with WebGPU, and loads the game's models and sounds from BeatLeader. `server/replayer/build.sh` builds it from the commit in `server/replayer/COMMIT`.
 
-Mods Before Sunday, at `mbs.` under the site's name (`/mbs/` without https), puts mods on a Quest from the browser. It is a changed version of [ModsBeforeFriday](https://github.com/Lauriethefish/ModsBeforeFriday): see [mbs/README.md](mbs/README.md).
+Mods Before Sunday, at `mbs.` under the site's name (`/mbs/` without https), puts mods on a Quest from the browser. It is a changed version of [ModsBeforeFriday](https://github.com/Lauriethefish/ModsBeforeFriday): see [mbs/README.md](mbs/README.md). Its mods are listed at `mods.mbs.`, where makers can ask for theirs to be added ([how](docs/HOSTING.md#with-your-own-domain)).
 
 Browsers without WebGPU, such as Firefox on Linux, get BeatLeader's older WebGL viewer instead. It is in `wwwroot/webreplays`, and `server/webreplays/build.sh` builds it.
 

@@ -10,6 +10,7 @@ import { bioForm } from './bio.js';
 import { make } from './make.js';
 import { countdown } from './countdown.js';
 import { suggest, songLook, playerLook, fits } from './suggest.js';
+import { modRequests } from './modrequests.js';
 
 const page = document.getElementById('page'), find = document.getElementById('find');
 let leave = null, visit = 0;
@@ -406,7 +407,7 @@ async function account() {
   const state = await whoAmI();
   if (!state.player) { location.replace('#/signin'); return { content: null }; }
   state.links ??= [];
-  const [bans, suspects] = state.roles.admin ? await Promise.all([api('/bans'), api('/suspects')]) : [[], []];
+  const [bans, suspects, mods] = state.roles.admin ? await Promise.all([api('/bans'), api('/suspects'), modRequests()]) : [[], [], null];
   const [sabers, avatar] = await Promise.all([sabersForm(), avatarForm()]);
   const { player: me, providers, connected } = state, status = h('p', { role: 'status' }), bar = h('progress', { 'aria-label': 'Plays brought over' }), update = h('button', {}, 'Update plays');
   let timer, gone = false;
@@ -456,6 +457,7 @@ async function account() {
     state.blocked.length > 0 && listPanel('Players you blocked', 'They can\'t open your page, plays and replays while signed in.', state.blocked, p => [h('strong', {}, p.name)], 'Unblock', p => `/players/${p.id}/block`),
     suspects.length > 0 && h('section.panel.stack', {}, h('h2', {}, 'Scores over 100%'), h('p', {}, 'These players are marked as possible cheaters. Only admins see this. The scores are worth nothing and have no place, and nobody is banned for them by itself.'),
       suspects.map(s => h('div.line', {}, h('a', { href: '#/player/' + s.player }, h('strong', {}, s.name)), h('span', {}, percent(s.accuracy)), h('span.dim', {}, s.song), h('a.button', { href: '#/watch/' + s.score }, 'Watch')))),
+    mods,
     bans.length > 0 && listPanel('Banned players', null, bans, b => [h('strong', {}, b.name), h('span', {}, b.until ? 'until ' + dateOf(b.until) : 'for good'), h('span.dim', {}, [b.reason, b.by && 'by ' + b.by].filter(Boolean).join(', '))], 'Lift ban', b => `/players/${b.player}/ban`),
     state.roles.ranker && reranker(() => gone),
     state.owner ? await linksForm() : deleteAccount(me, state, async () => { await whoAmI(); location.hash = '/'; })] };

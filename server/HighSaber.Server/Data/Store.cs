@@ -144,6 +144,7 @@ public sealed partial class Store
         MakeClanTables();
         MakeRunTables();
         MakeEventTables();
+        MakeModTables();
         // Those who already helped to rank maps when event managers came are the first of them
         if (List("SELECT 1 FROM pragma_table_info('roles') WHERE name = 'manager'", r => 1).Count == 0) Run("ALTER TABLE roles ADD COLUMN manager INTEGER NOT NULL DEFAULT 0; UPDATE roles SET manager = 1 WHERE ranker = 1");
     }

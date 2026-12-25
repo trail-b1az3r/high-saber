@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="The mods that Mods Before Sunday can put on Beat Saber for Quest, and a form to ask for yours to be added.">
+<!-- The HighSaber server that keeps the requests and the approved mods -->
+<meta name="home" content="https://highsaber.ing">
+<title>Mods · Mods Before Sunday</title>
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/mods.js"></script>
+
+<header class="top"><div class="inside">
+  <a class="brand" href="/"><img src="/favicon.png" alt="" width="28" height="28">Mods Before Sunday</a>
+  <nav><a href="#list" aria-current="true">Mods</a><a href="#ask">Ask for a mod</a><a href="https://mbs.highsaber.ing/">Open MBS</a></nav>
+</div></header>
+
+<main>
+  <section class="intro">
+    <h1>Mods on Mods Before Sunday</h1>
+    <p class="dim">These are the mods that <a href="https://mbs.highsaber.ing/">Mods Before Sunday</a> can put on Beat Saber for Quest: ModsBeforeFriday's list, HighSaber's own mods, and mods that were added on request. MBS shows the same list once your Quest is connected.</p>
+  </section>
+
+  <section id="list" class="stack">
+    <div class="bar">
+      <label>Beat Saber <select id="game" aria-label="Version of Beat Saber"></select></label>
+      <input id="find" type="search" placeholder="Find a mod" aria-label="Find a mod">
+      <span id="count" class="dim" role="status"></span>
+    </div>
+    <p id="told" class="bad" role="status"></p>
+    <ul id="mods" class="mods"></ul>
+  </section>
+
+  <section id="ask" class="panel stack">
+    <h2>Ask for your mod to be added</h2>
+    <p class="dim">The request goes to the admins of Mods Before Sunday on the HighSaber server. Once they approve it, your mod is in MBS's list and on this page. Mods that are already on ModsBeforeFriday's list are here by themselves.</p>
+    <form id="request" class="grid" novalidate>
+      <label>Mod name <input name="name" maxlength="60" required autocomplete="off"></label>
+      <label>ID, as in its mod.json <input name="id" maxlength="60" required autocomplete="off" placeholder="CustomAvatars" spellcheck="false"></label>
+      <label>Version <input name="version" maxlength="40" required autocomplete="off" placeholder="1.2.3" spellcheck="false"></label>
+      <label>For Beat Saber <select id="request-game" name="game" required></select></label>
+      <label class="wide">Link to the .qmod file <input name="download" type="url" maxlength="500" required placeholder="https://github.com/…/releases/download/…/Mod.qmod" spellcheck="false"></label>
+      <label class="wide">Link to its source or page <input name="source" type="url" maxlength="500" required placeholder="https://github.com/…" spellcheck="false"></label>
+      <label>Author <input name="author" maxlength="60" required autocomplete="off"></label>
+      <label>How to reach you, if you like <input name="contact" maxlength="100" placeholder="Discord name or email" autocomplete="off"></label>
+      <label class="wide">What it does <textarea name="about" maxlength="300" rows="3" required></textarea></label>
+      <label class="away" aria-hidden="true">Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label>
+      <p class="wide dim small">Only the admins see how to reach you. They use it if they have a question about the mod.</p>
+      <div class="wide line"><button type="submit" class="primary">Send request</button><span id="sent" role="status"></span></div>
+    </form>
+  </section>
+</main>
+
+<footer class="dim">Mods Before Sunday is a changed version of <a href="https://github.com/Lauriethefish/ModsBeforeFriday">ModsBeforeFriday</a>, part of <a href="https://highsaber.ing/">HighSaber</a>. The list comes from <a href="https://mods.bsquest.xyz/">mods.bsquest.xyz</a>.</footer>
+</html>

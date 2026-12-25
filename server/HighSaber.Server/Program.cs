@@ -214,6 +214,18 @@ if (relay != null) app.Use(async (context, next) =>
 });
 var mbs = new ModsBeforeSunday(app.Environment, publicUrl);
 app.Use(async (context, next) => { if (!mbs.Lead(context)) await next(); });
+app.Use(async (context, next) =>
+{
+    // The list at mods.mbs. is a page on Cloudflare (cloudflare/mbs-mods). It reads which mods were approved and which of HighSaber's can be downloaded, and sends requests
+    var path = context.Request.Path;
+    if (mbs.ModsOrigin is { } origin && context.Request.Headers.Origin == origin
+        && (path == "/api/downloads" || path == "/api/mbs/mods" || path == "/api/mbs/requests" && HttpMethods.IsPost(context.Request.Method)))
+    {
+        context.Response.Headers.AccessControlAllowOrigin = origin;
+        context.Response.Headers.Append("Vary", "Origin");
+    }
+    await next();
+});
 var siteFiles = new SiteFiles(app.Environment.WebRootPath);
 app.Use(async (context, next) => { siteFiles.Lead(context); await next(); });
 app.Use(async (context, next) =>
@@ -1009,6 +1021,42 @@ api.MapGet("/downloads/{name}", (string name, HttpContext context, Store store, 
     !(updates.Has(name) ? MayUpdate(context, store, accounts) : MayDownload(context, store, accounts)) || !Directory.Exists(downloads) || Directory.EnumerateFiles(downloads, "*.qmod").FirstOrDefault(f => Path.GetFileName(f) == name) is not { } file ? Problem(404, "This file isn't here.")
         : Results.File(file, "application/octet-stream", name));
 
+// ---- Mods Before Sunday: requests to put a mod on its list ----
+
+// From the page at mods.mbs., under another name. It sends the form as text/plain, which a browser sends to another name without asking it first
+api.MapPost("/mbs/requests", async (HttpContext context, Store store, CancellationToken cancel) =>
+{
+    if (context.Request.ContentLength is not (> 0 and <= 16 * 1024)) return Problem(400, "Fill in the form.");
+    ModRequestWish? sent;
+    try { sent = await JsonSerializer.DeserializeAsync<ModRequestWish>(context.Request.Body, JsonSerializerOptions.Web, cancel); }
+    catch (JsonException) { sent = null; }
+    if (sent == null) return Problem(400, "Fill in the form.");
+    // Only programs fill in the field that people don't see. They are told that it went
+    if (!string.IsNullOrEmpty(sent.Website)) return Results.Ok(new { });
+    var (wish, problem) = ModRequests.Check(sent);
+    if (wish == null) return Problem(400, problem!);
+    string address = AddressOf(context);
+    if (store.ModRequestsFrom(address) >= ModRequests.PerDay) return Problem(429, $"You can send {ModRequests.PerDay} requests a day. Try again tomorrow.");
+    if (store.OpenModRequests() >= ModRequests.MostOpen) return Problem(503, "Many requests are waiting already. Try again in a few days.");
+    if (store.HasModRequest(wish.Id!, wish.Version!, wish.Game!)) return Problem(409, "This version of the mod was asked for already.");
+    long id = store.AddModRequest(wish, address);
+    app.Logger.LogInformation("Mod request {Id}: {Mod} {Version} for {Game}", id, wish.Id, wish.Version, wish.Game);
+    return Results.Ok(new { id });
+});
+// What Mods Before Sunday adds to its list, and the page at mods.mbs. shows
+api.MapGet("/mbs/mods", (Store store) => Results.Ok(ModRequests.Listed(store.ModRequests("approved", int.MaxValue))));
+api.MapGet("/mbs/requests", (HttpContext context, Store store, BeatLeaderOptions accounts) => SignedIn(context, store) is not { } me ? Problem(401, "Sign in first.")
+    : !accounts.RolesOf(me, store).Admin ? Problem(403, "Only an admin of this server can do this.")
+    : Results.Ok(new { open = store.ModRequests("open"), approved = store.ModRequests("approved"), declined = store.ModRequests("declined", 30) }));
+api.MapPost("/mbs/requests/{id:long}", (long id, ModRequestAnswer answer, HttpContext context, Store store, BeatLeaderOptions accounts) =>
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (!accounts.RolesOf(me, store).Admin) return Problem(403, "Only an admin of this server can do this.");
+    if (!(answer.Withdraw ? store.WithdrawModRequest(id, me) : store.JudgeModRequest(id, answer.Approve, me))) return Problem(409, "Somebody else has already answered this request.");
+    app.Logger.LogInformation("Player {Me} {What} mod request {Id}", me, answer.Withdraw ? "withdrew" : answer.Approve ? "approved" : "declined", id);
+    return Results.Ok(new { });
+});
+
 // A map's files never change under the same hash, so the browser can keep them
 api.MapGet("/maps/{hash}/files.zip", async (string hash, HttpContext context, IMapSource source, BundleSource bundles, Store store, CancellationToken cancel) =>
 {
@@ -1286,5 +1334,6 @@ sealed record RerankWish(bool Measure);
 sealed record BanWish(int? Hours, string? Reason);
 sealed record RequestWish(string? Link, string? Hash = null);
 sealed record RequestAnswer(bool Approve, string From = "open");
+sealed record ModRequestAnswer(bool Approve, bool Withdraw = false);
 
 public partial class Program;
