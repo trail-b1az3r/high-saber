@@ -106,14 +106,15 @@ public sealed class RuleTests : IDisposable
     // The last note is at 61.5 seconds
     [InlineData(62.2, "breaks")]
     [InlineData(62.25, "look")]
-    [InlineData(63.38, "look")]
+    [InlineData(62.75, "look")]
     [InlineData(63, null)]
+    [InlineData(63.38, null)]
     [InlineData(65, null)]
     public void The_song_goes_on_for_three_quarters_of_a_second_after_the_last_note_and_one_and_a_half_is_better(double song, string? level)
     {
         var padding = Check(Map(song: song)).Findings.Where(f => f.Rule == "padding").ToList();
         Assert.Equal(level, padding.SingleOrDefault()?.Level);
-        if (song == 63.38) Assert.Equal("The song ends 1.88 seconds after the last note. 1.5 or more is better.", padding[0].Text);
+        if (song == 62.75) Assert.Equal("The song ends 1.25 seconds after the last note. 1.5 or more is better.", padding[0].Text);
         Assert.Equal(level == "breaks", Check(Map(song: song)).Breaks);
     }
 
