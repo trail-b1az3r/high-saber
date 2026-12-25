@@ -37,3 +37,8 @@ test('the form says what is wrong before it sends', () => {
   assert.match(problemWith({ ...good, id: 'two words' }), /ID/);
   assert.match(problemWith({ ...good, about: '' }), /what the mod does/);
 });
+
+test('a newer Replay4Vivify from the site wins over the one in Vivify\'s release', () => {
+  const own = { replay4vivify: { '0.5.4': { name: 'Replay4Vivify', version: '0.5.4' }, '0.6.0': { name: 'Replay4Vivify', version: '0.6.0' } } };
+  assert.equal(combine([{ mods: own, kind: 'highsaber' }])[0].version, '0.6.0');
+});
