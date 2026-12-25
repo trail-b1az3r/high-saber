@@ -178,7 +178,7 @@ const playRow = (s, by) => h('li.row.play', {}, cover(s.cover),
   h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), h('span.right.dim.extra', {}, whole(s.baseScore)), playButton(s));
 
 /** HyperViewer, over the whole page. */
-const viewer = (settings, title) => h('div.watch', {}, h('iframe.viewer', { src: 'hyperviewer/index.html?' + new URLSearchParams(settings), title, allow: 'fullscreen; autoplay', allowfullscreen: '' }), h('p.dim', {}, 'Turn your phone sideways for a bigger picture.'));
+const viewer = (settings, title) => h('div.watch', {}, h('iframe.viewer', { src: 'hyperviewer/index.html?' + new URLSearchParams(settings), title, allow: 'fullscreen; autoplay; clipboard-write', allowfullscreen: '' }), h('p.dim', {}, 'Turn your phone sideways for a bigger picture.'));
 
 /** Without full screen, as on iPhones, BeatLeader's viewers only fill their own frame. This makes the frame as big as the window then. */
 function wholeWindow(frame) {
@@ -204,7 +204,9 @@ addEventListener('message', e => {
 
 async function watch(id, query) {
   const { score } = await api('/scores/' + id), title = `Replay: ${score.song}`;
-  const shown = viewer({ score: id, ...(+query.get('t') > 0 && { t: +query.get('t') }) }, `${title}, played by ${score.playerName}`);
+  // What a copied link of the viewer brings: the moment and its settings
+  const kept = Object.fromEntries(['camera', 'speed', 'graphics', 'lights', 'hits', 'counters', 'mirrors', 'headset', 'avatar', 'within', 'torso'].filter(k => query.has(k)).map(k => [k, query.get(k).slice(0, 40)]));
+  const shown = viewer({ score: id, ...(+query.get('t') > 0 && { t: +query.get('t') }), ...kept }, `${title}, played by ${score.playerName}`);
   shown.append(share(id));
   return { title, wide: true, content: shown };
 }

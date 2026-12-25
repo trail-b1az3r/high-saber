@@ -90,6 +90,6 @@ summary::-webkit-details-marker { display: none; }
 #home { position: fixed; top: 10px; right: 14px; padding: 6px 12px; border-radius: 8px; background: rgb(16 13 20 / .75); color: var(--text); text-decoration: none; font-size: 14px; }
 #home:hover { text-decoration: underline; }
 .filming #controls, .filming #home, .filming #note { display: none !important; }
-#video > button { display: block; width: 100%; min-height: 44px; margin-block: 4px; text-align: start; }
+#link, #video > button { display: block; width: 100%; min-height: 44px; margin-block: 4px; text-align: start; }
 #made { max-width: 260px; margin: 4px 0 8px; color: var(--dim); font-size: 14px; }
 #made a { color: var(--text); }
