@@ -347,8 +347,16 @@ async function avatarForm() {
     choose.hidden = list.length > 1;
     rows.replaceChildren(...list.map(one => h('div.line', {}, h('span.what', {}, one.name), h('span.dim', {}, (one.bytes / 1048576).toFixed(1) + ' MB'),
       list.length > 1 && (one.picked ? h('span.dim', {}, 'In your replays') : h('button', { type: 'button', 'aria-label': `Show ${one.name} in your replays`, onclick: () => work(() => api(`/account/avatars/${one.stamp}/pick`, { method: 'PUT' }), 'Your replays show it now.') }, 'Use in replays')),
+      h('label.check', { title: 'Public: others who wear this very avatar are shown with it without uploading it. Private: only your replays show it.' }, h('input', { type: 'checkbox', checked: one.shared !== false, 'aria-label': `Let others who wear ${one.name} use it`, onchange: e => work(() => api(`/account/avatars/${one.stamp}/shared?on=${e.target.checked}`, { method: 'PUT' }), e.target.checked ? 'Public: others who wear it are shown with it.' : 'Private: only your replays show it.') }), 'Public'),
       h('button', { type: 'button', 'aria-label': `Remove ${one.name}`, onclick: () => work(() => api(`/account/avatars/${one.stamp}`, { method: 'DELETE' }), 'Avatar removed.') }, 'Remove'))));
   };
+  // Whether those who watch your replays see you as your avatar at all
+  const settings = await api('/account/avatar-settings').catch(() => ({ shown: true }));
+  const seen = h('label.check', {}, h('input', { type: 'checkbox', checked: settings.shown, onchange: async e => {
+    const on = e.target.checked;
+    try { await api(`/account/avatar-settings?shown=${on}`, { method: 'PUT' }); status.className = ''; status.textContent = on ? 'Others see your avatar in your replays.' : 'Others see no avatar in your replays. You still do.'; }
+    catch (error) { e.target.checked = !on; status.className = 'wrong'; status.textContent = error.message; }
+  } }), 'Others see my avatar in my replays');
   const work = async (does, done, doing = '') => {
     choose.disabled = true; status.className = ''; status.textContent = doing;
     try { const { now, more = '' } = await does().then(got => Array.isArray(got) ? { now: got } : got); show(now); status.textContent = done + more; } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
@@ -364,7 +372,7 @@ async function avatarForm() {
     }, 'Avatar added.', 'Trying it…');
   });
   show(await api('/account/avatars'));
-  return h('section.panel', {}, h('h2', {}, 'Your avatars'), h('p.dim', {}, 'Who watches your replays from behind or from the side in HyperViewer sees you as your avatar. The HighSaber mod notes which one you wear in the CustomAvatars mod, and replays show that one when it is here. All others show the one you choose. You can also choose yours under Show when you watch others. Add up to two, from PC (.avatar) or Quest (.qavatar or .vrm), 40 MB each. Replays only know where your head and hands were, so the legs and steps are an estimate.'), rows, h('div.line', {}, choose, input, status));
+  return h('section.panel', {}, h('h2', {}, 'Your avatars'), h('p.dim', {}, 'Who watches your replays from behind or from the side in HyperViewer sees you as your avatar. The HighSaber mod notes which one you wear in the CustomAvatars mod, and replays show that one when it is here. All others show the one you choose. You can also choose yours under Show when you watch others. Add up to two, from PC (.avatar) or Quest (.qavatar or .vrm), 40 MB each. Replays only know where your head and hands were, so the legs and steps are an estimate.'), h('p.dim', {}, 'A public avatar is also shown in the replays of anyone else who wore the very same one, so they don\'t have to upload it. A private one only shows in your replays, and others see it there while the setting below is on.'), seen, rows, h('div.line', {}, choose, input, status));
 }
 
 /** Presets for replays that were recorded without any. The server tells what a file is for. */
