@@ -711,6 +711,35 @@ test('an avatar holds the sabers and stands on its feet', async () => {
   }
 });
 
+test('arms are as long as the reach of their replay, so elbows bend and arms aren\'t stretched', async () => {
+  const { openAvatar, readAvatar } = await from('avatar'), { Body } = await from('body'), still = [0, 0, 0, 1];
+  const elbows = async (reach, swing) => {
+    const model = readAvatar(await openAvatar(stickVrm())), body = new Body(model), B = model.bones, at = i => [12, 13, 14].map(k => body.matrices[i][k] * body.scale), angles = [];
+    const pose = t => { const out = Math.sin(t * 3) * swing; return { head: { position: [0, 1.6, 0], rotation: still }, left: { position: [-.25 - out, 1.15, reach], rotation: still }, right: { position: [.25 + out, 1.15, reach], rotation: still } }; };
+    body.walk(pose, 12);
+    const base = body.armBase.left[0] + body.armBase.left[1], now = body.lengths.left.arm[0] + body.lengths.left.arm[1];
+    for (let t = 1; t < 11; t += .1) {
+      body.pose(t, pose(t));
+      for (const side of ['left', 'right']) {
+        const s = at(B[side + 'UpperArm']), e = at(B[side + 'LowerArm']), h = at(B[side + 'Hand']), u = s.map((v, k) => e[k] - v), w = e.map((v, k) => h[k] - v);
+        angles.push(180 - Math.acos(u.reduce((a, v, k) => a + v * w[k], 0) / Math.hypot(...u) / Math.hypot(...w)) * 180 / Math.PI);
+      }
+    }
+    angles.sort((a, b) => a - b);
+    return { grown: now / base, elbow: angles[angles.length >> 1] };
+  };
+  // Hands close to the body: the model's own arms
+  const near = await elbows(.2, .05);
+  assert.ok(Math.abs(near.grown - 1) < 1e-6, `grew by ${near.grown}`);
+  // A long reach: longer arms, which still bend most of the time
+  const far = await elbows(.55, .25);
+  assert.ok(far.grown > 1.05 && far.grown <= 1.22 + 1e-6, `grew by ${far.grown}`);
+  assert.ok(far.elbow < 160, `elbows at ${far.elbow} degrees`);
+  // Worked out anew for every replay
+  const again = await elbows(.2, .05);
+  assert.ok(Math.abs(again.grown - 1) < 1e-6);
+});
+
 test('hands that are closed in the mesh already are left as they are', async () => {
   const { held } = await from('avatar'), node = { position: [0, .02, 0], rotation: [0, 0, 0, 1] }, bind = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   const hand = tip => held({ nodes: Array(15).fill(node), meshes: [{ points: new Float32Array([0, tip, 0]), skin: { bones: [5, 8, 11, 14], binds: Array(4).fill(bind), joints: new Uint8Array([0, 1, 2, 3]), weights: new Float32Array([.6, .6, .6, .6]) } }] }, Array.from({ length: 15 }, (_, i) => i));

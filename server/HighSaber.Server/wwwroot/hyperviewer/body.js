@@ -301,6 +301,8 @@ const GRIP = .07, TILT = .6;
 const LEAN = .35;
 // From the shoulder to the wrist, as a share of how high the eyes are
 const ARM = .345;
+// How far of a straight arm a player's hands go, at most, nearly all of the time
+const REACH = .96;
 
 /**
  * nodes: [{ parent, position, rotation, scale }], parents first. bones: a human's bones by name → number of a node. fingers: { left, right } with three each, from thumb to little finger.
@@ -351,6 +353,8 @@ export class Body {
       nodes.forEach((n, i) => { if (below.has(i) || (n.parent === bones[side + 'UpperArm'] || n.parent === bones[side + 'LowerArm']) && /twist|roll/i.test(n.name ?? '')) this.p[i] = this.p[i].map(v => v * by); });
       this.lengths[side].arm = own.map(v => v * by);
     }
+    this.armBase = Object.fromEntries(SIDES.map(([side]) => [side, this.lengths[side].arm.slice()]));
+    this.armParts = Object.fromEntries(SIDES.map(([side]) => [side, nodes.flatMap((n, i) => i === bones[side + 'LowerArm'] || i === bones[side + 'Hand'] || (n.parent === bones[side + 'UpperArm'] || n.parent === bones[side + 'LowerArm']) && /twist|roll/i.test(n.name ?? '') ? [[i, this.p[i]]] : [])]));
     /** From the middle to a foot. */
     this.wide = clamp(Math.abs(rest[bones.rightFoot].p[0] - rest[bones.leftFoot].p[0]) / 2 * 1.3, .095 * this.eyes, .13 * this.eyes);
     /** From the ankle to where the toes begin. */
@@ -423,6 +427,13 @@ export class Body {
       this.#torso({ head: { position: m.head.position.map(v => v / scale), rotation: m.head.rotation } }, m);
       SIDES.forEach(([side], k) => { own[k] = add(own[k], rotate(back(chest), less(this.#world(bones[side + 'UpperArm']).p.map(v => v * scale), neck)), 1 / some.length); });
     }
+    // The player's own arms: as long as the reach in this replay needs, so that elbows bend as a player's do and arms don't stretch
+    SIDES.forEach(([side], k) => {
+      const base = this.armBase[side], whole = (base[0] + base[1]) * scale, need = [];
+      for (let i = 0; i < count; i += 3) { const { pose, neck, chest } = moments[i], d = pose[side]; need.push(size(less(add(d.position, rotate(d.rotation, this.grips[side].position), scale), add(neck, rotate(chest, own[k])))) / whole); }
+      need.sort((a, b) => a - b);
+      this.#armsBy(side, clamp(need[Math.floor(need.length * .97)] / REACH, 1, 1.22));
+    });
     return SIDES.map(([side, sign], k) => {
       const grip = this.grips[side], [upper, lower] = this.lengths[side].arm.map(v => v * scale), out = own[k], axis = unit(this.after(side + 'LowerArm')), names = [side + 'UpperArm', side + 'LowerArm'], restHand = back(rest[bones[side + 'Hand']].r);
       const thumb = unit(add([0, 0, 1], axis, -axis[2])), palm = cross(thumb, axis).map(v => v * (cross(thumb, axis)[1] > 0 ? -1 : 1)), lists = n => Array.from({ length: n }, () => new Float64Array(count));
@@ -606,6 +617,12 @@ export class Body {
     }
   }
 
+  /** Arms longer than the model's by `by`, from the lengths it was made with. */
+  #armsBy(side, by) {
+    this.lengths[side].arm = this.armBase[side].map(v => v * by);
+    for (const [i, p] of this.armParts[side]) this.restP[i] = this.p[i] = p.map(v => v * by);
+  }
+
   /** The human part of the body at a time. hang: also what is loose, without physics. */
   #stand(time, pose, hang = false) {
     const { scale } = this, motion = this.motion.at(time), own = one => ({ position: one.position.map(v => v / scale), rotation: one.rotation }), devices = { head: own(motion.head), left: own(pose.left), right: own(pose.right) };
@@ -680,8 +697,10 @@ export class Body {
   #arm(side, sign, hand) {
     const { bones, rest } = this, names = [side + 'UpperArm', side + 'LowerArm'], own = this.lengths[side].arm, shoulder = bones[side + 'Shoulder'];
     if (shoulder >= 0) {
-      const here = this.#world(shoulder), joint = this.#world(bones[names[0]]).p, reach = own[0] + own[1], need = .6 * ease((size(less(hand.p, joint)) / reach - .5) / .7) + .3 * ease((hand.p[1] - joint[1]) / reach);
-      this.#turn(shoulder, spin(slerp(STILL, between(less(joint, here.p), less(hand.p, here.p)), need * .5), here.r));
+      // A shoulder comes forward, up and out as far as a person's to where the hand reaches, at most a third of a right angle
+      const here = this.#world(shoulder), joint = this.#world(bones[names[0]]).p, reach = own[0] + own[1], need = .7 * ease((size(less(hand.p, joint)) / reach - .45) / .6) + .3 * ease((hand.p[1] - joint[1]) / reach);
+      const all = between(less(joint, here.p), less(hand.p, here.p)), angle = 2 * Math.acos(clamp(all[3], -1, 1)), much = angle > 1e-6 ? Math.min(need * .6, .52 / angle) : 0;
+      this.#turn(shoulder, spin(slerp(STILL, all, much), here.r));
     }
     const from = this.#world(bones[names[0]]).p, about = rest[bones[side + 'Hand']].r;
     let longer, turns, after, turn;
