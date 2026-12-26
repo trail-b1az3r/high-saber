@@ -115,6 +115,16 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
         return votes;
     }
 
+    /// <summary>Resolves a BeatSaver map ID to its hash before recording a rank-admin vote.</summary>
+    public async Task<int?> OverruleByBeatSaverIdAsync(string id, long judge, CancellationToken cancel)
+    {
+        id = id.Trim();
+        if (id.Length == 0 || id.Length > 32 || id.Any(c => !char.IsAsciiLetterOrDigit(c))) return null;
+        var found = await source.GetLinkedAsync($"https://beatsaver.com/maps/{Uri.EscapeDataString(id)}", cancel);
+        var hash = found.FirstOrDefault()?.Song.Hash;
+        return hash is { Length: 40 } ? Overrule(hash, judge) : null;
+    }
+
     /// <summary>False when there is no such request, or it is already answered that way.</summary>
     public bool Judge(string hash, string from, bool approve, long judge)
     {
