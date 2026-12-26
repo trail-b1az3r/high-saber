@@ -8,10 +8,10 @@ namespace HighSaber.Server.Maps;
 /// </summary>
 public static class MapFiles
 {
-    const UnixFileMode File = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead,
-        Folder = File | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+    // Only what the server itself needs: who else may read is left as it was
+    const UnixFileMode File = UnixFileMode.UserRead | UnixFileMode.UserWrite, Folder = File | UnixFileMode.UserExecute;
 
-    /// <summary>Gives everything in the folder (and the folder) the modes it should have: rw-r--r-- for files, rwxr-xr-x for folders. How many it changed.</summary>
+    /// <summary>Lets the server read and write everything in the folder (and the folder), adding only its own rights. How many it changed.</summary>
     public static int MakeReadable(string path)
     {
         if (OperatingSystem.IsWindows() || !Directory.Exists(path) && !System.IO.File.Exists(path)) return 0;

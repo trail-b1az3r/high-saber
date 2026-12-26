@@ -60,7 +60,7 @@ public sealed class RemovedMapTests : IDisposable
     {
         if (OperatingSystem.IsWindows()) return;
         string folder = (await Source(Zip("{}", 1)).GetFolderAsync(Hash, default))!;
-        foreach (string file in Directory.EnumerateFiles(folder)) Assert.True(File.GetUnixFileMode(file).HasFlag(UnixFileMode.UserRead | UnixFileMode.OtherRead), file);
+        foreach (string file in Directory.EnumerateFiles(folder)) Assert.True(File.GetUnixFileMode(file).HasFlag(UnixFileMode.UserRead | UnixFileMode.UserWrite), file);
         // One that turned unreadable later is mended when the map is next used
         File.SetUnixFileMode(Path.Combine(folder, "Expert.dat"), UnixFileMode.None);
         Assert.Equal(folder, await Source(null).GetFolderAsync(Hash, default));
