@@ -596,7 +596,8 @@ async function request() {
   const overrideHash = h('input', { type: 'text', name: 'hash', required: true, spellcheck: false, autocapitalize: 'off', placeholder: 'BeatSaver map ID (e.g. 56982)' });
   const overrideButton = h('button', { type: 'button' }, 'Vote to bypass like minimum');
   overrideButton.addEventListener('click', async () => {
-    const mapId = overrideHash.value.trim().match(/(?:beatsaver\.com\/maps\/)?([a-zA-Z0-9]+)/i)?.[1];
+    const entered = overrideHash.value.trim();
+    const mapId = entered.match(/beatsaver\.com\/maps\/([a-zA-Z0-9]+)/i)?.[1] ?? (/^[a-zA-Z0-9]+$/.test(entered) ? entered : null);
     if (!mapId) {
       overrideStatus.hidden = false; overrideStatus.className = 'wrong';
       overrideStatus.textContent = 'Enter a BeatSaver map ID or paste its map URL.';
