@@ -115,16 +115,19 @@ function size(canvas) {
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
 }
 
+/** From the player's eyes, about as tall a view as a Quest's, so that what they saw of themselves looking down is in the picture: at 80 degrees the chest wasn't. */
+const OWN_VIEW = 90;
+
 /** Where it is seen from. */
 function eyeAt(kind, player, replay, time) {
   if (kind === 'behind') return { position: [0, 2.5, -2.6], rotation: facing([0, -.16, 1]), angle: 70 };
   if (kind === 'side') return { position: [3.2, 2.2, -1.4], rotation: facing([-.75, -.2, 1]), angle: 70 };
-  if (!replay) return { ...player.at(time).head, angle: 80 };
+  if (!replay) return { ...player.at(time).head, angle: OWN_VIEW };
   // A head shakes more than a screen can take, so this is where it was on average
   let position = [0, 0, 0], rotation = null;
   const steps = 9;
   for (let i = 0; i < steps; i++) { const { head } = posesAt(replay, time + (i / (steps - 1) - .5) * .24); position = position.map((v, k) => v + head.position[k] / steps); rotation = rotation ? slerp(rotation, head.rotation, 1 / (i + 1)) : head.rotation; }
-  return { position, rotation: facing(rotate(rotation, [0, 0, 1])), angle: 80 };
+  return { position, rotation: facing(rotate(rotation, [0, 0, 1])), angle: OWN_VIEW };
 }
 
 const icons = { play: 'M7 4l13 8-13 8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', back: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' };
@@ -194,8 +197,9 @@ async function start() {
   $('avatar').value = (['player', 'none'].includes(query.get('avatar')) ? query.get('avatar') : null) ?? store.get('avatar') ?? 'player';
   if (!$('avatar').value) $('avatar').value = theirs ? 'player' : 'none';
   $('avatar').onchange = () => { store.set('avatar', $('avatar').value); worn(); };
-  $('within').checked = (query.get('within') ?? store.get('within')) === 'on';
-  $('torso').checked = (query.get('torso') ?? store.get('torso')) === 'on';
+  // As in the game, the player sees their own avatar, chest and all, unless they turned it off
+  $('within').checked = (query.get('within') ?? store.get('within')) !== 'off';
+  $('torso').checked = (query.get('torso') ?? store.get('torso')) !== 'off';
   // The torso is a choice only for an avatar in first person
   const chest = () => { $('chest').hidden = $('self').hidden || !$('within').checked; };
   $('within').onchange = () => { store.set('within', $('within').checked ? 'on' : 'off'); chest(); worn(); };
