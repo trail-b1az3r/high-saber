@@ -594,7 +594,8 @@ public sealed partial class Store
 
     /// <summary>Who voted to overrule the checker, for each map.</summary>
     public Dictionary<string, List<OverruleVote>> Overrules() => List("SELECT o.hash, o.player, coalesce(p.shown, '') FROM overrules o LEFT JOIN players p ON p.id = o.player ORDER BY o.at",
-        r => (Hash: r.GetString(0), Vote: new OverruleVote(r.GetInt64(1), r.GetString(2)))).GroupBy(v => v.Hash).ToDictionary(g => g.Key, g => g.Select(v => v.Vote).ToList());
+        r => (Hash: r.GetString(0), Vote: new OverruleVote(r.GetInt64(1), r.GetString(2), BadgeOf(r.GetInt64(1))?.Kind == "owner" ? OverruleVotesForOwner : 1)))
+        .GroupBy(v => v.Hash).ToDictionary(g => g.Key, g => g.Select(v => v.Vote).ToList());
 
     /// <summary>Opens again what the checker declined of the maps that enough rank admins overruled it on.</summary>
     public int ReopenOverruled(int votes)
@@ -978,4 +979,4 @@ public sealed partial class Store
         Run("INSERT OR REPLACE INTO coaching (score, report) VALUES ($id, $report)", ("$id", score), ("$report", report));
 }
 
-public sealed record OverruleVote(long Player, string Name);
+public sealed record OverruleVote(long Player, string Name, int Weight = 1);
