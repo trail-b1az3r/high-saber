@@ -622,12 +622,13 @@ async function requests(query) {
     catch (error) { status.hidden = false; status.className = 'wrong'; status.textContent = error.message; buttons.forEach(b => { b.disabled = false; }); }
   } }, name);
   const votesOf = r => all.overrules?.[r.song.hash] ?? [], needed = all.overruleVotes ?? 3;
-  const overruled = r => votesOf(r).length >= needed;
+  const countVotes = r => votesOf(r).reduce((total, vote) => total + (vote.weight ?? 1), 0);
+  const overruled = r => countVotes(r) >= needed;
   const by = r => ['First requested by ', h('a', { href: '#/player/' + r.player }, r.playerName), ' ' + ago(r.at), r.judgeName ? `, ${r.state === 'declined' ? 'declined' : 'approved'} by ${r.judgeName}` : r.state === 'declined' && ', declined by the checker',
-    votesOf(r).length > 0 && `. ${overruled(r) ? 'The checker is overruled' : 'Votes to overrule the checker'}: ${votesOf(r).map(v => v.name).join(', ')}`];
+    countVotes(r) > 0 && `. ${overruled(r) ? 'The checker is overruled' : 'Votes to overrule the checker'}: ${votesOf(r).map(v => v.name).join(', ')}`];
   // A map that the checker declined can be approved once enough rank admins vote for it
   const overrule = r => {
-    const mine = votesOf(r).some(v => v.player === me?.id), count = votesOf(r).length;
+    const mine = votesOf(r).some(v => v.player === me?.id), count = countVotes(r);
     return h('button', { disabled: mine, 'aria-label': `Overrule the check for ${r.song.name}`, title: `Needs ${needed} rank admins`, onclick: async e => {
       e.target.disabled = true;
       try { const { votes } = await api('/requests/' + r.song.hash + '/overrule', { method: 'POST' }); status.hidden = false; status.className = ''; status.textContent = votes >= needed ? `The check is overruled on ${r.song.name}. It waits for an answer again.` : `Your vote is in: ${votes} of ${needed}.`; if (votes >= needed) open(); else e.target.textContent = `Overrule the check (${votes} of ${needed})`; }
