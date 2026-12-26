@@ -555,11 +555,23 @@ public sealed partial class Store
         """, ("$version", version));
 
     /// <summary>Declines what the rules of this version don't allow, unless enough rank admins overruled the checker. Nobody is named as the judge.</summary>
-    public int DeclineBroken(int version, int votes) => Run("""
-        UPDATE requests SET state = 'declined', judge = NULL, judged = $now WHERE state IN ('open', 'approved')
-            AND EXISTS (SELECT 1 FROM checks c WHERE c.hash = requests.hash AND c.mode = requests.mode AND c.name = requests.name AND c.version = $version AND c.breaks = 1)
-            AND (SELECT COUNT(*) FROM overrules o WHERE o.hash = requests.hash) < $votes
-        """, ("$now", Now), ("$version", version), ("$votes", votes));
+    public int DeclineBroken(int version, int votes)
+    {
+        var hashes = List("""
+            SELECT DISTINCT r.hash FROM requests r JOIN checks c
+                ON c.hash = r.hash AND c.mode = r.mode AND c.name = r.name
+            WHERE r.state IN ('open', 'approved') AND c.version = $version AND c.breaks = 1
+            """, r => r.GetString(0), ("$version", version));
+        int changed = 0;
+        foreach (string hash in hashes)
+            if (OverruleCount(hash) < votes)
+                changed += Run("""
+                    UPDATE requests SET state = 'declined', judge = NULL, judged = $now
+                    WHERE hash = $hash AND state IN ('open', 'approved')
+                        AND EXISTS (SELECT 1 FROM checks c WHERE c.hash = requests.hash AND c.mode = requests.mode AND c.name = requests.name AND c.version = $version AND c.breaks = 1)
+                    """, ("$now", Now), ("$hash", hash), ("$version", version));
+        return changed;
+    }
 
     /// <summary>Whether the checker, and not a person, declined something of this map.</summary>
     public bool DeclinedByRules(string hash) => Number("SELECT 1 FROM requests WHERE hash = $hash AND state = 'declined' AND judge IS NULL", ("$hash", hash)) != null;
@@ -571,17 +583,29 @@ public sealed partial class Store
         return OverruleCount(hash);
     }
 
-    public int OverruleCount(string hash) => (int)(Number("SELECT COUNT(*) FROM overrules WHERE hash = $hash", ("$hash", hash)) ?? 0);
+    public int OverruleCount(string hash)
+    {
+        // The owner is one person and one stored vote, but it carries the weight of all three required votes.
+        return List("SELECT player FROM overrules WHERE hash = $hash", r => r.GetInt64(0), ("$hash", hash))
+            .Sum(player => BadgeOf(player)?.Kind == "owner" ? OverruleVotesForOwner : 1);
+    }
+
+    const int OverruleVotesForOwner = 3;
 
     /// <summary>Who voted to overrule the checker, for each map.</summary>
     public Dictionary<string, List<OverruleVote>> Overrules() => List("SELECT o.hash, o.player, coalesce(p.shown, '') FROM overrules o LEFT JOIN players p ON p.id = o.player ORDER BY o.at",
         r => (Hash: r.GetString(0), Vote: new OverruleVote(r.GetInt64(1), r.GetString(2)))).GroupBy(v => v.Hash).ToDictionary(g => g.Key, g => g.Select(v => v.Vote).ToList());
 
     /// <summary>Opens again what the checker declined of the maps that enough rank admins overruled it on.</summary>
-    public int ReopenOverruled(int votes) => Run("""
-        UPDATE requests SET state = 'open', judged = 0 WHERE state = 'declined' AND judge IS NULL
-            AND (SELECT COUNT(*) FROM overrules o WHERE o.hash = requests.hash) >= $votes
-        """, ("$votes", votes));
+    public int ReopenOverruled(int votes)
+    {
+        var hashes = List("SELECT DISTINCT hash FROM requests WHERE state = 'declined' AND judge IS NULL", r => r.GetString(0));
+        int changed = 0;
+        foreach (string hash in hashes)
+            if (OverruleCount(hash) >= votes)
+                changed += Run("UPDATE requests SET state = 'open', judged = 0 WHERE hash = $hash AND state = 'declined' AND judge IS NULL", ("$hash", hash));
+        return changed;
+    }
 
     /// <summary>How many players asked for the map.</summary>
     public int RequestCount(string hash) => (int)(Number("SELECT COUNT(*) FROM votes WHERE hash = $hash", ("$hash", hash)) ?? 0);
