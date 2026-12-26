@@ -152,6 +152,12 @@ async function start() {
   const got = await coming, { score, replay, files } = got;
   let shown = await build(got, query.get('renderer') ?? undefined);
   const { map, game } = shown, sound = new Sound(context, game.cuts), end = Math.max(0, ...game.objects.map(o => o.time)) + 2;
+  // Game songs have no BeatSaver folder, so read their locally configured audio through HighSaber's API.
+  if (!map.song && got.what.own) map.song = async () => {
+    const response = await fetch('/api/maps/' + encodeURIComponent(got.what.hash) + '/audio');
+    if (!response.ok) return null;
+    return new Uint8Array(await response.arrayBuffer());
+  };
   say('Getting the song ready…');
   await breathe();
   const heard = await sound.load(await map.song?.(), end);
