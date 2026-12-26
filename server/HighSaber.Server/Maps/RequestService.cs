@@ -21,7 +21,7 @@ public sealed class MonthlyOptions
 public sealed class RequestService(Store store, IBatchSource source, IMapSource maps, RankingService ranking, BatchService batches, RuleService rules, MonthlyOptions monthly, ReplayFiles files, TimeProvider time, ILogger<RequestService> log) : BackgroundService
 {
     public const int MostOpen = 20, MonthsDeclined = 6;
-    /// <summary>How many rank admins, the owner among them, must vote before a map that the checker declined can be approved.</summary>
+    /// <summary>How many weighted rank-admin votes are needed to bypass a checker decline or BeatSaver's like minimum.</summary>
     public const int OverruleVotes = 3;
     static readonly TimeSpan Look = TimeSpan.FromSeconds(10), Again = TimeSpan.FromMinutes(5);
     readonly ConcurrentDictionary<long, bool> asking = new();
@@ -47,7 +47,6 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
     public RequestState? StateOf(Difficulty map, long? player)
     {
         var state = store.RequestOf(map, player);
-        // Also a difficulty nobody asked for waits when the rest of its map was declined
         if (state is { State: "open" or "approved" or "done" }) return state;
         if (DeclinedUntil(map.Hash) is { } until) return (state ?? new("declined", 0, false)) with { Until = until.ToUnixTimeSeconds() };
         return state != null && store.DeclinedAt(map.Hash) != null ? null : state;
@@ -65,7 +64,6 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
         link = link.Trim();
         hash = hash?.ToLowerInvariant();
         if (hash != null ? !BeatSaverSource.IsHash(hash) : BeatLeaderBatches.AddressOf(link) == null) return (null, 0, 400, "Paste a link to a map on beatsaver.com or to a leaderboard on beatleader.com.");
-        // One at a time, so nobody makes this PC ask BeatSaver without end
         if (!asking.TryAdd(player, true)) return (null, 0, 429, "Your last request is still being looked up.");
         try
         {
@@ -78,7 +76,6 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
                 return (null, 0, 503, "The map couldn't be looked up. Try again in a few minutes.");
             }
             if (found.Count == 0) return (null, 0, 404, hash != null ? "BeatSaver doesn't have this map." : "There is no map behind this link.");
-            // Light shows have nothing to play, so they can't be asked for
             found = [.. found.Where(m => !IsLightShow(m.Mode))];
             if (found.Count == 0) return (null, 0, 409, "Light shows can't be ranked.");
             var left = found.Where(m => store.FindDifficulty(m.Song.Hash, m.Mode, m.Difficulty)?.State != "ranked").ToList();
@@ -86,7 +83,11 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
             hash = found[0].Song.Hash;
             if (DeclinedUntil(hash) is { } until) return (null, 0, 409, $"A rank admin declined this map. It can be requested again from {until.UtcDateTime.ToString("MMMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)}.");
             if (!ranker && !store.HasPassed(player, hash)) return (null, 0, 403, "Pass this map first. A run that No Fail saved doesn't count.");
-            try { if (!store.WasDeclined(hash) && await rules.TooFewLikesAsync(hash, cancel) is { } few) return (null, 0, 409, few); }
+            try
+            {
+                if (!store.WasDeclined(hash) && !rules.IsOverruled(hash) && await rules.TooFewLikesAsync(hash, cancel) is { } few)
+                    return (null, 0, 409, few);
+            }
             catch (MapUnavailableException e)
             {
                 log.LogInformation("The likes of a requested map could not be looked up: {Reason}", e.Message);
@@ -104,12 +105,12 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
     /// <summary>Whether the rules allow none of what is asked for in this state.</summary>
     public bool IsBroken(string hash, string from) => rules.InForce && store.OverruleCount(hash) < OverruleVotes && store.Requests(null, from, int.MaxValue).FirstOrDefault(r => r.Song.Hash == hash)?.Difficulties.All(d => d.Check is { Breaks: true, Version: RankingRules.Version }) == true;
 
-    /// <summary>A rank admin votes to overrule the checker. Null when the checker declined nothing of this map. With enough votes, its requests wait for an answer again.</summary>
+    /// <summary>A rank admin votes to bypass the checker or BeatSaver's like minimum. Null for an invalid map hash.</summary>
     public int? Overrule(string hash, long judge)
     {
-        if (!store.DeclinedByRules(hash) && store.OverruleCount(hash) == 0) return null;
+        if (!BeatSaverSource.IsHash(hash)) return null;
         int votes = store.Overrule(hash, judge);
-        log.LogInformation("Player {Player} voted to overrule the checker on {Hash} ({Votes} of {Needed})", judge, hash, votes, OverruleVotes);
+        log.LogInformation("Player {Player} voted to overrule the checker or BeatSaver's like minimum on {Hash} ({Votes} of {Needed})", judge, hash, votes, OverruleVotes);
         if (votes >= OverruleVotes && store.ReopenOverruled(OverruleVotes) > 0) log.LogInformation("The checker is overruled on {Hash}: its requests wait for an answer again", hash);
         return votes;
     }
@@ -124,7 +125,6 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
-        // The batches say first whether they have work
         await Task.Delay(TimeSpan.FromSeconds(1), stopping);
         while (!stopping.IsCancellationRequested)
         {
@@ -140,7 +140,6 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
                     if (await CheckAsync(fresh, stopping)) continue;
                     wait = Again;
                 }
-                // Only once the rules have seen every request, so that none is let in that breaks them
                 else Fill();
                 if (Ready && store.NextApproved(Began.ToUnixTimeSeconds()) is { Count: > 0 } map)
                 {
@@ -171,7 +170,6 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
         foreach (long score in store.DueRemovals(Began.ToUnixTimeSeconds()))
         {
             files.Delete(score);
-            // Or it would come back from BeatLeader
             store.ForgetReplay(score);
             store.SetRemoval(score, 0, false);
             log.LogInformation("The replay of score {Score} was removed with the batch", score);
@@ -202,7 +200,6 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
         {
             var after = await ranking.EnsureRatedAsync(store.AddDifficulty(hash, one.Mode, one.Difficulty, one.Song), cancel);
             if (after.State == "pending") all = false;
-            // Lost its likes since it was asked for
             else if (after.State == "unrequested") store.DropRequest(hash, one.Mode, one.Difficulty);
             else store.FinishRequest(hash, one.Mode, one.Difficulty);
         }
