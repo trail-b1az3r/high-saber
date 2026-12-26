@@ -1,0 +1,26 @@
+[Unit]
+Description=HighSaber converter (converter.highsaber.ing): video and audio to ANCL, ANNE and VMF1
+After=network-online.target
+
+[Service]
+# The graphics card stays with whatever else runs on the PC; conversions use the processor only,
+# at the lowest priority, so training and HighSaber itself always come first.
+Environment=CUDA_VISIBLE_DEVICES= PYTHONUNBUFFERED=1
+Environment=CONVERTER_CPUS=6,7 CONVERTER_THREADS=2
+EnvironmentFile=-%h/.config/highsaber-converter.env
+WorkingDirectory=%h/.local/lib/highsaber-converter/app
+ExecStart=/usr/bin/python3 %h/.local/lib/highsaber-converter/app/converter.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+Nice=19
+CPUWeight=10
+CPUQuota=200%
+MemoryHigh=2G
+MemoryMax=3G
+TasksMax=256
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

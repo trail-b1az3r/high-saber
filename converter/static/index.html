@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HighSaber Converter: ANCL, ANNE and VMF1</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#121014">
+<meta name="description" content="Convert videos and audio to ANCL, ANNE and VMF1 files in your browser.">
+<meta property="og:site_name" content="HighSaber">
+<meta property="og:title" content="HighSaber Converter">
+<meta property="og:description" content="Convert videos and audio to ANCL, ANNE and VMF1.">
+<link rel="icon" href="/static/icon.png" type="image/png">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top"><div class="inside">
+  <a class="brand" href="https://highsaber.ing"><img src="/static/logo.webp" alt="" width="30" height="30">HighSaber</a>
+  <nav><a href="/" aria-current="page">Converter</a></nav>
+</div></header>
+
+<main>
+  <section class="intro">
+    <h1>Converter</h1>
+    <p class="dim">Turn a video or an audio file into ANCL, ANNE or VMF1. Files are converted one at a time and deleted <span data-keep>6</span> hours later.</p>
+  </section>
+
+  <form id="convert" class="panel">
+    <fieldset class="formats">
+      <legend>Convert to</legend>
+      <label class="format">
+        <input type="radio" name="format" value="ancl" checked>
+        <span class="name">ANCL</span>
+        <span class="what">Small audio files (ANCLE, lossy)</span>
+        <span class="state"></span>
+      </label>
+      <label class="format">
+        <input type="radio" name="format" value="anne">
+        <span class="name">ANNE</span>
+        <span class="what">Audio that sounds the same as the source (ANLE, lossless)</span>
+        <span class="state"></span>
+      </label>
+      <label class="format">
+        <input type="radio" name="format" value="vmf1">
+        <span class="name">VMF1</span>
+        <span class="what">Video in AV1 with ANCLE sound</span>
+        <span class="state"></span>
+      </label>
+    </fieldset>
+
+    <div class="options" data-for="ancl">
+      <label>Bitrate <select name="ancl-bitrate"></select></label>
+    </div>
+    <div class="options" data-for="anne" hidden>
+      <label>Compression
+        <select name="anne-level">
+          <option value="0" selected>Lossless</option>
+          <option value="3">Near lossless, light</option>
+          <option value="6">Near lossless, medium</option>
+          <option value="9">Near lossless, strongest</option>
+        </select>
+      </label>
+    </div>
+    <div class="options" data-for="vmf1" hidden>
+      <label>Size <select name="vmf1-height"></select></label>
+      <label>Picture
+        <select name="vmf1-crf">
+          <option value="30">Sharper, bigger file</option>
+          <option value="35" selected>Balanced</option>
+          <option value="42">Smaller file</option>
+        </select>
+      </label>
+      <label>Sound bitrate <select name="vmf1-bitrate"></select></label>
+    </div>
+
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="audio/*,video/*,.mkv,.webm,.flac,.wav,.opus,.ogg,.m4a,.mov">
+      <span class="big" id="file-name">Choose a file or drop it here</span>
+      <span class="dim" id="limits"></span>
+    </label>
+
+    <div class="row">
+      <button type="submit" class="primary" id="go" disabled>Convert</button>
+      <span class="dim" id="message" role="status"></span>
+    </div>
+    <progress id="upload" max="1" value="0" hidden></progress>
+  </form>
+
+  <section id="jobs" class="panel" hidden>
+    <h2>Your files</h2>
+    <ul id="job-list"></ul>
+  </section>
+
+  <section class="about dim">
+    <h2>Playing the files</h2>
+    <p>ANCL and ANNE are audio formats, and VMF1 is a video format, made for HighSaber. Most players can't open them yet. The <code>ancle</code> and <code>vmf1</code> tools that made them can play them or turn them back into WAV and MKV.</p>
+  </section>
+</main>
+
+<footer class="foot-of-page dim"><div class="inside">
+  Conversions run on HighSaber's own PC. Please don't upload anything you don't have the right to share.
+</div></footer>
+</body>
+</html>
