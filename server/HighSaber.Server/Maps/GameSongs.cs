@@ -32,7 +32,7 @@ public sealed class GameSongs
             // The free base-game OST volumes 1–7 award pp. OST 8/9 and paid DLC never do.
             // Keep the catalog's explicit pp decision for the other non-DLC free packs.
             bool pp = pack is "OST 1" or "OST 2" or "OST 3" or "OST 4" or "OST 5" or "OST 6" or "OST 7"
-                || pack is not ("OST 8" or "OST 9") && (bool)song["pp"]!;
+                || (pack is "Camellia" or "Extras") && (bool)song["pp"]!;
             string state = pp ? "ranked" : "rated";
             var info = new SongInfo(id, "", song["name"].Text()!, song["author"].Text()!, song["mapper"].Text()!, "", song["bpm"].Num(), song["duration"].Num(), pack);
             foreach (var map in song["maps"]!.AsArray())
