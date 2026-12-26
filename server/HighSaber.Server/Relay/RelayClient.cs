@@ -94,7 +94,9 @@ public sealed class RelayClient(HttpClient http)
             else
             {
                 using var answer = await http.GetAsync($"api/relay/file/{area}?name={Uri.EscapeDataString(file.Name)}", HttpCompletionOption.ResponseHeadersRead, cancel);
-                if (answer.StatusCode == System.Net.HttpStatusCode.NotFound) continue; // Deleted meanwhile
+                if (answer.StatusCode == System.Net.HttpStatusCode.NotFound) continue; // Deleted meanwhile, or unreadable there
+                // One broken map doesn't stop the rest; it is tried again next round
+                if (!answer.IsSuccessStatusCode && maps && IsMap(file.Name)) { all = false; continue; }
                 answer.EnsureSuccessStatusCode();
                 await using var to = File.Create(part);
                 await answer.Content.CopyToAsync(to, cancel);

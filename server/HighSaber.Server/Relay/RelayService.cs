@@ -130,7 +130,7 @@ public sealed class RelayService : IDisposable
                 return;
             case ("files", false) when path.Length == 2 && (path[1] == RelayFiles.Program || State.Leads && (path[1] == RelayFiles.Data || MayGive(path[1]))): await response.WriteAsJsonAsync(Files.List(path[1])); return;
             case ("file", false) when path.Length == 2 && (path[1] == RelayFiles.Program || State.Leads && (path[1] == RelayFiles.Data || MayGive(path[1]))):
-                if (Files.PathOf(path[1], request.Query["name"].ToString()) is { } found) await response.SendFileAsync(found, context.RequestAborted);
+                if (Files.PathOf(path[1], request.Query["name"].ToString()) is { } found && Readable(found)) await response.SendFileAsync(found, context.RequestAborted);
                 else response.StatusCode = 404;
                 return;
             // The main server is about to lead: nothing may change here any more
@@ -148,6 +148,22 @@ public sealed class RelayService : IDisposable
                 return;
             default: response.StatusCode = 404; return;
         }
+    }
+
+    /// <summary>
+    /// Whether a file can be read, after its mode is mended when it can't. One that stays unreadable is left out, so that the other server copies
+    /// everything else instead of asking for it again and again.
+    /// </summary>
+    bool Readable(string path)
+    {
+        for (int round = 0; round < 2; round++)
+        {
+            try { using (File.OpenRead(path)) return true; }
+            catch (UnauthorizedAccessException) when (round == 0) { HighSaber.Server.Maps.MapFiles.MakeReadable(path); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { break; }
+        }
+        log.LogWarning("{File} can't be read, so the other server doesn't get it", path);
+        return false;
     }
 
     // ---- folders of other programs ----

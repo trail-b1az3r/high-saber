@@ -41,6 +41,8 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
 {
     const long MaxZip = 512L * 1024 * 1024, MaxUnpacked = 1024L * 1024 * 1024;
     readonly ConcurrentDictionary<string, Lazy<Task<string?>>> downloads = new();
+    // Folders looked over since the server started: each once, the first time it is used
+    readonly ConcurrentDictionary<string, byte> checkedFolders = new();
 
     public static bool IsHash(string hash) => hash.Length == 40 && hash.All(char.IsAsciiHexDigit);
 
@@ -83,12 +85,39 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
         if (!IsHash(hash)) return null;
         hash = hash.ToLowerInvariant();
         string folder = Path.Combine(mapsFolder, hash);
-        if (Directory.Exists(folder)) return folder;
+        Lazy<Task<string?>> download;
+        if (Directory.Exists(folder))
+        {
+            if (!checkedFolders.TryAdd(hash, 0)) return folder;
+            MapFiles.MakeReadable(folder);
+            if (MapFiles.IsWhole(folder)) return folder;
+            // Broken: fetched again, and kept as it is if that can't be done
+            download = downloads.GetOrAdd(hash, h => new(() => RepairAsync(h, folder)));
+        }
         // One download per map, shared by everyone who waits for it
-        var download = downloads.GetOrAdd(hash, h => new(() => DownloadAsync(h, folder)));
+        else download = downloads.GetOrAdd(hash, h => new(() => DownloadAsync(h, folder)));
         try { return await download.Value.WaitAsync(cancel); }
         finally { if (download.Value.IsCompleted) downloads.TryRemove(hash, out _); }
     }
+
+    /// <summary>A map whose files are damaged, downloaded anew. The old files stay aside meanwhile, and come back when the new ones can't be had or aren't whole either.</summary>
+    async Task<string?> RepairAsync(string hash, string folder)
+    {
+        string aside = folder + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try { Directory.Move(folder, aside); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return folder; }
+        try
+        {
+            if (await DownloadAsync(hash, folder) is { } fresh && MapFiles.IsWhole(fresh)) { TryDelete(aside); return fresh; }
+        }
+        catch (MapUnavailableException) { }
+        if (MapFiles.IsWhole(folder)) { TryDelete(aside); return folder; }
+        TryDelete(folder);
+        try { Directory.Move(aside, folder); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return Directory.Exists(folder) ? folder : null;
+    }
+
+    static void TryDelete(string folder) { try { if (Directory.Exists(folder)) Directory.Delete(folder, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
 
     public bool HasFolder(string hash) => IsHash(hash) && Directory.Exists(Path.Combine(mapsFolder, hash.ToLowerInvariant()));
 
@@ -125,6 +154,8 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
                 if (archive.Entries.Sum(e => e.Length) > MaxUnpacked) throw new InvalidDataException("The map is too large.");
                 archive.ExtractToDirectory(files);
             }
+            // The modes a zip carries can lock the server out of its own files
+            MapFiles.MakeReadable(files);
             // Nobody vouches for these but the hash
             if (removed && RemovedMap.HashOf(files) != hash) return null;
             Directory.Move(files, folder);

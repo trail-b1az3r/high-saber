@@ -21,11 +21,17 @@ public sealed class RemovedMapTests : IDisposable
             request.RequestUri!.Host == "cdn.beatsaver.com" && zip != null ? new HttpResponseMessage { Content = new ByteArrayContent(zip) } : new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 
-    static byte[] Zip(string map)
+    static byte[] Zip(string map, int mode = 0)
     {
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
-            foreach (var (name, text) in new[] { ("info.dat", Info), ("Expert.dat", map) }) { using var file = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false)); file.Write(text); }
+            foreach (var (name, text) in new[] { ("info.dat", Info), ("Expert.dat", map) })
+            {
+                var entry = zip.CreateEntry(name);
+                // The mode a zip from Unix carries, in the high half
+                if (mode != 0) entry.ExternalAttributes = mode << 16;
+                using var file = new StreamWriter(entry.Open(), new UTF8Encoding(false)); file.Write(text);
+            }
         return stream.ToArray();
     }
 
@@ -47,6 +53,32 @@ public sealed class RemovedMapTests : IDisposable
         Assert.Null(await source.GetSongAsync(Hash, default));
         Assert.Empty(Directory.EnumerateFileSystemEntries(root));
         Assert.Null(await Source(null).GetSongAsync(Hash, default));
+    }
+
+    [Fact]
+    public async Task Files_that_a_zip_says_nobody_may_read_are_made_readable()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        string folder = (await Source(Zip("{}", 1)).GetFolderAsync(Hash, default))!;
+        foreach (string file in Directory.EnumerateFiles(folder)) Assert.True(File.GetUnixFileMode(file).HasFlag(UnixFileMode.UserRead | UnixFileMode.OtherRead), file);
+        // One that turned unreadable later is mended when the map is next used
+        File.SetUnixFileMode(Path.Combine(folder, "Expert.dat"), UnixFileMode.None);
+        Assert.Equal(folder, await Source(null).GetFolderAsync(Hash, default));
+        Assert.Equal("{}", File.ReadAllText(Path.Combine(folder, "Expert.dat")));
+    }
+
+    [Fact]
+    public async Task A_damaged_map_is_downloaded_again_and_kept_when_that_fails()
+    {
+        string folder = (await Source(Zip("{}")).GetFolderAsync(Hash, default))!;
+        File.WriteAllText(Path.Combine(folder, "info.dat"), "");
+        Assert.False(MapFiles.IsWhole(folder));
+        // BeatSaver can't be reached: the old files stay
+        Assert.Equal(folder, await Source(null).GetFolderAsync(Hash, default));
+        Assert.True(Directory.Exists(folder));
+        Assert.Equal(folder, await Source(Zip("{}")).GetFolderAsync(Hash, default));
+        Assert.True(MapFiles.IsWhole(folder));
+        Assert.Single(Directory.EnumerateDirectories(root));
     }
 
     [Fact]
