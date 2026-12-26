@@ -44,13 +44,19 @@ test('points and combo are the game\'s', () => {
   assert.deepEqual(board.map(b => [b.score, b.most, b.combo]), [[115, 115, 1], [345, 345, 2], [575, 575, 3], [575, 805, 0]]);
   assert.deepEqual([board[2].cuts, board[2].sum, board[2].level, board[2].broken], [[3, 0], [345, 0], 2, false]);
   assert.deepEqual([board[3].level, board[3].broken], [1, true]);
+  assert.deepEqual(board.map(b => b.perfect), [true, true, true, false]);
+  // One cut short of 115 ends SSS for the rest of the run
+  const short = scoreboard({ walls: [], notes: [good(30001, 1), good(30001, 2, { before: .9 }), good(30001, 3)] });
+  assert.deepEqual(short.map(b => b.perfect), [true, false, false]);
 });
 
 test('hit scores and counters say what was cut', async () => {
   const { numbersOf } = await from('numbers'), { ppAt, rankOf } = await from('qounters'), { cutsOf } = await from('play'), { Autoplay } = await from('human');
   const cut = good(30001, 2, { before: 1, after: 1, distance: 0, point: [1, 1, 1] });
   assert.deepEqual(numbersOf([{ id: 31000, time: 3, event: 'miss' }, cut]).map(n => [n.time, n.text]), [[2, '115'], [3, 'Miss']]);
-  assert.deepEqual([1.001, 1, .98, .95, .9, .8999, .84, .1].map(rankOf), ['SSS+', 'SSS', 'SSS', 'SS+', 'SS', 'S+', 'S', 'E']);
+  assert.deepEqual([1.001, 1, .98, .95, .9, .8999, .84, .1].map(share => rankOf(share)), ['SSS+', 'SS+', 'SS+', 'SS+', 'SS', 'S+', 'S', 'E']);
+  // SSS only while every note got 115; before the first note it is SS at 100%
+  assert.deepEqual([rankOf(1, false, false), rankOf(1, true), rankOf(.999, false), rankOf(1.04, true)], ['SS', 'SSS', 'SS+', 'SSS+']);
   assert.deepEqual([-1, 0, .25, 1, 2].map(v => ppAt([0, 10, 30], v)), [0, 0, 5, 30, 30]);
   const notes = Array.from({ length: 40 }, (_, i) => ({ time: 1 + i * .4, side: 1, spot: [.3, 1.2, 1.05], way: [0, i % 2 ? 1 : -1], kind: 1 })), made = cutsOf(new Autoplay(notes), notes).map(n => pointsOf(n).points);
   assert.ok(Math.min(...made) > 70 && Math.max(...made) > 105, made.join());

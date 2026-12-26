@@ -122,7 +122,7 @@ public sealed class BanTests
     }
 
     [Fact]
-    public async Task More_than_100_percent_is_worth_nothing_and_takes_nobodys_place()
+    public async Task More_than_105_percent_is_worth_nothing_and_takes_nobodys_place()
     {
         var (app, store, headsets, browsers) = await Start();
         using var _ = app;
@@ -148,8 +148,19 @@ public sealed class BanTests
         Assert.Equal(2, store.Leaderboard((long)fair["difficultyId"]!).Count);
     }
 
+    [Fact]
+    public async Task A_little_over_100_percent_counts_as_100_and_marks_nobody()
+    {
+        var (app, store, headsets, _) = await Start();
+        using var __ = app;
+        var fair = await App.Json(await Play(headsets[2]));
+        var close = await App.Json(await headsets[3].PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(change: r => r.info.timestamp = "1.03"), info: new { score = (int)((int)fair["replayMaxScore"]! * 1.03) }))));
+        Assert.Equal(1, (double)close["accuracy"]!, 3);
+        Assert.Empty(store.Suspects());
+    }
+
     [Theory]
-    [InlineData(1000, 1000, Validity.Counts), InlineData(1001, 1010, Validity.TooMuch), InlineData(900, 900, Validity.NotWhole)]
+    [InlineData(1000, 1000, Validity.Counts), InlineData(1001, 1010, Validity.Counts), InlineData(1050, 1000, Validity.Counts), InlineData(1051, 1000, Validity.TooMuch), InlineData(900, 900, Validity.NotWhole)]
     public void A_score_counts_up_to_what_the_map_has(int score, int max, Validity validity)
     {
         var map = new Difficulty(1, "", "", "", "unranked", 1000, 0, 0, 0, [], 0, null!);

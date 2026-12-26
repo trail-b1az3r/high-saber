@@ -174,11 +174,14 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
         }
     }
 
-    /// <summary>More points than the map has can't be real: such a score is worth nothing, whatever it says.</summary>
+    /// <summary>Up to this share of what the map has, a score counts as 100%: a little over is more likely the map's count than cheating.</summary>
+    public const double MostBelievable = 1.05;
+
+    /// <summary>Much more points than the map has can't be real: over 105%, a score is worth nothing, whatever it says, and its player is a possible cheater.</summary>
     public static (double Accuracy, ScorePp Pp, Validity Validity) Judge(Difficulty map, int baseScore, int replayMaxScore, string modifiers, bool failed)
     {
         int most = failed || map.MaxScore == 0 ? replayMaxScore : map.MaxScore;
-        var validity = !failed && map.MaxScore > 0 && !IsWholeMap(replayMaxScore, map.MaxScore) ? Validity.NotWhole : baseScore > most ? Validity.TooMuch : Validity.Counts;
+        var validity = !failed && map.MaxScore > 0 && !IsWholeMap(replayMaxScore, map.MaxScore) ? Validity.NotWhole : baseScore > most * MostBelievable ? Validity.TooMuch : Validity.Counts;
         // A failed run is measured over what was played
         double accuracy = Math.Clamp(baseScore / (double)most, 0, validity == Validity.TooMuch ? 10 : 1);
         var pp = failed || validity != Validity.Counts || map.State != "ranked" ? new(0, 0, 0, 0) : PpV1.Score(accuracy, modifiers, map.Ratings);
@@ -193,6 +196,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             try
             {
                 Unrank();
+                Forgive();
                 await AddSongsAsync(stopping);
                 ApplyFormula(stopping);
                 await MeasureAsync(stopping);
@@ -202,6 +206,20 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             finally { Rerank = null; }
             await wanted.WaitAsync(RetryEvery, stopping);
         }
+    }
+
+    /// <summary>Scores that were over 100% but not over 105% were taken for cheating before. They count now, as 100%.</summary>
+    void Forgive()
+    {
+        var maps = store.ForgivableTooMuch(MostBelievable);
+        foreach (long id in maps)
+        {
+            var gate = locks.GetOrAdd(id, _ => new(1));
+            gate.Wait();
+            try { if (store.GetDifficulty(id) is { } map) Rescore(map); }
+            finally { gate.Release(); }
+        }
+        if (maps.Count > 0) log.LogInformation("Judged the scores of {Count} difficulties again with the 105% line", maps.Count);
     }
 
     /// <summary>Takes the maps off the ranking that the owner removed. Their scores stay, without pp.</summary>

@@ -1,11 +1,15 @@
 // The counters beside the notes, as Qounters++ has them in the game.
 // The site's grades, and below them the game's. More than there is to get can't be real
-const RANKS = [[.98, 'SSS'], [.95, 'SS+'], [.9, 'SS'], [.85, 'S+'], [.8, 'S'], [.65, 'A'], [.5, 'B'], [.35, 'C'], [.2, 'D'], [0, 'E']];
-export const rankOf = share => share > 1 ? 'SSS+' : RANKS.find(([least]) => share >= least)[1];
+const RANKS = [[.95, 'SS+'], [.9, 'SS'], [.85, 'S+'], [.8, 'S'], [.65, 'A'], [.5, 'B'], [.35, 'C'], [.2, 'D'], [0, 'E']];
+/**
+ * SSS is only for a run where every note so far got all it could, 115 for a whole note: the first such note starts it, the first that falls short
+ * ends it for good. Before the first note it is SS at 100%, as in the game. `perfect`: the score so far is the most it could be; `started`: a note has come.
+ */
+export const rankOf = (share, perfect = false, started = true) => share > 1 ? 'SSS+' : !started ? 'SS' : perfect ? 'SSS' : RANKS.find(([least]) => share >= least)[1];
 /** pp for an accuracy, from the server's list of evenly spaced ones. */
 export const ppAt = (curve, share) => { const at = Math.max(0, Math.min(1, share)) * (curve.length - 1), i = Math.min(curve.length - 2, Math.floor(at)); return curve[i] + (curve[i + 1] - curve[i]) * (at - i); };
 export const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const NOTHING = { time: 0, score: 0, most: 0, combo: 0, misses: 0, level: 1, step: 0, broken: false, sum: [0, 0], cuts: [0, 0] };
+const NOTHING = { time: 0, score: 0, most: 0, perfect: false, combo: 0, misses: 0, level: 1, step: 0, broken: false, sum: [0, 0], cuts: [0, 0] };
 const round = 2 * Math.PI * 20;
 
 export class Qounters {
@@ -44,7 +48,7 @@ export class Qounters {
     find('q-step').style.strokeDashoffset = round * (1 - (now.level === 8 ? 1 : now.step / (now.level * 2)));
     set('q-score', Math.round(now.score * over).toLocaleString('en-US').replaceAll(',', ' '));
     set('q-percent', (Math.floor(share * 1e4) / 100).toFixed(2) + '%');
-    set('q-rank', rankOf(share));
+    set('q-rank', rankOf(share, now.perfect, now.most > 0));
     if (curve) set('q-pp', (now.most ? ppAt(curve, share) : 0).toFixed(1) + 'pp');
   }
 }

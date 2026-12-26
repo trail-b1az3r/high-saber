@@ -210,6 +210,28 @@ public sealed class ShareTests
         Assert.False(clips.Has(999) || File.Exists(clips.PosterOf(999)));
     }
 
+    [Fact]
+    public async Task Videos_go_six_hours_after_they_were_made_and_arent_made_again_unasked()
+    {
+        using var app = new App();
+        long id = await Played(app);
+        var clips = app.Services.GetRequiredService<HighSaber.Server.Scores.ClipService>();
+        Assert.Equal(6, clips.Keep.TotalHours);
+        foreach (string file in (string[])[clips.VideoOf(id), clips.PosterOf(id)]) await File.WriteAllBytesAsync(file, [1]);
+        var clip = await App.Json(await app.CreateClient().GetAsync($"/api/scores/{id}/clip"));
+        Assert.Equal(6 * 3600, (long)clip["gone"]! - (long)clip["made"]!);
+        // Its page, to watch and save it from
+        Assert.Equal(HttpStatusCode.OK, (await app.CreateClient().GetAsync($"/artifact/{id}")).StatusCode);
+        clips.Tidy();
+        Assert.True(clips.Has(id));
+        File.SetLastWriteTimeUtc(clips.VideoOf(id), DateTime.UtcNow.AddHours(-6.1));
+        clips.Tidy();
+        Assert.False(clips.Has(id) || File.Exists(clips.PosterOf(id)));
+        Assert.Null((await App.Json(await app.CreateClient().GetAsync($"/api/scores/{id}/clip")))["gone"]);
+        // Nobody asked for it again, so it isn't made ahead again
+        Assert.Null(clips.Next());
+    }
+
     [Theory]
     [InlineData("https://hs.test/watch/12", 12L)]
     [InlineData("https://hs.test/replay/12?t=30", 12L)]

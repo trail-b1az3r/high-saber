@@ -358,7 +358,7 @@ async function start() {
 
   // ---- videos of the replay ----
   $('video').hidden = !replay || filming;
-  const made = (text, link) => { $('made').replaceChildren(text); if (link) { const a = document.createElement('a'); a.href = link.href; a.textContent = link.text; if (link.file) a.download = link.file; $('made').append(' ', a); } };
+  const made = (text, link) => { $('made').replaceChildren(text); if (link) { const a = document.createElement('a'); a.href = link.href; a.textContent = link.text; if (link.file) a.download = link.file; if (link.target) a.target = link.target; $('made').append(' ', a); } };
   const title = (score ? `${score.playerName} ${score.song}` : 'replay').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'replay';
   let stop = false, file = null;
   $('here').onclick = async () => {
@@ -377,26 +377,27 @@ async function start() {
   // The server makes them for those signed in, as many a month as their pp allow
   const asked = async (method = 'GET') => { const r = await fetch(`/api/scores/${score.id}/clip`, { method }); const body = await r.json().catch(() => ({})); if (!r.ok) throw new Error(body.error ?? (r.status === 401 ? 'Sign in on HighSaber first.' : 'The server didn\'t answer.')); return body; };
   const left = renders => !renders ? '' : renders.month === null ? ' You have no limit.' : ` ${renders.left} of ${renders.month} left this month.`;
-  const ready = `/clips/${score?.id}.mp4`;
+  // The page the server's video is watched and saved from, outside this frame. It is kept 6 hours
+  const ready = `/artifact/${score?.id}`;
   if (score && replay && !filming) asked().then(({ state, whole, renders }) => {
     $('server').hidden = state === 'off';
     // The owner alone may have the server make copies in other formats
     if (renders?.month === null) for (const kind of ['av2', 'hevc']) fetch(`/api/scores/${score.id}/clip/${kind}`).then(r => r.ok ? r.json() : null, () => null).then(copy => { if (copy && copy.state !== 'off') { $(kind).hidden = false; if (copy.state === 'ready') made(`There is ${kind === 'av2' ? 'an AV2' : 'an HEVC'} copy.`, copyLink(kind)); } });
-    if (state === 'ready' && whole) made('HighSaber has a video of it.', { href: ready, text: 'Open the video' });
+    if (state === 'ready' && whole) made('HighSaber has a video of it.', { href: ready, text: 'Open the video', target: '_top' });
     else if (renders) made(left(renders).trim());
   }, () => {});
   let watching = 0;
   $('server').onclick = async () => {
     try {
       const { state, whole, renders } = await asked('POST');
-      if (state === 'ready' && whole) return made('Ready.' + left(renders), { href: ready, text: 'Open the video' });
+      if (state === 'ready' && whole) return made('Ready.' + left(renders), { href: ready, text: 'Open the video', target: '_top' });
       if (state === 'busy') return made('The server has many videos to make. Try again in a while, or make it on this device.');
       if (state === 'off') return made('This server can\'t make videos now. You can make it on this device.');
       made('The server is making it. It can take a while; you can leave this page.' + left(renders));
       clearInterval(watching);
       watching = setInterval(async () => {
         const now = await asked().catch(() => null);
-        if (now?.state === 'ready' && now.whole) { clearInterval(watching); made('Ready.' + left(now.renders), { href: ready, text: 'Open the video' }); }
+        if (now?.state === 'ready' && now.whole) { clearInterval(watching); made('Ready.' + left(now.renders), { href: ready, text: 'Open the video', target: '_top' }); }
         else if (now?.state === 'failed') { clearInterval(watching); made('The server couldn\'t make it. You can make it on this device.'); }
       }, 15000);
     } catch (error) { made(error.message); }

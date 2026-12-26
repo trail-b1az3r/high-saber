@@ -17,7 +17,7 @@ let leave = null, visit = 0;
 
 const routes = [
   [/^\/?$/, 'home', home], [/^\/maps(?:\?.*)?$/, 'maps', maps], [/^\/players(?:\?.*)?$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
-  [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/replay\/(\d+)(?:\?.*)?$/, 'maps', replay], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
+  [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/replay\/(\d+)(?:\?.*)?$/, 'maps', replay], [/^\/artifact\/(\d+)(?:\?.*)?$/, 'maps', artifact], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
   [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/forgot$/, 'account', forgot], [/^\/password\/(\w+)$/, 'account', newPassword(async () => { await whoAmI(); location.hash = '/account'; })], [/^\/email\/(\w+)$/, 'account', confirmEmail], [/^\/request$/, 'maps', request], [/^\/rules$/, 'maps', rules], [/^\/requests(?:\?.*)?$/, 'requests', requests],
   [/^\/clans$/, 'clans', clans], [/^\/clans\/new$/, 'clans', newClan], [/^\/clans\/map(?:\?.*)?$/, 'clans', clanMap], [/^\/clan\/(\d+)$/, 'clans', clan],
   [/^\/events$/, 'events', events], [/^\/make(?:\?.*)?$/, 'events', make], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod], [/^\/credits$/, 'credits', credits],
@@ -25,7 +25,7 @@ const routes = [
 
 /** Where the page is. Plays, and the pages that search engines list, have addresses without the #, which Discord, search engines and others can read.
  * The server opens this page at each of them (SearchEngines.Fixed and the routes beside it in Program.cs). */
-const shared = /^\/(?:(?:watch|replay|score)\/\d+|maps|players|clans|clans\/map|events|playlists|requests|rules|get|credits|player\/\d+|map\/[^/?#]+\/[^/?#]+\/\w+|clan\/\d+|event\/[\w-]+|playlist\/\d+)(\?.*)?$/;
+const shared = /^\/(?:(?:watch|replay|score|artifact)\/\d+|maps|players|clans|clans\/map|events|playlists|requests|rules|get|credits|player\/\d+|map\/[^/?#]+\/[^/?#]+\/\w+|clan\/\d+|event\/[\w-]+|playlist\/\d+)(\?.*)?$/;
 const here = () => location.hash.length > 1 ? location.hash.slice(1) : shared.test(location.pathname + location.search) ? location.pathname + location.search : '';
 let opened = null;
 
@@ -223,6 +223,21 @@ async function replay(id, query) {
   const modern = await navigator.gpu?.requestAdapter().catch(() => null);
   const address = modern ? 'replayer/index.html?' + new URLSearchParams({ map, bsor: run, sabers: `/api/scores/${id}/reesabers`, avatar: `/api/scores/${id}/avatar`, autoplay: 'true', ...start }) : 'webreplays/index.html?' + new URLSearchParams({ link: run, mapLink: map, cover: score.cover, autoplay: 'true', ...start });
   return { title, wide: true, content: h('div.watch', {}, wholeWindow(h('iframe.viewer.whole', { src: address, title: `${title}, played by ${score.playerName}`, allow: 'fullscreen; autoplay; clipboard-write', allowfullscreen: '' }))) };
+}
+
+/** The video the server made of a replay, to watch and save while it is kept: it is deleted 6 hours after it was made, and made again when asked for. */
+async function artifact(id) {
+  const [{ score }, clip] = await Promise.all([api('/scores/' + id), api(`/scores/${id}/clip`)]), title = `Video: ${score.song}`;
+  const name = `${score.playerName} ${score.song}`.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'replay';
+  const at = seconds => new Date(seconds * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), hours = clip.keepHours ?? 6;
+  const head = [h('h1', {}, title), h('p.dim', {}, `${score.playerName}, ${percent(score.accuracy)}. `, h('a', { href: '#/watch/' + id }, 'Watch the replay in 3D'))];
+  if (clip.state !== 'ready' || !clip.gone) return { title, content: [...head, message(clip.state === 'making' || clip.state === 'waiting' ? 'The server is making this video' : 'There is no video of this replay now',
+    clip.state === 'making' || clip.state === 'waiting' ? 'Open this page again in a while.' : `Videos are deleted ${hours} hours after they are made. Ask for a new one from the replay with Show, then Video.`, h('a.button', { href: '#/watch/' + id }, 'Open the replay'))] };
+  const file = `/clips/${id}.mp4`;
+  return { title, content: [...head, h('section.panel.stack', {},
+    h('video', { src: file, controls: true, playsinline: true, preload: 'metadata', poster: `/clips/${id}.jpg`, style: { width: '100%', maxHeight: '70vh', background: '#000', borderRadius: '8px' } }),
+    h('p', {}, h('a.button.primary', { href: file, download: name + '.mp4' }, 'Download the video'), ' ', !clip.whole && h('span.dim', {}, 'This is the beginning; the whole video is on its way.')),
+    h('p.dim', {}, `Made ${at(clip.made)}. HighSaber deletes it ${hours} hours after it was made, at ${at(clip.gone)}.`))] };
 }
 
 /** What HighSaber is built from. The licences ask for this, and for a way to the source. */
@@ -467,7 +482,7 @@ async function account() {
     h('section.panel.stack', {}, h('h2', {}, 'Your HighSaber secret'), h('p', {}, 'Type this in the mod to link your Quest: open HighSaber in the left menu and choose Use my secret. Anyone who has it can post scores as you, so keep it to yourself.'),
       h('div.line', {}, secret, reveal, copy, renew), told),
     state.blocked.length > 0 && listPanel('Players you blocked', 'They can\'t open your page, plays and replays while signed in.', state.blocked, p => [h('strong', {}, p.name)], 'Unblock', p => `/players/${p.id}/block`),
-    suspects.length > 0 && h('section.panel.stack', {}, h('h2', {}, 'Scores over 100%'), h('p', {}, 'These players are marked as possible cheaters. Only admins see this. The scores are worth nothing and have no place, and nobody is banned for them by itself.'),
+    suspects.length > 0 && h('section.panel.stack', {}, h('h2', {}, 'Scores over 105%'), h('p', {}, 'These players are marked as possible cheaters. Only admins see this. The scores are worth nothing and have no place, and nobody is banned for them by itself.'),
       suspects.map(s => h('div.line', {}, h('a', { href: '#/player/' + s.player }, h('strong', {}, s.name)), h('span', {}, percent(s.accuracy)), h('span.dim', {}, s.song), h('a.button', { href: '#/watch/' + s.score }, 'Watch')))),
     mods,
     bans.length > 0 && listPanel('Banned players', null, bans, b => [h('strong', {}, b.name), h('span', {}, b.until ? 'until ' + dateOf(b.until) : 'for good'), h('span.dim', {}, [b.reason, b.by && 'by ' + b.by].filter(Boolean).join(', '))], 'Lift ban', b => `/players/${b.player}/ban`),

@@ -791,7 +791,7 @@ public sealed partial class Store
             p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, p.Clans, p.Country, p.CountryRank, bio = BioAt(p.Id, p.Pp), moved = MovedBy(p.Id), awards, sharedAttempts = Number("SELECT COUNT(*) FROM scores WHERE player = $id AND failed = 1 AND shared = 1 AND rejected = 0", ("$id", p.Id)) ?? 0, numbers = Numbers(p, history), pinned = Pinned(p.Id), fullCombos = best.Count(b => b.Clean),
             skills = Skills.Of(best.Select(b => b.Parts)),
             level = Levels.Of(List("SELECT baseScore, failed FROM scores WHERE player = $id AND rejected = 0 AND ending IN ('', 'failed')", r => Levels.Xp(r.GetInt32(0), r.GetBoolean(1)), ("$id", p.Id)).Sum()),
-            grades = new[] { new { name = "SSS", count = Between(.98, 2) }, new { name = "SS+", count = Between(.95, .98) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },
+            grades = new[] { new { name = "SSS", count = Between(1, 2) }, new { name = "SS+", count = Between(.95, 1) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },
         };
     }
 
@@ -854,10 +854,14 @@ public sealed partial class Store
         Run("UPDATE scores SET accuracy = $accuracy, pp = $pp, passPp = $pass, accPp = $acc, techPp = $tech, staminaPp = $stamina, lengthPp = $length, rejected = $rejected WHERE id = $id",
             ("$accuracy", accuracy), ("$pp", pp.Total), ("$pass", pp.Pass), ("$acc", pp.Acc), ("$tech", pp.Tech), ("$stamina", pp.Stamina), ("$length", pp.Length), ("$rejected", (int)validity), ("$id", id));
 
-    /// <summary>The scores of more than 100% that were sent here, the newest first. What BeatLeader said is no proof.</summary>
+    /// <summary>The scores of more than 105% that were sent here, the newest first. What BeatLeader said is no proof.</summary>
     public List<Suspect> Suspects() =>
         List("SELECT s.player, p.shown, s.id, d.song ->> 'Name', s.accuracy, s.setAt FROM scores s JOIN players p ON p.id = s.player JOIN difficulties d ON d.id = s.difficulty WHERE s.rejected = 2 AND s.id NOT IN (SELECT score FROM imported) ORDER BY s.setAt DESC, s.id DESC LIMIT 200",
             r => new Suspect(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetString(3), r.GetDouble(4), r.GetInt64(5)));
+
+    /// <summary>The maps with scores that were judged as too much but are under the line now, so that they are judged again.</summary>
+    public List<long> ForgivableTooMuch(double line) =>
+        List("SELECT DISTINCT difficulty FROM scores WHERE rejected = 2 AND accuracy <= $line", r => r.GetInt64(0), ("$line", line));
 
     public void DeleteScore(long id) => Run("DELETE FROM coaching WHERE score = $id; DELETE FROM scores WHERE id = $id", ("$id", id));
 

@@ -57,7 +57,8 @@ export function pointsOf(note) {
   return { points: (wholeBefore ? 70 : Math.round(70 * clamp(before))) + (most === 85 ? 0 : wholeAfter ? 30 : Math.round(30 * clamp(after))) + Math.round(15 * (1 - clamp(distance / .3))), most };
 }
 
-/** Everything that counts along, after every event of a replay. `sum` and `cuts` are about whole notes, for the average of the left and the right hand. */
+/** Everything that counts along, after every event of a replay. `sum` and `cuts` are about whole notes, for the average of the left and the right hand.
+ * `perfect`: every note so far got all it could and the multiplier never dropped, which SSS needs. */
 export function scoreboard(replay) {
   const events = [...replay.notes.map(n => ({ time: n.time, n })), ...replay.walls.map(w => ({ time: w.time, wall: true }))].sort((a, b) => a.time - b.time);
   let score = 0, most = 0, combo = 0, misses = 0, level = 1, step = 0, topLevel = 1, topStep = 0, broken = false;
@@ -75,7 +76,7 @@ export function scoreboard(replay) {
       most += p.most * topLevel;
       if (good && p.most === 115) { const side = Math.floor(n.id / 10) % 10 === 1 ? 1 : 0; sum[side] += p.points; cuts[side]++; }
     }
-    return { time, score, most, combo, misses, level, step, broken, sum: [...sum], cuts: [...cuts] };
+    return { time, score, most, perfect: most > 0 && score === most, combo, misses, level, step, broken, sum: [...sum], cuts: [...cuts] };
   });
 }
 

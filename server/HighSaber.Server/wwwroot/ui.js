@@ -66,9 +66,10 @@ const typeIcon = sign => h('i.sign', { vars: { '--sign': `url(/types/${sign.icon
 /** What a ranked map asks for most, then what else is special about it. */
 export const typeTag = map => map.signs?.map(sign => sign.kind === 'extra' ? h('span.tag.sort.extra', { title: `${sign.name}: ${typeAbout[sign.icon]}`, role: 'img', 'aria-label': sign.name }, typeIcon(sign)) : h('span.tag.sort.' + sign.kind, { title: typeAbout[sign.icon] }, typeIcon(sign), sign.name));
 // Warmer to cooler, like BeatLeader's accuracy colours
-export const accuracyColor = a => a >= .98 ? '#d9a6ff' : a >= .95 ? '#ff8296' : a >= .9 ? '#ffb454' : a >= .85 ? '#7ddf9c' : '#8fc7ff';
+export const accuracyColor = a => a >= 1 ? '#d9a6ff' : a >= .95 ? '#ff8296' : a >= .9 ? '#ffb454' : a >= .85 ? '#7ddf9c' : '#8fc7ff';
 export const gradeColors = { SSS: '#d9a6ff', 'SS+': '#ff8296', SS: '#ffb454', 'S+': '#7ddf9c', S: '#8fc7ff', A: '#b9a6cc' };
-export const grades = [['SSS', .98], ['SS+', .95], ['SS', .9], ['S+', .85], ['S', .8], ['A', 0]];
+// SSS needs every note at 115, which is 100%
+export const grades = [['SSS', 1], ['SS+', .95], ['SS', .9], ['S+', .85], ['S', .8], ['A', 0]];
 export const gradeOf = a => grades.find(([, from]) => a >= from)[0];
 export const accuracyTag = a => h('span.tag', { style: { color: accuracyColor(a) } }, percent(a));
 export const cover = url => /^https:\/\/([\w-]+\.)*beatsaver\.com\//.test(url ?? '') ? h('img.cover', { src: url, alt: '', loading: 'lazy' }) : h('img.cover.none', { src: 'logo.webp', alt: '' });

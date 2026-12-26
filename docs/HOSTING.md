@@ -46,6 +46,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `Limits:Calls`, `Limits:Seconds` | 12, 4 | Opening a page makes several calls, and that counts as one request: up to 12 calls within 4 seconds. With 1, every call counts. |
 | `Clips:Ahead` | `true` | Makes a video of every replay in the background, newest first, so that links play inside Discord: first the beginning of each, then whole ones. A link pasted before that plays the song with its cover. Needs `chromium` and `ffmpeg`. |
 | `Clips:Gigabytes` | 20 | How much room the videos may take. The oldest go first. |
+| `Clips:KeepHours` | 6 | Each video, and its copies, is deleted this long after it was made, and made again when someone asks. One that was deleted isn't made again ahead. Its page to watch and save it from is `/artifact/{score}`. |
 | `Clips:GraphicsCard` | when there is one | Without it, only the first half minute of a replay is made. |
 | `Clips:SvtAv2` | `svtav2` on the PATH | SVT-AV2's encoder. With it, the owner alone can have an AV2 copy of a whole video made (Video > Make an AV2 copy in HyperViewer): IVF, without sound, at preset 5, its fastest. It takes far longer than the video itself, and no browser plays AV2 yet. |
 | (none) | | HEVC copies need only ffmpeg with libx265: the owner can have one of a whole video made (Video > Make an HEVC copy), an MP4 with the same sound, made on the processor with two threads at the lowest priority. |

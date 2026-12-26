@@ -37,6 +37,10 @@ public sealed class ClipService : BackgroundService
     readonly long room;
     readonly Dictionary<long, DateTime> failed = [];
     long making;
+    DateTime tidied;
+
+    /// <summary>How long a video, and its copies, are kept after the newest of them was made (Clips:KeepHours, 6). It is made again when someone asks.</summary>
+    public TimeSpan Keep { get; }
 
     /// <summary>Whether this computer can make videos: it has the browser and ffmpeg.</summary>
     public bool Enabled { get; }
@@ -57,6 +61,7 @@ public sealed class ClipService : BackgroundService
         ahead = settings.GetValue("Clips:Ahead", true);
         room = (long)(settings.GetValue("Clips:Gigabytes", 20.0) * 1e9);
         card = settings.GetValue("Clips:GraphicsCard", Directory.Exists("/dev/dri"));
+        Keep = TimeSpan.FromHours(Math.Max(.1, settings.GetValue("Clips:KeepHours", 6.0)));
         Enabled = File.Exists(browser) && File.Exists(ffmpeg) && OperatingSystem.IsLinux();
     }
 
@@ -70,6 +75,14 @@ public sealed class ClipService : BackgroundService
     string MarkOf(long id) => Path.Combine(folder, $"{id}.beginning");
     public bool Whole(long id) => Has(id) && !File.Exists(MarkOf(id));
     public string StillOf(long id) => Path.Combine(stills, $"{id}.mp4");
+    /// <summary>Beside a replay whose video was deleted after its hours, so that it isn't made again unless somebody asks for it.</summary>
+    string ExpiredOf(long id) => Path.Combine(folder, $"{id}.expired");
+
+    /// <summary>When the newest of the video and its copies was made. Null: there is no video.</summary>
+    public DateTime? MadeAt(long id) => !Has(id) ? null
+        : Enum.GetValues<CopyKind>().Select(k => CopyOf(id, k)).Where(File.Exists).Select(File.GetLastWriteTimeUtc).Append(File.GetLastWriteTimeUtc(VideoOf(id))).Max();
+    /// <summary>When the video is deleted. Null: there is none.</summary>
+    public DateTime? GoneAt(long id) => MadeAt(id) + Keep;
     /// <summary>
     /// A copy of the whole video in another format, made only when the owner asks. AV2: without sound, as IVF, as SVT-AV2 writes only that and no
     /// player or browser plays AV2 yet. HEVC: an MP4 with the same sound, smaller than the H264 one.
@@ -151,7 +164,7 @@ public sealed class ClipService : BackgroundService
         {
             asked.RemoveAll(Whole);
             if (asked.Find(id => !Has(id)) is > 0 and var first) return (first, true);
-            var able = !ahead || Used() >= room ? [] : replays.Sizes().Keys.OrderDescending().Where(id => !Whole(id) && !store.IsPrivate(id) && !(failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(1))).ToList();
+            var able = !ahead || Used() >= room ? [] : replays.Sizes().Keys.OrderDescending().Where(id => !Whole(id) && !File.Exists(ExpiredOf(id)) && !store.IsPrivate(id) && !(failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(1))).ToList();
             if (able.Where(id => !Has(id)).OrderBy(id => store.IsAttempt(id)).FirstOrDefault() is > 0 and var missing) return (missing, true);
             if (asked.Count > 0) return (asked[0], false);
             return able.Find(id => !store.IsAttempt(id)) is > 0 and var next ? (next, false) : null;
@@ -170,6 +183,7 @@ public sealed class ClipService : BackgroundService
         foreach (string left in Directory.EnumerateFiles(folder, "*.tmp")) File.Delete(left);
         while (!stop.IsCancellationRequested)
         {
+            if (DateTime.UtcNow - tidied > TimeSpan.FromMinutes(1)) { try { Tidy(); } catch (IOException e) { log.LogWarning("The videos couldn't be tidied: {Why}", e.Message); } }
             bool quiet; lock (asked) quiet = asked.Count == 0;
             // Copies are only made when asked for, and only of whole videos, once the videos asked for are made
             if (quiet && NextCopy() is { } copy) { await MakeCopySafely(copy.Id, copy.Kind, stop); continue; }
@@ -268,22 +282,34 @@ public sealed class ClipService : BackgroundService
         finally { File.Delete(part); }
     }
 
-    /// <summary>Videos of replays that are gone go too, and the oldest when there are too many. Those are made again when asked for.</summary>
+    /// <summary>
+    /// Videos go 6 hours after they were made (Keep), and those of replays that are gone, and the oldest when there are too many. Those are made again when asked
+    /// for. One that a copy is being made from stays until the copy is done, and its hours count from the copy.
+    /// </summary>
     internal void Tidy()
     {
+        tidied = DateTime.UtcNow;
         long used = Used();
+        var busy = new HashSet<long> { Interlocked.Read(ref making) };
+        lock (asked)
+        {
+            foreach (var c in copiesAsked) busy.Add(c.Id);
+            if (makingCopy is { } m) busy.Add(m.Id);
+        }
         // The videos themselves: copies, such as {id}.hevc.mp4, go with them
         foreach (var old in new DirectoryInfo(folder).GetFiles("*.mp4").Where(f => long.TryParse(Path.GetFileNameWithoutExtension(f.Name), out _)).OrderBy(f => f.LastWriteTimeUtc))
         {
             long id = long.Parse(Path.GetFileNameWithoutExtension(old.Name));
-            bool gone = !replays.Has(id);
-            if (!gone && used <= room) continue;
+            bool gone = !replays.Has(id), expired = !busy.Contains(id) && DateTime.UtcNow - (MadeAt(id) ?? old.LastWriteTimeUtc) > Keep;
+            if (!gone && !expired && used <= room) continue;
             used -= old.Length;
             old.Delete();
             File.Delete(Path.ChangeExtension(old.FullName, ".jpg"));
             File.Delete(Path.ChangeExtension(old.FullName, ".beginning"));
             foreach (var kind in Enum.GetValues<CopyKind>()) File.Delete(CopyOf(id, kind));
+            if (expired && !gone) { File.WriteAllText(ExpiredOf(id), ""); log.LogInformation("Deleted the video of replay {Id} after {Hours:0.#} hours", id, Keep.TotalHours); }
         }
+        foreach (string mark in Directory.EnumerateFiles(folder, "*.expired")) if (!long.TryParse(Path.GetFileNameWithoutExtension(mark), out long id) || !replays.Has(id)) File.Delete(mark);
         if (Directory.Exists(stills)) foreach (string still in Directory.EnumerateFiles(stills, "*.mp4")) if (long.TryParse(Path.GetFileNameWithoutExtension(still), out long id) && (Has(id) || !replays.Has(id))) File.Delete(still);
     }
 

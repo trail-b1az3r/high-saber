@@ -351,7 +351,8 @@ app.MapGet("/robots.txt", (HttpContext context) => Results.Text(SearchEngines.Ro
 app.MapGet("/sitemap.xml", (HttpContext context) => Results.Text(searchEngines.Sitemap(SiteOf(context)), "application/xml; charset=utf-8"));
 if (searchEngines.KeyPath is { } indexNowKey) app.MapGet(indexNowKey, () => Results.Text(searchEngines.Key!, "text/plain; charset=utf-8"));
 // The website's own pages at addresses without a #, so that search engines can tell them apart (Paths in app.js)
-foreach (string path in (string[])[.. SearchEngines.Fixed.Skip(1), "/player/{id:long}", "/map/{hash}/{mode}/{difficulty}", "/clan/{id:long}", "/event/{plan}", "/playlist/{id:long}"])
+// /artifact/{id}: where the video the server made of a replay is saved from, while it is kept
+foreach (string path in (string[])[.. SearchEngines.Fixed.Skip(1), "/player/{id:long}", "/map/{hash}/{mode}/{difficulty}", "/clan/{id:long}", "/event/{plan}", "/playlist/{id:long}", "/artifact/{id:long}"])
     app.MapGet(path, () => Results.Content(siteFiles.Main, "text/html; charset=utf-8"));
 string SiteOf(HttpContext context) => mbs.Host != null && context.Request.Host.Host.Equals(mbs.Host, StringComparison.OrdinalIgnoreCase) ? "https://" + mbs.Host : OriginOf(context);
 // What other sites put in a frame
@@ -1175,21 +1176,23 @@ run.MapGet("", (long id, HttpContext context, Store store, ReplayFiles files, Be
 });
 // A video of the replay: anyone signed in can ask for one, which is made in the background. Each player may have one made a month for every
 // 2,100 pp they have here, and the owner as many as they like. A video that is made or on its way already costs nothing
+// The video is deleted 6 hours after it was made (made and gone, in seconds since 1970), and made again when asked for
+static long? Seconds(DateTime? at) => at is { } t ? new DateTimeOffset(t, TimeSpan.Zero).ToUnixTimeSeconds() : null;
 run.MapGet("/clip", (long id, HttpContext context, Store store, ClipService clips, BeatLeaderOptions accounts) =>
-    new { state = clips.State(id), whole = clips.Whole(id), renders = SignedIn(context, store) is { } me ? Renders(me, store, accounts) : null });
+    new { state = clips.State(id), whole = clips.Whole(id), made = Seconds(clips.MadeAt(id)), gone = Seconds(clips.GoneAt(id)), keepHours = clips.Keep.TotalHours, renders = SignedIn(context, store) is { } me ? Renders(me, store, accounts) : null });
 run.MapPost("/clip", (long id, HttpContext context, Store store, ClipService clips, BeatLeaderOptions accounts) =>
 {
     if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
     if (store.GetScore(id) is not { Replay: true }) return Problem(404, "This play has no replay.");
     string before = clips.State(id);
-    if (before == "off" || clips.Whole(id) || before is "making" or "waiting") return Results.Ok(new { state = before, whole = clips.Whole(id), renders = Renders(me, store, accounts) });
+    if (before == "off" || clips.Whole(id) || before is "making" or "waiting") return Results.Ok(new { state = before, whole = clips.Whole(id), made = Seconds(clips.MadeAt(id)), gone = Seconds(clips.GoneAt(id)), keepHours = clips.Keep.TotalHours, renders = Renders(me, store, accounts) });
     var renders = Renders(me, store, accounts);
     if (renders.Left == 0) return Problem(429, renders.Month == 0
         ? $"Videos on this server need at least {RenderPp:N0} pp here. You can still make one on your own device."
         : $"You've had this month's {renders.Month} video{(renders.Month == 1 ? "" : "s")} made on this server. You can still make one on your own device.");
     string state = clips.Ask(id);
     if (state is "making" or "waiting") store.AddRender(me, id);
-    return Results.Ok(new { state, whole = clips.Whole(id), renders = Renders(me, store, accounts) });
+    return Results.Ok(new { state, whole = clips.Whole(id), made = Seconds(clips.MadeAt(id)), gone = Seconds(clips.GoneAt(id)), keepHours = clips.Keep.TotalHours, renders = Renders(me, store, accounts) });
 });
 foreach (var (kind, path) in new[] { (CopyKind.Av2, "av2"), (CopyKind.Hevc, "hevc") })
 {
