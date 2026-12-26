@@ -136,7 +136,7 @@ public static partial class Sharing
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var given) || !Uri.TryCreate(origin, UriKind.Absolute, out var ours) || !string.Equals(given.Host, ours.Host, StringComparison.OrdinalIgnoreCase)) return null;
         string path = given.AbsolutePath.TrimEnd('/') + given.Fragment.TrimStart('#');
-        foreach (string start in (string[])[ "/watch/", "/replay/", "/embed/", "/score/" ])
+        foreach (string start in (string[])["/watch/", "/replay/", "/embed/", "/score/"])
         {
             int at = path.LastIndexOf(start, StringComparison.Ordinal);
             if (at >= 0 && long.TryParse(path[(at + start.Length)..].Split('?', '/')[0], out long id)) return id;
