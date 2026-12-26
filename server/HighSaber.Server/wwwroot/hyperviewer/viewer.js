@@ -161,7 +161,7 @@ async function start() {
   say('Getting the song ready…');
   await breathe();
   const heard = await sound.load(await map.song?.(), end);
-  if (!heard) note(got.what.own ? 'Songs from the game play without music here.' : 'This browser can\'t play the song of this map.');
+  if (!heard) note(got.what.own ? 'OST audio is not installed on this HighSaber server.' : 'This browser can\'t play the song of this map.');
   else if (calm && shown.own) note('This map brings its own scenery, which can still flash with calm lights.');
   else if (map.problems.size) note([...map.problems][0]);
   setTimeout(note, 8000, '');
