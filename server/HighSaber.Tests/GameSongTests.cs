@@ -37,6 +37,22 @@ public sealed class GameSongTests
     }
 
     [Fact]
+    public void Local_OST_audio_is_only_exposed_for_songs_in_the_free_catalog()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "highsaber-ost-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            string audio = Path.Combine(folder, "beatsaber.ogg");
+            File.WriteAllBytes(audio, [0x4f, 0x67, 0x67, 0x53]);
+            var songs = new GameSongs("", folder);
+            Assert.Equal(audio, songs.AudioFile("BeatSaber"));
+            Assert.Null(songs.AudioFile("paid-dlc-song"));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
     public async Task Listed_songs_are_there_from_the_start_and_only_ranked_ones_give_pp()
     {
         using var app = Listed();
