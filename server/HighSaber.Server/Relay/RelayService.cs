@@ -159,7 +159,7 @@ public sealed class RelayService : IDisposable
         for (int round = 0; round < 2; round++)
         {
             try { using (File.OpenRead(path)) return true; }
-            catch (UnauthorizedAccessException) when (round == 0) { HighSaber.Server.Maps.MapFiles.MakeReadable(path); }
+            catch (UnauthorizedAccessException) when (round == 0) { HighSaber.Server.Maps.MapHealth.MakeReadable(path); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { break; }
         }
         log.LogWarning("{File} can't be read, so the other server doesn't get it", path);

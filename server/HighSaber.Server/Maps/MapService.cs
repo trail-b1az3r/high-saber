@@ -89,8 +89,8 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
         if (Directory.Exists(folder))
         {
             if (!checkedFolders.TryAdd(hash, 0)) return folder;
-            MapFiles.MakeReadable(folder);
-            if (MapFiles.IsWhole(folder)) return folder;
+            MapHealth.MakeReadable(folder);
+            if (MapHealth.IsWhole(folder)) return folder;
             // Broken: fetched again, and kept as it is if that can't be done
             download = downloads.GetOrAdd(hash, h => new(() => RepairAsync(h, folder)));
         }
@@ -108,10 +108,10 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return folder; }
         try
         {
-            if (await DownloadAsync(hash, folder) is { } fresh && MapFiles.IsWhole(fresh)) { TryDelete(aside); return fresh; }
+            if (await DownloadAsync(hash, folder) is { } fresh && MapHealth.IsWhole(fresh)) { TryDelete(aside); return fresh; }
         }
         catch (MapUnavailableException) { }
-        if (MapFiles.IsWhole(folder)) { TryDelete(aside); return folder; }
+        if (MapHealth.IsWhole(folder)) { TryDelete(aside); return folder; }
         TryDelete(folder);
         try { Directory.Move(aside, folder); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return Directory.Exists(folder) ? folder : null;
@@ -155,7 +155,7 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
                 archive.ExtractToDirectory(files);
             }
             // The modes a zip carries can lock the server out of its own files
-            MapFiles.MakeReadable(files);
+            MapHealth.MakeReadable(files);
             // Nobody vouches for these but the hash
             if (removed && RemovedMap.HashOf(files) != hash) return null;
             Directory.Move(files, folder);

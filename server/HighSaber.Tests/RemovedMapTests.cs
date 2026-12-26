@@ -72,12 +72,12 @@ public sealed class RemovedMapTests : IDisposable
     {
         string folder = (await Source(Zip("{}")).GetFolderAsync(Hash, default))!;
         File.WriteAllText(Path.Combine(folder, "info.dat"), "");
-        Assert.False(MapFiles.IsWhole(folder));
+        Assert.False(MapHealth.IsWhole(folder));
         // BeatSaver can't be reached: the old files stay
         Assert.Equal(folder, await Source(null).GetFolderAsync(Hash, default));
         Assert.True(Directory.Exists(folder));
         Assert.Equal(folder, await Source(Zip("{}")).GetFolderAsync(Hash, default));
-        Assert.True(MapFiles.IsWhole(folder));
+        Assert.True(MapHealth.IsWhole(folder));
         Assert.Single(Directory.EnumerateDirectories(root));
     }
 

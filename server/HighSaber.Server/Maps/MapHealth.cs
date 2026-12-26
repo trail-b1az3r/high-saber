@@ -6,7 +6,7 @@ namespace HighSaber.Server.Maps;
 /// Keeps a map's files usable. A zip can carry file modes, and a few on BeatSaver say nobody may read them, which left the server failing on them
 /// forever; a stopped download or a full disk can leave a file empty. Both are mended here, by making files readable and by fetching a broken map again.
 /// </summary>
-public static class MapFiles
+public static class MapHealth
 {
     // Only what the server itself needs: who else may read is left as it was
     const UnixFileMode File = UnixFileMode.UserRead | UnixFileMode.UserWrite, Folder = File | UnixFileMode.UserExecute;
