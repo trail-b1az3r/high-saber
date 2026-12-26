@@ -98,7 +98,6 @@ node --test server/HighSaber.Tests/hyperviewer.test.mjs   # HyperViewer
 bash quest/test/run.sh                # the mod's network and file code, against a real server
 bash quest/build.sh                   # HighSaber.qmod
 bash song-search/build.sh             # BetterSongSearch.qmod
-bash avatar-extender/build.sh         # AvatarExtender-b<BUILD>.qmod
 ```
 
 The mod needs [qpm](https://github.com/QuestPackageManager/QPM.CLI), CMake, Ninja and the Android NDK 27 (`qpm ndk resolve -d`).
@@ -106,11 +105,12 @@ The mod needs [qpm](https://github.com/QuestPackageManager/QPM.CLI), CMake, Ninj
 | Folder | |
 |---|---|
 | `song-search` | [Better Song Search](song-search/README.md) with filters for HighSaber ranked maps and song artists |
-| `avatar-extender` | [AvatarExtender](avatar-extender/README.md), once DynamicBones: hands on the sabers, replays, swinging hair and skirts and jiggle for the CustomAvatars mod |
 | `server/HighSaber.Server` | API, website, rating, Ayva |
 | `server/Calibrate` | Compares stars with BeatLeader's |
 | `quest` | The mod |
 | [`docs/BSRP.md`](docs/BSRP.md) | The replay format |
+
+[AvatarExtender](https://github.com/trail-b1az3r/AvatarExtender), once DynamicBones, the mod for CustomAvatars that puts avatars where the player was in replays and swings their hair and skirts, has a repository of its own now.
 
 Code from others: [THIRD_PARTY.md](THIRD_PARTY.md).
 
