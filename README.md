@@ -80,6 +80,12 @@ Shaders are translated for WebGPU by [naga](https://github.com/gfx-rs/wgpu/tree/
 
 The events and posts in `events.json` and `news.json` come with the server. Event managers make more of them on the website under Events: with a title, a description, a PNG or WebP picture (kept as a square PNG of 360 pixels, or 240 when a tenth or less of the room for replays is left) and up to 34 maps with any of their difficulties. An event is open for 31 days. Maps that aren't ranked are measured for the event only (`EventMaps` in `Community/Made.cs`), so they count there and stay unranked. The owner gives out the role on a player's page.
 
+## HyperViewer game-song audio
+
+The browser replay viewer can play base-game OST audio when the server owner supplies OGG files they are licensed to use. Set `Ranking:GameSongsAudioPath` to a directory on the server (defaults to `gamesongs-audio` beside the server), then place one `{song-id}.ogg` file per song in that directory. The filename is the lower-case `id` from `gamesongs.json` (for example, `100bills.ogg`). HighSaber serves these files through `/api/maps/{song-id}/audio`; it does not download or redistribute Beat Saber or DLC audio. Restart the server after changing the configuration.
+
+Only songs in the free-song catalog can use this endpoint. Paid DLC is not exposed through it. Free OST volumes 1–7 are PP-eligible; OST 8 and OST 9 are not.
+
 ## Stars and pp
 
 | | |

@@ -108,7 +108,7 @@ services.AddSingleton(s => new BundleSource(s.GetRequiredService<IHttpClientFact
 services.AddSingleton(s => new MapRater(s.GetRequiredService<ILoggerFactory>()) { Off = relay?.Options.Backup == true });
 services.AddSingleton<MapSheets>();
 services.AddSingleton(builder.Configuration.GetSection("Ranking").Get<RankingOptions>() ?? new());
-services.AddSingleton(s => new GameSongs(s.GetRequiredService<RankingOptions>().GameSongs));
+services.AddSingleton(s => new GameSongs(s.GetRequiredService<RankingOptions>().GameSongs, builder.Configuration["Ranking:GameSongsAudioPath"]));
 services.AddSingleton<RuleService>();
 services.AddSingleton<RankingService>();
 services.AddHostedService(s => s.GetRequiredService<RankingService>());
@@ -1132,8 +1132,10 @@ api.MapGet("/maps/{hash}/{mode}/{difficulty}/scene", async (string hash, string 
     catch (MapUnavailableException) { return Problem(503, "BeatSaver could not be reached."); }
     return folder != null && MapSceneReader.Read(folder, mode, difficulty) is { } scene ? Results.Ok(new { lights = scene.Lights, objects = scene.Objects, played = new { } }) : Problem(404, "The map isn't available.");
 });
-api.MapGet("/maps/{hash}/audio", async (string hash, IMapSource source, Store store, CancellationToken cancel) =>
+api.MapGet("/maps/{hash}/audio", async (string hash, IMapSource source, Store store, GameSongs songs, CancellationToken cancel) =>
 {
+    // Official OST audio is supplied by the server owner; never fetch or redistribute paid game assets.
+    if (songs.AudioFile(hash) is { } gameSong) return Results.File(gameSong, "audio/ogg", enableRangeProcessing: true);
     // Or anyone could fill this PC with maps
     if (!store.HasMap(hash)) return Problem(404, "The song isn't available.");
     string? folder;

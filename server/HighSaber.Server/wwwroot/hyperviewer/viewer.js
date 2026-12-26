@@ -152,10 +152,16 @@ async function start() {
   const got = await coming, { score, replay, files } = got;
   let shown = await build(got, query.get('renderer') ?? undefined);
   const { map, game } = shown, sound = new Sound(context, game.cuts), end = Math.max(0, ...game.objects.map(o => o.time)) + 2;
+  // Game songs have no BeatSaver folder, so read their locally configured audio through HighSaber's API.
+  if (!map.song && got.what.own) map.song = async () => {
+    const response = await fetch('/api/maps/' + encodeURIComponent(got.what.hash) + '/audio');
+    if (!response.ok) return null;
+    return new Uint8Array(await response.arrayBuffer());
+  };
   say('Getting the song ready…');
   await breathe();
   const heard = await sound.load(await map.song?.(), end);
-  if (!heard) note(got.what.own ? 'Songs from the game play without music here.' : 'This browser can\'t play the song of this map.');
+  if (!heard) note(got.what.own ? 'OST audio is not installed on this HighSaber server.' : 'This browser can\'t play the song of this map.');
   else if (calm && shown.own) note('This map brings its own scenery, which can still flash with calm lights.');
   else if (map.problems.size) note([...map.problems][0]);
   setTimeout(note, 8000, '');
