@@ -149,14 +149,12 @@ public sealed class BanTests
     }
 
     [Fact]
-    public async Task A_little_over_100_percent_counts_as_100_and_marks_nobody()
+    public void A_little_over_100_percent_counts_as_100()
     {
-        var (app, store, headsets, _) = await Start();
-        using var __ = app;
-        var fair = await App.Json(await Play(headsets[2]));
-        var close = await App.Json(await headsets[3].PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(change: r => r.info.timestamp = "1.03"), info: new { score = (int)((int)fair["replayMaxScore"]! * 1.03) }))));
-        Assert.Equal(1, (double)close["accuracy"]!, 3);
-        Assert.Empty(store.Suspects());
+        var map = new Difficulty(1, "", "", "", "unranked", 1000, 0, 0, 0, [], 0, null!);
+        var (accuracy, _, validity) = HighSaber.Server.Scores.RankingService.Judge(map, 1030, 1000, "", false);
+        Assert.Equal((1.0, Validity.Counts), (accuracy, validity));
+        Assert.Equal(1.2, HighSaber.Server.Scores.RankingService.Judge(map, 1200, 1000, "", false).Accuracy, 3);
     }
 
     [Theory]
