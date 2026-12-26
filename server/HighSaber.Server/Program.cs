@@ -905,6 +905,20 @@ api.MapPost("/requests/{hash}/overrule", (string hash, HttpContext context, Stor
     SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
         : requests.Overrule(hash.ToLowerInvariant(), id) is { } votes ? Results.Ok(new { votes, needed = RequestService.OverruleVotes })
         : Problem(400, "Paste a valid BeatSaver map hash."));
+api.MapPost("/requests/beatsaver/{mapId}/overrule", async (string mapId, HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
+{
+    if (SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker) return Problem(404, "This page doesn't exist.");
+    try
+    {
+        return await requests.OverruleByBeatSaverIdAsync(mapId, id, context.RequestAborted) is { } votes
+            ? Results.Ok(new { votes, needed = RequestService.OverruleVotes })
+            : Problem(404, "BeatSaver couldn't find that map ID.");
+    }
+    catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException)
+    {
+        return Problem(503, "BeatSaver couldn't be reached. Try again in a few minutes.");
+    }
+});
 api.MapPost("/requests/{hash}", (string hash, RequestAnswer answer, HttpContext context, Store store, RequestService requests, BeatLeaderOptions accounts) =>
     SignedIn(context, store) is not { } id || !accounts.RolesOf(id, store).Ranker ? Problem(404, "This page doesn't exist.")
         : answer.Approve && requests.IsBroken(hash.ToLowerInvariant(), answer.From) ? Problem(409, "This map breaks the ranking rules, so it can't be approved.")
