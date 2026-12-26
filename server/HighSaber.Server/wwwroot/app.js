@@ -593,19 +593,19 @@ async function request() {
   const state = await whoAmI(), judge = state.roles?.ranker;
   const list = h('div.main'), status = h('p', { role: 'status' }), link = h('input', { type: 'url', name: 'link', required: true, placeholder: 'https://beatsaver.com/maps/…' }), send = h('button.primary', {}, 'Request map');
   const overrideStatus = h('p', { role: 'status', hidden: true });
-  const overrideHash = h('input', { type: 'text', name: 'hash', required: true, spellcheck: false, autocapitalize: 'off', placeholder: 'BeatSaver map hash (40 characters)' });
+  const overrideHash = h('input', { type: 'text', name: 'hash', required: true, spellcheck: false, autocapitalize: 'off', placeholder: 'BeatSaver map ID (e.g. 56982)' });
   const overrideButton = h('button', { type: 'button' }, 'Vote to bypass like minimum');
   overrideButton.addEventListener('click', async () => {
-    const hash = overrideHash.value.trim().toLowerCase();
-    if (!/^[0-9a-f]{40}$/.test(hash)) {
+    const mapId = overrideHash.value.trim().match(/(?:beatsaver\.com\/maps\/)?([a-zA-Z0-9]+)/i)?.[1];
+    if (!mapId) {
       overrideStatus.hidden = false; overrideStatus.className = 'wrong';
-      overrideStatus.textContent = 'Enter the map hash (40 hexadecimal characters), not its BeatSaver map ID.';
+      overrideStatus.textContent = 'Enter a BeatSaver map ID or paste its map URL.';
       return;
     }
     overrideButton.disabled = true; overrideStatus.hidden = false; overrideStatus.className = '';
     overrideStatus.textContent = 'Recording your rank-admin vote…';
     try {
-      const { votes, needed = 3 } = await api('/requests/' + hash + '/overrule', { method: 'POST' });
+      const { votes, needed = 3 } = await api('/requests/beatsaver/' + encodeURIComponent(mapId) + '/overrule', { method: 'POST' });
       overrideStatus.textContent = votes >= needed
         ? `Override reached: ${votes} of ${needed}. The map can now be requested despite the BeatSaver like minimum; ranking-rule checks still apply.`
         : `Vote recorded: ${votes} of ${needed} weighted votes. The map can be requested once the threshold is reached.`;
@@ -628,7 +628,7 @@ async function request() {
   }
   await show();
   return { title: 'Requested maps', content: [h('div.bar', {}, h('h1', {}, 'Requested maps'), h('a.button', { href: '#/rules' }, 'Ranking rules')),
-    judge && h('section.panel.stack', {}, h('h2', {}, 'BeatSaver like-minimum override'), h('p', {}, 'Rank admins can vote to let a map through even when it has too few BeatSaver likes. Three weighted votes are required; the owner vote counts as three. This bypasses the like minimum only, not the ranking rules. Enter the map hash, not the short BeatSaver ID.'), h('label', {}, 'BeatSaver map hash', overrideHash), overrideButton, overrideStatus),
+    judge && h('section.panel.stack', {}, h('h2', {}, 'BeatSaver like-minimum override'), h('p', {}, 'Rank admins can vote to let a map through even when it has too few BeatSaver likes. Three weighted votes are required; the owner vote counts as three. This bypasses the like minimum only, not the ranking rules. Enter the BeatSaver map ID or paste its map URL.'), h('label', {}, 'BeatSaver map ID', overrideHash), overrideButton, overrideStatus),
     state.player ? h('form.panel.stack.ask', { onsubmit: e => { e.preventDefault(); ask({ link: link.value }, send); } },
       h('p', {}, 'A link to BeatSaver requests every difficulty of the map, one to a BeatLeader leaderboard only that difficulty. HighSaber checks it against the ranking rules, then a rank admin decides. Approved maps are ranked once a month. You can ask for a map once you have passed it and it has enough likes on BeatSaver, and runs that No Fail saved don\'t count. A map that a rank admin declined can be requested again after 6 months. On the headset, use the star next to the leaderboard.'), h('label', {}, 'Link to the map', link), send, status)
       : h('div.line', {}, h('a.button.primary', { href: '#/signin' }, 'Sign in to request a map')), list] };
