@@ -2,12 +2,6 @@ bin/
 obj/
 /server/HighSaber.Server/data/
 /quest/build/
-/avatar-extender/build/
-/avatar-extender/extern/
-/avatar-extender/extern.cmake
-/avatar-extender/qpm_defines.cmake
-/avatar-extender/ndkpath.txt
-/avatar-extender/mod.json
 /quest/extern/
 /quest/extern.cmake
 /quest/qpm_defines.cmake
