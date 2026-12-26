@@ -57,7 +57,7 @@ install -m 0644 "$here/highsaber-converter.service" "$HOME/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable "$service" >/dev/null
 printf 'Restarting converter service...\n'
-systemctl --user restart --no-block "$service"
+systemctl --user --no-block restart "$service"
 
 # Wait at most 30 seconds for systemd to report the service active.
 for _ in {1..30}; do
