@@ -77,7 +77,7 @@ public static partial class Sharing
     public static readonly TrailerPage[] Trailers =
     [
         new("/trailer", "trailer", "HighSaber trailer", "Scores, replays and PP for Beat Saber on Quest."),
-        new("/trailer/pc", "trailer-pc", "HighSaber PC beta trailer", "HighSaber for Beat Saber 1.45.3 and 1.40.8 on PC, in beta from January 1."),
+        new("/trailer/pc", "trailer-pc", "HighSaber PC beta trailer", "HighSaber for Beat Saber 1.45.3 and 1.40.8 on PC. Public beta releases December 26, 2026."),
     ];
 
     /// <summary>The page of a trailer, which plays where its link is pasted, as replays do.</summary>
@@ -136,7 +136,7 @@ public static partial class Sharing
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var given) || !Uri.TryCreate(origin, UriKind.Absolute, out var ours) || !string.Equals(given.Host, ours.Host, StringComparison.OrdinalIgnoreCase)) return null;
         string path = given.AbsolutePath.TrimEnd('/') + given.Fragment.TrimStart('#');
-        foreach (string start in (string[])["/watch/", "/replay/", "/embed/", "/score/"])
+        foreach (string start in (string[])[ "/watch/", "/replay/", "/embed/", "/score/" ])
         {
             int at = path.LastIndexOf(start, StringComparison.Ordinal);
             if (at >= 0 && long.TryParse(path[(at + start.Length)..].Split('?', '/')[0], out long id)) return id;
