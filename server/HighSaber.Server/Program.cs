@@ -711,9 +711,9 @@ players.MapGet("/scores", (long id, string? sort, int? page, Store store) =>
     var rows = sort == "recent" ? store.RecentPlays(id, PageSize + 1, skip) : Store.IsPlayOrder(sort) ? store.PlaysBy(sort!, id, PageSize + 1, skip) : store.TopPlays(id, PageSize + 1, skip);
     return new { scores = rows.Take(PageSize), more = rows.Count > PageSize, page = Page(page), pageSize = PageSize };
 });
-api.MapGet("/maps", (string? search, string? sort, string? difficulty, double? from, double? to, bool? played, int? page, Store store) =>
+api.MapGet("/maps", (string? search, string? sort, string? difficulty, double? from, double? to, bool? played, string? status, int? page, Store store) =>
 {
-    var (rows, total) = store.Maps(new(search ?? "", sort ?? "", difficulty ?? "", from, to, played == true), Page(page), MapsPerPage);
+    var (rows, total) = store.Maps(new(search ?? "", sort ?? "", difficulty ?? "", from, to, played == true, status ?? ""), Page(page), MapsPerPage);
     return new { maps = rows.Select(r => new { map = View(r.Map), players = r.Players }), total, page = Page(page), pageSize = MapsPerPage };
 });
 // Everything ranked, for mods that search songs. One difficulty a line: hash, difficulty, stars, mode
