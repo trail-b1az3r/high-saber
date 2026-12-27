@@ -115,7 +115,7 @@ def main():
     parser = argparse.ArgumentParser(description="Extract only OST audio from BeatSaver playlists.")
     parser.add_argument("playlist_ids", nargs="*", help="BeatSaver playlist IDs (default: 170642)")
     parser.add_argument("--catalog", type=Path, default=Path(__file__).with_name("gamesongs.json"))
-    parser.add_argument("--output", type=Path, default=Path(__file__).with_name("gamesongs-audio"))
+    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[2] / "gamesongs-audio")
     parser.add_argument("--force", action="store_true", help="replace existing song-name OGG files")
     args = parser.parse_args()
     playlist_ids = args.playlist_ids or ["170642"]
