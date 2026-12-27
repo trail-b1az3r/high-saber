@@ -765,11 +765,11 @@ public sealed partial class Store
         string order = filter.Sort switch { "stars" => "d.stars DESC", "easiest" => "d.stars", "played" => "players DESC", "new" => "d.checked DESC", _ => "latest DESC" };
         // SQLite puts maps without plays last when sorting downwards
         string where = "(d.songName LIKE $search ESCAPE '\\' OR d.song LIKE $search ESCAPE '\\') AND (d.state IN ('ranked', 'rated') OR s.id IS NOT NULL)"
-            + (filter.Sort == "easiest" || filter.From != null || filter.To != null ? " AND d.state IN ('ranked', 'rated')" : "")
+            + (filter.Status != "unranked-played" && (filter.Sort == "easiest" || filter.From != null || filter.To != null) ? " AND d.state IN ('ranked', 'rated')" : "")
             + (filter.From != null ? " AND d.stars >= $from" : "") + (filter.To != null ? " AND d.stars <= $to" : "")
             + (filter.Difficulty.Length > 0 ? " AND d.name = $difficulty" : "")
             + (filter.Played ? " AND s.id IS NOT NULL" : "")
-            + (filter.Status == "ranked" ? " AND d.state = 'ranked'" : filter.Status == "unranked-played" ? " AND d.state NOT IN ('ranked', 'rated') AND s.id IS NOT NULL" : "");
+            + (filter.Status == "ranked" ? " AND d.state = 'ranked'" : filter.Status == "unranked-played" ? " AND d.state != 'ranked' AND s.id IS NOT NULL" : "");
         var values = new List<(string, object?)> { ("$search", "%" + filter.Search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%") };
         if (filter.From != null) values.Add(("$from", filter.From));
         if (filter.To != null) values.Add(("$to", filter.To));
