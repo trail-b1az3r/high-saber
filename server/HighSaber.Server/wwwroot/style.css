@@ -665,3 +665,7 @@ form.make { width: 100%; max-width: 820px; }
 
 .watch .share { margin-top: 10px; }
 button.danger { color: var(--bad); }
+
+/* PCVR contributor badge: custom cat silhouette, not a text or emoji glyph. */
+.badge.pcvr path:first-of-type { fill: #8c63ff; }
+.badge.pcvr path:last-of-type { fill: none; stroke: #fff; }
