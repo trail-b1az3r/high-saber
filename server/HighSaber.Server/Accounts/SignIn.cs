@@ -39,7 +39,7 @@ public sealed class BeatLeaderOptions
     /// <summary>Admins kick and ban players, only the owner also other admins.</summary>
     public bool MayBan(long admin, long player, Store store) => RolesOf(admin, store).Admin && player != Owner && player != admin && (admin == Owner || !RolesOf(player, store).Admin);
 
-    public Badge? BadgeOf(long player) => player == Owner ? new("owner", "HighSaber's owner") : IsFirst(player) ? new("first", string.Create(CultureInfo.InvariantCulture, $"One of the first {FirstPlayers:N0} players")) : null;
+    public Badge? BadgeOf(long player) => player == 8 ? new("pcvr", "Helped make PCVR Mod possible!") : player == Owner ? new("owner", "HighSaber's owner") : IsFirst(player) ? new("first", string.Create(CultureInfo.InvariantCulture, $"One of the first {FirstPlayers:N0} players")) : null;
 }
 
 /// <summary>Why signing in didn't work. The website has a sentence for each.</summary>
