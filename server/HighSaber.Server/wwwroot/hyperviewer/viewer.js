@@ -116,13 +116,13 @@ function size(canvas) {
 }
 
 /** From the player's eyes, about as tall a view as a Quest's, so that what they saw of themselves looking down is in the picture: at 80 degrees the chest wasn't. */
-const OWN_VIEW = 90;
+let firstPersonFov = 90;
 
 /** Where it is seen from. */
 function eyeAt(kind, player, replay, time) {
   if (kind === 'behind') return { position: [0, 2.5, -2.6], rotation: facing([0, -.16, 1]), angle: 70 };
   if (kind === 'side') return { position: [3.2, 2.2, -1.4], rotation: facing([-.75, -.2, 1]), angle: 70 };
-  if (!replay) return { ...player.at(time).head, angle: OWN_VIEW };
+  if (!replay) return { ...player.at(time).head, angle: firstPersonFov };
   // A head shakes more than a screen can take, so this is where it was on average
   let position = [0, 0, 0], rotation = null;
   const steps = 9;
@@ -253,6 +253,12 @@ async function start() {
   $('volume').value = store.get('volume') ?? .7;
   $('camera').value = query.get('camera') ?? store.get('camera') ?? 'player';
   if (!$('camera').value) $('camera').value = 'player';
+  const showFov = () => { $('fovControl').hidden = $('camera').value !== 'player'; };
+  firstPersonFov = Math.max(60, Math.min(120, Number(query.get('fov') ?? store.get('fov') ?? 90) || 90));
+  $('fov').value = firstPersonFov;
+  $('fovValue').textContent = `${firstPersonFov}°`;
+  $('fov').oninput = () => { firstPersonFov = +$('fov').value; $('fovValue').textContent = `${firstPersonFov}°`; store.set('fov', String(firstPersonFov)); };
+  showFov();
   worn();
   sound.volume = +$('volume').value;
   const marks = () => {
@@ -272,7 +278,7 @@ async function start() {
   $('picture').onclick = () => { if (!hidden) toggle(); };
   $('seek').oninput = () => sound.seek(+$('seek').value);
   $('speed').onchange = () => sound.speed(+$('speed').value);
-  $('camera').onchange = () => { store.set('camera', $('camera').value); worn(); };
+  $('camera').onchange = () => { store.set('camera', $('camera').value); showFov(); worn(); };
   $('volume').oninput = () => { sound.volume = +$('volume').value; store.set('volume', $('volume').value); };
   $('calm').onchange = () => { calm = $('calm').checked; if (calm && shown.own) note('This map brings its own scenery, which can still flash with calm lights.'); else note(''); store.set('lights', calm ? 'calm' : 'all'); };
   // iPhones only give videos the whole screen. There HighSaber's page around this one makes it as big as the window
@@ -357,7 +363,7 @@ async function start() {
   // ---- a link to this moment, with these settings ----
   $('link').hidden = filming;
   $('link').onclick = async () => {
-    const on = id => $(id).checked ? 'on' : 'off', settings = new URLSearchParams({ t: (Math.floor(sound.time * 10) / 10).toString(), camera: $('camera').value, speed: $('speed').value, graphics: $('graphics').value, lights: calm ? 'calm' : 'all', hits: on('hits'), counters: on('counters'), mirrors: on('mirrors'), headset: $('headset').value });
+    const on = id => $(id).checked ? 'on' : 'off', settings = new URLSearchParams({ t: (Math.floor(sound.time * 10) / 10).toString(), camera: $('camera').value, speed: $('speed').value, graphics: $('graphics').value, lights: calm ? 'calm' : 'all', hits: on('hits'), counters: on('counters'), mirrors: on('mirrors'), headset: $('headset').value, fov: String(firstPersonFov) });
     // Others can see the player's avatar or none, never the ones that are yours alone
     if (!$('dressed').hidden && ['player', 'none'].includes($('avatar').value)) { settings.set('avatar', $('avatar').value); settings.set('within', on('within')); settings.set('torso', on('torso')); }
     const link = score ? `${location.origin}/watch/${score.id}?${settings}` : `${location.origin}/hyperviewer/index.html?${new URLSearchParams({ map: query.get('map') ?? '', mode: query.get('mode') ?? '', difficulty: query.get('difficulty') ?? '' })}&${settings}`;
