@@ -62,18 +62,31 @@ public sealed class GameSongs
         // Prefer an existing gamesongs-audio folder in the working directory or any
         // parent of the working/published directory. This supports both dotnet run
         // from the repo and published systemd deployments under the repo tree.
+        // A build/publish tree can contain an empty placeholder folder. Do not stop
+        // there: prefer the first ancestor folder that actually contains manual OST audio.
+        var existing = new List<string>();
         foreach (string start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
         {
             var directory = new DirectoryInfo(Path.GetFullPath(start));
             while (directory != null)
             {
-                string candidate = Path.Combine(directory.FullName, "gamesongs-audio");
-                if (Directory.Exists(candidate)) return Path.GetFullPath(candidate);
+                string candidate = Path.GetFullPath(Path.Combine(directory.FullName, "gamesongs-audio"));
+                if (Directory.Exists(candidate) && !existing.Contains(candidate, StringComparer.Ordinal))
+                {
+                    existing.Add(candidate);
+                    try
+                    {
+                        if (Directory.EnumerateFiles(candidate, "*", SearchOption.TopDirectoryOnly)
+                            .Any(file => string.Equals(Path.GetExtension(file), ".ogg", StringComparison.OrdinalIgnoreCase)))
+                            return candidate;
+                    }
+                    catch (UnauthorizedAccessException) { }
+                }
                 directory = directory.Parent;
             }
         }
 
-        return Path.Combine(AppContext.BaseDirectory, "gamesongs-audio");
+        return existing.FirstOrDefault() ?? Path.Combine(AppContext.BaseDirectory, "gamesongs-audio");
     }
 
     /// <summary>
@@ -91,9 +104,22 @@ public sealed class GameSongs
         if (string.IsNullOrWhiteSpace(name)) return null;
         string fileName = name + ".ogg";
         if (Path.GetFileName(fileName) != fileName) return null;
-        string path = Path.GetFullPath(Path.Combine(audioFolder, fileName));
-        string root = audioFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        return path.StartsWith(root, StringComparison.Ordinal) && File.Exists(path) ? path : null;
+        string root = Path.GetFullPath(audioFolder);
+        string path = Path.GetFullPath(Path.Combine(root, fileName));
+        string prefix = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!path.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        if (File.Exists(path)) return path;
+
+        // Linux filesystems are case-sensitive; accept the same song filename regardless
+        // of capitalization or the extension's capitalization.
+        try
+        {
+            return Directory.EnumerateFiles(root, "*", SearchOption.TopDirectoryOnly)
+                .FirstOrDefault(candidate =>
+                    string.Equals(Path.GetFileNameWithoutExtension(candidate), name, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(Path.GetExtension(candidate), ".ogg", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (UnauthorizedAccessException) { return null; }
     }
 
     static readonly string[] Speeds = ["none", "SS", "FS", "SF"];
