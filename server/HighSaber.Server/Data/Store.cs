@@ -25,7 +25,7 @@ public sealed record Badge(string Kind, string Text);
 /// <summary>How a player wants to appear. Picture and Banner count up with each new one, so that browsers don't keep the old one; 0: none.</summary>
 public sealed record Look(string Bio, string Color, string Frame, long Picture, long Banner);
 
-public sealed record MapFilter(string Search = "", string Sort = "", string Difficulty = "", double? From = null, double? To = null, bool Played = false);
+public sealed record MapFilter(string Search = "", string Sort = "", string Difficulty = "", double? From = null, double? To = null, bool Played = false, string Status = "");
 
 public sealed record OtherDifficulty(string Mode, string Difficulty, double Stars, string State);
 
@@ -767,7 +767,9 @@ public sealed partial class Store
         string where = "(d.songName LIKE $search ESCAPE '\\' OR d.song LIKE $search ESCAPE '\\') AND (d.state IN ('ranked', 'rated') OR s.id IS NOT NULL)"
             + (filter.Sort == "easiest" || filter.From != null || filter.To != null ? " AND d.state IN ('ranked', 'rated')" : "")
             + (filter.From != null ? " AND d.stars >= $from" : "") + (filter.To != null ? " AND d.stars <= $to" : "")
-            + (filter.Difficulty.Length > 0 ? " AND d.name = $difficulty" : "") + (filter.Played ? " AND s.id IS NOT NULL" : "");
+            + (filter.Difficulty.Length > 0 ? " AND d.name = $difficulty" : "")
+            + (filter.Played ? " AND s.id IS NOT NULL" : "")
+            + (filter.Status == "ranked" ? " AND d.state = 'ranked'" : filter.Status == "unranked-played" ? " AND d.state NOT IN ('ranked', 'rated') AND s.id IS NOT NULL" : "");
         var values = new List<(string, object?)> { ("$search", "%" + filter.Search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%") };
         if (filter.From != null) values.Add(("$from", filter.From));
         if (filter.To != null) values.Add(("$to", filter.To));
