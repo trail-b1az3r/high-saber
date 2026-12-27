@@ -1053,6 +1053,9 @@ api.MapGet("/news", (News news) => new { news = news.All() });
 // ---- the mod ----
 
 string downloads = Path.Combine(AppContext.BaseDirectory, "Downloads");
+string pcDownloads = Path.Combine(AppContext.BaseDirectory, "PCDownloads");
+// PC builds are always restricted to admins and rank admins, including after the public release.
+bool MayDownloadPc(HttpContext context, Store store, BeatLeaderOptions accounts) => SignedIn(context, store) is { } id && (accounts.RolesOf(id, store).Admin || accounts.RolesOf(id, store).Ranker);
 // The owner and admins can try it first
 bool MayDownload(HttpContext context, Store store, BeatLeaderOptions accounts) => downloadsFrom <= DateTimeOffset.UtcNow || (HeadsetOf(context, store) ?? SignedIn(context, store)) is { } id && accounts.RolesOf(id, store).Admin;
 var updates = new ModUpdates(downloads);
@@ -1069,7 +1072,11 @@ api.MapGet("/downloads", (HttpContext context, Store store, BeatLeaderOptions ac
 {
     from = downloadsFrom is { } day && day > DateTimeOffset.UtcNow ? day.ToUnixTimeSeconds() : (long?)null, open = MayDownload(context, store, accounts),
     files = Directory.Exists(downloads) ? Directory.EnumerateFiles(downloads, "*.qmod").Order(StringComparer.Ordinal).Select(f => new { name = Path.GetFileName(f), size = new FileInfo(f).Length }).ToArray() : [],
+    pcFiles = MayDownloadPc(context, store, accounts) && Directory.Exists(pcDownloads) ? Directory.EnumerateFiles(pcDownloads, "*.zip").Order(StringComparer.Ordinal).Select(f => new { name = Path.GetFileName(f), size = new FileInfo(f).Length }).ToArray() : [],
 });
+api.MapGet("/downloads/pc/{name}", (string name, HttpContext context, Store store, BeatLeaderOptions accounts) =>
+    !MayDownloadPc(context, store, accounts) || !Directory.Exists(pcDownloads) || Directory.EnumerateFiles(pcDownloads, "*.zip").FirstOrDefault(f => Path.GetFileName(f) == name) is not { } file ? Problem(404, "This file isn't here.")
+        : Results.File(file, "application/zip", name));
 api.MapGet("/downloads/{name}", (string name, HttpContext context, Store store, BeatLeaderOptions accounts) =>
     !(updates.Has(name) ? MayUpdate(context, store, accounts) : MayDownload(context, store, accounts)) || !Directory.Exists(downloads) || Directory.EnumerateFiles(downloads, "*.qmod").FirstOrDefault(f => Path.GetFileName(f) == name) is not { } file ? Problem(404, "This file isn't here.")
         : Results.File(file, "application/octet-stream", name));
