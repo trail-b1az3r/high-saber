@@ -6,7 +6,7 @@ const orb = () => h('img.orb', { src: '/eyes.webp', alt: '', width: 72, height: 
 
 /** The five skills as the points of a pentagram. A share of 40% or more reaches the tip. */
 function pentagram(skills, color) {
-  const names = [['acc', 'Acc'], ['tech', 'Tech'], ['stamina', 'Stamina'], ['length', 'Length'], ['pass', 'Pass']];
+  const names = [['acc', 'Acc'], ['tech', 'Tech'], ['stamina', 'Stamina'], ['reading', 'Reading'], ['pass', 'Pass']];
   const at = (i, r) => [160 + Math.cos((i * 72 - 90) * Math.PI / 180) * r, 130 + Math.sin((i * 72 - 90) * Math.PI / 180) * r];
   const points = list => list.map(p => p.map(v => v.toFixed(1)).join()).join(' ');
   const share = key => skills[key].share;

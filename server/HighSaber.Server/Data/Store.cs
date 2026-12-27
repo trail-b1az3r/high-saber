@@ -27,12 +27,14 @@ public sealed record Look(string Bio, string Color, string Frame, long Picture, 
 
 public sealed record MapFilter(string Search = "", string Sort = "", string Difficulty = "", double? From = null, double? To = null, bool Played = false, string Status = "");
 
-public sealed record OtherDifficulty(string Mode, string Difficulty, double Stars, string State);
+public sealed record OtherDifficulty(string Mode, string Difficulty, double Stars, string State, bool LightShow = false);
 
 /// <summary>State: "ranked", "rated" (a song of the game that has stars but gives no pp), "unrated" (one nobody has cleared yet), "unranked" (not on BeatSaver, or too few notes) "pending" (is about to be rated) or "unrequested" (nobody who may rank it has looked at it, and no request was approved).</summary>
 public sealed record Difficulty(long Id, string Hash, string Mode, string Name, string State, int MaxScore, int Notes, double Njs,
     double Stars, Dictionary<string, SpeedRating> Ratings, long CheckedAt, SongInfo Song)
 {
+    /// <summary>A difficulty that is only lights. It can never be ranked.</summary>
+    public bool LightShow { get; init; }
     /// <summary>"tech", "speed", "acc" or "stamina". Null while it isn't ranked.</summary>
     public bool HasStars => State is "ranked" or "rated";
     public string? Type => HasStars && Ratings.TryGetValue("none", out var rating) ? MapTypes.Of(rating) : null;
@@ -53,7 +55,7 @@ public sealed record NewScore(long PlayerId, long DifficultyId, string Fingerpri
 public sealed record ScoreRow(long Id, long PlayerId, string PlayerName, long DifficultyId, string Hash, string Mode, string Difficulty, string Song,
     string Author, string Mapper, string Cover, double Stars, string State, long SetAt, int BaseScore, int ReplayMaxScore, double Accuracy, double Pp,
     double PassPp, double AccPp, double TechPp, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double LengthPp = 0, bool Replay = false, string Ending = "", double Reached = 0, int PausePenalty = 0, bool Shared = false);
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double ReadingPp = 0, bool Replay = false, string Ending = "", double Reached = 0, int PausePenalty = 0, bool Shared = false);
 
 /// <summary>SQLite storage. Every call opens a pooled connection, so it can be used from any thread.</summary>
 public sealed partial class Store
@@ -124,7 +126,11 @@ public sealed partial class Store
             CREATE TABLE IF NOT EXISTS votes (hash TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id), PRIMARY KEY (hash, player));
             """);
         AddColumn("scores", "staminaPp REAL NOT NULL DEFAULT 0");
-        AddColumn("scores", "lengthPp REAL NOT NULL DEFAULT 0");
+        // PPv1.1: reading took the place of song length. The formula works every score out again
+        if (List("SELECT 1 FROM pragma_table_info('scores') WHERE name = 'lengthPp'", r => 1).Count > 0) Run("ALTER TABLE scores RENAME COLUMN lengthPp TO readingPp");
+        AddColumn("scores", "readingPp REAL NOT NULL DEFAULT 0");
+        AddColumn("difficulties", "lightshow INTEGER NOT NULL DEFAULT 0");
+        Run("UPDATE difficulties SET lightshow = 1, state = CASE state WHEN 'ranked' THEN 'unranked' ELSE state END WHERE mode = 'Lightshow'");
         // How a run that isn't a clear ended. All of them have failed = 1, so none ever counts
         AddColumn("scores", "ending TEXT NOT NULL DEFAULT ''");
         AddColumn("scores", "pausePenalty INTEGER NOT NULL DEFAULT 0");
@@ -672,11 +678,11 @@ public sealed partial class Store
     public List<string> RankedDifficulties() =>
         List("SELECT hash, name, stars, mode FROM difficulties WHERE state = 'ranked' ORDER BY hash, mode, id", r => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{r.GetString(0)} {r.GetString(1)} {r.GetDouble(2):0.00} {r.GetString(3)}\n"));
 
-    const string DifficultyColumns = "d.id, d.hash, d.mode, d.name, d.state, d.maxScore, d.notes, d.njs, d.stars, d.ratings, d.checked, d.song";
+    const string DifficultyColumns = "d.id, d.hash, d.mode, d.name, d.state, d.maxScore, d.notes, d.njs, d.stars, d.ratings, d.checked, d.song, d.lightshow";
 
     static Difficulty ReadDifficulty(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
         r.GetInt32(5), r.GetInt32(6), r.GetDouble(7), r.GetDouble(8), JsonSerializer.Deserialize<Dictionary<string, SpeedRating>>(r.GetString(9))!,
-        r.GetInt64(10), JsonSerializer.Deserialize<SongInfo>(r.GetString(11))!);
+        r.GetInt64(10), JsonSerializer.Deserialize<SongInfo>(r.GetString(11))!) { LightShow = r.GetBoolean(12) };
 
     public Difficulty? FindDifficulty(string hash, string mode, string name) =>
         List($"SELECT {DifficultyColumns} FROM difficulties d WHERE hash = $hash AND mode = $mode AND name = $name", ReadDifficulty,
@@ -723,10 +729,10 @@ public sealed partial class Store
     {
         if (map?.Sheet is { } sheet) SaveSheet(id, sheet);
         Run("""
-            UPDATE difficulties SET state = $state, version = $version, formula = $formula, checked = $now, maxScore = $max, notes = $notes, njs = $njs,
+            UPDATE difficulties SET lightshow = mode = 'Lightshow' OR $empty, state = CASE WHEN (mode = 'Lightshow' OR $empty) AND $state = 'ranked' THEN 'unranked' ELSE $state END, version = $version, formula = $formula, checked = $now, maxScore = $max, notes = $notes, njs = $njs,
                 stars = $stars, ratings = $ratings, song = $song, songName = $songName WHERE id = $id
             """,
-            ("$state", state), ("$version", PpV1.MeasureVersion), ("$formula", PpV1.FormulaVersion), ("$now", Now), ("$max", map?.MaxScore ?? 0), ("$notes", map?.Notes ?? 0), ("$njs", map?.Njs ?? 0),
+            ("$state", state), ("$empty", map is { Notes: 0 }), ("$version", PpV1.MeasureVersion), ("$formula", PpV1.FormulaVersion), ("$now", Now), ("$max", map?.MaxScore ?? 0), ("$notes", map?.Notes ?? 0), ("$njs", map?.Njs ?? 0),
             ("$stars", map?.Ratings.GetValueOrDefault("none")?.Stars ?? 0), ("$ratings", JsonSerializer.Serialize(map?.Ratings ?? [])),
             ("$song", JsonSerializer.Serialize(song)), ("$songName", song.Name), ("$id", id));
     }
@@ -784,9 +790,9 @@ public sealed partial class Store
     /// <summary>The map's rated or played difficulties, itself included, from easy to hard.</summary>
     public List<OtherDifficulty> OtherDifficulties(Difficulty map) =>
         List("""
-            SELECT d.mode, d.name, d.stars, d.state FROM difficulties d WHERE d.hash = $hash AND (d.state IN ('ranked', 'rated') OR d.id = $id OR EXISTS (SELECT 1 FROM scores s WHERE s.difficulty = d.id AND s.rejected = 0 AND s.failed = 0))
+            SELECT d.mode, d.name, d.stars, d.state, d.lightshow FROM difficulties d WHERE d.hash = $hash AND (d.state IN ('ranked', 'rated') OR d.id = $id OR EXISTS (SELECT 1 FROM scores s WHERE s.difficulty = d.id AND s.rejected = 0 AND s.failed = 0))
             ORDER BY d.mode <> 'Standard', d.mode, CASE d.name WHEN 'Easy' THEN 1 WHEN 'Normal' THEN 2 WHEN 'Hard' THEN 3 WHEN 'Expert' THEN 4 ELSE 5 END
-            """, r => new OtherDifficulty(r.GetString(0), r.GetString(1), r.GetDouble(2), r.GetString(3)), ("$hash", map.Hash), ("$id", map.Id));
+            """, r => new OtherDifficulty(r.GetString(0), r.GetString(1), r.GetDouble(2), r.GetString(3), r.GetBoolean(4)), ("$hash", map.Hash), ("$id", map.Id));
 
     /// <summary>What search engines may list: players who aren't banned for good or leaving, rated or played maps, clans,
     /// playlists with maps, and plays that count. Failed runs and attempts stay out, also those made public.</summary>
@@ -809,7 +815,7 @@ public sealed partial class Store
     /// <summary>The player with what their page shows about all their ranked plays.</summary>
     public object Profile(Player p, List<Award> awards)
     {
-        var best = List($"WITH {Best} SELECT accuracy, pp, fullCombo, passPp, accPp, techPp, staminaPp, lengthPp FROM best WHERE place = 1 AND player = $id AND pp > 0 ORDER BY pp DESC",
+        var best = List($"WITH {Best} SELECT accuracy, pp, fullCombo, passPp, accPp, techPp, staminaPp, readingPp FROM best WHERE place = 1 AND player = $id AND pp > 0 ORDER BY pp DESC",
             r => (Accuracy: r.GetDouble(0), Pp: r.GetDouble(1), Clean: r.GetBoolean(2), Parts: new ScorePp(r.GetDouble(1), r.GetDouble(3), r.GetDouble(4), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7))), ("$id", p.Id));
         var history = History(p.Id);
         int Between(double from, double below) => best.Count(b => b.Accuracy >= from && b.Accuracy < below);
@@ -832,7 +838,7 @@ public sealed partial class Store
 
     /// <summary>The player's kinds of pp and level, month by month.</summary>
     public List<SkillMonth> SkillMonths(long player) =>
-        SkillHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.passPp, s.accPp, s.techPp, s.staminaPp, s.lengthPp, s.baseScore, s.failed, COALESCE(i.improved, 0) = 1 FROM scores s LEFT JOIN imported i ON i.score = s.id WHERE s.player = $id AND s.rejected = 0 AND s.ending IN ('', 'failed') ORDER BY s.setAt, s.id",
+        SkillHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.passPp, s.accPp, s.techPp, s.staminaPp, s.readingPp, s.baseScore, s.failed, COALESCE(i.improved, 0) = 1 FROM scores s LEFT JOIN imported i ON i.score = s.id WHERE s.player = $id AND s.rejected = 0 AND s.ending IN ('', 'failed') ORDER BY s.setAt, s.id",
             r => new SkillPlay(r.GetInt64(0), r.GetInt64(1), new(r.GetDouble(2), r.GetDouble(3), r.GetDouble(4), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7)), Levels.Xp(r.GetInt32(8), r.GetBoolean(9)), r.GetBoolean(9), r.GetBoolean(10)), ("$id", player)), DateTimeOffset.UtcNow);
 
     // ---- scores ----
@@ -840,7 +846,7 @@ public sealed partial class Store
     const string ScoreColumns = """
         s.id, s.player, p.shown, s.difficulty, d.hash, d.mode, d.name, d.song, d.stars, d.state, s.setAt, s.baseScore, s.replayMaxScore, s.accuracy,
         s.pp, s.passPp, s.accPp, s.techPp, s.modifiers, s.failed, s.misses, s.badCuts, s.bombs, s.walls, s.pauses, s.maxCombo, s.fullCombo, s.hmd, s.controller,
-        (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.lengthPp, s.ending, d.maxScore, s.pausePenalty, s.shared
+        (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.readingPp, s.ending, d.maxScore, s.pausePenalty, s.shared
         """;
     const string ScoreJoins = "JOIN players p ON p.id = s.player JOIN difficulties d ON d.id = s.difficulty";
 
@@ -861,14 +867,14 @@ public sealed partial class Store
 
     /// <summary>Null when the same recording is already stored.</summary>
     public long? AddScore(NewScore s) => Number("""
-        INSERT INTO scores (player, difficulty, fingerprint, setAt, baseScore, replayMaxScore, accuracy, pp, passPp, accPp, techPp, staminaPp, lengthPp, modifiers, failed,
+        INSERT INTO scores (player, difficulty, fingerprint, setAt, baseScore, replayMaxScore, accuracy, pp, passPp, accPp, techPp, staminaPp, readingPp, modifiers, failed,
             misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller, ending, pausePenalty, playedAt, rejected)
         VALUES ($player, $difficulty, $fingerprint, $setAt, $score, $max, $accuracy, $pp, $pass, $acc, $tech, $stamina, $length, $modifiers, $failed,
             $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller, $ending, $penalty, $played, $rejected)
         ON CONFLICT (fingerprint) DO NOTHING RETURNING id
         """,
         ("$player", s.PlayerId), ("$difficulty", s.DifficultyId), ("$fingerprint", s.Fingerprint), ("$setAt", s.SetAt), ("$score", s.BaseScore),
-        ("$max", s.ReplayMaxScore), ("$accuracy", s.Accuracy), ("$pp", s.Pp), ("$pass", s.Parts.Pass), ("$acc", s.Parts.Acc), ("$tech", s.Parts.Tech), ("$stamina", s.Parts.Stamina), ("$length", s.Parts.Length),
+        ("$max", s.ReplayMaxScore), ("$accuracy", s.Accuracy), ("$pp", s.Pp), ("$pass", s.Parts.Pass), ("$acc", s.Parts.Acc), ("$tech", s.Parts.Tech), ("$stamina", s.Parts.Stamina), ("$length", s.Parts.Reading),
         ("$modifiers", s.Modifiers), ("$failed", s.Failed), ("$misses", s.Misses), ("$badCuts", s.BadCuts), ("$bombs", s.Bombs), ("$walls", s.Walls),
         ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller), ("$ending", s.Ending), ("$penalty", s.PausePenalty), ("$played", s.PlayedAt), ("$rejected", (int)s.Validity));
 
@@ -878,8 +884,8 @@ public sealed partial class Store
     public bool IsRejected(long id) => Number("SELECT rejected FROM scores WHERE id = $id", ("$id", id)) == 1;
 
     public void Rescore(long id, double accuracy, ScorePp pp, Validity validity) =>
-        Run("UPDATE scores SET accuracy = $accuracy, pp = $pp, passPp = $pass, accPp = $acc, techPp = $tech, staminaPp = $stamina, lengthPp = $length, rejected = $rejected WHERE id = $id",
-            ("$accuracy", accuracy), ("$pp", pp.Total), ("$pass", pp.Pass), ("$acc", pp.Acc), ("$tech", pp.Tech), ("$stamina", pp.Stamina), ("$length", pp.Length), ("$rejected", (int)validity), ("$id", id));
+        Run("UPDATE scores SET accuracy = $accuracy, pp = $pp, passPp = $pass, accPp = $acc, techPp = $tech, staminaPp = $stamina, readingPp = $length, rejected = $rejected WHERE id = $id",
+            ("$accuracy", accuracy), ("$pp", pp.Total), ("$pass", pp.Pass), ("$acc", pp.Acc), ("$tech", pp.Tech), ("$stamina", pp.Stamina), ("$length", pp.Reading), ("$rejected", (int)validity), ("$id", id));
 
     /// <summary>The scores of more than 105% that were sent here, the newest first. What BeatLeader said is no proof.</summary>
     public List<Suspect> Suspects() =>

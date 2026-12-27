@@ -31,7 +31,7 @@ namespace HighSaber {
         int rank = 0, baseScore = 0, misses = 0, badCuts = 0, bombs = 0, walls = 0, pauses = 0, maxCombo = 0;
         /// How many percent long pauses took off the score
         int pausePenalty = 0;
-        double accuracy = 0, pp = 0, passPp = 0, accPp = 0, techPp = 0, staminaPp = 0, lengthPp = 0;
+        double accuracy = 0, pp = 0, passPp = 0, accPp = 0, techPp = 0, staminaPp = 0, readingPp = 0;
         bool failed = false, fullCombo = false;
         /// How it stopped: failed, quit or restart, or lower for a clear that didn't beat the best. Empty for a clear that counts
         std::string ending;
@@ -107,7 +107,7 @@ namespace HighSaber {
     struct Player { int64_t id = 0; std::string name; double pp = 0; int rank = 0; int64_t picture = 0; };
 
     /// The arms of the pentagram, clockwise from the top, with the website's colours
-    constexpr std::array<char const*, 5> SkillNames{"Accuracy", "Pass", "Stamina", "Song length", "Tech"};
+    constexpr std::array<char const*, 5> SkillNames{"Accuracy", "Pass", "Stamina", "Reading", "Tech"};
     constexpr std::array<std::array<float, 3>, 5> SkillColors{{{1, 0.302f, 1}, {0.549f, 1, 1}, {1, 0.706f, 0.329f}, {0.435f, 0.89f, 0.604f}, {1, 0.361f, 0.541f}}};
 
     struct Skill { double pp = 0, share = 0; };

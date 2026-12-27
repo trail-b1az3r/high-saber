@@ -9,7 +9,7 @@ namespace HighSaber.Server.Ratings;
 public static class Poodles
 {
     /// <summary>What a whole poodle counts as.</summary>
-    public const int Most = 5;
+    public const int Most = 8;
     /// <summary>
     /// Seconds from note to note at normal speed. Nobody swings one hand 22 times a second: a stream at 360 bpm has 83 ms here.
     /// </summary>

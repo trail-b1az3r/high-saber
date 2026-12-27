@@ -25,7 +25,9 @@ public sealed record SpeedRating
     public double Seconds { get; init; }
     /// <summary>0 to 15.</summary>
     public double Stamina { get; init; }
-    public double Length { get; init; }
+    public double Reading { get; init; }
+    /// <summary>How much there is to take in at once, as ReadingAnalyzer counts it.</summary>
+    public double Load { get; init; }
     public PatternProfile Patterns { get; init; } = new(0, 0, 0, 0, 0);
     public PatternAdjustment Adjustment { get; init; } = new(0, 0, 0);
     public ObjectProfile Objects { get; init; } = ObjectProfile.None;
@@ -36,25 +38,29 @@ public sealed record SpeedRating
 }
 
 /// <summary>Total is the sum of the five.</summary>
-public sealed record ScorePp(double Total, double Pass, double Acc, double Tech, double Stamina = 0, double Length = 0)
+public sealed record ScorePp(double Total, double Pass, double Acc, double Tech, double Stamina = 0, double Reading = 0)
 {
-    public ScorePp Times(double factor) => new(Total * factor, Pass * factor, Acc * factor, Tech * factor, Stamina * factor, Length * factor);
+    public ScorePp Times(double factor) => new(Total * factor, Pass * factor, Acc * factor, Tech * factor, Stamina * factor, Reading * factor);
 }
 
 /// <summary>
-/// HighSaber PPv1: BeatLeader's v4.1 ratings moved a little by the map's patterns, then v4.1's own star and pp formula.
-/// Stamina and song length then add pp of their own. They never take any away, and they don't change the stars.
+/// HighSaber PPv1.1: BeatLeader's v4.1 ratings moved a little by the map's patterns, then v4.1's own star and pp formula.
+/// Stamina and reading then add pp of their own. They never take any away, and they don't change the stars.
 /// </summary>
 public static class PpV1
 {
     /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
-    public const int MeasureVersion = 5;
+    public const int MeasureVersion = 6;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
-    public const int FormulaVersion = 5;
+    public const int FormulaVersion = 6;
     public const double Highest = 15;
-    /// <summary>What a map with the highest stamina or length rating adds to the pp of a score.</summary>
-    public const double StaminaBonus = 0.115, LengthBonus = 0.08;
+    /// <summary>What a map with the highest stamina or reading rating adds to the pp of a score.</summary>
+    public const double StaminaBonus = 0.115, ReadingBonus = 0.08;
     /// <summary>What is left of the pp when No Fail saved the run.</summary>
+    /// <summary>Every tech rating is this much higher, so maps that are mostly tech gain most.</summary>
+    public const double TechBoost = 1.05;
+    /// <summary>The most an accuracy map gains for cuts that don't flow straight back and forth.</summary>
+    public const double PrecisionBonus = 0.04;
     public const double NoFailShare = 0.1;
     public const double PassLimit = 0.08, TechLimit = 0.08, AccLimit = 0.05;
     /// <summary>Each score of a player counts this much of the one above it (as BeatLeader).</summary>
@@ -94,8 +100,8 @@ public static class PpV1
     /// and fast maps gained more over the others of their stars than they do now.
     /// </summary>
     public static double StaminaRating(double sustained) => Highest * (1 - Math.Exp(-Math.Max(0, sustained) / 7.2));
-    /// <summary>2 minutes: 5.9, 3 minutes: 7.9, 5 minutes: 10.7. Each further minute adds less, so marathons aren't farmed.</summary>
-    public static double LengthRating(double seconds) => Highest * (1 - Math.Exp(-Math.Max(0, seconds) / 240));
+    /// <summary>A load of 3: 5.2, 7: 9.5, 14: 13.0.</summary>
+    public static double ReadingRating(double load) => Highest * (1 - Math.Exp(-Math.Max(0, load) / 7));
 
     public static double TimescaleOf(string speed) => speed switch { "SS" => 0.85, "FS" => 1.2, "SF" => 1.5, _ => 1 };
 
@@ -110,30 +116,38 @@ public static class PpV1
             var curve = old.Curve.Select(p => new Vector2(p[0], p[1])).ToList();
             var effort = old.Seconds > 0 ? new Effort(old.Sustained, old.Seconds) : StaminaAnalyzer.Guess(notes, songSeconds, TimescaleOf(r.Key));
             // A guess isn't stored, so a measurement can still be told apart
-            var made = Adjust(v41 with { Curve = curve, PredictedAcc = (float)old.PredictedAcc }, old.Patterns, effort, old.Objects);
+            var load = old.Load > 0 ? old.Load : ReadingAnalyzer.Guess(notes, songSeconds, TimescaleOf(r.Key));
+            var made = Adjust(v41 with { Curve = curve, PredictedAcc = (float)old.PredictedAcc }, old.Patterns, effort, old.Objects, load);
             return old.Seconds > 0 ? made : made with { Sustained = 0, Seconds = 0 };
         });
 
-    public static SpeedRating Adjust(MapRatings v41, PatternProfile patterns, Effort effort = default, ObjectProfile? objects = null)
+    public static SpeedRating Adjust(MapRatings v41, PatternProfile patterns, Effort effort = default, ObjectProfile? objects = null, double load = 0)
     {
         objects ??= ObjectProfile.None;
         var move = Adjustment(patterns);
         var made = new SpeedRating
         {
             Pass = v41.PassRating * (1 + move.Pass) * objects.Pass,
-            Tech = v41.TechRating * (1 + move.Tech) * objects.Tech,
-            Acc = v41.AccRating * (1 + move.Acc) * objects.Acc,
+            Tech = v41.TechRating * (1 + move.Tech) * objects.Tech * TechBoost,
+            Acc = v41.AccRating * (1 + move.Acc) * objects.Acc * Precision(v41, patterns),
             PredictedAcc = v41.PredictedAcc,
             BaseStars = PpCalculator.ToStars(v41),
             BasePass = v41.PassRating, BaseTech = v41.TechRating, BaseAcc = v41.AccRating,
             Sustained = effort.Sustained, Seconds = effort.Seconds,
-            Stamina = StaminaRating(effort.Sustained), Length = LengthRating(effort.Seconds),
+            Stamina = StaminaRating(effort.Sustained), Reading = ReadingRating(load), Load = load,
             Patterns = patterns,
             Adjustment = move,
             Objects = objects,
             Curve = v41.Curve?.Select(p => new[] { p.X, p.Y }).ToList() ?? [],
         };
         return made with { Stars = PpCalculator.ToStars(made.ToRatings()) };
+    }
+
+    /// <summary>Little to pass beside the accuracy makes an accuracy map. There, awkward angles are what tells a hard one from an easy one.</summary>
+    static double Precision(MapRatings v41, PatternProfile patterns)
+    {
+        double leaning = Math.Clamp((0.5 - v41.PassRating / Math.Max(v41.AccRating, 0.01)) / 0.2, 0, 1);
+        return 1 + PrecisionBonus * leaning * Math.Clamp(patterns.Angles / 0.3, 0, 1);
     }
 
     /// <summary>Which speed's ratings a modifier list uses.</summary>
@@ -158,8 +172,8 @@ public static class PpV1
         var (pp, _, pass, acc, tech) = PpCalculator.ScorePp((float)accuracy, string.Join(',', list.Except(ModifierBonus.Names)), nomod.ToRatings(), speedRatings, speedRatings != null);
         if (pp <= 0) return new(0, 0, 0, 0);
         var played = speedRatings != null ? ratings[speed] : nomod;
-        double stamina = pp * StaminaBonus * played.Stamina / Highest, length = pp * LengthBonus * played.Length / Highest;
-        return new ScorePp(pp + stamina + length, pass, acc, tech, stamina, length).Times(1 + ModifierBonus.Together(list, played));
+        double stamina = pp * StaminaBonus * played.Stamina / Highest, reading = pp * ReadingBonus * played.Reading / Highest;
+        return new ScorePp(pp + stamina + reading, pass, acc, tech, stamina, reading).Times(1 + ModifierBonus.Together(list, played));
     }
 
     /// <summary>

@@ -5,7 +5,7 @@ namespace HighSaber.Server.Scores;
 /// <summary>Pp of this kind in the player's total, and how strong the player is in it: the five shares add up to 1.</summary>
 public sealed record Skill(double Pp, double Share);
 
-public sealed record Skills(Skill Pass, Skill Acc, Skill Tech, Skill Stamina, Skill Length)
+public sealed record Skills(Skill Pass, Skill Acc, Skill Tech, Skill Stamina, Skill Reading)
 {
     /// <summary>
     /// How a 95% score splits on the median of 48 ranked maps (the Calibrate tool prints it). Accuracy gives most pp on every map, so each kind is measured against
@@ -20,7 +20,7 @@ public sealed record Skills(Skill Pass, Skill Acc, Skill Tech, Skill Stamina, Sk
         double weight = 1;
         foreach (var score in best)
         {
-            double[] parts = [score.Pass, score.Acc, score.Tech, score.Stamina, score.Length];
+            double[] parts = [score.Pass, score.Acc, score.Tech, score.Stamina, score.Reading];
             for (int i = 0; i < 5; i++) sums[i] += parts[i] * weight;
             weight *= PpV1.Weight;
         }

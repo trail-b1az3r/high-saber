@@ -54,8 +54,12 @@ export const ago = seconds => {
 // The game's difficulty colours
 export const colors = { Easy: '#5fd38a', Normal: '#6fc3ff', Hard: '#ff9d57', Expert: '#ff7684', ExpertPlus: '#c9a0ff' };
 export const difficultyName = d => d === 'ExpertPlus' ? 'Expert+' : d;
-export const difficultyTag = (difficulty, mode) =>
-  h('span.tag.diff', { vars: { '--diff': colors[difficulty] ?? '' } }, difficultyName(difficulty) + (mode && mode !== 'Standard' ? ' ' + mode : ''));
+/** A padlock in chains: a light show, which can never be ranked. */
+export const chainedLock = () => h('svg.chained', { viewBox: '0 0 24 24', role: 'img', 'aria-label': 'Light show, can never be ranked' }, h('title', {}, 'Light show, can never be ranked'),
+  h('path', { d: 'M8 11V8a4 4 0 0 1 8 0v3' }), h('rect', { x: 5, y: 11, width: 14, height: 10, rx: 2 }),
+  [[3, 10], [8, 13.5], [13, 17], [21, 10], [16, 13.5], [11, 17]].map(([x, y], i) => h('rect', { x: x - 3, y: y - 1.6, width: 6, height: 3.2, rx: 1.6, transform: `rotate(${i < 3 ? 35 : -35} ${x} ${y})` })));
+export const difficultyTag = (difficulty, mode, lightShow) =>
+  h('span.tag.diff', { vars: { '--diff': colors[difficulty] ?? '' } }, difficultyName(difficulty) + (mode && mode !== 'Standard' ? ' ' + mode : ''), (lightShow || mode === 'Lightshow') && chainedLock());
 /** A song that comes with the game or was bought in it has a name where maps have a hash. Its files are only on the headset. */
 export const ofGame = hash => !/^[0-9a-f]{40}$/i.test(hash);
 /** "rated" maps have stars but give no pp. */

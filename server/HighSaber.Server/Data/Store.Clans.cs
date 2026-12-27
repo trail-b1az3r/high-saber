@@ -59,7 +59,7 @@ public sealed partial class Store
 
     /// <summary>Every player's best score on every ranked map, each map's leaderboard from the top.</summary>
     public List<RankedBest> RankedBests() => List($"""
-        WITH {Best} SELECT s.difficulty, s.player, s.pp, s.accuracy, s.baseScore, s.passPp, s.accPp, s.techPp, s.staminaPp, s.lengthPp FROM best s JOIN difficulties d ON d.id = s.difficulty
+        WITH {Best} SELECT s.difficulty, s.player, s.pp, s.accuracy, s.baseScore, s.passPp, s.accPp, s.techPp, s.staminaPp, s.readingPp FROM best s JOIN difficulties d ON d.id = s.difficulty
         WHERE s.place = 1 AND s.pp > 0 AND d.state = 'ranked' AND s.player NOT IN {Hidden} ORDER BY s.difficulty, s.pp DESC, s.accuracy DESC, s.setAt
         """, r => new RankedBest(r.GetInt64(0), r.GetInt64(1), r.GetDouble(2), r.GetDouble(3), r.GetInt32(4), new ScorePp(r.GetDouble(2), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7), r.GetDouble(8), r.GetDouble(9))));
 

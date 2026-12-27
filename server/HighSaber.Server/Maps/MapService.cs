@@ -229,8 +229,9 @@ public sealed class MapRater(ILoggerFactory logs)
                     PpCalculator.ToCurve(result.PointList), (float)result.PredictedAcc);
                 string speed = name == "SFS" ? "SF" : name;
                 double timescale = PpV1.TimescaleOf(speed);
-                ratings[speed] = PpV1.Adjust(v41, PatternAnalyzer.Measure(swings, timescale), StaminaAnalyzer.Measure(swings, timescale),
-                    ObjectAnalyzer.Measure(set.Data, walls, arcs, swings, timescale));
+                var patterns = PatternAnalyzer.Measure(swings, timescale);
+                ratings[speed] = PpV1.Adjust(v41, patterns, StaminaAnalyzer.Measure(swings, timescale), ObjectAnalyzer.Measure(set.Data, walls, arcs, swings, timescale),
+                    ReadingAnalyzer.Measure(swings, patterns, scored.BeatMap._noteJumpMovementSpeed, timescale));
             }
         }
         // The page of the map counts everything in it

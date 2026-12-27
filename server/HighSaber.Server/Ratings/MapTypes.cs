@@ -28,7 +28,10 @@ public static class MapTypes
     {
         if (rating.Sustained >= Tiring && rating.Seconds >= Long) return "stamina";
         double acc = Math.Max(rating.Acc, 0.01), pass = rating.Pass / acc, tech = rating.Tech / acc;
-        return tech > 0.6 && tech > pass * 0.6 ? "tech" : pass < 0.42 ? "acc" : "speed";
+        // Broken rhythm, crossed hands and awkward angles are tech too, also when the rating of the swings is modest
+        var p = rating.Patterns;
+        if (p.Angles > 0) tech *= 1 + Math.Clamp((p.Rhythm - 0.36) * 0.6 + p.Crossover * 3 + (p.Angles - 0.15) * 0.8, -0.1, 0.3);
+        return tech > 0.57 && tech > pass * 0.55 ? "tech" : pass < 0.42 ? "acc" : "speed";
     }
 
     /// <summary>The same places over and over, hardly any angles. Right for 61% of what it marks, and it finds 42%.</summary>

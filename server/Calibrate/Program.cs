@@ -66,7 +66,7 @@ void Print(string name, IEnumerable<double> values)
 }
 Print("swings/s", rows.Select(r => r.Ours.Sustained));
 Print("stamina", rows.Select(r => r.Ours.Stamina));
-Print("length", rows.Select(r => r.Ours.Length));
+Print("reading", rows.Select(r => r.Ours.Reading));
 var scores = rows.Select(r => PpV1.Score(0.95, "", new Dictionary<string, SpeedRating> { ["none"] = r.Ours })).ToList();
 Print("pass share", scores.Select(s => s.Pass / s.Total));
 Print("acc share", scores.Select(s => s.Acc / s.Total));

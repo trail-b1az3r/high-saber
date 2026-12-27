@@ -14,7 +14,7 @@ public class PpTests
     public void A_typical_map_keeps_its_v41_rating()
     {
         var rating = PpV1.Adjust(Map, Typical);
-        Assert.Equal((5, 6, 9), (Math.Round(rating.Pass, 3), Math.Round(rating.Tech, 3), Math.Round(rating.Acc, 3)));
+        Assert.Equal((5, 6.3, 9), (Math.Round(rating.Pass, 3), Math.Round(rating.Tech, 3), Math.Round(rating.Acc, 3)));
         Assert.Equal(rating.BaseStars, rating.Stars, 3);
     }
 

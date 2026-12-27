@@ -34,7 +34,7 @@ namespace HighSaber {
             s.pauses = Int(v, "pauses"); s.pausePenalty = Int(v, "pausePenalty"); s.maxCombo = Int(v, "maxCombo");
             s.accuracy = Number(v, "accuracy"); s.pp = Number(v, "pp"); s.passPp = Number(v, "passPp"); s.accPp = Number(v, "accPp"); s.techPp = Number(v, "techPp");
             // An older server doesn't send these
-            s.staminaPp = Number(v, "staminaPp"); s.lengthPp = Number(v, "lengthPp");
+            s.staminaPp = Number(v, "staminaPp"); s.readingPp = Number(v, "readingPp");
             s.failed = Flag(v, "failed"); s.fullCombo = Flag(v, "fullCombo");
             s.ending = Text(v, "ending"); s.reached = Child(v, "reached").IsNumber() ? Number(v, "reached") : 1;
             return s;
@@ -181,7 +181,7 @@ namespace HighSaber {
     Answer<Profile> GetProfile(Server const& server, int64_t player) {
         return Read<Profile>(Http::Get(server.address + "/api/players/" + std::to_string(player), server.token), [](Json const& v) {
             Profile p{ReadPlayer(v)};
-            static constexpr std::array names{"acc", "pass", "stamina", "length", "tech"};
+            static constexpr std::array names{"acc", "pass", "stamina", "reading", "tech"};
             for (size_t i = 0; i < names.size(); i++) {
                 auto& skill = Child(Child(v, "skills"), names[i]);
                 p.skills[i] = {Number(skill, "pp"), Number(skill, "share")};

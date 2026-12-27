@@ -96,7 +96,7 @@ export async function rules() {
       'Maps that need Noodle Extensions, Chroma, Vivify or Cinema.',
       'Maps with fake-outs and trick notes: notes that make you think you have to hit them and then change, fly away or disappear. They don\'t count for the score or the stars.',
       'Tech maps with long or unusual swings, such as poodles, pauls and dot spam.',
-      'A poodle counts as 5 notes at most for the stars, however many it has: notes for one hand less than 45 milliseconds apart, more than five in a row. The score counts all of them. Streams, inlines, sliders and stacks count in full. A map with fewer than 20 notes left can\'t be rated.'].filter(Boolean))),
+      'A poodle counts as 8 notes at most for the stars, however many it has: notes for one hand less than 45 milliseconds apart, more than eight in a row. The score counts all of them. Streams, inlines, sliders and stacks count in full. A map with fewer than 20 notes left can\'t be rated.'].filter(Boolean))),
     h('section.main', {}, h('h2', {}, 'Songs from the game'), list([
       'The free songs are ranked and give PP, except Original Soundtrack 8.',
       'Original Soundtrack 8 and the songs you can buy have stars and leaderboards, but give no PP.',

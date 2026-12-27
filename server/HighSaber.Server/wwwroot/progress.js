@@ -2,7 +2,7 @@
 import { h, whole, pp } from './ui.js';
 
 /** The five kinds of pp, in the order they go around the star. */
-export const kinds = [['acc', 'Accuracy', 'var(--acc)'], ['pass', 'Pass', 'var(--pass)'], ['stamina', 'Stamina', 'var(--stamina)'], ['length', 'Song length', 'var(--length)'], ['tech', 'Tech', 'var(--tech)']];
+export const kinds = [['acc', 'Accuracy', 'var(--acc)'], ['pass', 'Pass', 'var(--pass)'], ['stamina', 'Stamina', 'var(--stamina)'], ['reading', 'Reading', 'var(--reading)'], ['tech', 'Tech', 'var(--tech)']];
 
 const at = (cx, cy, angle, size) => [cx + Math.sin(angle) * size, cy - Math.cos(angle) * size];
 const points = list => list.map(p => p.map(v => v.toFixed(1)).join()).join(' ');

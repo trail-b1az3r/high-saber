@@ -120,7 +120,7 @@ public sealed partial class Store
         var best = List($"""
             WITH {Best}, placed AS (SELECT s.*, RANK() OVER (PARTITION BY s.difficulty ORDER BY s.pp DESC, s.accuracy DESC) AS standing FROM best s
                 WHERE s.place = 1 AND s.player NOT IN {Hidden} AND s.difficulty IN (SELECT difficulty FROM scores WHERE player = $id))
-            SELECT s.accuracy, s.pp, d.state = 'ranked', s.baseScore, s.setAt, s.hmd, s.standing, m.leftCut, m.rightCut, m.leftTiming, m.rightTiming, m.streak, m.fcAccuracy, s.passPp, s.accPp, s.techPp, s.staminaPp, s.lengthPp
+            SELECT s.accuracy, s.pp, d.state = 'ranked', s.baseScore, s.setAt, s.hmd, s.standing, m.leftCut, m.rightCut, m.leftTiming, m.rightTiming, m.streak, m.fcAccuracy, s.passPp, s.accPp, s.techPp, s.staminaPp, s.readingPp
             FROM placed s JOIN difficulties d ON d.id = s.difficulty LEFT JOIN metrics m ON m.score = s.id WHERE s.player = $id ORDER BY s.pp DESC, s.accuracy DESC
             """, r => new BestRun(r.GetDouble(0), r.GetDouble(1), r.GetBoolean(2), r.GetInt64(3), r.GetInt64(4), r.GetString(5), r.GetInt32(6),
                 r.IsDBNull(7) ? null : new(r.GetDouble(7), r.GetDouble(8), r.GetDouble(9), r.GetDouble(10), r.GetInt32(11), r.GetDouble(12)), new(r.GetDouble(1), r.GetDouble(13), r.GetDouble(14), r.GetDouble(15), r.GetDouble(16), r.GetDouble(17))), ("$id", player.Id));
@@ -151,7 +151,7 @@ public sealed partial class Store
             averageAccuracy = Average(best.Select(b => b.Accuracy)), rankedAccuracy = Average(ranked.Select(b => b.Accuracy)), weightedAccuracy = Weighted(ranked, r => r.Accuracy), medianAccuracy = Middle(ranked), topAccuracy = ranked.Count == 0 ? null : (double?)ranked.Max(r => r.Accuracy),
             averageRank = Average(ranked.Select(b => (double)b.Rank)), weightedRank = Weighted(ranked, r => r.Rank), firstPlaces = ranked.Count(b => b.Rank == 1), firstPlacesUnranked = best.Count(b => !b.Ranked && b.Rank == 1),
             peakRank = Number("SELECT MIN(rank) FROM ranks WHERE player = $id", ("$id", player.Id)) is { } peak ? Math.Min(peak, player.Rank) : player.Pp > 0 ? player.Rank : (long?)null,
-            topPass = Top(p => p.Pass), topAcc = Top(p => p.Acc), topTech = Top(p => p.Tech), topStamina = Top(p => p.Stamina), topLength = Top(p => p.Length),
+            topPass = Top(p => p.Pass), topAcc = Top(p => p.Acc), topTech = Top(p => p.Tech), topStamina = Top(p => p.Stamina), topReading = Top(p => p.Reading),
             leftCut = Hand(measured.Select(m => m.LeftCut)), rightCut = Hand(measured.Select(m => m.RightCut)), leftTiming = Hand(measured.Select(m => m.LeftTiming)), rightTiming = Hand(measured.Select(m => m.RightTiming)),
             streak = measured.Count == 0 ? null : (int?)measured.Max(m => m.Streak),
             firstPlay = times.First, lastPlay = times.Last, replaysWatched = times.Watched,

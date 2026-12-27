@@ -1452,7 +1452,7 @@ static object? Around(ScoreRow score, Store store)
 // Without the pp curves, which only the server uses
 static object View(Difficulty d) => new
 {
-    d.Hash, d.Mode, difficulty = d.Name, d.State, d.MaxScore, d.Notes, d.Njs, d.Stars, d.Type, d.Signs, d.Song,
+    d.Hash, d.Mode, difficulty = d.Name, d.LightShow, d.State, d.MaxScore, d.Notes, d.Njs, d.Stars, d.Type, d.Signs, d.Song,
     // What one play takes a player of 70 kg, roughly
     effort = Movement.Expected(d) is { } effort ? new { effort.Kcal, effort.Metres } : null,
     ratings = d.Ratings.ToDictionary(r => r.Key, r => r.Value with { Curve = [] }),

@@ -14,18 +14,18 @@ public sealed class PoodleTests : IDisposable
     static int Kept(IEnumerable<Note> notes) => Poodles.Thin([.. notes]).Count;
 
     [Fact]
-    public void A_poodle_counts_as_five_notes_at_most()
+    public void A_poodle_counts_as_eight_notes_at_most()
     {
         List<Note> one = [.. Enumerable.Range(0, 80).Select(i => At(1 + i * .026))];
         var kept = Poodles.Thin(one);
-        Assert.Equal((5, one[0], one[^1]), (kept.Count, kept[0], kept[^1]));
+        Assert.Equal((8, one[0], one[^1]), (kept.Count, kept[0], kept[^1]));
         // A short one is a single swing
-        Assert.Equal(1, Kept(one.Take(8)));
+        Assert.Equal(1, Kept(one.Take(9)));
         // Two notes at each moment are no more
-        Assert.Equal(5, Kept(one.SelectMany(n => new[] { n, At(n.Seconds, 0, 2) })));
-        // Each hand and each poodle has its own five
-        Assert.Equal(10, Kept(one.Concat(Enumerable.Range(0, 80).Select(i => At(1 + i * .026, 1)))));
-        Assert.Equal(10, Kept(one.Concat(Enumerable.Range(0, 80).Select(i => At(9 + i * .026)))));
+        Assert.Equal(8, Kept(one.SelectMany(n => new[] { n, At(n.Seconds, 0, 2) })));
+        // Each hand and each poodle has its own eight
+        Assert.Equal(16, Kept(one.Concat(Enumerable.Range(0, 80).Select(i => At(1 + i * .026, 1)))));
+        Assert.Equal(16, Kept(one.Concat(Enumerable.Range(0, 80).Select(i => At(9 + i * .026)))));
     }
 
     [Fact]
@@ -48,8 +48,8 @@ public sealed class PoodleTests : IDisposable
         // 120 bpm: a beat is half a second
         var plain = Rate(MapIn(root, Plain()));
         var many = Rate(MapIn(root, Plain().Concat(Enumerable.Range(0, 200).Select(i => Note(70 + i * .05, 1, 0, 8)))));
-        var few = Rate(MapIn(root, Plain().Concat(new[] { 0, 50, 100, 149, 199 }.Select(i => Note(70 + i * .05, 1, 0, 8)))));
-        Assert.Equal((plain.Notes + 200, plain.Notes + 5), (many.Notes, few.Notes));
+        var few = Rate(MapIn(root, Plain().Concat(new[] { 0, 28, 57, 85, 114, 142, 171, 199 }.Select(i => Note(70 + i * .05, 1, 0, 8)))));
+        Assert.Equal((plain.Notes + 200, plain.Notes + 8), (many.Notes, few.Notes));
         Assert.True(many.MaxScore > few.MaxScore);
         Assert.Equal(few.Ratings["none"].Stars, many.Ratings["none"].Stars, 1);
     }

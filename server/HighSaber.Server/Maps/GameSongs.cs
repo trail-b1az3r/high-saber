@@ -136,7 +136,7 @@ public sealed class GameSongs
     {
         double timescale = PpV1.TimescaleOf(Speeds[i]), predicted = row![3].Num();
         var curve = new Curve().GetCurve(new LackMapCalculation { NoteCount = notes, NoteSpan = seconds / timescale * .95 }, predicted);
-        var rating = PpV1.Adjust(new((float)row[0].Num(), (float)row[1].Num(), (float)row[2].Num(), PpCalculator.ToCurve(curve), (float)predicted), PpV1.Typical, StaminaAnalyzer.Guess(notes, seconds, timescale));
+        var rating = PpV1.Adjust(new((float)row[0].Num(), (float)row[1].Num(), (float)row[2].Num(), PpCalculator.ToCurve(curve), (float)predicted), PpV1.Typical, StaminaAnalyzer.Guess(notes, seconds, timescale), load: ReadingAnalyzer.Guess(notes, seconds, timescale));
         // A guess isn't stored as a measurement
         return (Speed: Speeds[i], Rating: rating with { Sustained = 0, Seconds = 0 });
     }).ToDictionary(r => r.Speed, r => r.Rating);

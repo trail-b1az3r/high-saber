@@ -39,9 +39,9 @@ public sealed class ProgressTests
         ScorePp Score(SpeedRating r) => PpV1.Score(0.95, "", new Dictionary<string, SpeedRating> { ["none"] = r });
         var (before, after) = (Score(plain), Score(tiring));
         Assert.Equal((before.Pass, before.Acc, before.Tech, plain.Stars), (after.Pass, after.Acc, after.Tech, tiring.Stars));
-        Assert.True(after.Stamina > 0 && after.Length > 0);
-        Assert.Equal(after.Total, after.Pass + after.Acc + after.Tech + after.Stamina + after.Length, 2);
-        Assert.InRange(after.Total / before.Total, 1, 1 + PpV1.StaminaBonus + PpV1.LengthBonus);
+        Assert.True(after.Stamina > 0 && after.Reading > 0);
+        Assert.Equal(after.Total, after.Pass + after.Acc + after.Tech + after.Stamina + after.Reading, 2);
+        Assert.InRange(after.Total / before.Total, 1, 1 + PpV1.StaminaBonus + PpV1.ReadingBonus);
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class ProgressTests
         var patterns = new PatternProfile(0.02, 0.5, 0.01, 0.5, 0.1);
         var made = new Dictionary<string, SpeedRating> { ["none"] = PpV1.Adjust(new(9, 5, 6, null, 0.975f), patterns, new(6, 240)) };
         // As they were stored before v4.1's ratings were kept
-        var stored = new Dictionary<string, SpeedRating> { ["none"] = made["none"] with { BasePass = 0, BaseAcc = 0, BaseTech = 0, Sustained = 0, Seconds = 0, Stamina = 0, Length = 0 } };
+        var stored = new Dictionary<string, SpeedRating> { ["none"] = made["none"] with { BasePass = 0, BaseAcc = 0, BaseTech = 0, Sustained = 0, Seconds = 0, Stamina = 0, Reading = 0 } };
         var first = PpV1.Refresh(stored, 1200, 240)["none"];
         Assert.Equal(made["none"].Stars, first.Stars, 3);
         Assert.True(first.Stamina > 0 && first.Length > 0 && first.Seconds == 0);
@@ -74,7 +74,7 @@ public sealed class ProgressTests
     {
         ScorePp[] best = [new(200, 50, 110, 20, 12, 8), new(100, 30, 50, 10, 6, 4)];
         var skills = Skills.Of(best);
-        Skill[] all = [skills.Pass, skills.Acc, skills.Tech, skills.Stamina, skills.Length];
+        Skill[] all = [skills.Pass, skills.Acc, skills.Tech, skills.Stamina, skills.Reading];
         Assert.Equal(PpV1.PlayerTotal(best.Select(b => b.Total)), all.Sum(s => s.Pp), 6);
         Assert.Equal(1, all.Sum(s => s.Share), 6);
         Assert.Equal(0, Skills.Of([]).Acc.Share);

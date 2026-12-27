@@ -5,7 +5,7 @@
   color-scheme: dark;
   --ground: #121014; --panel: #1a171d; --raised: #28242d; --line: #37323e; --text: #f3f0f5; --dim: #aaa3b2;
   --magenta: #ff3df2; --violet: #b06cff; --pink: #ff2d7e; --cyan: #8cffff; --accent: #ff8af5;
-  --left: #ff5c8a; --right: #7fd4ff; --pass: #8cffff; --acc: #ff5cf4; --tech: #ff5c8a; --stamina: #ffb454; --length: #6fe39a; --bad: #ff8b9a;
+  --left: #ff5c8a; --right: #7fd4ff; --pass: #8cffff; --acc: #ff5cf4; --tech: #ff5c8a; --stamina: #ffb454; --reading: #6fe39a; --bad: #ff8b9a;
   --gap: 18px; --top: 54px;
 }
 * { box-sizing: border-box; }
@@ -406,16 +406,16 @@ html:has(.viewer.filled) { overflow: hidden; }
 .pictures { display: flex; flex-wrap: wrap; gap: 16px; }
 .pictures figure { display: flex; align-items: center; gap: 14px; margin: 0; }
 .pictures svg { width: 110px; height: 110px; border-radius: 10px; background: var(--ground); border: 2px solid var(--bad); }
-.pictures .fine svg { border-color: var(--length); }
+.pictures .fine svg { border-color: var(--reading); }
 .pictures rect { fill: #a8841f; }
 .pictures polygon { fill: #fff; }
 .pictures figcaption { display: grid; }
 .pictures strong { color: var(--bad); }
-.pictures .fine strong { color: var(--length); }
+.pictures .fine strong { color: var(--reading); }
 .found { margin: 6px 0 0; font-size: 14px; }
 ul.found { padding-left: 18px; text-align: left; }
 .found.breaks { color: var(--bad); }
-.found.good { color: var(--length); }
+.found.good { color: var(--reading); }
 .awards { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .awards { gap: 12px 30px; }
 .awards li { display: flex; align-items: center; gap: 12px; }
@@ -676,3 +676,4 @@ button.danger { color: var(--bad); }
 /* PCVR contributor badge: custom cat silhouette, not a text or emoji glyph. */
 .badge.pcvr path:first-of-type { fill: #8c63ff; }
 .badge.pcvr path:last-of-type { fill: none; stroke: #fff; }
+.chained { width: 1.25em; height: 1.25em; margin-left: 4px; vertical-align: -.25em; fill: none; stroke: currentColor; stroke-width: 1.6; }
