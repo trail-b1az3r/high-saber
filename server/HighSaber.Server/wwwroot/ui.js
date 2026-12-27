@@ -89,8 +89,9 @@ export const avatar = (id, name, look, picture = imageOf(id, look, 'picture')) =
   picture ? h('img', { src: picture, alt: '' }) : h('b', {}, [...name][0]?.toUpperCase() ?? '?'));
 
 /** A small emblem next to the name: a crown for the owner, a star for the first players. */
-export const badge = (of, plain) => of && h('svg.badge.' + (of.kind === 'owner' ? 'owner' : 'first'), { viewBox: '0 0 24 24', ...plain ? { 'aria-hidden': 'true' } : { role: 'img', 'aria-label': of.text } }, plain ? null : h('title', {}, of.text),
-  h('path', { d: 'M12 1 22 6.5v11L12 23 2 17.5v-11z' }), h('path', { d: of.kind === 'owner' ? 'M6 16.5V8.5l3.5 3L12 7l2.5 4.5 3.5-3v8z' : 'm12 5.800 1.900 4 4.300.5-3.200 3 .9 4.300-3.900-2.200-3.900 2.200.9-4.300-3.200-3 4.300-.5z' }));
+export const badge = (of, plain) => of && h('svg.badge.' + (of.kind === 'owner' ? 'owner' : of.kind === 'pcvr' ? 'pcvr' : 'first'), { viewBox: '0 0 24 24', ...plain ? { 'aria-hidden': 'true' } : { role: 'img', 'aria-label': of.text } }, plain ? null : h('title', {}, of.text),
+  of.kind === 'pcvr' ? h('path', { d: 'M4.1 3.2 9 6.4a8.4 8.4 0 0 1 6 0l4.9-3.2-.6 7.1a9 9 0 1 1-14.6 0z' }) : h('path', { d: 'M12 1 22 6.5v11L12 23 2 17.5v-11z' }),
+  of.kind === 'pcvr' ? h('path', { d: 'M8.1 13.2a1.15 1.15 0 1 0 0-.01zm7.8 0a1.15 1.15 0 1 0 0-.01zM9 17q3 2.2 6 0', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round' }) : h('path', { d: of.kind === 'owner' ? 'M6 16.5V8.5l3.5 3L12 7l2.5 4.5 3.5-3v8z' : 'm12 5.800 1.900 4 4.300.5-3.200 3 .9 4.300-3.900-2.200-3.900 2.200.9-4.300-3.200-3 4.300-.5z' }));
 
 /** BeatLeader's skill triangle: how much of the map is tech, accuracy and passing. */
 export function triangle(rating) {
