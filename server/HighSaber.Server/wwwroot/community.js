@@ -144,7 +144,8 @@ export function addToPlaylist(m) {
 
 const megabytes = size => (size / 1048576).toFixed(1) + ' MB';
 export async function getMod() {
-  const { from, open, files } = await api('/downloads');
+  const [{ from, open, files, pcFiles = [] }, { roles }] = await Promise.all([api('/downloads'), api('/account')]);
+  const maySeePc = !!(roles?.admin || roles?.ranker);
   const version = f => /1\.\d\d\.\d+/.exec(f.name)?.[0] ?? '', kinds = [['HighSaber', 'Leaderboards, replays and your PP in the song menu.', f => f.name.startsWith('HighSaber')], ['Better Song Search', 'Finds and downloads songs, with filters for HighSaber\'s ranked maps and for artists.', f => f.name.startsWith('BetterSongSearch')],
     ['Vivify', 'Shows Vivify maps with their own scenery, effects and shaders. Install one of the two: Lite leaves out the newer features.', f => f.name.startsWith('Vivify-'), f => f.name.startsWith('Vivify-Lite') ? 'Vivify Lite' : 'Vivify', 'https://github.com/trail-b1az3r/vivify-quest'],
     ['Replay4Vivify', 'Records your plays as BSRP replays, plays them back in the game with Vivify effects, and renders them as videos in H264, HEVC, AV1 or VP9.', f => f.name.startsWith('Replay4Vivify')]].filter(([, , mine]) => files.some(mine));
