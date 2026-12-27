@@ -270,11 +270,11 @@ public sealed class RuleTests : IDisposable
     }
 
     [Theory]
-    [InlineData("2000-01-01", 39, false)]
-    [InlineData("2000-01-01", 40, true)]
+    [InlineData("2000-01-01", 29, false)]
+    [InlineData("2000-01-01", 30, true)]
     [InlineData("2000-01-01", null, false)]
     [InlineData("2999-01-01", 0, true)]
-    public async Task A_new_map_needs_40_likes_and_can_be_asked_for_again_once_it_has_them(string from, int? likes, bool enough)
+    public async Task A_new_map_needs_30_likes_and_can_be_asked_for_again_once_it_has_them(string from, int? likes, bool enough)
     {
         using var app = new App { Extra = s => s.Replace(ServiceDescriptor.Singleton<IBatchSource>(new Links())) };
         app.Settings["Ranking:RulesFrom"] = from;
@@ -289,10 +289,10 @@ public sealed class RuleTests : IDisposable
 
         var answer = await Ask();
         Assert.Equal(enough ? HttpStatusCode.OK : HttpStatusCode.Conflict, answer.StatusCode);
-        if (likes == 39) Assert.Contains("39 likes on BeatSaver. It needs more than 39", await answer.Content.ReadAsStringAsync());
+        if (likes == 29) Assert.Contains("29 likes on BeatSaver. It needs more than 29", await answer.Content.ReadAsStringAsync());
         // Also when it comes in another way
         Assert.Equal(enough ? "ranked" : "unrequested", (await Rate()).State);
-        app.Source.Likes = 40;
+        app.Source.Likes = 30;
         if (!enough) Assert.Equal(HttpStatusCode.OK, (await Ask()).StatusCode);
         Assert.Equal("ranked", (await Rate()).State);
         // Losing likes doesn't take it off the ranking
