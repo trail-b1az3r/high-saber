@@ -25,6 +25,9 @@ public sealed partial class Store
         AddColumn("clans", "discordName TEXT NOT NULL DEFAULT ''");
         AddColumn("clans", "discordAt INTEGER NOT NULL DEFAULT 0");
         AddColumn("clans", "discordIcon BLOB");
+        // Who started a clan, which stays when somebody else leads it. Before this was kept, the leader counts
+        AddColumn("clans", "founder INTEGER NOT NULL DEFAULT 0");
+        Run("UPDATE clans SET founder = leader WHERE founder = 0");
     }
 
     /// <summary>All clans, without what they hold.</summary>
@@ -51,10 +54,19 @@ public sealed partial class Store
     public HashSet<long> Members(long clan) => [.. List("SELECT player FROM clanPlayers WHERE clan = $id", r => r.GetInt64(0), ("$id", clan))];
     public long? LedBy(long player) => Number("SELECT id FROM clans WHERE leader = $id", ("$id", player));
 
+    public bool HasFounded(long player) => Number("SELECT id FROM clans WHERE founder = $id LIMIT 1", ("$id", player)) != null;
+    public Dictionary<long, long> Founders() => List("SELECT founder, id FROM clans", r => (r.GetInt64(0), r.GetInt64(1))).GroupBy(r => r.Item1).ToDictionary(g => g.Key, g => g.First().Item2);
+
+    /// <summary>Every player's best score on every ranked map, each map's leaderboard from the top.</summary>
+    public List<RankedBest> RankedBests() => List($"""
+        WITH {Best} SELECT s.difficulty, s.player, s.pp, s.accuracy, s.baseScore, s.passPp, s.accPp, s.techPp, s.staminaPp, s.lengthPp FROM best s JOIN difficulties d ON d.id = s.difficulty
+        WHERE s.place = 1 AND s.pp > 0 AND d.state = 'ranked' AND s.player NOT IN {Hidden} ORDER BY s.difficulty, s.pp DESC, s.accuracy DESC, s.setAt
+        """, r => new RankedBest(r.GetInt64(0), r.GetInt64(1), r.GetDouble(2), r.GetDouble(3), r.GetInt32(4), new ScorePp(r.GetDouble(2), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7), r.GetDouble(8), r.GetDouble(9))));
+
     /// <summary>Null when the tag or the name is taken.</summary>
     public long? AddClan(long leader, string tag, string name, string color, string about)
     {
-        if (Number("INSERT INTO clans (tag, name, color, about, leader, created) VALUES ($tag, $name, $color, $about, $leader, $now) ON CONFLICT DO NOTHING RETURNING id",
+        if (Number("INSERT INTO clans (tag, name, color, about, leader, founder, created) VALUES ($tag, $name, $color, $about, $leader, $leader, $now) ON CONFLICT DO NOTHING RETURNING id",
             ("$tag", tag), ("$name", name), ("$color", color), ("$about", about), ("$leader", leader), ("$now", Now)) is not { } id) return null;
         AddMember(id, leader);
         return id;

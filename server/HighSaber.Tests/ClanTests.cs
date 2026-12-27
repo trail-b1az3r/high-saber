@@ -36,6 +36,50 @@ public sealed class ClanTests
     }
 
     [Fact]
+    public void A_member_with_too_few_maps_is_lent_some_for_an_eye()
+    {
+        static RankedBest Best(long map, long player) => new(map, player, 100, .9, 1, new(100, 10, 70, 10, 5, 5));
+        var eyes = Eyes.Form([1, 2, 3], [.. Enumerable.Range(1, 30).Select(m => Best(m, 1)), Best(100, 2)]);
+        Assert.Equal(30, eyes.Single(e => e.Player == 1).Dots.Count);
+        var short2 = eyes.Single(e => e.Player == 2).Dots;
+        var short3 = eyes.Single(e => e.Player == 3).Dots;
+        Assert.Equal((Eyes.Dots, Eyes.Dots), (short2.Count, short3.Count));
+        // Each map is lent once
+        var lent = short2.Concat(short3).Where(d => d.From == 1).Select(d => d.Difficulty).ToList();
+        Assert.Equal(lent.Count, lent.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task A_player_is_in_four_clans_and_starts_only_one()
+    {
+        using var app = new App();
+        var players = new List<HttpClient>();
+        for (int i = 1; i <= 6; i++) players.Add(await Player(app, "P" + i, i));
+        for (int i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.OK, (await players[i].PostAsJsonAsync("/api/clans", Wish("C" + i, "Clan " + i))).StatusCode);
+        var clans = app.Services.GetRequiredService<Clans>();
+        for (long id = 1; id <= 3; id++) { clans.Invite(id, 6); Assert.Equal(200, clans.Join(id, 6).Status); }
+        clans.Invite(4, 6);
+        Assert.Equal(200, clans.Join(4, 6).Status);
+        Assert.Equal(409, clans.Join(5, 6).Status);
+        // Handing a clan over doesn't allow starting another
+        clans.Invite(1, 2);
+        clans.Join(1, 2);
+        clans.Delete(2);
+        Assert.Equal(200, clans.HandOver(1, 2).Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await players[0].PostAsJsonAsync("/api/clans", Wish("NEW", "Newer"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await players[5].PostAsJsonAsync("/api/clans", Wish("EYES", "Mine"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_eye_and_the_map_answer()
+    {
+        using var app = new App();
+        var one = await Player(app, "One", 1);
+        Assert.Single((await App.Json(await one.GetAsync("/api/eyes")))["players"]!.AsArray());
+        Assert.Empty((await App.Json(await one.GetAsync("/api/clans/map")))["eyes"]!.AsArray());
+    }
+
+    [Fact]
     public async Task Clans_are_led_by_whoever_made_them()
     {
         using var app = new App();

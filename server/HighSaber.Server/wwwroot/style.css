@@ -459,6 +459,13 @@ h3 { font-size: 16px; font-weight: 650; }
 .under { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 20px; align-items: start; }
 .under .reading { flex: 1 1 260px; }
 .zoom { display: flex; gap: 6px; }
+.picked { flex: 1 1 260px; display: grid; gap: 8px; }
+.picked p { margin: 0; }
+.picked .cover { width: 42px; height: 42px; flex: none; }
+.orb { width: 72px; height: 72px; flex: none; border-radius: 50%; box-shadow: 0 0 18px #9b4dff99; }
+.eyescard { display: flex; align-items: center; gap: 16px; }
+.pentagram { width: 100%; max-width: 380px; justify-self: center; }
+.pentagram text { fill: var(--text); font-size: 13px; font-weight: 600; }
 ul.keys { margin: 0; padding: 0; list-style: none; }
 
 .stats > .figures { flex: 1 1 300px; }

@@ -1,6 +1,6 @@
 import { h, api, isOld, whole, percent, pp, clock, ago, difficultyTag, difficultyName, starsTag, accuracyTag, cover, glow, mistakes, message, pages, avatar, imageOf, shadeOf, shades, badge, playButton, go, rank, mapCard, hasStars, ofGame, mapLink, tabs, result, share } from './ui.js';
 import { profile, storageOverview } from './profile.js';
-import { clans, clan, newClan, clanMap, clanTags } from './clans.js';
+import { clans, clan, newClan, clanMap, eyes, clanTags } from './clans.js';
 import { eventBand, events, event, playlists, playlist, getMod, passwordForms, changePassword, deleteAccount, forgot, newPassword, confirmEmail, emailForm } from './community.js';
 import { rules, checked } from './rules.js';
 import { map } from './map.js';
@@ -19,7 +19,7 @@ const routes = [
   [/^\/?$/, 'home', home], [/^\/maps(?:\?.*)?$/, 'maps', maps], [/^\/players(?:\?.*)?$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
   [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/replay\/(\d+)(?:\?.*)?$/, 'maps', replay], [/^\/artifact\/(\d+)(?:\?.*)?$/, 'maps', artifact], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
   [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/forgot$/, 'account', forgot], [/^\/password\/(\w+)$/, 'account', newPassword(async () => { await whoAmI(); location.hash = '/account'; })], [/^\/email\/(\w+)$/, 'account', confirmEmail], [/^\/request$/, 'maps', request], [/^\/rules$/, 'maps', rules], [/^\/requests(?:\?.*)?$/, 'requests', requests],
-  [/^\/clans$/, 'clans', clans], [/^\/clans\/new$/, 'clans', newClan], [/^\/clans\/map(?:\?.*)?$/, 'clans', clanMap], [/^\/clan\/(\d+)$/, 'clans', clan],
+  [/^\/clans$/, 'clans', clans], [/^\/clans\/new$/, 'clans', newClan], [/^\/clans\/map(?:\?.*)?$/, 'clans', clanMap], [/^\/clan\/(\d+)$/, 'clans', clan], [/^\/eyes$/, 'clans', eyes],
   [/^\/events$/, 'events', events], [/^\/make(?:\?.*)?$/, 'events', make], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod], [/^\/credits$/, 'credits', credits],
 ];
 

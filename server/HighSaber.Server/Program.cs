@@ -800,12 +800,53 @@ api.MapDelete("/players/{id:long}/block", (long id, HttpContext context, Store s
 // ---- clans ----
 
 api.MapGet("/clans", (Clans clans) => clans.All());
-// Every ranked map that members of a clan have played, and whose it is
+// Every ranked map that members of a clan have played and whose it is, and the eyes around them
 api.MapGet("/clans/map", (Clans clans, Store store) =>
 {
     var maps = clans.Maps();
-    var about = store.Difficulties(maps.Keys);
-    return new { clans = clans.All().Select(c => new { c.Id, c.Tag, c.Name, c.Color, c.Captured }), maps = about.Select(d => new { d.Hash, d.Mode, difficulty = d.Name, song = d.Song.Name, d.Song.Cover, d.Stars, maps[d.Id].Holder, clans = maps[d.Id].Clans.Take(3) }), ranked = store.RankedCount() };
+    var all = clans.All();
+    var bests = store.RankedBests();
+    var players = store.Players().ToDictionary(p => p.Id);
+    var tags = store.ClanTags();
+    var founders = store.Founders();
+    var eyes = Eyes.Form(players.Values.Where(Eyes.IsIn).Select(p => p.Id), bests);
+    var boards = bests.GroupBy(b => b.Difficulty).ToDictionary(g => g.Key, g => g.ToList());
+    var inClan = tags.SelectMany(t => t.Value.Select(c => (c.Id, Player: t.Key))).ToLookup(m => m.Id, m => m.Player);
+    var seen = new HashSet<long>();
+    object? Play(long difficulty, long player)
+    {
+        if (!boards.TryGetValue(difficulty, out var board) || board.FindIndex(b => b.Player == player) is var at && at < 0) return null;
+        seen.Add(player);
+        return new { player, board[at].Pp, board[at].Accuracy, board[at].Score, rank = at + 1 };
+    }
+    var about = store.Difficulties(maps.Keys.Union(eyes.SelectMany(e => e.Dots.Select(d => d.Difficulty)))).Select(d =>
+    {
+        var standing = maps.GetValueOrDefault(d.Id);
+        // Whose dot it is: the best player of the clan in front
+        var front = standing == null ? null : boards.GetValueOrDefault(d.Id)?.FirstOrDefault(b => inClan[standing.Clans[0].Clan].Contains(b.Player));
+        return new { d.Id, d.Hash, d.Mode, difficulty = d.Name, song = d.Song.Name, d.Song.Cover, d.Stars, holder = standing?.Holder, clans = standing?.Clans.Take(3) ?? [], play = front == null ? null : Play(d.Id, front.Player) };
+    }).ToList();
+    var shown = eyes.Select(e =>
+    {
+        // Filled with their own maps: the colour of the clan they started, else of the one they joined first
+        var mine = tags.GetValueOrDefault(e.Player);
+        var own = mine?.FirstOrDefault(c => c.Id == founders.GetValueOrDefault(e.Player)) ?? mine?.FirstOrDefault();
+        seen.Add(e.Player);
+        return new { e.Player, color = e.Dots.All(d => d.From == null) && e.Dots.Count >= Eyes.Dots && own != null ? own.Color : Eyes.Color, dots = e.Dots.Select(d => new { map = d.Difficulty, d.From, play = Play(d.Difficulty, d.From ?? e.Player) }).ToList() };
+    }).ToList();
+    return new
+    {
+        clans = all.Select(c => new { c.Id, c.Tag, c.Name, c.Color, c.Captured }), maps = about, eyes = shown,
+        players = seen.Where(players.ContainsKey).ToDictionary(p => p, p => new { players[p].Name, players[p].Look, clans = (tags.GetValueOrDefault(p) ?? []).Select(c => c.Id) }),
+        ranked = store.RankedCount(),
+    };
+});
+api.MapGet("/eyes", (Store store) =>
+{
+    var members = Eyes.Members(store);
+    var ids = members.Select(p => p.Id).ToHashSet();
+    var bests = store.RankedBests();
+    return new { tag = Eyes.Tag, name = Eyes.Name, players = members, held = bests.GroupBy(b => b.Difficulty).Count(g => ids.Contains(g.First().Player)), ranked = store.RankedCount(), skills = Eyes.SkillsOf(ids, bests) };
 });
 api.MapGet("/clans/{id:long}", (long id, HttpContext context, Clans clans, Store store, BeatLeaderOptions accounts) =>
 {
@@ -818,7 +859,7 @@ api.MapGet("/clans/{id:long}", (long id, HttpContext context, Clans clans, Store
     var near = clans.Maps().Values.Where(m => m.Holder != id && m.Clans.Any(c => c.Clan == id)).ToDictionary(m => m.Difficulty, m => m.Clans[0].Pp - m.Clans.First(c => c.Clan == id).Pp).OrderBy(m => m.Value).Take(20).ToDictionary();
     return Results.Ok(new
     {
-        clan, players = store.Players().Where(p => members.Contains(p.Id)),
+        clan, players = store.Players().Where(p => members.Contains(p.Id)), skills = Eyes.SkillsOf(members, store.RankedBests()),
         captured = store.Difficulties(held.Keys).OrderByDescending(d => d.Stars).Take(60).Select(d => new { map = View(d), pp = held[d.Id].Clans[0].Pp }),
         near = store.Difficulties(near.Keys).OrderBy(d => near[d.Id]).Select(d => new { map = View(d), missing = near[d.Id] }),
         ranked = store.RankedCount(), leads, member = me is { } m && members.Contains(m), waiting = me is { } w ? store.WaitOf(id, w) switch { true => "invited", false => "asked", _ => null } : null,

@@ -25,8 +25,8 @@ public sealed record ClanChange(string? Tag = null, string? Name = null, string?
 /// <summary>Players who compete together. As on BeatLeader, each ranked map belongs to the clan whose members' scores on it are worth most.</summary>
 public sealed partial class Clans(Store store, Profiles profiles, IDiscord discord, TimeProvider time, ILogger<Clans> log)
 {
-    /// <summary>As at BeatLeader: a player can be in three. Their scores count for each.</summary>
-    public const int MostPerPlayer = 3, LongestName = 25, LongestAbout = 300;
+    /// <summary>A player can be in four, and have started one of them. Their scores count for each. The All Seeing Eye doesn't count.</summary>
+    public const int MostPerPlayer = 4, LongestName = 25, LongestAbout = 300;
     /// <summary>Each score of a clan on a map counts this much of the one above it.</summary>
     public const double MapWeight = 0.8;
     static readonly TimeSpan Fresh = TimeSpan.FromSeconds(20), IconFresh = TimeSpan.FromMinutes(10);
@@ -72,6 +72,9 @@ public sealed partial class Clans(Store store, Profiles profiles, IDiscord disco
     public Dictionary<long, MapStanding> Maps() => Read().Maps;
     public MapStanding? OnMap(long difficulty) => Read().Maps.GetValueOrDefault(difficulty);
 
+    /// <summary>One clan of one's own: none while leading one, or while one they started is still there.</summary>
+    string? AlreadyHas(long player) => store.LedBy(player) != null ? "You already lead a clan." : store.HasFounded(player) ? "The clan you started is still there. You can start only one." : null;
+
     static (int, string) No(int status, string problem) => (status, problem);
 
     string? Wrong(ClanChange c)
@@ -86,7 +89,7 @@ public sealed partial class Clans(Store store, Profiles profiles, IDiscord disco
 
     static ClanChange Clean(ClanChange c) => new(c.Tag?.Trim().ToUpperInvariant(), c.Name?.Trim(), c.Color?.ToLowerInvariant(), c.About == null ? null : Discord.WithoutLinks(string.Join(' ', c.About.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))), c.Outline, c.Discord);
 
-    string? Taken(ClanChange c, long self = 0) => store.ClanNames().FirstOrDefault(o => o.Id != self && (c.Tag != null && KeyOf(o.Tag) == KeyOf(c.Tag) || c.Name != null && KeyOf(o.Name) == KeyOf(c.Name))) is { Id: > 0 } other
+    string? Taken(ClanChange c, long self = 0) => c.Tag != null && KeyOf(c.Tag) == KeyOf(Eyes.Tag) || c.Name != null && KeyOf(c.Name) == KeyOf(Eyes.Name) ? $"{Eyes.Name} ({Eyes.Tag}) is taken." : store.ClanNames().FirstOrDefault(o => o.Id != self && (c.Tag != null && KeyOf(o.Tag) == KeyOf(c.Tag) || c.Name != null && KeyOf(o.Name) == KeyOf(c.Name))) is { Id: > 0 } other
         ? $"Too close to the clan {other.Name} ({other.Tag}). Capitals, spaces and signs alone don't make a tag or name different." : null;
 
     /// <summary>Asks Discord about the link in a change. Links to anything else are dropped, as if there was none.</summary>
@@ -110,7 +113,7 @@ public sealed partial class Clans(Store store, Profiles profiles, IDiscord disco
     public async Task<(long Id, int Status, string? Problem)> MakeAsync(long player, ClanChange wish, CancellationToken cancel = default)
     {
         // Nobody can make the server ask Discord without a clan to show for it
-        if (store.LedBy(player) != null) return (0, 409, "You already lead a clan.");
+        if (AlreadyHas(player) is { } has) return (0, 409, has);
         var (status, problem, save) = await DiscordOf(wish.Discord, null, cancel);
         if (problem != null) return (0, status, problem);
         var made = Make(player, wish);
@@ -132,7 +135,7 @@ public sealed partial class Clans(Store store, Profiles profiles, IDiscord disco
         wish = Clean(wish);
         wish = wish with { Tag = wish.Tag ?? "", Name = wish.Name ?? "", Color = wish.Color ?? "", About = wish.About ?? "" };
         if (Wrong(wish) is { } wrong) return (0, 400, wrong);
-        if (store.LedBy(player) != null) return (0, 409, "You already lead a clan.");
+        if (AlreadyHas(player) is { } has) return (0, 409, has);
         if (store.ClansOf(player).Count >= MostPerPlayer) return (0, 409, $"You are in {MostPerPlayer} clans already. Leave one first.");
         long id;
         lock (naming)
