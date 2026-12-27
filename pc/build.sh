@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${REFS:?Set REFS to the folder with the game and mod references}"
-version=$(sed -n 's:.*<Version>\\(.*\\)</Version>.*:\\1:p' HighSaber.PC.csproj)
+version=$(awk -F"[<>]" '/<Version>/{print $3; exit}' HighSaber.PC.csproj)
 mkdir -p dist ../server/HighSaber.Server/PCDownloads
 
 for game in ${GAMES:-1.40.8 1.45.3}; do
