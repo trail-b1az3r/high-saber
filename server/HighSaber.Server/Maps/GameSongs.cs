@@ -57,7 +57,14 @@ public sealed class GameSongs
     /// </summary>
     static string ResolveAudioFolder(string? configured)
     {
-        if (!string.IsNullOrWhiteSpace(configured)) return Path.GetFullPath(Environment.ExpandEnvironmentVariables(configured));
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            // Neither .NET nor systemd's EnvironmentFile expands "~"
+            string path = Environment.ExpandEnvironmentVariables(configured.Trim());
+            if (path == "~" || path.StartsWith("~/", StringComparison.Ordinal))
+                path = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + path[1..];
+            return Path.GetFullPath(path);
+        }
 
         // Prefer an existing gamesongs-audio folder in the working directory or any
         // parent of the working/published directory. This supports both dotnet run

@@ -17,3 +17,5 @@ __pycache__/
 /cloudflare/mbs-mods/public/*.txt
 !/cloudflare/mbs-mods/public/robots.txt
 /cloudflare/mbs-mods/.wrangler/
+server/HighSaber.Server/wwwroot/hyperviewer/hitsounds/
+gamesongs-audio/

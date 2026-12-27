@@ -104,8 +104,14 @@ export class Game {
     return later.time - o.time;
   }
 
-  /** When notes are cut, for the sound of it. */
-  get cuts() { return this.objects.filter(o => o.gone < Infinity && o.kind !== 'bomb').map(o => ({ time: o.gone, good: !o.hit || o.hit.event === 'good' })).sort((a, b) => a.time - b.time); }
+  /** When the map's notes are to be cut, for the sound of it. The replay only says which sound, and which bombs were hit. */
+  get cuts() {
+    // A miss sounds like a bad cut. Without a replay, every cut is on time
+    const EARLY = .05, kind = o => o.kind === 'bomb' ? 'bomb' : o.hit && o.hit.event !== 'good' ? 'bad'
+      : `Hit${o.hit && o.time - o.hit.time > EARLY ? 'Short' : 'Long'}${o.side ? 'Right' : 'Left'}`;
+    return this.objects.filter(o => !o.fake && !o.idle && (o.kind === 'note' || o.kind === 'link' || o.kind === 'bomb' && o.hit))
+      .map(o => ({ time: o.time, kind: kind(o) })).sort((a, b) => a.time - b.time);
+  }
 
   /** Somebody to play a map that nobody has played here. */
   #human() {
