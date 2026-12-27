@@ -137,7 +137,7 @@ const sorts = [['recent', 'Latest plays'], ['new', 'Just rated'], ['stars', 'Har
 const difficulties = ['Easy', 'Normal', 'Hard', 'Expert', 'ExpertPlus'];
 
 async function maps(query) {
-  const at = +(query.get('page') ?? 1), chosen = Object.fromEntries(['search', 'sort', 'difficulty', 'from', 'to', 'played'].map(k => [k, query.get(k) ?? '']).filter(([, v]) => v));
+  const at = +(query.get('page') ?? 1), chosen = Object.fromEntries(['search', 'sort', 'difficulty', 'from', 'to', 'played', 'status'].map(k => [k, query.get(k) ?? '']).filter(([, v]) => v));
   const [found, { batches }] = await Promise.all([api('/maps?' + new URLSearchParams({ ...chosen, page: at })), api('/home')]);
   const filter = change => go('/maps', Object.fromEntries(Object.entries({ ...chosen, ...change }).filter(([, v]) => v)));
   const stars = (key, name) => h('label', {}, name, h('input', { type: 'number', min: 0, max: 30, step: .5, value: chosen[key] ?? '', inputmode: 'decimal', onchange: e => filter({ [key]: e.target.value }) }));
@@ -150,6 +150,7 @@ async function maps(query) {
       pages(at, found.pageSize, found.total, p => go('/maps', { ...chosen, page: p }))),
     h('aside', {}, h('details.panel.filters', { open: wide }, h('summary', {}, 'Sort and filter'),
       h('label', {}, 'Sort by', h('select', { onchange: e => filter({ sort: e.target.value }) }, sorts.map(([key, name]) => h('option', { value: key, selected: key === (chosen.sort ?? 'recent') }, name)))),
+      h('label', {}, 'Map status', h('select', { onchange: e => filter({ status: e.target.value }) }, [['', 'All maps'], ['unranked-played', 'Unranked (played)'], ['ranked', 'Ranked']].map(([key, name]) => h('option', { value: key, selected: key === (chosen.status ?? '') }, name)))),
       h('fieldset', {}, h('legend', {}, 'Difficulty'), h('div.line', {}, difficulties.map(d => h('button.chip', { type: 'button', 'aria-pressed': String(chosen.difficulty === d), onclick: () => filter({ difficulty: chosen.difficulty === d ? '' : d }) }, difficultyName(d))))),
       h('div.pair', {}, stars('from', 'Stars from'), stars('to', 'Stars to')),
       h('label.check', {}, h('input', { type: 'checkbox', checked: chosen.played === 'true', onchange: e => filter({ played: e.target.checked ? 'true' : '' }) }), 'Only maps with plays'),
