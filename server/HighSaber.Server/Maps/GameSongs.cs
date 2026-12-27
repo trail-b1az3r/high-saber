@@ -16,6 +16,7 @@ public sealed record GameMap(string Mode, string Difficulty, string State, SongI
 public sealed class GameSongs
 {
     readonly Dictionary<(string Id, string Mode, string Difficulty), GameMap> maps = [];
+    readonly Dictionary<string, (string Name, string Pack)> audioCatalog = [];
     readonly string audioFolder;
 
     /// <summary>The game's songs have a name where the others have a hash.</summary>
@@ -29,12 +30,14 @@ public sealed class GameSongs
         foreach (var song in JsonNode.Parse(File.ReadAllText(file.Length > 0 ? file : Path.Combine(AppContext.BaseDirectory, "gamesongs.json"))).Items())
         {
             string id = song["id"].Text()!.ToLowerInvariant(), pack = song["pack"].Text() ?? "";
+            string name = song["name"].Text()!;
+            audioCatalog[id] = (name, pack);
             // The free base-game OST volumes 1–7 award pp. OST 8/9 and paid DLC never do.
             // Keep the catalog's explicit pp decision for the other non-DLC free packs.
             bool pp = pack is "OST 1" or "OST 2" or "OST 3" or "OST 4" or "OST 5" or "OST 6" or "OST 7"
                 || (pack is "Camellia" or "Extras") && (bool)song["pp"]!;
             string state = pp ? "ranked" : "rated";
-            var info = new SongInfo(id, "", song["name"].Text()!, song["author"].Text()!, song["mapper"].Text()!, "", song["bpm"].Num(), song["duration"].Num(), pack);
+            var info = new SongInfo(id, "", name, song["author"].Text()!, song["mapper"].Text()!, "", song["bpm"].Num(), song["duration"].Num(), pack);
             foreach (var map in song["maps"]!.AsArray())
             {
                 string mode = map![0].Text()!, difficulty = map[1].Text()!;
@@ -48,22 +51,21 @@ public sealed class GameSongs
     public GameMap? Find(string hash, string mode, string difficulty) => maps.GetValueOrDefault((hash.ToLowerInvariant(), mode, difficulty));
 
     /// <summary>
-    /// A locally supplied, browser-playable copy of a base-game song. HighSaber does not redistribute OST audio:
-    /// the server owner places their own OGG files in Ranking:GameSongsAudioPath, named by song id.
+    /// Returns locally supplied audio for an OST song. Files are named after the song (for example,
+    /// Cathedral.ogg), not the internal song ID. Non-OST packs are deliberately excluded.
     /// </summary>
     public string? AudioFile(string hash)
     {
         hash = hash.ToLowerInvariant();
-        // Audio is installed manually by song name, not by a Beat Saber or map ID.
-        // Only the base-game OST packs are eligible; DLC, Camellia and Extras stay out.
-        var song = maps.Values.Select(m => m.Song)
-            .FirstOrDefault(s => s.Hash.Equals(hash, StringComparison.OrdinalIgnoreCase)
-                && s.Pack.StartsWith("OST ", StringComparison.Ordinal));
-        if (song is null) return null;
+        if (!audioCatalog.TryGetValue(hash, out var song) || !song.Pack.StartsWith("OST ", StringComparison.OrdinalIgnoreCase))
+            return null;
 
+        // Keep filenames inside the configured directory, even if catalog data is malformed.
         string name = string.Concat(song.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
         if (string.IsNullOrWhiteSpace(name)) return null;
-        string path = Path.GetFullPath(Path.Combine(audioFolder, name + ".ogg"));
+        string fileName = name + ".ogg";
+        if (Path.GetFileName(fileName) != fileName) return null;
+        string path = Path.GetFullPath(Path.Combine(audioFolder, fileName));
         string root = audioFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         return path.StartsWith(root, StringComparison.Ordinal) && File.Exists(path) ? path : null;
     }

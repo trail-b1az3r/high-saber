@@ -47,8 +47,11 @@ public sealed class GameSongTests
             File.WriteAllBytes(audio, [0x4f, 0x67, 0x67, 0x53]);
             var songs = new GameSongs("", folder);
             Assert.Equal(audio, songs.AudioFile("BeatSaber"));
+            Assert.Null(songs.AudioFile("crabrave")); // Extras pack audio is not accepted as OST audio.
+            string ost8 = Path.Combine(folder, "STARLIGHT.ogg");
+            File.WriteAllBytes(ost8, [0x4f, 0x67, 0x67, 0x53]);
+            Assert.Equal(ost8, songs.AudioFile("starlight"));
             Assert.Null(songs.AudioFile("paid-dlc-song"));
-            Assert.Null(songs.AudioFile("crabrave"));
         }
         finally { Directory.Delete(folder, true); }
     }

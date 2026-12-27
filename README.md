@@ -82,9 +82,17 @@ The events and posts in `events.json` and `news.json` come with the server. Even
 
 ## HyperViewer game-song audio
 
-The browser replay viewer can play base-game OST audio when the server owner supplies OGG files they are licensed to use. Set `Ranking:GameSongsAudioPath` to a directory on the server (defaults to `gamesongs-audio` beside the server), then place one `{song-id}.ogg` file per song in that directory. The filename is the lower-case `id` from `gamesongs.json` (for example, `100bills.ogg`). HighSaber serves these files through `/api/maps/{song-id}/audio`; it does not download or redistribute Beat Saber or DLC audio. Restart the server after changing the configuration.
+HyperViewer can play OST audio from `Ranking:GameSongsAudioPath` (default: `gamesongs-audio` beside the server executable). Audio files are named after the song, not its internal game ID: `Cathedral.ogg`, `Beat Saber.ogg`, and so on. Only entries whose `pack` in `gamesongs.json` is an OST volume are served; DLC and other packs are excluded.
 
-Only songs in the free-song catalog can use this endpoint. Paid DLC is not exposed through it. Free OST volumes 1–7 are PP-eligible; OST 8 and OST 9 are not.
+To populate the folder from BeatSaver playlists, run this from the repository root:
+
+```sh
+python3 server/HighSaber.Server/download-ost-audio.py 170642
+```
+
+Pass more playlist IDs as additional arguments. The script uses only Python's standard library, requires no Beat Saber account or player ID, downloads each playlist's map archives, reads each map's `Info.dat`, and saves audio only when its song name matches an OST entry in `gamesongs.json`. Unknown songs and non-OST packs are skipped. The default output is `gamesongs-audio` at the repository root; use `--output` to change it. Use `--force` to replace existing files.
+
+Set `Ranking:GameSongsAudioPath` to that same directory if it is not beside the server executable. HighSaber serves the audio through `/api/maps/{song-id}/audio` while resolving the requested game song ID to its canonical song-name filename. The server does not fetch or redistribute the game's own audio.
 
 ## Stars and pp
 
