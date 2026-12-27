@@ -18,6 +18,7 @@
     <Content Update="gamesongs.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="unranked.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Downloads\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="PCDownloads\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="start.sh" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="HighSaber.Tests" />
   </ItemGroup>
