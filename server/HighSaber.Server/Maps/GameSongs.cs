@@ -25,7 +25,7 @@ public sealed class GameSongs
     /// <summary>Empty: gamesongs.json beside the server. "none": no songs.</summary>
     public GameSongs(string file, string? audioPath = null)
     {
-        audioFolder = Path.GetFullPath(string.IsNullOrWhiteSpace(audioPath) ? Path.Combine(AppContext.BaseDirectory, "gamesongs-audio") : audioPath);
+        audioFolder = ResolveAudioFolder(audioPath);
         if (file == "none") return;
         foreach (var song in JsonNode.Parse(File.ReadAllText(file.Length > 0 ? file : Path.Combine(AppContext.BaseDirectory, "gamesongs.json"))).Items())
         {
@@ -49,6 +49,32 @@ public sealed class GameSongs
 
     public IEnumerable<GameMap> All => maps.Values;
     public GameMap? Find(string hash, string mode, string difficulty) => maps.GetValueOrDefault((hash.ToLowerInvariant(), mode, difficulty));
+
+    /// <summary>
+    /// Resolve the manually maintained OST folder. Published binaries often live several
+    /// directories below the repository root, so AppContext.BaseDirectory/gamesongs-audio
+    /// is not where files placed in the repository's gamesongs-audio folder will be found.
+    /// </summary>
+    static string ResolveAudioFolder(string? configured)
+    {
+        if (!string.IsNullOrWhiteSpace(configured)) return Path.GetFullPath(Environment.ExpandEnvironmentVariables(configured));
+
+        // Prefer an existing gamesongs-audio folder in the working directory or any
+        // parent of the working/published directory. This supports both dotnet run
+        // from the repo and published systemd deployments under the repo tree.
+        foreach (string start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+        {
+            var directory = new DirectoryInfo(Path.GetFullPath(start));
+            while (directory != null)
+            {
+                string candidate = Path.Combine(directory.FullName, "gamesongs-audio");
+                if (Directory.Exists(candidate)) return Path.GetFullPath(candidate);
+                directory = directory.Parent;
+            }
+        }
+
+        return Path.Combine(AppContext.BaseDirectory, "gamesongs-audio");
+    }
 
     /// <summary>
     /// Returns locally supplied audio for an OST song. Files are named after the song (for example,
