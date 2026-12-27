@@ -10,8 +10,8 @@ const MIDDLE = .1;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = (v, none) => { const l = Math.hypot(...v); return l > 1e-5 ? v.map(n => n / l) : none; };
 
-/** Seconds that halves are there: until the next note, so that nothing is in its way. */
-export const lifeOf = next => Math.max(.2, Math.min(2, next + .05));
+/** Seconds that halves are there: until the next note, with a longer maximum so cut notes remain visible. */
+export const lifeOf = next => Math.max(.2, Math.min(3, next + .05));
 
 /** How much of a half is seen from `eye`: right before the eyes it would hide everything else, so it is gone there. */
 export const seenFrom = (eye, at) => { const near = Math.max(0, Math.min(1, (Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]) - .8) / .5)); return near * near * (3 - 2 * near); };
