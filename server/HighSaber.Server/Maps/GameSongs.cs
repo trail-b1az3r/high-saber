@@ -60,10 +60,11 @@ public sealed class GameSongs
         if (!audioCatalog.TryGetValue(hash, out var song) || !song.Pack.StartsWith("OST ", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        // Catalog names are data; never allow a name to escape the configured audio directory.
-        string fileName = song.Name + ".ogg";
-        if (Path.GetFileName(fileName) != fileName || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            return null;
+        // Keep filenames inside the configured directory, even if catalog data is malformed.
+        string name = string.Concat(song.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        string fileName = name + ".ogg";
+        if (Path.GetFileName(fileName) != fileName) return null;
         string path = Path.GetFullPath(Path.Combine(audioFolder, fileName));
         string root = audioFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         return path.StartsWith(root, StringComparison.Ordinal) && File.Exists(path) ? path : null;
