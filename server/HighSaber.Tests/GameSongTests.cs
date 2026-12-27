@@ -43,10 +43,12 @@ public sealed class GameSongTests
         Directory.CreateDirectory(folder);
         try
         {
-            string audio = Path.Combine(folder, "beatsaber.ogg");
+            string audio = Path.Combine(folder, "Beat Saber.ogg");
             File.WriteAllBytes(audio, [0x4f, 0x67, 0x67, 0x53]);
             var songs = new GameSongs("", folder);
             Assert.Equal(audio, songs.AudioFile("BeatSaber"));
+            Assert.Null(songs.AudioFile("crabrave")); // Extras pack audio is not accepted as OST audio.
+            Assert.Null(songs.AudioFile("starlight")); // OST 8 remains in the catalog but is not an OST 1–7 PP pack.
             Assert.Null(songs.AudioFile("paid-dlc-song"));
         }
         finally { Directory.Delete(folder, true); }
