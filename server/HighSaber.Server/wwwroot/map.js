@@ -8,6 +8,7 @@ import { kcalText, kjText } from './places.js';
 
 const modifierNames = { GN: 'Ghost notes', PM: 'Pro mode', DA: 'Disappearing arrows', SC: 'Small notes', SA: 'Strict angles' };
 const seconds = [5, 10, 15, 20, 30, 60, 120, 300, 600, 1200];
+const askFor = wish => api('/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wish) });
 
 /** On the page of a map that isn't ranked yet. */
 function notRequested(m, request) {
