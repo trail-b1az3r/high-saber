@@ -54,8 +54,16 @@ public sealed class GameSongs
     public string? AudioFile(string hash)
     {
         hash = hash.ToLowerInvariant();
-        if (!maps.Keys.Any(k => k.Id == hash)) return null;
-        string path = Path.GetFullPath(Path.Combine(audioFolder, hash + ".ogg"));
+        // Audio is installed manually by song name, not by a Beat Saber or map ID.
+        // Only the base-game OST packs are eligible; DLC, Camellia and Extras stay out.
+        var song = maps.Values.Select(m => m.Song)
+            .FirstOrDefault(s => s.Hash.Equals(hash, StringComparison.OrdinalIgnoreCase)
+                && s.Pack.StartsWith("OST ", StringComparison.Ordinal));
+        if (song is null) return null;
+
+        string name = string.Concat(song.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        string path = Path.GetFullPath(Path.Combine(audioFolder, name + ".ogg"));
         string root = audioFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         return path.StartsWith(root, StringComparison.Ordinal) && File.Exists(path) ? path : null;
     }
