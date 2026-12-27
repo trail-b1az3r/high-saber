@@ -127,7 +127,7 @@ function eyeAt(kind, player, replay, time) {
   let position = [0, 0, 0], rotation = null;
   const steps = 9;
   for (let i = 0; i < steps; i++) { const { head } = posesAt(replay, time + (i / (steps - 1) - .5) * .24); position = position.map((v, k) => v + head.position[k] / steps); rotation = rotation ? slerp(rotation, head.rotation, 1 / (i + 1)) : head.rotation; }
-  return { position, rotation: facing(rotate(rotation, [0, 0, 1])), angle: OWN_VIEW };
+  return { position, rotation: facing(rotate(rotation, [0, 0, 1])), angle: firstPersonFov };
 }
 
 const icons = { play: 'M7 4l13 8-13 8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', back: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' };
