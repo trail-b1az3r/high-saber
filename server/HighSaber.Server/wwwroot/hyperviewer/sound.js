@@ -1,28 +1,7 @@
 // The song, and with it the clock of the viewer: what is heard decides what is seen.
 
-// Ticks come this long after the cut, plus however late this song's beats are against its notes
-const DELAY = .035, STEP = .005;
-
-/** How many seconds the song's attacks come after the notes. The same song and notes always give the same answer. */
-export function songLag(samples, rate, beats) {
-  // How much louder the sharp part of the sound gets, every 5 ms
-  const hop = rate * STEP, rise = new Float32Array(Math.floor(samples.length / hop));
-  let before = 0;
-  for (let i = 0; i < rise.length; i++) {
-    let sum = 0;
-    const from = Math.floor(i * hop), to = Math.floor((i + 1) * hop);
-    for (let k = Math.max(1, from); k < to; k++) sum += (samples[k] - samples[k - 1]) ** 2;
-    const loud = Math.sqrt(sum / (to - from));
-    rise[i] = Math.max(0, loud - before);
-    before = loud;
-  }
-  // From 20 ms early to 60 ms late
-  const times = [...new Set(beats)], scores = [];
-  for (let lag = -4; lag <= 12; lag++) scores.push(times.reduce((sum, t) => sum + (rise[Math.round(t / STEP) + lag] ?? 0), 0));
-  const best = Math.max(...scores), mean = scores.reduce((a, b) => a + b, 0) / scores.length;
-  // Too few notes, or no beat that stands out: no guess
-  return times.length >= 16 && best > mean * 1.2 ? (scores.indexOf(best) - 4) * STEP : 0;
-}
+// The game's hit sounds build up to the hit: it is this far into each clip, so they start this long before the note
+const LEAD = .185;
 
 /** A blade through a block: a crack, a falling swish and a low knock. */
 export function cutSamples(rate) {
@@ -51,7 +30,6 @@ export class Sound {
   #since = 0;
   #source = null;
   #next = 0;
-  #lag = 0;
   #samples = {};
   #clicks = [];
 
@@ -87,7 +65,6 @@ export class Sound {
     try {
       this.song = await this.context.decodeAudioData(bytes.slice().buffer);
       this.length = Math.max(length, this.song.duration);
-      this.#lag = songLag(this.song.getChannelData(0), this.song.sampleRate, this.cuts.filter(c => c.kind !== 'bomb').map(c => c.time));
       return true;
     } catch { return false; }
   }
@@ -101,11 +78,8 @@ export class Sound {
       try {
         const response = await fetch(new URL(`hitsounds/${name}.wav`, import.meta.url));
         if (!response.ok) return;
-        const buffer = await this.context.decodeAudioData(await response.arrayBuffer()), data = buffer.getChannelData(0);
-        // How far into the clip the hit is, which is what has to be on the note
-        let peak = 0;
-        for (let i = 1; i < data.length; i++) if (Math.abs(data[i]) > Math.abs(data[peak])) peak = i;
-        this.#samples[name] = { buffer, lead: peak / buffer.sampleRate };
+        const buffer = await this.context.decodeAudioData(await response.arrayBuffer());
+        this.#samples[name] = { buffer, lead: LEAD };
       } catch (error) { console.warn('Hit sound not loaded:', name, error); }
     }));
   }
@@ -168,8 +142,7 @@ export class Sound {
     if (!this.playing) return;
     // A call came in, or the phone wants quiet
     if (this.context.state !== 'running') { this.pause(); this.slept = true; return this.onstop(); }
-    // The song's own lag stretches with its speed, the fixed delay doesn't
-    const real = t => this.#since + (t + this.#lag - this.#at) / this.rate + DELAY, soon = this.context.currentTime + .6;
+    const real = t => this.#since + (t - this.#at) / this.rate, soon = this.context.currentTime + .6;
     const last = {};
     for (; this.#next < this.cuts.length && real(this.cuts[this.#next].time) < soon; this.#next++) {
       const cut = this.cuts[this.#next];
