@@ -13,7 +13,7 @@ For now: **Quest, Beat Saber 1.45.3, 1.40.8 and 1.40.6**, with a server on your 
 - **Only better plays are sent**: the mod asks the server first, and a finished play that gives no more PP than your best on that map is neither sent nor kept. On maps without PP the higher score with the same modifiers decides. While an event is on, a play that is better than your others in the event is sent too.
 - **Pauses**: five long ones (20 seconds or more) are free. Each one after that costs 1% of the score.
 - **Tech, speed or acc**: every ranked map says which of them it is, worked out from its ratings.
-- **Modifiers**: Ghost Notes, Pro Mode, Disappearing Arrows, Small Notes and Strict Angles give more pp. How much is worked out for each map from its patterns, and shown on its page and beside the leaderboard in the game.
+- **Modifiers**: Ghost Notes, Pro Mode, Disappearing Arrows, Small Notes and Strict Angles give more pp: Pro Mode and Strict Angles in acc pp, Disappearing Arrows in reading pp, the others on the whole score. How much is worked out for each map from its patterns, and shown on its page and beside the leaderboard in the game.
 - **Clans** of any size, up to three per player, and a clan map that shows who holds each ranked map.
 - **No Fail**: when it saves your run, the run is worth 10% of the PP it would have had. It costs nothing when you don't fail.
 - **Ayva**, the Assistant for Your VR Accuracy: one press after a run. Ayva looks at the replay, listens to the song, reads your best and worst plays and your settings, and tells you what to work on. The model runs on your own PC.

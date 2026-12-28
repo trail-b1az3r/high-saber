@@ -252,8 +252,14 @@ public sealed class ClanTests
             var score = PpV1.Score(0.96, m, ratings);
             Assert.True(bonus > 0);
             Assert.Equal(plain.Total * (1 + bonus), score.Total, 6);
-            Assert.Equal(plain.Acc * (1 + bonus), score.Acc, 6);
         }
+        // Each of these raises only its own skill
+        var pro = PpV1.Score(0.96, "PM", ratings);
+        Assert.True(pro.Acc > plain.Acc);
+        Assert.Equal(plain.Total + pro.Acc - plain.Acc, pro.Total, 6);
+        var hidden = PpV1.Score(0.96, "DA", ratings);
+        Assert.Equal(plain.Acc, hidden.Acc, 6);
+        Assert.Equal(plain.Total + hidden.Reading - plain.Reading, hidden.Total, 6);
         // What makes it easier still costs
         Assert.True(PpV1.Score(0.96, "NB", ratings).Total < plain.Total);
         Assert.Equal(PpV1.Score(0.96, "GN", ratings).Total * 0.1, PpV1.Score(0.96, "GN,NF", ratings).Total, 6);

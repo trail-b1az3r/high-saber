@@ -52,7 +52,7 @@ public static class PpV1
     /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
     public const int MeasureVersion = 7;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
-    public const int FormulaVersion = 7;
+    public const int FormulaVersion = 8;
     /// <summary>What players call this version. A new name is marked in the pp graph from the day it first runs.</summary>
     public const string Release = "1.1";
     public const double Highest = 15;
@@ -175,7 +175,11 @@ public static class PpV1
         if (pp <= 0) return new(0, 0, 0, 0);
         var played = speedRatings != null ? ratings[speed] : nomod;
         double stamina = pp * StaminaBonus * played.Stamina / Highest, reading = pp * ReadingBonus * played.Reading / Highest;
-        return new ScorePp(pp + stamina + reading, pass, acc, tech, stamina, reading).Times(1 + ModifierBonus.Together(list, played));
+        // Pro Mode and Strict Angles add to acc pp, Disappearing Arrows to reading pp. Only the others (GN, SC) raise the whole score
+        double accMore = acc * ModifierBonus.Together(list.Where(m => m is "PM" or "SA"), played);
+        double readingMore = reading * ModifierBonus.Together(list.Where(m => m is "DA"), played);
+        return new ScorePp(pp + stamina + reading + accMore + readingMore, pass, acc + accMore, tech, stamina, reading + readingMore)
+            .Times(1 + ModifierBonus.Together(list.Where(m => m is not ("PM" or "SA" or "DA")), played));
     }
 
     /// <summary>
@@ -193,9 +197,13 @@ public static class PpV1
         return plain > 0 ? played with { Stars = Math.Round(played.Stars * Score(PpCalculator.StarAccuracy, string.Join(',', list), ratings).Total / plain, 3) } : played;
     }
 
-    /// <summary>What the harder modifiers of a run added to its pp, 0.4 being 40%.</summary>
-    public static double BonusOf(string modifiers, IReadOnlyDictionary<string, SpeedRating> ratings) =>
-        ratings.TryGetValue(SpeedOf(modifiers), out var played) || ratings.TryGetValue("none", out played) ? ModifierBonus.Together(modifiers.Split(',', StringSplitOptions.TrimEntries), played) : 0;
+    /// <summary>What the harder modifiers of a run added to its pp, 0.4 being 40%. Measured on a 96% run.</summary>
+    public static double BonusOf(string modifiers, IReadOnlyDictionary<string, SpeedRating> ratings)
+    {
+        var list = modifiers.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        double plain = Score(PpCalculator.StarAccuracy, string.Join(',', list.Except(ModifierBonus.Names)), ratings).Total;
+        return plain > 0 ? Score(PpCalculator.StarAccuracy, modifiers, ratings).Total / plain - 1 : 0;
+    }
 
     public const int CurveSteps = 1000;
 

@@ -1464,7 +1464,7 @@ static object View(Difficulty d) => new
     effort = Movement.Expected(d) is { } effort ? new { effort.Kcal, effort.Metres } : null,
     ratings = d.Ratings.ToDictionary(r => r.Key, r => r.Value with { Curve = [] }),
     // What each harder modifier adds to the pp here
-    modifiers = d.State == "ranked" && d.Ratings.TryGetValue("none", out var plain) ? ModifierBonus.Names.ToDictionary(m => m, m => ModifierBonus.Of(m, plain)) : null,
+    modifiers = d.State == "ranked" && d.Ratings.ContainsKey("none") ? ModifierBonus.Names.ToDictionary(m => m, m => Math.Round(PpV1.BonusOf(m, d.Ratings), 3)) : null,
 };
 
 public sealed record Approval(string? Code, string? Name, string? Key = null);
