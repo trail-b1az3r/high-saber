@@ -1277,9 +1277,11 @@ foreach (var (kind, path) in new[] { (CopyKind.Av2, "av2"), (CopyKind.Hevc, "hev
         return Results.Ok(new { state = clips.AskCopy(id, kind) });
     });
 }
-run.MapGet("/scene", async (long id, HttpContext context, Store store, ScoreService scores, AvatarFiles avatars, CancellationToken cancel) =>
+run.MapGet("/scene", async (long id, HttpContext context, Store store, ScoreService scores, AvatarFiles avatars, IMapSource maps, CancellationToken cancel) =>
 {
     if (store.GetScore(id) is not { } score || await scores.SceneAsync(score, cancel) is not { } scene) return Problem(404, "The map isn't available.");
+    // Scene requests are replay views too; refresh the map-cache lifetime without counting a second view.
+    maps.MarkWatched(score.Hash, DateTimeOffset.UtcNow);
     // What every accuracy is worth, for the pp that counts along
     var curve = store.GetDifficulty(score.DifficultyId) is { State: "ranked" } map ? PpV1.PpCurve(score.Modifiers, map.Ratings) : [];
     var look = avatars.For(score.PlayerId, scene.Avatar, SignedIn(context, store));
