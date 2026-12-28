@@ -15,10 +15,12 @@ public sealed class RemovedMapTests : IDisposable
     const string Info = """{"_songName":"Gone","_songSubName":"away","_songAuthorName":"Someone","_levelAuthorName":"Mapper","_beatsPerMinute":174,"_difficultyBeatmapSets":[{"_difficultyBeatmaps":[{"_beatmapFilename":"Expert.dat"}]}]}""";
     static readonly string Hash = Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(Info + "{}")));
 
-    sealed class Servers(byte[]? zip) : HttpMessageHandler
+    sealed class Servers(byte[]? zip, string? map = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) => Task.FromResult(
-            request.RequestUri!.Host == "cdn.beatsaver.com" && zip != null ? new HttpResponseMessage { Content = new ByteArrayContent(zip) } : new HttpResponseMessage(HttpStatusCode.NotFound));
+            request.RequestUri!.Host == "api.beatsaver.com" && map != null ? new HttpResponseMessage { Content = new StringContent(map) }
+            : request.RequestUri.Host is "cdn.beatsaver.com" or "r2cdn.beatsaver.com" && zip != null ? new HttpResponseMessage { Content = new ByteArrayContent(zip) }
+            : new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 
     static byte[] Zip(string map, int mode = 0)
@@ -43,6 +45,36 @@ public sealed class RemovedMapTests : IDisposable
         var source = Source(Zip("{}"));
         Assert.Equal(new SongInfo(Hash, "", "Gone away", "Someone", "Mapper", $"https://cdn.beatsaver.com/{Hash}.jpg", 174, 0), await source.GetSongAsync(Hash, default));
         Assert.NotNull(await source.GetFolderAsync(Hash, default));
+    }
+
+    [Fact]
+    public async Task A_map_uses_its_current_published_version_when_the_requested_hash_was_replaced()
+    {
+        const string current = "c0b4caa694483a49cf366fe16a31a6e2aea33c47";
+        const string map = """
+            {
+              "id": "52e43",
+              "metadata": {
+                "songName": "Overflow",
+                "songAuthorName": "Linkin Park",
+                "levelAuthorName": "Loloppe",
+                "bpm": 134,
+                "duration": 207
+              },
+              "versions": [{
+                "hash": "c0b4caa694483a49cf366fe16a31a6e2aea33c47",
+                "state": "Published",
+                "coverURL": "https://cdn.beatsaver.com/c0b4caa694483a49cf366fe16a31a6e2aea33c47.jpg",
+                "downloadURL": "https://r2cdn.beatsaver.com/c0b4caa694483a49cf366fe16a31a6e2aea33c47.zip"
+              }]
+            }
+            """;
+        var source = new BeatSaverSource(new HttpClient(new Servers(Zip("{}"), map)), root);
+
+        var song = await source.GetSongAsync("ebdcf7ff5d1eb2b32fa51e97262add0afccb99a1", default);
+        Assert.Equal("52e43", song!.Key);
+        Assert.Equal($"https://cdn.beatsaver.com/{current}.jpg", song.Cover);
+        Assert.NotNull(await source.GetFolderAsync("ebdcf7ff5d1eb2b32fa51e97262add0afccb99a1", default));
     }
 
     [Fact]
