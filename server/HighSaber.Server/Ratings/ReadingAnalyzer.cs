@@ -3,8 +3,9 @@ using Analyzer.BeatmapScanner.Data;
 namespace HighSaber.Server.Ratings;
 
 /// <summary>
-/// How much there is to take in: the moments with notes that come within the next 0.6 seconds, at the busier places of the map,
-/// and more when notes hide each other, hands cross or notes approach fast.
+/// How hard the map is to read: the moments with notes within the next 0.6 seconds, at the busier places of the map, times how
+/// unpredictable they are. Plain streams count little however dense or long; broken rhythm, awkward angles, crossed hands and
+/// hidden notes count much.
 /// </summary>
 public static class ReadingAnalyzer
 {
@@ -24,9 +25,10 @@ public static class ReadingAnalyzer
         }
         Array.Sort(seen);
         double speed = njs > 0 ? Math.Clamp(njs * timescale / TypicalNjs, 0.8, 1.4) : 1;
-        return seen[(int)((seen.Length - 1) * 0.9)] * (1 + 3 * patterns.Vision + 2 * patterns.Crossover) * speed;
+        double complexity = 0.25 + patterns.Rhythm + 1.5 * patterns.Angles + 8 * patterns.Crossover + 5 * patterns.Vision;
+        return seen[(int)((seen.Length - 1) * 0.9)] * complexity * speed;
     }
 
     /// <summary>For a map that hasn't been measured: from its notes and length alone.</summary>
-    public static double Guess(int notes, double seconds, double timescale) => notes > 0 && seconds > 0 ? notes / (seconds / timescale) * Ahead * 1.5 : 0;
+    public static double Guess(int notes, double seconds, double timescale) => notes > 0 && seconds > 0 ? notes / (seconds / timescale) * Ahead * 1.25 : 0;
 }

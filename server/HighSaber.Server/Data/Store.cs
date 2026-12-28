@@ -821,7 +821,7 @@ public sealed partial class Store
         int Between(double from, double below) => best.Count(b => b.Accuracy >= from && b.Accuracy < below);
         return new
         {
-            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, p.Clans, p.Country, p.CountryRank, bio = BioAt(p.Id, p.Pp), moved = MovedBy(p.Id), awards, sharedAttempts = Number("SELECT COUNT(*) FROM scores WHERE player = $id AND failed = 1 AND shared = 1 AND rejected = 0", ("$id", p.Id)) ?? 0, numbers = Numbers(p, history), pinned = Pinned(p.Id), fullCombos = best.Count(b => b.Clean),
+            p.Id, p.Name, p.Pp, p.Rank, p.Plays, p.Ranked, p.Accuracy, p.TopPp, p.Look, p.Badge, p.Roles, p.Clans, eyes = Eyes.IsIn(p), p.Country, p.CountryRank, bio = BioAt(p.Id, p.Pp), moved = MovedBy(p.Id), awards, sharedAttempts = Number("SELECT COUNT(*) FROM scores WHERE player = $id AND failed = 1 AND shared = 1 AND rejected = 0", ("$id", p.Id)) ?? 0, numbers = Numbers(p, history), pinned = Pinned(p.Id), fullCombos = best.Count(b => b.Clean),
             skills = Skills.Of(best.Select(b => b.Parts)),
             level = Levels.Of(List("SELECT baseScore, failed FROM scores WHERE player = $id AND rejected = 0 AND ending IN ('', 'failed')", r => Levels.Xp(r.GetInt32(0), r.GetBoolean(1)), ("$id", p.Id)).Sum()),
             grades = new[] { new { name = "SSS", count = Between(1, 2) }, new { name = "SS+", count = Between(.95, 1) }, new { name = "SS", count = Between(.9, .95) }, new { name = "S+", count = Between(.85, .9) }, new { name = "S", count = Between(.8, .85) }, new { name = "A", count = Between(0, .8) } },

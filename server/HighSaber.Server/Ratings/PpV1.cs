@@ -50,9 +50,9 @@ public sealed record ScorePp(double Total, double Pass, double Acc, double Tech,
 public static class PpV1
 {
     /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
-    public const int MeasureVersion = 6;
+    public const int MeasureVersion = 7;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
-    public const int FormulaVersion = 6;
+    public const int FormulaVersion = 7;
     public const double Highest = 15;
     /// <summary>What a map with the highest stamina or reading rating adds to the pp of a score.</summary>
     public const double StaminaBonus = 0.115, ReadingBonus = 0.08;
@@ -100,8 +100,8 @@ public static class PpV1
     /// and fast maps gained more over the others of their stars than they do now.
     /// </summary>
     public static double StaminaRating(double sustained) => Highest * (1 - Math.Exp(-Math.Max(0, sustained) / 7.2));
-    /// <summary>A load of 3: 5.2, 7: 9.5, 14: 13.0.</summary>
-    public static double ReadingRating(double load) => Highest * (1 - Math.Exp(-Math.Max(0, load) / 7));
+    /// <summary>A load of 2: 1.2, 4: 4.2, 7: 9.5, 10: 13.0. Easy reading earns next to nothing.</summary>
+    public static double ReadingRating(double load) => Highest * (1 - Math.Exp(-Math.Pow(Math.Max(0, load) / 7, 2)));
 
     public static double TimescaleOf(string speed) => speed switch { "SS" => 0.85, "FS" => 1.2, "SF" => 1.5, _ => 1 };
 

@@ -64,7 +64,7 @@ export async function profile(id, query, { playRow, tabs, blockButton, rolesForm
   return { title: who.name, content: [
     h('section.profile', { vars: { '--shade': shadeOf(who.id, who.look) } },
       h('div.hero', {}, who.look?.banner ? h('img.banner', { src: imageOf(who.id, who.look, 'banner'), alt: '' }) : glow(scores[0]?.cover), avatar(who.id, who.name, who.look),
-        h('div.what', {}, h('div.line', {}, h('h1', {}, who.name), clanTags(who.clans)), who.look?.bio && h('p.bio', {}, who.look.bio),
+        h('div.what', {}, h('div.line', {}, h('h1', {}, who.name), clanTags(who.clans, who.eyes)), who.look?.bio && h('p.bio', {}, who.look.bio),
           h('div.line', {}, who.badge && h('span.tag.badged', {}, badge(who.badge, true), who.badge.text), who.roles?.admin && h('span.tag', {}, 'Admin'), who.roles?.ranker && h('span.tag', {}, 'Rank admin'), marked && h('a.tag.wrong', { href: '#/watch/' + marked.score, title: `They sent ${percent(marked.accuracy)}. Only admins see this.` }, 'Possible cheater'), own && h('a.button', { href: '#/account' }, 'Edit profile'), other && friendButton(who, me.friends), invite, other && blockButton(who, me.blocked)))),
       h('div.stats', {}, h('p.standingbig', {}, h('strong', {}, '#' + whole(who.rank)), who.country && h('a.inland', { href: '#/players?country=' + who.country, title: 'Rank in ' + countryName(who.country) }, flag(who.country), '#' + whole(who.countryRank)), h('span.big', {}, pp(who.pp))), moved(who.moved), who.ranked > 0 && grades(who))),
     own && storageBar(me.storage),
