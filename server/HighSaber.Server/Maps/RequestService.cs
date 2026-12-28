@@ -122,7 +122,20 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
         if (id.Length == 0 || id.Length > 32 || id.Any(c => !char.IsAsciiLetterOrDigit(c))) return null;
         var found = await source.GetLinkedAsync($"https://beatsaver.com/maps/{Uri.EscapeDataString(id)}", cancel);
         var hash = found.FirstOrDefault()?.Song.Hash;
-        return hash is { Length: 40 } ? Overrule(hash, judge) : null;
+        if (hash is not { Length: 40 } || Overrule(hash, judge) is not { } votes) return null;
+        if (votes >= OverruleVotes) ApproveOverruled(found, judge);
+        return votes;
+    }
+
+    /// <summary>The override stands for a request and its approval, so the map waits for the next batch without anyone having to pass it first.</summary>
+    void ApproveOverruled(List<BatchMap> found, long judge)
+    {
+        var left = found.Where(m => !IsLightShow(m.Mode) && store.FindDifficulty(m.Song.Hash, m.Mode, m.Difficulty)?.State != "ranked").ToList();
+        // What a person declined stays declined for its time
+        if (left.Count == 0 || DeclinedUntil(left[0].Song.Hash) != null) return;
+        store.ForgetDeclined(left[0].Song.Hash);
+        store.AddRequest(judge, left);
+        Judge(left[0].Song.Hash, "open", true, judge);
     }
 
     /// <summary>False when there is no such request, or it is already answered that way.</summary>

@@ -609,8 +609,9 @@ async function request() {
     try {
       const { votes, needed = 3 } = await api('/requests/beatsaver/' + encodeURIComponent(mapId) + '/overrule', { method: 'POST' });
       overrideStatus.textContent = votes >= needed
-        ? `Override reached: ${votes} of ${needed}. The map can now be requested despite the BeatSaver like minimum; ranking-rule checks still apply.`
-        : `Vote recorded: ${votes} of ${needed} weighted votes. The map can be requested once the threshold is reached.`;
+        ? `Override reached: ${votes} of ${needed}. The map is in Approved and gets ranked with the next monthly batch.`
+        : `Vote recorded: ${votes} of ${needed} weighted votes. The map is approved once the threshold is reached.`;
+      await show();
     } catch (error) {
       overrideStatus.className = 'wrong'; overrideStatus.textContent = error.message;
     } finally { overrideButton.disabled = false; }
