@@ -53,7 +53,7 @@ public sealed class ProgressTests
         var stored = new Dictionary<string, SpeedRating> { ["none"] = made["none"] with { BasePass = 0, BaseAcc = 0, BaseTech = 0, Sustained = 0, Seconds = 0, Stamina = 0, Reading = 0 } };
         var first = PpV1.Refresh(stored, 1200, 240)["none"];
         Assert.Equal(made["none"].Stars, first.Stars, 3);
-        Assert.True(first.Stamina > 0 && first.Length > 0 && first.Seconds == 0);
+        Assert.True(first.Stamina > 0 && first.Load > 0 && first.Seconds == 0);
         for (int i = 0; i < 20; i++) made = PpV1.Refresh(made, 1200, 240);
         Assert.Equal((9, 5, 6, 6), (made["none"].BaseAcc, made["none"].BasePass, made["none"].BaseTech, made["none"].Sustained));
     }
