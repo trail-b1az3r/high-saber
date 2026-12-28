@@ -406,7 +406,8 @@ test('a video whose picture is not ready yet does not stop the replay', async ()
 
 test('the halves of a cut note fly apart and away', async () => {
   const { flown, lifeOf, seenFrom, thrown } = await from('debris');
-  assert.deepEqual([lifeOf(.01), lifeOf(.5), lifeOf(9)], [.3, .825, 3]);
+  assert.deepEqual([lifeOf(.01), lifeOf(9)], [.3, 3]);
+  assert.ok(Math.abs(lifeOf(.5) - .825) < 1e-12);
   const cut = { normal: [1, 0, 0], swing: [0, -1, 0], speed: 20, moves: [0, 0, -10], height: 1, next: .5, seed: 3 }, note = { position: [0, 1, 1], rotation: [0, 0, 0, 1], normal: [1, 0, 0] }, parts = thrown(cut);
   // Right before the eyes they would hide everything else
   assert.deepEqual([.4, .8, 1.3, 3].map(z => seenFrom([0, 1.7, 0], [0, 1.7, z])), [0, 0, 1, 1]);
