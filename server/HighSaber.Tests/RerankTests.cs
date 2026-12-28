@@ -35,7 +35,7 @@ public sealed class ProgressTests
     public void Stamina_and_length_only_add_pp()
     {
         var plain = PpV1.Adjust(new(9, 5, 6, null, 0.975f), new(0, 0, 0, 0, 0));
-        var tiring = PpV1.Adjust(new(9, 5, 6, null, 0.975f), new(0, 0, 0, 0, 0), new(6, 240));
+        var tiring = PpV1.Adjust(new(9, 5, 6, null, 0.975f), new(0, 0, 0, 0, 0), new(6, 240), load: 4);
         ScorePp Score(SpeedRating r) => PpV1.Score(0.95, "", new Dictionary<string, SpeedRating> { ["none"] = r });
         var (before, after) = (Score(plain), Score(tiring));
         Assert.Equal((before.Pass, before.Acc, before.Tech, plain.Stars), (after.Pass, after.Acc, after.Tech, tiring.Stars));
