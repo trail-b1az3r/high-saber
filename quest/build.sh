@@ -7,7 +7,7 @@ if [ -f ndkpath.txt ]; then
     ANDROID_NDK_HOME=$(cat ndkpath.txt)
     export ANDROID_NDK_HOME
 fi
-: "${ANDROID_NDK_HOME:?`qpm ndk resolve -d` must select the Android NDK first}"
+: "${ANDROID_NDK_HOME:?Run qpm ndk resolve -d first}"
 
 cmake -G Ninja \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
