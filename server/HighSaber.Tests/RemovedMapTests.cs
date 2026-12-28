@@ -19,7 +19,7 @@ public sealed class RemovedMapTests : IDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) => Task.FromResult(
             request.RequestUri!.Host == "api.beatsaver.com" && map != null ? new HttpResponseMessage { Content = new StringContent(map) }
-            : request.RequestUri.Host is "cdn.beatsaver.com" or "r2cdn.beatsaver.com" && zip != null ? new HttpResponseMessage { Content = new ByteArrayContent(zip) }
+            : request.RequestUri!.Host is "cdn.beatsaver.com" or "r2cdn.beatsaver.com" && zip != null ? new HttpResponseMessage { Content = new ByteArrayContent(zip) }
             : new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 
