@@ -1,8 +1,16 @@
-# include some defines automatically made by qpm
-include(qpm_defines.cmake)
-
 cmake_minimum_required(VERSION 3.21)
+
+file(READ "${CMAKE_CURRENT_LIST_DIR}/qpm2.json" QPM_PACKAGE_JSON)
+string(JSON MOD_VERSION GET "${QPM_PACKAGE_JSON}" version)
+string(JSON MOD_ID GET "${QPM_PACKAGE_JSON}" id)
+set(COMPILE_ID "${MOD_ID}")
+set(EXTERN_DIR "${CMAKE_CURRENT_LIST_DIR}/extern")
 project(${COMPILE_ID})
+
+function(recurse_files output pattern)
+    file(GLOB_RECURSE ${output} CONFIGURE_DEPENDS "${pattern}")
+    set(${output} "${${output}}" PARENT_SCOPE)
+endfunction()
 
 # export compile commands for significantly better intellisense
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -57,8 +65,9 @@ target_link_libraries(${COMPILE_ID} PRIVATE -llog -lz)
 # libcurl is linked in: kept to ourselves, so it never mixes with the one another mod brings
 target_link_options(${COMPILE_ID} PRIVATE -Wl,--exclude-libs,ALL)
 
-# add extern stuff like libs and other includes
-include(extern.cmake)
+# QPM 2 resolves package headers and binaries into extern/ and writes toolchain.json.
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/qpm-toolchain.cmake")
+qpm_apply_toolchain(${COMPILE_ID})
 
 # include assets
 include(extern/includes/metacore/shared/assets.cmake)
