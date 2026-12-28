@@ -78,6 +78,25 @@ public sealed class RemovedMapTests : IDisposable
     }
 
     [Fact]
+    public async Task Replay_map_cache_expires_after_a_week_without_views_and_downloads_again()
+    {
+        var source = Source(Zip("{}"));
+        string folder = (await source.GetFolderAsync(Hash, default))!;
+        var now = DateTimeOffset.UtcNow;
+
+        source.MarkWatched(Hash, now);
+        Assert.Equal(0, await source.PruneWatchedBeforeAsync(now.AddDays(-7), default));
+        Assert.True(Directory.Exists(folder));
+
+        source.MarkWatched(Hash, now.AddDays(-8));
+        Assert.Equal(1, await source.PruneWatchedBeforeAsync(now.AddDays(-7), default));
+        Assert.False(Directory.Exists(folder));
+
+        Assert.Equal(folder, await source.GetFolderAsync(Hash, default));
+        Assert.True(Directory.Exists(folder));
+    }
+
+    [Fact]
     public async Task Other_files_under_its_name_are_refused()
     {
         var source = Source(Zip("""{"other":1}"""));
