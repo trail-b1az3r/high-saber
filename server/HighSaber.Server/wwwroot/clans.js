@@ -189,6 +189,8 @@ export async function clanMap(query) {
 
   const groups = new Map();
   for (const m of d.maps.filter(m => m.clans.length).sort((a, b) => strength(b.play) - strength(a.play))) { const key = m.holder ?? 0; if (!groups.has(key)) groups.set(key, { clan: by.get(key), maps: [] }); groups.get(key).maps.push(m); }
+  // A clan of somebody on the map gets land even while it holds nothing, so that the lines have somewhere to go
+  for (const id of new Set(Object.values(d.players).flatMap(p => p.clans))) if (by.has(id) && !groups.has(id)) groups.set(id, { clan: by.get(id), maps: [] });
   const lands = layout(groups.values());
   if (!lands.length && !d.eyes.length) return { title: 'Clan map', content: [h('h1', {}, 'Clan map'), message('No map is held yet', 'Once clan members have PP on ranked maps, their land shows up here.', h('a.button.primary', { href: '#/clans' }, 'See the clans'))] };
 
@@ -217,25 +219,43 @@ export async function clanMap(query) {
     lands.map(l => h('text', { x: l.x, y: l.y - l.r + 2, 'text-anchor': 'middle', 'font-size': Math.max(9, Math.min(22, l.r * .28)) }, l.clan ? l.clan.tag : 'Contested')),
     eyes.map(e => h('text', { x: e.x, y: e.y + e.w * .3 + 24, 'text-anchor': 'middle', 'font-size': 14 }, eyeName(e))));
 
-  const show = () => svg.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' '));
+  const show = () => { svg.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' ')); placeCard(); };
   const zoom = (by, cx = view.x + view.w / 2, cy = view.y + view.h / 2) => { const w = Math.min(full.w * 1.2, Math.max(40, view.w * by)), s = w / view.w; view = { x: cx - (cx - view.x) * s, y: cy - (cy - view.y) * s, w, h: view.h * s }; show(); };
   const inMap = e => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; };
   const dotAt = e => e.target.dataset?.at != null ? { entry: found[e.target.dataset.at], dot: e.target } : null;
 
-  const detail = h('div.picked', { role: 'status' }, h('p.dim', {}, 'Each dot is a ranked map. It is larger and brighter the more PP and accuracy its player has. Tap one for details.'));
+  // The score of the tapped dot, on the map beside it
+  const detail = h('div.dotcard', { role: 'status', hidden: true }), stage = h('div.stage', {}, svg, detail);
+  let at = null;
+  function placeCard() {
+    const matrix = at && svg.getScreenCTM();
+    if (!matrix) return;
+    const spot = new DOMPoint(at.x, at.y).matrixTransform(matrix), box = stage.getBoundingClientRect(), x = spot.x - box.left, y = spot.y - box.top;
+    const w = detail.offsetWidth, tall = detail.offsetHeight, above = y - tall - 14, below = y + 14;
+    // Away from where the lines go, when there is room
+    const up = above >= 6 && (!at.linesUp || below + tall > box.height - 6);
+    detail.style.left = Math.max(6, Math.min(box.width - w - 6, x - w / 2)) + 'px';
+    detail.style.top = Math.max(6, Math.min(box.height - tall - 6, up ? above : below)) + 'px';
+  }
+  const close = () => { at = null; detail.hidden = true; lit?.classList.remove('lit'); lines.replaceChildren(); };
   let lit = null;
   const pick = ({ entry, dot }) => {
     lit?.classList.remove('lit'); lit = dot; dot.classList.add('lit');
     const { map: m, play, x, y } = entry, who = play && d.players[play.player];
+    at = { x, y };
+    detail.hidden = false;
     // Lines to the player's other clans that have land here
     const others = who ? lands.filter(l => l.clan && who.clans.includes(l.clan.id) && ('from' in entry || l.clan.id !== m.holder)) : [];
+    at.linesUp = others.reduce((sum, l) => sum + l.y - y, 0) < 0;
     lines.replaceChildren(...others.map(l => h('line', { x1: x, y1: y, x2: l.x, y2: l.y, stroke: color(l.clan), 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' })));
     detail.replaceChildren(...[
+      h('button.shut', { type: 'button', 'aria-label': 'Close', onclick: close }, '×'),
       h('div.line', {}, cover(m.cover), h('div', {}, h('div.title', {}, h('a', { href: mapLink(m) }, m.song || m.hash)), h('div.sub', {}, `${difficultyName(m.difficulty)}, ${m.stars.toFixed(2)}★`))),
       who && h('div.line', {}, avatar(play.player, who.name, who.look), h('a', { href: '#/player/' + play.player }, who.name), who.clans.map(id => by.get(id)).filter(Boolean).map(clanTag)),
       play ? h('p', {}, `Rank #${play.rank}, score ${whole(play.score)}, ${percent(play.accuracy)}, ${pp(play.pp)}`) : h('p.dim', {}, 'No score to show.'),
       entry.from && h('p.dim', {}, `Lent to this eye by ${who?.name ?? 'another member'}.`),
     ].filter(Boolean));
+    placeCard();
   };
 
   let from = null, moved = false;
@@ -272,7 +292,7 @@ export async function clanMap(query) {
   show();
   return { title: 'Clan map', content: [
     h('div.bar', {}, h('h1', {}, 'Clan map'), h('span.dim', {}, `${whole(d.maps.filter(m => m.clans.length).length)} of ${whole(d.ranked)} ranked maps played by clans`), h('a.button', { href: '#/clans' }, 'All clans')),
-    h('section.panel.world', {}, svg, h('div.under', {}, detail, h('div.zoom', { role: 'group', 'aria-label': 'Zoom' }, h('button', { type: 'button', 'aria-label': 'Closer', onclick: () => zoom(1 / 1.4) }, '+'), h('button', { type: 'button', 'aria-label': 'Further away', onclick: () => zoom(1.4) }, '−'), h('button', { type: 'button', onclick: () => { view = { ...full }; show(); } }, 'Whole map')))),
+    h('section.panel.world', {}, stage, h('div.under', {}, h('p.dim', {}, 'Each dot is a ranked map. It is larger and brighter the more PP and accuracy its player has. Tap one for details.'), h('div.zoom', { role: 'group', 'aria-label': 'Zoom' }, h('button', { type: 'button', 'aria-label': 'Closer', onclick: () => zoom(1 / 1.4) }, '+'), h('button', { type: 'button', 'aria-label': 'Further away', onclick: () => zoom(1.4) }, '−'), h('button', { type: 'button', onclick: () => { view = { ...full }; show(); } }, 'Whole map')))),
     h('ul.keys.line', {}, lands.map(l => h('li.chip', {}, h('i', { style: { background: color(l.clan) } }), l.clan ? h('a', { href: '#/clan/' + l.clan.id }, l.clan.name) : 'Contested, nobody is ahead', h('strong', {}, whole(l.maps.length)))),
       h('li.chip', {}, h('i', { style: { background: eyeColor } }), h('a', { href: '#/eyes' }, 'THE ALL SEEING EYE'), h('strong', {}, whole(eyes.length)))),
   ] };

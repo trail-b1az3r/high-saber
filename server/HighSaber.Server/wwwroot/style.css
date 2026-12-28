@@ -459,9 +459,13 @@ h3 { font-size: 16px; font-weight: 650; }
 .under { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 20px; align-items: start; }
 .under .reading { flex: 1 1 260px; }
 .zoom { display: flex; gap: 6px; }
-.picked { flex: 1 1 260px; display: grid; gap: 8px; }
-.picked p { margin: 0; }
-.picked .cover { width: 42px; height: 42px; flex: none; }
+.stage { position: relative; }
+.dotcard { position: absolute; width: min(260px, calc(100% - 12px)); display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 8px 24px #0009; font-size: 14px; }
+.dotcard[hidden] { display: none; }
+.dotcard p { margin: 0; }
+.dotcard .cover { width: 42px; height: 42px; flex: none; }
+.dotcard .line:first-of-type { padding-right: 22px; }
+.dotcard .shut { position: absolute; top: 4px; right: 4px; padding: 0 8px; }
 .orb { width: 72px; height: 72px; flex: none; border-radius: 50%; box-shadow: 0 0 18px #9b4dff99; }
 .eyescard { display: flex; align-items: center; gap: 16px; }
 .pentagram { width: 100%; max-width: 380px; justify-self: center; }
