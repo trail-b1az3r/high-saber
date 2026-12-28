@@ -17,11 +17,9 @@ if ! cmp -s "$to/qpm2.new" "$to/qpm2.json"; then rm -rf "$to/extern" "$to/qpm2.s
 sed 's/"1\.40\.8_7379"/"1.40.6_6407"/' mod.template.json > "$to/mod.template.json"
 grep -q 1.40.6_6407 "$to/mod.template.json"
 
-(cd "$to" && [ -d extern/includes ] || qpm restore)
+(cd "$to" && qpm restore && qpm ndk resolve -d)
 bash "$to/build.sh" -DBEAT_SABER_1_40_6=ON
-# Built with exactly these versions, but a later fix of them is fine too
-sed -i 's/"version": "=/"version": "^/' "$to/build/qmod/mod.json"
-(cd "$to/build/qmod" && for file in ../../*.qmod; do zip -q -X "$file" mod.json; done)
+(cd "$to" && qpm qmod zip --skip_build)
 for file in "$to"/*.qmod; do
   name=$(basename "$file" .qmod)-1.40.6.qmod
   mv "$file" "$name"
