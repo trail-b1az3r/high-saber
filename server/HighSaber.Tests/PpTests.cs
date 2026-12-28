@@ -11,11 +11,12 @@ public class PpTests
     static readonly MapRatings Map = new(9, 5, 6, null, 0.975f);
 
     [Fact]
-    public void A_typical_map_keeps_its_v41_rating()
+    public void A_typical_map_keeps_its_v41_base_and_applies_the_tech_boost()
     {
         var rating = PpV1.Adjust(Map, Typical);
         Assert.Equal((5, 6.3, 9), (Math.Round(rating.Pass, 3), Math.Round(rating.Tech, 3), Math.Round(rating.Acc, 3)));
-        Assert.Equal(rating.BaseStars, rating.Stars, 3);
+        Assert.Equal(7.879, rating.BaseStars, 3);
+        Assert.Equal(7.908, rating.Stars, 3);
     }
 
     [Fact]
