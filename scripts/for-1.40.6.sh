@@ -11,8 +11,9 @@ git ls-files -z --cached --others --exclude-standard . | grep -zv '^qpm\|\.qmod$
 [ -f ndkpath.txt ] && cp ndkpath.txt "$to/"
 
 jq '{"bs-cordl": "=4006.0.0", "bsml": "=0.4.53", "songcore": "=1.1.22", "metacore": "=1.3.2", "custom-types": "=0.18.3"} as $old
-  | .dependencies |= map(if $old[.id] then .versionRange = $old[.id] else . end)' qpm.json > "$to/qpm.new"
-if ! cmp -s "$to/qpm.new" "$to/qpm.json"; then rm -rf "$to/extern" "$to/qpm.shared.json"; cp "$to/qpm.new" "$to/qpm.json"; fi
+  | .dependencies |= with_entries(if $old[.key] then .value.versionRange = $old[.key] else . end)
+  | .dependencies.songcore = {"versionRange": "=1.1.22", "qmod": "required"}' qpm2.json > "$to/qpm2.new"
+if ! cmp -s "$to/qpm2.new" "$to/qpm2.json"; then rm -rf "$to/extern" "$to/qpm2.shared.json" "$to/toolchain.json"; cp "$to/qpm2.new" "$to/qpm2.json"; fi
 sed 's/"1\.40\.8_7379"/"1.40.6_6407"/' mod.template.json > "$to/mod.template.json"
 grep -q 1.40.6_6407 "$to/mod.template.json"
 
