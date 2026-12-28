@@ -62,8 +62,8 @@ public sealed partial class Clans(Store store, Profiles profiles, IDiscord disco
                 .Where(s => memberships[s.Player].Count == 1)), 4))).OrderByDescending(c => c.Pp).ThenBy(c => c.Clan).ToList();
             if (exclusive.Count > 1 && exclusive[0].Pp > exclusive[1].Pp)
                 holder = exclusive[0].Clan;
-            else if (tied.All(c => byClan.Single(g => g.Key == c.Clan).Select(s => s.Player).Order().SequenceEqual(
-                         byClan.Single(g => g.Key == tied[0].Clan).Select(s => s.Player).Order())))
+            else if (tied.All(c => byClan.Single(g => g.Key == c.Clan).Select(s => s.Player).OrderBy(id => id).SequenceEqual(
+                         byClan.Single(g => g.Key == tied[0].Clan).Select(s => s.Player).OrderBy(id => id))))
                 holder = tied[0].Clan; // Identical contributors are one shared claim, not a contest.
             else
                 holder = null;
