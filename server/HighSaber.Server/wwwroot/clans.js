@@ -218,7 +218,7 @@ export async function clanMap(query) {
     eyes.map(e => h('text', { x: e.x, y: e.y + e.w * .3 + 24, 'text-anchor': 'middle', 'font-size': 14 }, eyeName(e))));
 
   const show = () => svg.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' '));
-  const zoom = (by, cx = view.x + view.w / 2, cy = view.y + view.h / 2) => { const w = Math.min(full.w * 1.2, Math.max(70, view.w * by)), s = w / view.w; view = { x: cx - (cx - view.x) * s, y: cy - (cy - view.y) * s, w, h: view.h * s }; show(); };
+  const zoom = (by, cx = view.x + view.w / 2, cy = view.y + view.h / 2) => { const w = Math.min(full.w * 1.2, Math.max(40, view.w * by)), s = w / view.w; view = { x: cx - (cx - view.x) * s, y: cy - (cy - view.y) * s, w, h: view.h * s }; show(); };
   const inMap = e => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; };
   const dotAt = e => e.target.dataset?.at != null ? { entry: found[e.target.dataset.at], dot: e.target } : null;
 
@@ -239,17 +239,36 @@ export async function clanMap(query) {
   };
 
   let from = null, moved = false;
+  const fingers = new Map();
+  /** How far apart two fingers are, and the point between them. */
+  const pinch = () => { const [a, b] = fingers.values(); return { apart: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 }; };
+  const lift = e => { fingers.delete(e.pointerId); from = null; };
   svg.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.18 : 1 / 1.18, ...inMap(e)); }, { passive: false });
-  svg.addEventListener('pointerdown', e => { from = inMap(e); moved = false; });
+  svg.addEventListener('pointerdown', e => {
+    // A first finger starts afresh, in case the end of an earlier touch never arrived
+    if (e.isPrimary) fingers.clear();
+    fingers.set(e.pointerId, e);
+    if (fingers.size === 1) { from = inMap(e); moved = false; return; }
+    moved = true; from = null;
+    for (const id of fingers.keys()) svg.setPointerCapture(id);
+  });
   svg.addEventListener('pointermove', e => {
+    if (!fingers.has(e.pointerId)) return;
+    const before = fingers.size === 2 && pinch();
+    fingers.set(e.pointerId, e);
+    if (before) {
+      const now = pinch(), [x0, y0] = inMap(before), [x1, y1] = inMap(now);
+      view.x += x0 - x1; view.y += y0 - y1;
+      return zoom(before.apart / now.apart, x0, y0);
+    }
     if (!from) return;
     const [x, y] = inMap(e);
     if (!moved && Math.hypot(x - from[0], y - from[1]) < view.w / 150) return;
     if (!moved) { moved = true; svg.setPointerCapture(e.pointerId); }
     view.x += from[0] - x; view.y += from[1] - y; show();
   });
-  svg.addEventListener('pointerup', e => { const hit = !moved && dotAt(e); from = null; if (hit) pick(hit); });
-  svg.addEventListener('pointercancel', () => { from = null; });
+  svg.addEventListener('pointerup', e => { const hit = !moved && dotAt(e); lift(e); if (hit) pick(hit); });
+  svg.addEventListener('pointercancel', lift);
   show();
   return { title: 'Clan map', content: [
     h('div.bar', {}, h('h1', {}, 'Clan map'), h('span.dim', {}, `${whole(d.maps.filter(m => m.clans.length).length)} of ${whole(d.ranked)} ranked maps played by clans`), h('a.button', { href: '#/clans' }, 'All clans')),

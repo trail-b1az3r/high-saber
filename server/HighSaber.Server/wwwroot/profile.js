@@ -55,7 +55,7 @@ const sorts = [['pp', 'Top plays'], ['recent', 'Recent'], ['accuracy', 'Most acc
 
 export async function profile(id, query, { playRow, tabs, blockButton, rolesForm, banForm }) {
   const me = await api('/account'), own = me.player?.id === +id, sort = query.get('sort') === 'attempts' || sorts.some(([key]) => key === query.get('sort')) ? query.get('sort') : 'pp', at = +(query.get('page') ?? 1);
-  const [who, { scores, more }, history, { playlists: lists }, months] = await Promise.all([api('/players/' + id), api(sort === 'attempts' ? `/players/${id}/attempts?page=${at}` : `/players/${id}/scores?` + new URLSearchParams({ sort, page: at })), api(`/players/${id}/history`), api('/playlists?player=' + id), api(`/players/${id}/skills`)]);
+  const [who, { scores, more }, history, { playlists: lists }, months, releases, tier] = await Promise.all([api('/players/' + id), api(sort === 'attempts' ? `/players/${id}/attempts?page=${at}` : `/players/${id}/scores?` + new URLSearchParams({ sort, page: at })), api(`/players/${id}/history`), api('/playlists?player=' + id), api(`/players/${id}/skills`), api('/pp-releases'), api(`/players/${id}/tier`)]);
   // Others only find attempts here that the player made public
   const options = own || who.sharedAttempts > 0 || sort === 'attempts' ? [...sorts, ['attempts', 'Attempts']] : sorts;
   // What admins see of a player who sent more than 100%
@@ -64,7 +64,7 @@ export async function profile(id, query, { playRow, tabs, blockButton, rolesForm
   return { title: who.name, content: [
     h('section.profile', { vars: { '--shade': shadeOf(who.id, who.look) } },
       h('div.hero', {}, who.look?.banner ? h('img.banner', { src: imageOf(who.id, who.look, 'banner'), alt: '' }) : glow(scores[0]?.cover), avatar(who.id, who.name, who.look),
-        h('div.what', {}, h('div.line', {}, h('h1', {}, who.name), clanTags(who.clans, who.eyes)), who.look?.bio && h('p.bio', {}, who.look.bio),
+        h('div.what', {}, h('div.line', {}, h('h1', {}, who.name), h('span.tag.tier' + (tier.letter.startsWith('SS') ? '.top' : ''), { title: 'Rank by PP' }, tier.letter + ' rank'), clanTags(who.clans, who.eyes)), who.look?.bio && h('p.bio', {}, who.look.bio),
           h('div.line', {}, who.badge && h('span.tag.badged', {}, badge(who.badge, true), who.badge.text), who.roles?.admin && h('span.tag', {}, 'Admin'), who.roles?.ranker && h('span.tag', {}, 'Rank admin'), marked && h('a.tag.wrong', { href: '#/watch/' + marked.score, title: `They sent ${percent(marked.accuracy)}. Only admins see this.` }, 'Possible cheater'), own && h('a.button', { href: '#/account' }, 'Edit profile'), other && friendButton(who, me.friends), invite, other && blockButton(who, me.blocked)))),
       h('div.stats', {}, h('p.standingbig', {}, h('strong', {}, '#' + whole(who.rank)), who.country && h('a.inland', { href: '#/players?country=' + who.country, title: 'Rank in ' + countryName(who.country) }, flag(who.country), '#' + whole(who.countryRank)), h('span.big', {}, pp(who.pp))), moved(who.moved), who.ranked > 0 && grades(who))),
     own && storageBar(me.storage),
@@ -72,7 +72,7 @@ export async function profile(id, query, { playRow, tabs, blockButton, rolesForm
     who.pinned.length > 0 && h('section.main', {}, h('h2', {}, 'Pinned'), h('ul.rows', {}, who.pinned.map(s => playRow(s)))),
     bioPanel(who, me.roles?.admin && !own),
     who.plays > 0 && h('div.two.progress', {}, h('section.panel', {}, h('h2', {}, 'Skills'), skillsPanel(who, months)),
-      history.length > 0 && h('section.panel', {}, h('h2', {}, 'PP and scores'), ppGraph(history), rankGraph(history))),
+      history.length > 0 && h('section.panel', {}, h('h2', {}, 'PP and scores'), ppGraph(history, releases), rankGraph(history))),
     who.plays > 0 && numbers(who),
     lists.length > 0 && h('section.main', {}, h('h2', {}, 'Playlists'), h('ul.rows', {}, lists.map(l => playlistRow(l)))),
     me.player?.badge?.kind === 'owner' && !own && rolesForm(who, me.launched),

@@ -120,6 +120,7 @@ services.AddSingleton(builder.Configuration.GetSection("Monthly").Get<MonthlyOpt
 services.AddSingleton(builder.Configuration.GetSection("Storage").Get<StorageOptions>() ?? new());
 services.AddSingleton<StorageService>();
 services.AddSingleton<Clans>();
+services.AddSingleton<Tiers>();
 services.AddHostedService<DailyService>();
 services.AddSingleton<RequestService>();
 services.AddSingleton(builder.Configuration.GetSection("Attempts").Get<AttemptOptions>() ?? new());
@@ -697,6 +698,7 @@ players.AddEndpointFilter(async (call, next) =>
     long.TryParse(call.HttpContext.Request.RouteValues["id"]?.ToString(), out long id) && IsBlocked(call.HttpContext, id) ? Problem(403, "This player has blocked you.") : await next(call));
 players.MapGet("", (long id, Store store, Events events) => store.Players().FirstOrDefault(p => p.Id == id) is { } player ? Results.Ok(store.Profile(player, events.AwardsOf(id))) : Problem(404, "There is no such player."));
 players.MapGet("/bio", (long id, HttpContext context, Store store) => ShowBio(context, store.MayHaveBio(id) && store.BanOf(id) == null ? store.BioOf(id) : null, "/#/player/" + id));
+players.MapGet("/tier", (long id, Tiers tiers) => new { letter = tiers.Of(id) });
 players.MapGet("/history", (long id, Store store) => store.History(id));
 players.MapGet("/skills", (long id, Store store) => store.SkillMonths(id));
 players.MapGet("/attempts", (long id, int? page, HttpContext context, Store store) =>
@@ -841,6 +843,7 @@ api.MapGet("/clans/map", (Clans clans, Store store) =>
         ranked = store.RankedCount(),
     };
 });
+api.MapGet("/pp-releases", (Store store) => store.PpReleases());
 api.MapGet("/eyes", (Store store) =>
 {
     var members = Eyes.Members(store);
@@ -881,6 +884,7 @@ api.MapGet("/clans/{id:long}/discord", (long id, HttpContext context, Store stor
 api.MapPost("/clans", async (ClanChange wish, HttpContext context, Clans clans, Store store, CancellationToken cancel) =>
 {
     if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (context.RequestServices.GetRequiredService<Tiers>().Refusal(me, Tiers.StartClan) is { } low) return Problem(403, low);
     var (id, status, problem) = await clans.MakeAsync(me, wish, cancel);
     return problem != null ? Problem(status, problem) : Results.Ok(new { id });
 });
@@ -915,6 +919,7 @@ api.MapPost("/clans/{id:long}/join", (long id, HttpContext context, Clans clans,
 {
     if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
     if (clans.Find(id) == null) return Problem(404, "There is no such clan.");
+    if (context.RequestServices.GetRequiredService<Tiers>().Refusal(me, Tiers.JoinClans) is { } low) return Problem(403, low);
     var (status, problem) = clans.Join(id, me);
     return problem != null ? Problem(status, problem) : Results.Ok(new { });
 });
@@ -935,6 +940,7 @@ api.MapPost("/requests", async (RequestWish wish, HttpContext context, Store sto
 {
     if ((HeadsetOf(context, store) ?? SignedIn(context, store)) is not { } id) return Problem(401, context.Request.Headers.Authorization.Count > 0 ? "This headset isn't linked." : "Sign in first.");
     if (context.RequestServices.GetRequiredService<PasswordService>().TooOften(id, "requests") is { } often) return Problem(429, often);
+    if (context.RequestServices.GetRequiredService<Tiers>().Refusal(id, Tiers.RequestMaps) is { } low) return Problem(403, low);
     var (song, count, status, problem) = await requests.AskAsync(id, wish.Link ?? "", wish.Hash, accounts.RolesOf(id, store).Ranker, cancel);
     return problem != null ? Problem(status, problem) : Results.Ok(new { song, count });
 });
@@ -987,7 +993,8 @@ IResult SaveList(long? id, PlaylistChange change, HttpContext context, Store sto
     var (made, status, problem) = playlists.Save(me, id, change);
     return problem != null ? Problem(status, problem) : Results.Ok(new { id = made });
 }
-api.MapPost("/playlists", (PlaylistChange change, HttpContext context, Store store, Playlists playlists) => SaveList(null, change, context, store, playlists));
+api.MapPost("/playlists", (PlaylistChange change, HttpContext context, Store store, Playlists playlists, Tiers tiers) =>
+    SignedIn(context, store) is { } me && tiers.Refusal(me, Tiers.Playlists) is { } low ? Problem(403, low) : SaveList(null, change, context, store, playlists));
 api.MapPut("/playlists/{id:long}", (long id, PlaylistChange change, HttpContext context, Store store, Playlists playlists) => SaveList(id, change, context, store, playlists));
 api.MapDelete("/playlists/{id:long}", (long id, HttpContext context, Store store, BeatLeaderOptions accounts) =>
 {

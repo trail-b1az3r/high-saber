@@ -27,6 +27,7 @@ public sealed record Look(string Bio, string Color, string Frame, long Picture, 
 
 public sealed record MapFilter(string Search = "", string Sort = "", string Difficulty = "", double? From = null, double? To = null, bool Played = false, string Status = "");
 
+public sealed record PpRelease(string Name, long Day);
 public sealed record OtherDifficulty(string Mode, string Difficulty, double Stars, string State, bool LightShow = false);
 
 /// <summary>State: "ranked", "rated" (a song of the game that has stars but gives no pp), "unrated" (one nobody has cleared yet), "unranked" (not on BeatSaver, or too few notes) "pending" (is about to be rated) or "unrequested" (nobody who may rank it has looked at it, and no request was approved).</summary>
@@ -151,6 +152,9 @@ public sealed partial class Store
         MakeRenderTable();
         MakeEmailTables();
         MakeClanTables();
+        // The day each PP version first ran here, for the graph on profiles
+        Run("CREATE TABLE IF NOT EXISTS ppReleases (name TEXT PRIMARY KEY, at INTEGER NOT NULL)");
+        Run("INSERT OR IGNORE INTO ppReleases (name, at) VALUES ($name, $now)", ("$name", PpV1.Release), ("$now", Now));
         MakeRunTables();
         MakeEventTables();
         MakeModTables();
@@ -829,6 +833,9 @@ public sealed partial class Store
     }
 
     /// <summary>The player's pp and new best scores, day by day. All of it with the pp formula of today.</summary>
+    /// <summary>Day: days since 1970 in UTC, as in a player's history.</summary>
+    public List<PpRelease> PpReleases() => List("SELECT name, at FROM ppReleases ORDER BY at", r => new PpRelease(r.GetString(0), r.GetInt64(1) / 86400));
+
     public List<HistoryDay> History(long player)
     {
         var days = PlayerHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.accuracy, d.state = 'ranked', COALESCE(i.improved, 0) = 1, d.beatLeader FROM scores s JOIN difficulties d ON d.id = s.difficulty LEFT JOIN imported i ON i.score = s.id WHERE s.player = $id AND s.failed = 0 AND s.rejected = 0 ORDER BY s.setAt, s.id",

@@ -70,6 +70,14 @@ public sealed class ClanTests
         Assert.Equal(HttpStatusCode.Conflict, (await players[5].PostAsJsonAsync("/api/clans", Wish("EYES", "Mine"))).StatusCode);
     }
 
+    [Theory]
+    [InlineData(0, "E"), InlineData(1, "D"), InlineData(1000, "C"), InlineData(3000, "B"), InlineData(6000, "A"), InlineData(10000, "S"), InlineData(12500, "SS"), InlineData(13750, "SS+"), InlineData(15000, "SS+")]
+    public void Ranks_go_by_pp(double pp, string letter) => Assert.Equal(letter, Tiers.Of(pp));
+
+    [Theory]
+    [InlineData(15000, 115, "SSS"), InlineData(15000, 116, "SS+"), InlineData(14999, 1, "SS+")]
+    public void Sss_takes_pp_and_a_place(double pp, int rank, string letter) => Assert.Equal(letter, Tiers.Of(pp, rank));
+
     [Fact]
     public async Task The_eye_and_the_map_answer()
     {

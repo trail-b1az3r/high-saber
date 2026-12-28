@@ -19,7 +19,7 @@ public sealed class AttemptOptions
 }
 
 /// <summary>Checks an uploaded recording, scores it and stores it.</summary>
-public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, Accounts.PasswordService passwords, AttemptOptions attempts, StorageService storage, SaberFiles presets, Events events, ILogger<ScoreService> log)
+public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, Accounts.PasswordService passwords, AttemptOptions attempts, StorageService storage, SaberFiles presets, Events events, Community.Tiers tiers, ILogger<ScoreService> log)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
@@ -80,6 +80,9 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
 
         bool rank = accounts.RanksAtOnce(player, store);
         var map = store.FindDifficulty(hash, mode, difficulty);
+        // Somebody without PP doesn't put new maps on HighSaber
+        if (map == null && !rank && !GameSongs.Is(hash) && tiers.Refusal(player, Community.Tiers.AddMaps) != null)
+            throw new RejectedException("This map isn't on HighSaber yet. Set a score with PP on a ranked map first.");
         if (map == null || map.Song.Name == "" || rank && map.State == "unrequested")
         {
             // What the replay calls the song, until BeatSaver says it
@@ -175,6 +178,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         if (store.FindDifficulty(hash, mode, difficulty) is { } known && known.State != "unrequested") return known;
         if (hash.Length != 40 || !hash.All(char.IsAsciiHexDigit) || !IsName(mode, 60) || !MapRater.IsDifficulty(difficulty)) return null;
         bool rank = accounts.RanksAtOnce(player, store);
+        if (!rank && !GameSongs.Is(hash) && tiers.Refusal(player, Community.Tiers.AddMaps) != null) return null;
         var map = store.AddDifficulty(hash, mode, difficulty, new(hash, "", "", "", "", "", 0, 0), rank);
         if (!rank) return map;
         _ = Task.Run(async () =>

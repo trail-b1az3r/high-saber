@@ -449,7 +449,7 @@ namespace HighSaber::Details {
         ShowAccuracy(false);
         ShowWorth(false);
         // The website's colours. The second line only when the server knows these two
-        points->text = score.pp <= 0 ? "" : fmt::format("<color=#8CFFFF>Pass {:.1f}pp</color>    <color=#FF4DFF>Acc {:.1f}pp</color>    <color=#FF5C8A>Tech {:.1f}pp</color>", score.passPp, score.accPp, score.techPp)
+        points->text = score.pp <= 0 ? "" : fmt::format("<color=#B0A8D6>{}</color>    <color=#8CFFFF>Pass {:.1f}pp</color>    <color=#FF4DFF>Acc {:.1f}pp</color>    <color=#FF5C8A>Tech {:.1f}pp</color>", PpName, score.passPp, score.accPp, score.techPp)
             + (score.staminaPp > 0 || score.readingPp > 0 ? fmt::format("\n<color=#FFB454>Stamina {:.1f}pp</color>    <color=#6FE39A>Reading {:.1f}pp</color>", score.staminaPp, score.readingPp) : "");
         auto count = [](int value, char const* name) { return value ? fmt::format("<color=#B0A8D6>{}</color> <color=#FF8B7A>{}</color>    ", name, value) : std::string(); };
         auto mistakes = score.fullCombo ? "<color=#5FD38A>Full combo</color>" : count(score.misses, "Missed") + count(score.badCuts, "Bad cuts") + count(score.bombs, "Bombs hit") + count(score.walls, "Walls hit");

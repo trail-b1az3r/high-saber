@@ -677,3 +677,4 @@ button.danger { color: var(--bad); }
 .badge.pcvr path:first-of-type { fill: #8c63ff; }
 .badge.pcvr path:last-of-type { fill: none; stroke: #fff; }
 .chained { width: 1.25em; height: 1.25em; margin-left: 4px; vertical-align: -.25em; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.tag.tier.top { background: linear-gradient(90deg, #ffd45e, #ff9d2e); color: #160f2e; font-weight: 700; }

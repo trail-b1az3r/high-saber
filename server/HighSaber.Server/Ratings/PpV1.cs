@@ -53,6 +53,8 @@ public static class PpV1
     public const int MeasureVersion = 7;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
     public const int FormulaVersion = 7;
+    /// <summary>What players call this version. A new name is marked in the pp graph from the day it first runs.</summary>
+    public const string Release = "1.1";
     public const double Highest = 15;
     /// <summary>What a map with the highest stamina or reading rating adds to the pp of a score.</summary>
     public const double StaminaBonus = 0.115, ReadingBonus = 0.08;

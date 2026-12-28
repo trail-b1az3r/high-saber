@@ -49,7 +49,8 @@ const dayText = (day, options = { day: 'numeric', month: 'short' }) => new Intl.
 const stepOf = (range, parts) => { const rough = range / parts, size = 10 ** Math.floor(Math.log10(rough)); return [1, 2, 5, 10].find(s => s * size >= rough) * size; };
 
 /** Like BeatLeader's: pp as a line, and each day's new best scores as bars behind it. */
-export function ppGraph(history) {
+export function ppGraph(history, releases = []) {
+  const released = new Map(releases.map(r => [r.day, r.name]));
   const today = Math.floor(Date.now() / 86400000), byDay = new Map(history.map(d => [d.day, d])), first = Math.min(history[0].day, today);
   const ranges = [[60, '60 days'], [365, '1 year'], [0, 'All']].filter(([n]) => n === 0 ? today - first >= 60 : n === 60 || today - first >= 60);
   // Only what this player has
@@ -63,7 +64,7 @@ export function ppGraph(history) {
     for (let day = from; day <= today; day++) { const d = byDay.get(day); total = d?.pp ?? total; days.push({ ranked: 0, rankedImproved: 0, blRanked: 0, blRankedImproved: 0, unranked: 0, unrankedImproved: 0, ...d, day, pp: total }); }
     return days;
   };
-  const read = d => note.replaceChildren(h('strong', {}, dayText(d.day, { day: 'numeric', month: 'short', year: 'numeric' })), ` ${pp(d.pp)}`, ...bars.filter(([key]) => d[key] > 0).map(([key, name]) => `, ${d[key]} ${(name[0].toLowerCase() + name.slice(1)).replace(d[key] === 1 ? ' scores' : '\0', d[key] === 1 ? ' score' : '')}`));
+  const read = d => note.replaceChildren(h('strong', {}, dayText(d.day, { day: 'numeric', month: 'short', year: 'numeric' })), ` ${pp(d.pp)}`, released.has(d.day) ? `, PPv${released.get(d.day)} released` : '', ...bars.filter(([key]) => d[key] > 0).map(([key, name]) => `, ${d[key]} ${(name[0].toLowerCase() + name.slice(1)).replace(d[key] === 1 ? ' scores' : '\0', d[key] === 1 ? ' score' : '')}`));
 
   function draw() {
     const W = Math.round(box.clientWidth), H = 280, top = 10, bottom = 30, days = daysOf();
@@ -78,6 +79,8 @@ export function ppGraph(history) {
     const cursor = h('line', { y1: top, y2: H - bottom, stroke: '#fff8', visibility: 'hidden' });
     const svg = h('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `PP from ${pp(values[0])} on ${dayText(days[0].day)} to ${pp(values.at(-1))} today` },
       line && Array.from({ length: Math.round((high - low) / step) + 1 }, (_, i) => low + i * step).map(v => [h('line', { x1: left, x2: W - right, y1: y(v), y2: y(v), stroke: 'var(--line)' }), h('text', { x: left - 7, y: y(v) + 4, 'text-anchor': 'end' }, whole(v))]),
+      // A new PP version: its whole day is shaded, behind the bars and the line
+      days.map((d, i) => released.has(d.day) && h('rect', { class: 'release', x: x(i) - Math.max(6, slot) / 2, width: Math.max(6, slot), y: top, height: H - top - bottom, fill: 'var(--accent)', 'fill-opacity': .22 })),
       shown.length > 0 && Array.from({ length: Math.round(tall / each) + 1 }, (_, i) => i * each).map(n => h('text', { x: W - right + 7, y: yn(n) + 4 }, whole(n))),
       days.map((d, i) => i % every === 0 && x(i) > 20 && x(i) < W - right - 20 && h('text', { x: x(i), y: H - 9, 'text-anchor': 'middle' }, dayText(d.day, days.length > 400 ? { month: 'short', year: '2-digit' } : undefined))),
       days.map((d, i) => { let under = 0; return shown.map(([key, , color]) => { const from = under; under += d[key]; return d[key] > 0 && h('rect', { x: x(i) - Math.min(24, Math.max(1, slot * .72)) / 2, width: Math.min(24, Math.max(1, slot * .72)), y: yn(under), height: Math.max(1, yn(from) - yn(under) - (from ? 1 : 0)), fill: color }); }); }),
