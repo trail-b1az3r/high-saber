@@ -63,7 +63,10 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
     }
 
     static JsonNode? VersionOf(JsonNode map, string hash) =>
-        map["versions"].Items().FirstOrDefault(v => string.Equals(v["hash"].Text(), hash, StringComparison.OrdinalIgnoreCase));
+        map["versions"].Items().FirstOrDefault(v => string.Equals(v["hash"].Text(), hash, StringComparison.OrdinalIgnoreCase))
+        // BeatSaver's hash endpoint can still resolve a map after its old version has been replaced.
+        // In that case use its current published version rather than declaring the map missing.
+        ?? map["versions"].Items().FirstOrDefault(v => v["state"].Text() == "Published");
 
     public async Task<SongInfo?> GetSongAsync(string hash, CancellationToken cancel)
     {
