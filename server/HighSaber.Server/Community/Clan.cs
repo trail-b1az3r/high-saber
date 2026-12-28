@@ -46,9 +46,29 @@ public sealed partial class Clans(Store store, Profiles profiles, IDiscord disco
     /// <summary>Who holds what. The best score of each member counts, on ranked maps only.</summary>
     public static Dictionary<long, MapStanding> Standings(IEnumerable<ClanScore> scores) => scores.GroupBy(s => s.Difficulty).ToDictionary(m => m.Key, m =>
     {
-        var clans = m.GroupBy(s => s.Clan).Select(c => new ClanStanding(c.Key, Math.Round(c.Select(s => s.Pp).OrderDescending().Select((p, i) => p * Math.Pow(MapWeight, i)).Sum(), 4), c.Count()))
+        var byClan = m.GroupBy(s => s.Clan).ToList();
+        var memberships = m.GroupBy(s => s.Player).ToDictionary(g => g.Key, g => g.Select(s => s.Clan).Distinct().ToHashSet());
+        double Weighted(IEnumerable<ClanScore> scores) => scores.Select(s => s.Pp).OrderDescending().Select((p, i) => p * Math.Pow(MapWeight, i)).Sum();
+        var clans = byClan.Select(c => new ClanStanding(c.Key, Math.Round(Weighted(c), 4), c.Count()))
             .OrderByDescending(c => c.Pp).ThenBy(c => c.Clan).ToList();
-        return new MapStanding(m.Key, clans.Count > 1 && clans[0].Pp <= clans[1].Pp ? null : clans[0].Clan, clans);
+        long? holder = clans[0].Clan;
+        if (clans.Count > 1 && clans[0].Pp == clans[1].Pp)
+        {
+            // A player in several clans must not make those clans appear to be competing
+            // against one another with the very same score. Compare only contributions
+            // from players who belong to exactly one clan when the totals are tied.
+            var tied = clans.TakeWhile(c => c.Pp == clans[0].Pp).ToList();
+            var exclusive = tied.Select(c => (c.Clan, Pp: Math.Round(Weighted(byClan.Single(g => g.Key == c.Clan)
+                .Where(s => memberships[s.Player].Count == 1)), 4))).OrderByDescending(c => c.Pp).ThenBy(c => c.Clan).ToList();
+            if (exclusive.Count > 1 && exclusive[0].Pp > exclusive[1].Pp)
+                holder = exclusive[0].Clan;
+            else if (tied.All(c => byClan.Single(g => g.Key == c.Clan).Select(s => s.Player).Order().SequenceEqual(
+                         byClan.Single(g => g.Key == tied[0].Clan).Select(s => s.Player).Order())))
+                holder = tied[0].Clan; // Identical contributors are one shared claim, not a contest.
+            else
+                holder = null;
+        }
+        return new MapStanding(m.Key, holder, clans);
     });
 
     (List<Clan> Clans, Dictionary<long, MapStanding> Maps) Read()
