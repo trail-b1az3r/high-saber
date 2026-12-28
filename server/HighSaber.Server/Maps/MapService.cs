@@ -33,6 +33,10 @@ public interface IMapSource
     Task<int?> GetLikesAsync(string hash, CancellationToken cancel) => Task.FromResult<int?>(null);
     /// <summary>Whether the map's files are here already.</summary>
     bool HasFolder(string hash) => true;
+    /// <summary>Marks the map data as recently used by a replay viewer.</summary>
+    void MarkWatched(string hash, DateTimeOffset at) { }
+    /// <summary>Removes map-cache entries whose replay-view marker is older than the cutoff.</summary>
+    Task<int> PruneWatchedBeforeAsync(DateTimeOffset before, CancellationToken cancel) => Task.FromResult(0);
     /// <summary>Deletes the map's files. They are downloaded again when needed.</summary>
     void Forget(string hash) { }
 }
@@ -41,8 +45,12 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
 {
     const long MaxZip = 512L * 1024 * 1024, MaxUnpacked = 1024L * 1024 * 1024;
     readonly ConcurrentDictionary<string, Lazy<Task<string?>>> downloads = new();
+    readonly ConcurrentDictionary<string, SemaphoreSlim> folderLocks = new();
     // Folders looked over since the server started: each once, the first time it is used
     readonly ConcurrentDictionary<string, byte> checkedFolders = new();
+
+    string WatchedFolder => Path.Combine(mapsFolder, ".watched");
+    string WatchedMarker(string hash) => Path.Combine(WatchedFolder, hash);
 
     public static bool IsHash(string hash) => hash.Length == 40 && hash.All(char.IsAsciiHexDigit);
 
@@ -87,20 +95,26 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
     {
         if (!IsHash(hash)) return null;
         hash = hash.ToLowerInvariant();
-        string folder = Path.Combine(mapsFolder, hash);
-        Lazy<Task<string?>> download;
-        if (Directory.Exists(folder))
+        var gate = folderLocks.GetOrAdd(hash, _ => new(1));
+        await gate.WaitAsync(cancel);
+        try
         {
-            if (!checkedFolders.TryAdd(hash, 0)) return folder;
-            MapHealth.MakeReadable(folder);
-            if (MapHealth.IsWhole(folder)) return folder;
-            // Broken: fetched again, and kept as it is if that can't be done
-            download = downloads.GetOrAdd(hash, h => new(() => RepairAsync(h, folder)));
+            string folder = Path.Combine(mapsFolder, hash);
+            Lazy<Task<string?>> download;
+            if (Directory.Exists(folder))
+            {
+                if (!checkedFolders.TryAdd(hash, 0)) return folder;
+                MapHealth.MakeReadable(folder);
+                if (MapHealth.IsWhole(folder)) return folder;
+                // Broken: fetched again, and kept as it is if that can't be done
+                download = downloads.GetOrAdd(hash, h => new(() => RepairAsync(h, folder)));
+            }
+            // One download per map, shared by everyone who waits for it
+            else download = downloads.GetOrAdd(hash, h => new(() => DownloadAsync(h, folder)));
+            try { return await download.Value.WaitAsync(cancel); }
+            finally { if (download.Value.IsCompleted) downloads.TryRemove(hash, out _); }
         }
-        // One download per map, shared by everyone who waits for it
-        else download = downloads.GetOrAdd(hash, h => new(() => DownloadAsync(h, folder)));
-        try { return await download.Value.WaitAsync(cancel); }
-        finally { if (download.Value.IsCompleted) downloads.TryRemove(hash, out _); }
+        finally { gate.Release(); }
     }
 
     /// <summary>A map whose files are damaged, downloaded anew. The old files stay aside meanwhile, and come back when the new ones can't be had or aren't whole either.</summary>
@@ -124,12 +138,70 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
 
     public bool HasFolder(string hash) => IsHash(hash) && Directory.Exists(Path.Combine(mapsFolder, hash.ToLowerInvariant()));
 
+    public void MarkWatched(string hash, DateTimeOffset at)
+    {
+        if (!IsHash(hash)) return;
+        hash = hash.ToLowerInvariant();
+        var gate = folderLocks.GetOrAdd(hash, _ => new(1));
+        gate.Wait();
+        try
+        {
+            Directory.CreateDirectory(WatchedFolder);
+            string marker = WatchedMarker(hash);
+            using (File.Create(marker)) { }
+            File.SetLastWriteTimeUtc(marker, at.UtcDateTime);
+        }
+        finally { gate.Release(); }
+    }
+
+    public async Task<int> PruneWatchedBeforeAsync(DateTimeOffset before, CancellationToken cancel)
+    {
+        if (!Directory.Exists(WatchedFolder)) return 0;
+        int removed = 0;
+        foreach (string marker in Directory.EnumerateFiles(WatchedFolder))
+        {
+            cancel.ThrowIfCancellationRequested();
+            string hash = Path.GetFileName(marker);
+            if (!IsHash(hash)) continue;
+            var gate = folderLocks.GetOrAdd(hash, _ => new(1));
+            await gate.WaitAsync(cancel);
+            try
+            {
+                if (!File.Exists(marker) || new DateTimeOffset(File.GetLastWriteTimeUtc(marker), TimeSpan.Zero) >= before) continue;
+                string folder = Path.Combine(mapsFolder, hash);
+                bool existed = Directory.Exists(folder);
+                try
+                {
+                    if (existed) Directory.Delete(folder, true);
+                    File.Delete(marker);
+                    checkedFolders.TryRemove(hash, out _);
+                    if (existed) removed++;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // Keep the marker so a later pass can retry the cleanup.
+                }
+            }
+            finally { gate.Release(); }
+        }
+        return removed;
+    }
+
     public void Forget(string hash)
     {
-        if (!HasFolder(hash)) return;
-        // Moved first, so nobody finds half a map
-        string old = Path.Combine(mapsFolder, hash.ToLowerInvariant()), gone = old + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { Directory.Move(old, gone); Directory.Delete(gone, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (!IsHash(hash)) return;
+        hash = hash.ToLowerInvariant();
+        var gate = folderLocks.GetOrAdd(hash, _ => new(1));
+        gate.Wait();
+        try
+        {
+            // Moved first, so nobody finds half a map
+            string old = Path.Combine(mapsFolder, hash), gone = old + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try { if (Directory.Exists(old)) { Directory.Move(old, gone); Directory.Delete(gone, true); } }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            try { File.Delete(WatchedMarker(hash)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        finally { gate.Release(); }
     }
 
     async Task<string?> DownloadAsync(string hash, string folder)
