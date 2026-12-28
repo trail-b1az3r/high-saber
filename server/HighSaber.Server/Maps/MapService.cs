@@ -146,10 +146,17 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
         gate.Wait();
         try
         {
-            Directory.CreateDirectory(WatchedFolder);
-            string marker = WatchedMarker(hash);
-            using (File.Create(marker)) { }
-            File.SetLastWriteTimeUtc(marker, at.UtcDateTime);
+            try
+            {
+                Directory.CreateDirectory(WatchedFolder);
+                string marker = WatchedMarker(hash);
+                using (File.Create(marker)) { }
+                File.SetLastWriteTimeUtc(marker, at.UtcDateTime);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Replay viewing must still work if cache bookkeeping cannot be written.
+            }
         }
         finally { gate.Release(); }
     }
