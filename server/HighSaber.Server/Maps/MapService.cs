@@ -297,7 +297,7 @@ public sealed class MapRater(ILoggerFactory logs)
         set.Data.Arcs = [];
         // A poodle is a few notes for the ratings, however many it has
         var notes = set.Data.Notes;
-        set.Data.Notes = Poodles.Thin(notes);
+        set.Data.Notes = DotCircles.Thin(Poodles.Thin(notes));
         var results = notes.Count < 20 ? [] : RateSet(engine, set, mode, difficulty, map.Info._beatsPerMinute);
 
         var ratings = new Dictionary<string, SpeedRating>();

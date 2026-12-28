@@ -50,9 +50,9 @@ public sealed record ScorePp(double Total, double Pass, double Acc, double Tech,
 public static class PpV1
 {
     /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
-    public const int MeasureVersion = 7;
+    public const int MeasureVersion = 8;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
-    public const int FormulaVersion = 8;
+    public const int FormulaVersion = 9;
     /// <summary>What players call this version. A new name is marked in the pp graph from the day it first runs.</summary>
     public const string Release = "1.1";
     public const double Highest = 15;

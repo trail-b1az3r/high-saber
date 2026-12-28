@@ -100,7 +100,7 @@ public static partial class Sharing
             <meta name="viewport" content="width=device-width">
             <title>{{E(title)}}</title>
             {{tags}}
-            <link rel="icon" href="/icon.png">
+            <link rel="icon" href="/icon-tab.png">
             <style>
             body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #0b090d; }
             video { display: block; width: min(100vw, 100dvh * 16 / 9); aspect-ratio: 16 / 9; }
