@@ -25,9 +25,14 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -qy ninja-build libcurl4 zlib1g-dev
       - run: qpm restore
         working-directory: quest
+      - run: qpm ndk resolve -d
+        working-directory: quest
       - run: dotnet build server/HighSaber.Server
       - run: bash quest/test/run.sh
-      - run: bash quest/build.sh
+      - run: qpm build
+        working-directory: quest
+      - run: qpm qmod zip --skip_build
+        working-directory: quest
       - run: bash scripts/for-1.40.6.sh quest
       - run: bash scripts/for-1.45.3.sh quest
       - name: Check the package
