@@ -33,6 +33,14 @@ public sealed class ClanTests
         // Two that are even: nobody's
         Assert.Null(maps[8].Holder);
         Assert.Equal(2, maps[9].Holder);
+
+        // The same player's score in two clans is one shared contribution, not a contest.
+        var shared = Clans.Standings([new(1, 10, 7, 100), new(2, 10, 7, 100)]);
+        Assert.Equal(1, shared[10].Holder);
+
+        // Exclusive members decide a tied total when one clan has the stronger independent contribution.
+        var overlap = Clans.Standings([new(1, 11, 7, 100), new(2, 11, 7, 100), new(2, 11, 8, 80)]);
+        Assert.Equal(2, overlap[11].Holder);
     }
 
     [Fact]
