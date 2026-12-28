@@ -113,8 +113,19 @@ public static class PpV1
         {
             var old = r.Value;
             // Before v4.1's ratings were kept: take the patterns' share out again
-            var v41 = old.BasePass > 0 ? new MapRatings((float)old.BaseAcc, (float)old.BasePass, (float)old.BaseTech)
-                : new((float)(old.Acc / (1 + old.Adjustment.Acc)), (float)(old.Pass / (1 + old.Adjustment.Pass)), (float)(old.Tech / (1 + old.Adjustment.Tech)));
+            MapRatings v41;
+            if (old.BasePass > 0) v41 = new((float)old.BaseAcc, (float)old.BasePass, (float)old.BaseTech);
+            else
+            {
+                // Older rows stored only the adjusted ratings. Undo every layer before applying today's
+                // formula again, or TechBoost (and object/precision multipliers) compound on each refresh.
+                double pass = old.Pass / ((1 + old.Adjustment.Pass) * old.Objects.Pass);
+                double tech = old.Tech / ((1 + old.Adjustment.Tech) * old.Objects.Tech * TechBoost);
+                double acc = old.Acc / ((1 + old.Adjustment.Acc) * old.Objects.Acc);
+                for (int i = 0; i < 8; i++)
+                    acc = old.Acc / ((1 + old.Adjustment.Acc) * old.Objects.Acc * Precision(new((float)acc, (float)pass, (float)tech), old.Patterns));
+                v41 = new((float)acc, (float)pass, (float)tech);
+            }
             var curve = old.Curve.Select(p => new Vector2(p[0], p[1])).ToList();
             var effort = old.Seconds > 0 ? new Effort(old.Sustained, old.Seconds) : StaminaAnalyzer.Guess(notes, songSeconds, TimescaleOf(r.Key));
             // A guess isn't stored, so a measurement can still be told apart
