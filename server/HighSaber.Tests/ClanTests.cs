@@ -226,7 +226,7 @@ public sealed class ClanTests
     [InlineData("Version 1.5, e.g. for 10.5pp at 8/10. Night owls.", "Version 1.5, e.g. for 10.5pp at 8/10. Night owls.")]
     public void Links_leave_a_text(string text, string left) => Assert.Equal(left, Discord.WithoutLinks(text));
 
-    static SpeedRating Map(double sustained, double rhythm = 0.35) => new() { Stars = 8, Pass = 5, Tech = 3, Acc = 7, PredictedAcc = 0.96, Sustained = sustained, Seconds = 180, Patterns = new(0, rhythm, 0, 0.3, 0.045) };
+    static SpeedRating Map(double sustained, double rhythm = 0.35) => new() { Stars = 8, Pass = 5, Tech = 3, Acc = 7, Reading = 5, PredictedAcc = 0.96, Sustained = sustained, Seconds = 180, Patterns = new(0, rhythm, 0, 0.3, 0.045) };
 
     [Fact]
     public void Harder_modifiers_add_more_on_harder_maps_and_always_the_same()
