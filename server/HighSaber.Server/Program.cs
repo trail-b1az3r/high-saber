@@ -104,6 +104,7 @@ services.AddHttpClient("beatsaver", c =>
 // A home PC that is off never answers: don't keep the player waiting
 services.AddHttpClient("ollama", c => c.Timeout = Timeout.InfiniteTimeSpan).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) });
 services.AddSingleton<IMapSource>(s => new BeatSaverSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), maps));
+services.AddHostedService<MapCacheCleaner>();
 services.AddSingleton(s => new BundleSource(s.GetRequiredService<IHttpClientFactory>().CreateClient("beatsaver"), s.GetRequiredService<ILogger<BundleSource>>()));
 services.AddSingleton(s => new MapRater(s.GetRequiredService<ILoggerFactory>()) { Off = relay?.Options.Backup == true });
 services.AddSingleton<MapSheets>();
@@ -1314,12 +1315,16 @@ IResult Share(long id, HttpContext context, Store store, bool on)
 }
 run.MapPut("/shared", (long id, HttpContext context, Store store) => Share(id, context, store, true));
 run.MapDelete("/shared", (long id, HttpContext context, Store store) => Share(id, context, store, false));
-void Watched(long id, long owner, HttpContext context, Store store) { if ((HeadsetOf(context, store) ?? SignedIn(context, store)) != owner) store.CountWatch(id); }
-run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, HttpContext context, Store store, ReplayFiles files) =>
+void Watched(long id, long owner, HttpContext context, Store store, IMapSource maps)
+{
+    if (store.GetScore(id) is { } score) maps.MarkWatched(score.Hash, DateTimeOffset.UtcNow);
+    if ((HeadsetOf(context, store) ?? SignedIn(context, store)) != owner) store.CountWatch(id);
+}
+run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, HttpContext context, Store store, ReplayFiles files, IMapSource maps) =>
 {
     if (store.GetScore(id) is not { } score || files.Load(id) is not { } file || kind == "bsrp" && files.IsPlain(id)) return Problem(404, "There is no such replay.");
     // BeatLeader's viewer asks for it piece by piece: only the first one is somebody starting to watch
-    if (kind == "bsor" && context.Request.GetTypedHeaders().Range?.Ranges.FirstOrDefault()?.From is null or 0) Watched(id, score.PlayerId, context, store);
+    if (kind == "bsor" && context.Request.GetTypedHeaders().Range?.Ranges.FirstOrDefault()?.From is null or 0) Watched(id, score.PlayerId, context, store, maps);
     return Results.File(kind == "bsor" ? file[BsrpFile.Bsor]! : file.Write(), kind == "bsor" ? ReplayType : "application/octet-stream", $"highsaber-{score.Id}.{kind}", enableRangeProcessing: true);
 });
 // For BeatLeader's viewer, which draws them itself
@@ -1329,10 +1334,10 @@ run.MapGet("/reesabers/{part}.reesaber", (long id, string part, Store store, Rep
     store.PlayerOfScore(id) is not { } owner || files.Load(id) is not { } file || sabers.Pack(file[BsrpFile.Sabers], owner, part) is not { } preset ? Problem(404, "There is no such preset.")
     : Results.File(preset, "application/octet-stream", $"highsaber-{id}-{part}.reesaber"));
 // For the website, which unpacks it: this PC only sends what is on its disk
-run.MapGet("/replay.packed", (long id, HttpContext context, Store store, ReplayFiles files) =>
+run.MapGet("/replay.packed", (long id, HttpContext context, Store store, ReplayFiles files, IMapSource maps) =>
 {
     if (store.PlayerOfScore(id) is not { } owner || !files.Has(id)) return Problem(404, "There is no such replay.");
-    Watched(id, owner, context, store);
+    Watched(id, owner, context, store, maps);
     if (files.Packed(id) is not { } packed) return files.Load(id)?[BsrpFile.Bsor] is { } plain ? Results.Bytes(plain, ReplayType) : Problem(404, "There is no such replay.");
     var headers = context.Response.Headers;
     headers["X-Replay-Layout"] = "split";
