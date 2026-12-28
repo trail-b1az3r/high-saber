@@ -177,7 +177,8 @@ async function start() {
   // Nobody played a preview: there it is what the made-up player would have got
   const played = replay ?? { notes: game.cutsMade, walls: [] }, qounters = new Qounters($, scoreboard(played), got.scene.pp, sound.length, score?.accuracy), numbers = new Numbers($('numbers'), numbersOf(played.notes));
   shown.bases.play(game, qounters, played.notes, sound.length);
-  $('who').textContent = score ? `${score.playerName}, ${score.song}` : `${map.info._songName ?? map.info.song?.title ?? 'Map'}, preview`;
+  const mods = replay?.info.modifiers?.replaceAll(',', ' ');
+  $('who').textContent = score ? `${score.playerName}, ${score.song}${mods ? ` · ${mods}` : ''}` : `${map.info._songName ?? map.info.song?.title ?? 'Map'}, preview`;
   $('who').hidden = $('controls').hidden = false;
   // Shown on another site: a way to the replay on HighSaber, where there is more about it
   if (query.has('embed')) { $('home').href = `/#/${score ? 'score/' + score.id : 'maps'}`; $('home').hidden = false; }

@@ -17,6 +17,8 @@ const WAYS = [180, 0, -90, 90, -135, 135, -45, 45];
 export const REACH = 1.05;
 // How notes and bombs mirror what is around them, as ArcViewer's materials have it
 const METAL = [.65, 5, .1, 0], IRON = [.25, 12, 0, 0];
+// Disappearing arrows and ghost notes: arrows start to fade this many metres before the cut, and are gone at the second
+const FADE_FROM = 7, FADE_TO = 4.5;
 const ARRIVE = .6, ARRIVE_FAR = 60, STILL = [0, 0, 0, 1], ONE = [1, 1, 1], NOWHERE = [0, 0, 0, 0];
 const rowOf = y => .25 + LANE * y, topOf = y => .875 * rowOf(y) + .639583;
 const laneOf = x => (x - 1.5) * LANE;
@@ -63,9 +65,13 @@ export class Game {
     Object.assign(this, { map, replay, shapes, events, assets });
     const mods = new Set((replay?.info.modifiers ?? '').split(',')), { objects } = map;
     this.small = mods.has('SC') ? .5 : 1;
+    this.ghost = mods.has('GN');
+    this.vanish = this.ghost || mods.has('DA');
     if (replay?.info.leftHanded) mirror(objects);
     this.objects = [...objects.filter(o => o.kind !== 'chain' && !(o.kind === 'wall' && mods.has('NO')) && !(o.kind === 'bomb' && mods.has('NB'))), ...links(objects)].sort((a, b) => a.time - b.time);
     this.lost = replay ? match(this.objects, replay) : 0;
+    // Ghost notes still shows the first notes whole
+    this.opens = this.objects.find(o => o.kind === 'note' && !o.fake && !o.idle)?.time;
     for (const o of this.objects) {
       // Notes the replay doesn't know about are cut on time, so that nothing piles up
       o.gone = o.fake || o.idle && !replay || o.kind === 'wall' || o.kind === 'arc' ? Infinity : replay ? o.hit ? o.hit.event === 'miss' ? Infinity : o.hit.time : o.kind === 'bomb' ? Infinity : o.time : o.kind === 'bomb' ? Infinity : o.time;
@@ -285,6 +291,7 @@ export class Game {
       if (time > o.gone) { this.#debris(painter, o, time); continue; }
       const at = this.where(o, time, beat, head);
       if (at.shown <= 0 || o.fake && at.life > 1 && o.kind !== 'arc') continue;
+      if (this.vanish && (o.kind === 'note' || o.kind === 'link')) at.arrow *= Math.max(0, Math.min(1, ((o.time - time) * o.njs - FADE_TO) / (FADE_FROM - FADE_TO)));
       this.#one(painter, o, at, calm);
     }
     // From inside, the head and chest would be in the way
@@ -315,7 +322,8 @@ export class Game {
     }
     if (this.#prefabs(painter, o, o.kind === 'link' ? 'burstSliderElements' : o.chained ? 'burstSliders' : 'colorNotes', at, base)) return;
     const dress = this.dress[o.side] ?? {}, own = this.#own(o), sign = o.kind === 'link' ? null : dress[o.way === 8 ? 'dot' : 'arrow'], show = (what, hidden) => what.show((...it) => this.#put(painter, ...it), matrix, this.time, base, hidden);
-    if (own) show(own, cutout);
+    if (this.ghost && o.time !== this.opens) { /* No body, only the arrow */ }
+    else if (own) show(own, cutout);
     else { const arc = this.shapes.arc; this.#put(painter, arc?.body ?? shapes.body, o.kind === 'link' ? arc?.link ?? shapes.link : o.chained ? arc?.head ?? shapes.head : arc?.note ?? shapes.cube, matrix, new Map([['_Color', [light[0], light[1], light[2], 0]], ['_CutPlane', NOWHERE], ['_Shine', arc ? METAL : [1, 1, 0, 0]], ['_Cutout', cutout]])); }
     if (sign) return show(sign, 1 - at.arrow * at.shown);
     // A preset's link has all it needs
