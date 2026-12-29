@@ -39,6 +39,14 @@ public class FormatTests {
     }
 
     [Fact]
+    public void MomentsOfTheChart() {
+        string Plain(ChartMoment m) => System.Text.RegularExpressions.Regex.Replace(Format.Moment(m), "<[^>]*>", "");
+        Assert.Equal("1:23   94.31%   3 mistakes so far   Missed ×2   Bomb", Plain(new ChartMoment { Time = 83, Accuracy = 0.9431, Mistakes = 3, Misses = 2, Bombs = 1 }));
+        Assert.Equal("0:05   100.00%   1 mistake so far", Plain(new ChartMoment { Time = 5, Accuracy = 1, Mistakes = 1 }));
+        Assert.Equal("0:00   Before the first note", Plain(new ChartMoment()));
+    }
+
+    [Fact]
     public void PpHasTwoDecimals() => Assert.Equal("<color=#C08BFF>12.50<size=70%>pp</size></color>", Format.Pp(12.5));
 
     [Fact]

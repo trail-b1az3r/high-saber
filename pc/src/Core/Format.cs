@@ -87,6 +87,15 @@ namespace HighSaber.PC.Server {
             return $"{whole / 60}:{whole % 60:00}";
         }
 
+        /// What the accuracy chart shows where it is pointed at. The mistakes are in the colours of their marks
+        public static string Moment(ChartMoment m) {
+            const string dim = "<color=#B0A8D6>";
+            var text = $"<b>{Clock(m.Time)}</b>   " + (m.Accuracy > 0 ? Accuracy(m.Accuracy) : dim + "Before the first note</color>");
+            if (m.Mistakes > 0) text += $"   {dim}{(m.Mistakes == 1 ? "1 mistake" : m.Mistakes + " mistakes")} so far</color>";
+            string Here(int count, string color, string name) => count == 0 ? "" : $"   <color={color}>{name}{(count > 1 ? " ×" + count : "")}</color>";
+            return text + Here(m.Misses, "#FF8B7A", "Missed") + Here(m.BadCuts, "#FFD76A", "Bad cut") + Here(m.Bombs, "#8FC7FF", "Bomb");
+        }
+
         /// "FC" and the modifiers, after the accuracy in a row
         public static string Marks(Score score) {
             var marks = score.FullCombo ? "FC" : "";

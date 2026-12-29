@@ -111,6 +111,7 @@ namespace BeatSaberMarkupLanguage {
     namespace Attributes {
         [AttributeUsage(AttributeTargets.Class)] public class ViewDefinition : Attribute { public ViewDefinition(string resource) { } }
         [AttributeUsage(AttributeTargets.Property)] public class UIValue : Attribute { public UIValue(string name) { } }
+        [AttributeUsage(AttributeTargets.Field)] public class UIComponent : Attribute { public UIComponent(string id) { } }
         [AttributeUsage(AttributeTargets.Method)] public class UIAction : Attribute { public UIAction(string name) { } }
     }
     namespace ViewControllers {
@@ -138,6 +139,8 @@ namespace BeatSaberMarkupLanguage.MenuButtons {
 }
 
 namespace HMUI {
+    public class ImageView : UnityEngine.UI.Image { }
+    public class CurvedCanvasSettings : UnityEngine.MonoBehaviour { public float radius => 0; }
     public class ViewController : UnityEngine.MonoBehaviour {
         public enum AnimationType { In, Out }
         public enum AnimationDirection { Horizontal, Vertical }

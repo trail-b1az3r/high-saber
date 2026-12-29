@@ -17,6 +17,7 @@
 #include "UnityEngine/UI/VerticalLayoutGroup.hpp"
 #include "app.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
+#include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "bsml/shared/Helpers/utilities.hpp"
 #include "core/draw.hpp"
 #include "custom-types/shared/delegate.hpp"
@@ -24,6 +25,7 @@
 #include "metacore/shared/ui.hpp"
 #include "ui/format.hpp"
 #include "ui/pictures.hpp"
+#include "ui/reach.hpp"
 #include "ui/windows.hpp"
 
 using namespace UnityEngine;
@@ -33,7 +35,7 @@ namespace HighSaber::Details {
     static UnityW<TMPro::TextMeshProUGUI> title, standing, when, level, result, accuracy, worth, points, chartNote, hands, counts, hint, coachTitle, coachText;
     static std::array<UnityW<TMPro::TextMeshProUGUI>, 5> skills;
     static std::array<UnityW<TMPro::TextMeshProUGUI>, 3> heights, times;
-    static UnityW<HMUI::ImageView> star, chart;
+    static UnityW<HMUI::ImageView> star, chart, chartLine;
     static Pictures::Place portrait;
     static UnityW<UI::Button> replayButton, coachButton, backButton, nextButton, coachReplayButton, statsButton, friendButton;
     /// The second page of a run: a table with both hands, the average cut for each place, and what is left
@@ -46,6 +48,8 @@ namespace HighSaber::Details {
     static Score current;
     /// What this run would have got without mistakes, 0 until it is known
     static double fcAccuracy, fcPp;
+    /// The run in the chart
+    static PlayedRun charted;
     static Coaching coaching;
     static size_t page;
     /// Tells answers for a window closed meanwhile apart
@@ -219,6 +223,12 @@ namespace HighSaber::Details {
         chartNote = Label(2.6f, {This + 4, 17.5f}, {Wide - 8, 4}, Side::Left);
         chart = BSML::Lite::CreateImage(details->transform, nullptr, {This + 4, ChartY}, {Wide - 8, ChartHigh});
         chart->raycastTarget = false;
+        // Or it would be narrower than its place, and the pointer beside the time it shows
+        chart->preserveAspect = false;
+        chartLine = BSML::Lite::CreateImage(chart->transform, BSML::Utilities::ImageResources::GetWhitePixel(), {0, 0}, {0.3f, ChartHigh});
+        chartLine->raycastTarget = false;
+        chartLine->color = {1, 1, 1, 0.6f};
+        chartLine->gameObject->active = false;
         for (int i = 0; i < 3; i++) {
             heights[i] = Label(2.3f, {This - Wide / 2 + 1, ChartY + (i - 1) * ChartHigh / 2}, {8, 3}, Side::Right);
             times[i] = Label(2.3f, {This + 4 + (i - 1) * (Wide - 18) / 2, ChartY - ChartHigh / 2 - 2.2f}, {10, 3}, i == 0 ? Side::Left : i == 1 ? Side::Center : Side::Right);
@@ -355,6 +365,40 @@ namespace HighSaber::Details {
         }
     }
 
+    static std::string ChartTitle() { return std::string(Dim) + "Acc over time</color>"; }
+
+    static std::string Describe(Draw::Moment const& m) {
+        auto text = fmt::format("<b>{}</b>   {}", Format::Clock(m.time), m.accuracy > 0 ? Format::Accuracy(m.accuracy) : std::string(Dim) + "Before the first note</color>");
+        if (m.mistakes) text += fmt::format("   {}{} so far</color>", Dim, m.mistakes == 1 ? "1 mistake" : fmt::format("{} mistakes", m.mistakes));
+        // In the colours of the marks
+        auto here = [&text](int count, char const* color, char const* name) {
+            if (count) text += fmt::format("   <color={}>{}{}</color>", color, name, count > 1 ? fmt::format(" ×{}", count) : "");
+        };
+        here(m.misses, "#FF8B7A", "Missed");
+        here(m.badCuts, "#FFD76A", "Bad cut");
+        here(m.bombs, "#8FC7FF", "Bomb");
+        return text;
+    }
+
+    /// Every frame while the window is open: what the chart shows where it is pointed at
+    static void Follow(int open) {
+        if (open != opened || !details || !chart || !details->gameObject->activeInHierarchy) return;
+        static int shown = -1;
+        auto at = chart->gameObject->activeInHierarchy ? Reach::On(chart->rectTransform) : std::nullopt;
+        auto moment = at ? Draw::MomentAt(charted, at->x) : std::nullopt;
+        if (moment) {
+            // On the second that is shown, so the line stands on the graph's own points
+            float const part = static_cast<float>(Draw::PartOf(charted, moment->time));
+            chartLine->rectTransform->anchoredPosition = {(part - 0.5f) * chart->rectTransform->rect.width, 0};
+        }
+        // Text is only laid out again when it changes
+        if (int const now = moment ? moment->time : -1; std::exchange(shown, now) != now || chartLine->gameObject->active != moment.has_value()) {
+            chartNote->text = moment ? Describe(*moment) : ChartTitle();
+            chartLine->gameObject->active = moment.has_value();
+        }
+        BSML::MainThreadScheduler::ScheduleNextFrame([open] { Follow(open); });
+    }
+
     static void ShowRun(PlayedRun const& run, std::optional<Draw::Chart> const& drawn) {
         if (!run.clans.empty() && current.clans.empty()) title->text = title->text + "   <size=70%>" + Format::Clans(run.clans) + "</size>";
         friendButton->gameObject->active = run.isFriend.has_value();
@@ -369,7 +413,7 @@ namespace HighSaber::Details {
             chartNote->text = std::string(Dim) + "This score has no replay, so there is no accuracy over the song.</color>";
             return;
         }
-        chartNote->text = std::string(Dim) + "Acc over time</color>";
+        chartNote->text = ChartTitle();
         auto average = [](double cut) { return cut > 0 ? fmt::format("{:.2f}", cut) : std::string("no cuts"); };
         hands->text = fmt::format("<color=#FF5C8A>Left hand</color> {}    <color=#7FD4FF>Right hand</color> {}   <size=75%>{}out of 115</color></size>", average(run.left), average(run.right), Dim);
         if (!drawn) return;
@@ -379,6 +423,8 @@ namespace HighSaber::Details {
             heights[i]->text = fmt::format("{}{:.0f}%</color>", Dim, (drawn->low + (1 - drawn->low) * i / 2) * 100);
             times[i]->text = fmt::format("{}{}</color>", Dim, Format::Clock(drawn->end * i / 2));
         }
+        charted = run;
+        Follow(opened);
     }
 
     /// Both come from the server, each as soon as it is there
@@ -386,6 +432,7 @@ namespace HighSaber::Details {
         int open = ++opened;
         Pictures::Set(star, "");
         Pictures::Set(chart, "");
+        chartLine->gameObject->active = false;
         for (auto const& list : {std::span<UnityW<TMPro::TextMeshProUGUI>>(skills), std::span<UnityW<TMPro::TextMeshProUGUI>>(heights), std::span<UnityW<TMPro::TextMeshProUGUI>>(times)}) for (auto& text : list) text->text = "";
         for (auto text : {standing, hands}) text->text = "";
         statsButton->interactable = false;

@@ -49,12 +49,40 @@ namespace HighSaber::Reach {
         return nullptr;
     }
 
-    static void Look(EventSystems::EventSystem* system, EventSystems::PointerEventData* data, System::Collections::Generic::List_1<EventSystems::RaycastResult>* found) {
+    /// Where the controller that points stands. Null without one
+    static Transform* Pointer(EventSystems::EventSystem* system) {
+        if (!system || !system->m_CurrentInputModule) return nullptr;
         auto input = il2cpp_utils::try_cast<VRUIControls::VRInputModule>(system->m_CurrentInputModule.unsafePtr()).value_or(nullptr);
-        if (!input || !input->_vrPointer) return;
+        if (!input || !input->_vrPointer) return nullptr;
         auto hand = input->_vrPointer->_lastSelectedVrController;
-        if (!hand || !hand->viewAnchorTransform) return;
-        auto from = hand->viewAnchorTransform->position, along = hand->viewAnchorTransform->forward;
+        return hand && hand->viewAnchorTransform ? hand->viewAnchorTransform.unsafePtr() : nullptr;
+    }
+
+    /// Where a line meets the screen that `part` belongs to
+    static std::optional<Curve::Touch> Meet(Transform* part, Transform* screen, Vector3 from, Vector3 along) {
+        auto bent = part->GetComponentInParent<HMUI::CurvedCanvasSettings*>();
+        auto a = screen->InverseTransformPoint(from), b = screen->InverseTransformVector(along);
+        return Curve::Meet({a.x, a.y, a.z}, {b.x, b.y, b.z}, bent ? bent->radius : 0);
+    }
+
+    std::optional<Vector2> On(RectTransform* shape) {
+        auto pointer = Pointer(EventSystems::EventSystem::get_current());
+        auto canvas = shape->GetComponentInParent<Canvas*>();
+        if (!pointer || !canvas) return std::nullopt;
+        auto screen = canvas->rootCanvas->transform;
+        auto touch = Meet(shape, screen.unsafePtr(), pointer->position, pointer->forward);
+        if (!touch) return std::nullopt;
+        auto at = screen->TransformPoint({touch->x, touch->y, 0});
+        if (!Within(shape, at)) return std::nullopt;
+        auto own = shape->InverseTransformPoint(at);
+        auto rect = shape->rect;
+        return Vector2{(own.x - rect.xMin) / rect.width, (own.y - rect.yMin) / rect.height};
+    }
+
+    static void Look(EventSystems::EventSystem* system, EventSystems::PointerEventData* data, System::Collections::Generic::List_1<EventSystems::RaycastResult>* found) {
+        auto pointer = Pointer(system);
+        if (!pointer) return;
+        auto from = pointer->position, along = pointer->forward;
         for (size_t i = roots.size(); i-- > 0;) {
             auto root = roots[i];
             if (!root || !root->gameObject->activeInHierarchy) continue;
@@ -64,8 +92,7 @@ namespace HighSaber::Reach {
             auto bent = root->GetComponentInParent<HMUI::CurvedCanvasSettings*>();
             float radius = bent ? bent->radius : 0;
             auto screen = canvas->rootCanvas->transform;
-            auto a = screen->InverseTransformPoint(from), b = screen->InverseTransformVector(along);
-            auto touch = Curve::Meet({a.x, a.y, a.z}, {b.x, b.y, b.z}, radius);
+            auto touch = Meet(root.unsafePtr(), screen.unsafePtr(), from, along);
             if (!touch) continue;
             auto graphic = Topmost(root.unsafePtr(), screen->TransformPoint({touch->x, touch->y, 0}));
             if (!graphic) continue;

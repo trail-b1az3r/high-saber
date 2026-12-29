@@ -61,6 +61,22 @@ namespace HighSaber::Draw {
     /// Empty when there is nothing to show
     std::optional<Chart> AccuracyChart(PlayedRun const& run);
 
+    /// What the chart shows at one place
+    struct Moment {
+        /// In seconds. The accuracy is known for whole ones
+        int time = 0;
+        /// The accuracy so far. 0 before the first note
+        double accuracy = 0;
+        /// All mistakes until then
+        int mistakes = 0;
+        /// Those that are marked right there
+        int misses = 0, badCuts = 0, bombs = 0;
+    };
+    /// `part` of the way from the left edge of the chart to the right one. Empty when there is no chart
+    std::optional<Moment> MomentAt(PlayedRun const& run, double part);
+    /// The other way round: the part of the way where a second is
+    double PartOf(PlayedRun const& run, double second);
+
     /// The first picture of a GIF as a PNG, which is all the game can load. Empty when it is no GIF or a broken one.
     std::string StillOfGif(std::string const& gif);
 }

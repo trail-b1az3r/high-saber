@@ -20,7 +20,7 @@
       <vertical active='~not-stats' child-control-height='false' spacing='1'>
         <text text='~points' font-size='2.6' rich-text='true' word-wrapping='true' preferred-width='56'/>
         <text text='~counts' font-size='2.6' rich-text='true' word-wrapping='true' preferred-width='56'/>
-        <image source='~chart' active='~has-chart' preferred-width='56' preferred-height='18'/>
+        <image id='chart-picture' source='~chart' active='~has-chart' preferred-width='56' preferred-height='18'/>
         <text text='~chart-note' font-size='2.4' rich-text='true'/>
         <text text='~hands' font-size='2.8' rich-text='true' preferred-width='56'/>
         <text text='~figures' font-size='2.4' rich-text='true' word-wrapping='true' preferred-width='56'/>

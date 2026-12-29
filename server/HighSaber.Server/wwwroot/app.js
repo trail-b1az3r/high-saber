@@ -20,12 +20,12 @@ const routes = [
   [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/replay\/(\d+)(?:\?.*)?$/, 'maps', replay], [/^\/artifact\/(\d+)(?:\?.*)?$/, 'maps', artifact], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
   [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/forgot$/, 'account', forgot], [/^\/password\/(\w+)$/, 'account', newPassword(async () => { await whoAmI(); location.hash = '/account'; })], [/^\/email\/(\w+)$/, 'account', confirmEmail], [/^\/request$/, 'maps', request], [/^\/rules$/, 'maps', rules], [/^\/requests(?:\?.*)?$/, 'requests', requests],
   [/^\/clans$/, 'clans', clans], [/^\/clans\/new$/, 'clans', newClan], [/^\/clans\/map(?:\?.*)?$/, 'clans', clanMap], [/^\/clan\/(\d+)$/, 'clans', clan], [/^\/eyes$/, 'clans', eyes],
-  [/^\/events$/, 'events', events], [/^\/make(?:\?.*)?$/, 'events', make], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod], [/^\/credits$/, 'credits', credits],
+  [/^\/events$/, 'events', events], [/^\/make(?:\?.*)?$/, 'events', make], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod], [/^\/credits$/, 'credits', credits], [/^\/owners$/, 'owners', owners],
 ];
 
 /** Where the page is. Plays, and the pages that search engines list, have addresses without the #, which Discord, search engines and others can read.
  * The server opens this page at each of them (SearchEngines.Fixed and the routes beside it in Program.cs). */
-const shared = /^\/(?:(?:watch|replay|score|artifact)\/\d+|maps|players|clans|clans\/map|events|playlists|requests|rules|get|credits|player\/\d+|map\/[^/?#]+\/[^/?#]+\/\w+|clan\/\d+|event\/[\w-]+|playlist\/\d+)(\?.*)?$/;
+const shared = /^\/(?:(?:watch|replay|score|artifact)\/\d+|maps|players|clans|clans\/map|events|playlists|requests|rules|get|credits|owners|player\/\d+|map\/[^/?#]+\/[^/?#]+\/\w+|clan\/\d+|event\/[\w-]+|playlist\/\d+)(\?.*)?$/;
 const here = () => location.hash.length > 1 ? location.hash.slice(1) : shared.test(location.pathname + location.search) ? location.pathname + location.search : '';
 let opened = null;
 
@@ -239,6 +239,15 @@ async function artifact(id) {
     h('video', { src: file, controls: true, playsinline: true, preload: 'metadata', poster: `/clips/${id}.jpg`, style: { width: '100%', maxHeight: '70vh', background: '#000', borderRadius: '8px' } }),
     h('p', {}, h('a.button.primary', { href: file, download: name + '.mp4' }, 'Download the video'), ' ', !clip.whole && h('span.dim', {}, 'This is the beginning; the whole video is on its way.')),
     h('p.dim', {}, `Made ${at(clip.made)}. HighSaber deletes it ${hours} hours after it was made, at ${at(clip.gone)}.`))] };
+}
+
+/** Whose the game's music and pictures are. */
+function owners() {
+  return { title: 'Music and game assets', content: [h('h1', {}, 'Music and game assets'),
+    h('p.lead', {}, 'HighSaber doesn\'t own the music, sounds or other parts of Beat Saber.'),
+    h('p', {}, 'The Beat Saber soundtrack (OST), and all other audio, pictures and assets from the game, belong to Meta, Beat Games and the artists who made them. None of it belongs to HighSaber or the person who runs it.'),
+    h('p', {}, 'Custom maps and their songs belong to their mappers and artists.'),
+    h('p.dim', {}, 'HighSaber is a fan project. It isn\'t made by, connected to or endorsed by Meta or Beat Games. ', h('a', { href: '#/credits' }, 'Credits and licences'), ' lists what the site itself is built from.')] };
 }
 
 /** What HighSaber is built from. The licences ask for this, and for a way to the source. */
