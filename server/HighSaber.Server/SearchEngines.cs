@@ -22,7 +22,7 @@ public sealed partial class SearchEngines(string publicUrl, string? mbsHost, str
     public string? KeyPath => Key == null ? null : $"/{Key}.txt";
 
     /// <summary>The site's pages with addresses of their own, which the website opens without a # (Paths in app.js). Nothing behind a sign-in.</summary>
-    public static readonly string[] Fixed = ["/", "/maps", "/players", "/clans", "/clans/map", "/events", "/playlists", "/requests", "/rules", "/get", "/credits"];
+    public static readonly string[] Fixed = ["/", "/maps", "/players", "/clans", "/clans/map", "/events", "/playlists", "/requests", "/rules", "/get", "/credits", "/owners"];
 
     /// <summary>Every public page: the fixed ones, the trailers, and each player, map, clan, event, playlist and play.</summary>
     public List<string> PagesOf(string origin)
