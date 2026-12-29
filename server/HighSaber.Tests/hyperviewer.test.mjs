@@ -133,6 +133,9 @@ test('the player of a preview waits somewhere else every time, and never holds s
   // Another map, other places
   const other = new Autoplay(of(13, 4));
   assert.ok(middle(waits.map((p, i) => apart(p.position, other.at(1 + i * 4 + 2).right.position))) > .02, 'another map');
+  // Going back for the same cut again
+  const again = new Autoplay(of(24, .5)), backs = Array.from({ length: 23 }, (_, i) => again.at(1.36 + i * .5).right);
+  assert.ok(middle(backs.slice(1).map((p, i) => apart(p.position, backs[i].position))) > .08 && middle(backs.slice(1).map((p, i) => apart(blade(p), blade(backs[i])))) > .25, 'the same cut again');
   // After bombs too
   const reset = new Autoplay(of(12, .9), [], Array.from({ length: 11 }, (_, i) => ({ time: 1.45 + i * .9, spot: [.3, .86, 1.05], speed: 17 }))), after = Array.from({ length: 11 }, (_, i) => reset.at(1.45 + i * .9).right);
   assert.ok(middle(after.slice(1).map((p, i) => apart(p.position, after[i].position))) > .03, 'after bombs');

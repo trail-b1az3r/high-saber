@@ -45,7 +45,7 @@ await make('preview-player', {
   config: {
     model_type: 'beat-saber-preview-player', parameters: parameters(player), files: ['README.md', 'model.mjs', 'example.mjs'],
     space: { x: 'right', y: 'up', z: 'forward', unit: 'metre', eyes: 1.7, quaternion: 'xyzw' },
-    ...report && { training: { plays: report.trainedOn, plays_added: report.added, maps: report.maps, plays_checked: report.checkedOn, least_accuracy: report.least, variety_weight: report.variety } },
+    ...report && { training: { plays: report.trainedOn, plays_added: report.added, plays_checked: report.checkedOn, least_accuracy: report.least, variety_weight: report.variety } },
   },
 });
 const legs = { 'body.weight': { shape: [Object.keys(BODY).length, KNOWN.length], values: Object.values(BODY).flat() }, 'elbow.weight': { shape: [ELBOW.length, ELBOW[0].length], values: ELBOW.flat() } };

@@ -58,7 +58,7 @@ Replays and map previews on the website, drawn with WebGPU, or WebGL 2 where a b
 
 - The map is downloaded once and kept in the browser (the last 12 maps).
 - **Vivify maps** show what they bring: HyperViewer reads their asset bundle and draws its prefabs, materials, animations, videos and effects with the map's own shaders. It takes the Quest bundle, or the Windows one with its DirectX shaders translated in the browser. Bundles that aren't in the map's download come from the [Vivify bundle repository](https://repo.totalbs.dev) through the server. Noodle Extensions movement is played too, also when a map moves the player.
-- **Previews** are played by a made-up player who faces the notes, ducks and steps aside for walls, and keeps the sabers off bombs, resets included. The score and pp shown there are that player's.
+- **Previews** are played by a made-up player who faces the notes, ducks and steps aside for walls, and keeps the sabers off bombs, resets included. While they wait, hands and sabers wander, and never wait in the same place twice. The score and pp shown there are that player's.
 - Hit scores and counters (score, accuracy, pp, combo and more) can be turned on and off below the picture, and there is a button for full screen.
 - **Arcs** are the game's two crossed strips with streaks running through them. They brighten towards their last note, follow the saber that cut the first one, and go out for a moment when it was missed.
 - **ReeSabers**: a replay is shown with the sabers, notes and bombs its player used, models included. The mod records their presets (r17 and newer for notes and bombs). Trails look like in their preset, with their pictures. Ribbons, sparks and pictures on blades and models aren't drawn.
