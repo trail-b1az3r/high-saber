@@ -268,7 +268,8 @@ export class Stage {
     const corner = inset ? this.#corner(inset, seconds, delta, colour(look.background) ?? clear, fill, look.sees, look.clear === 'Skybox' ? sky : null) : null;
     frame.pass(null, [0, 0, 0, 1]);
     this.#sheet(this.last, { _MainTex: from.texture, _Glow: this.small.texture, _Way: [gpu.flipped ? 1 : 0, this.glow, this.realistic ? 1 : 0, 0] });
-    if (corner) this.#sheet(this.corner, { _MainTex: corner.main.texture, _Glow: corner.small.texture, _Way: [gpu.flipped ? 1 : 0, this.glow, this.realistic ? 1 : 0, 0], _Rect: inset.rect });
+    // WebGPU draws upside down to what WebGL does, as it reads its pictures, so the rectangle is turned with it
+    if (corner) this.#sheet(this.corner, { _MainTex: corner.main.texture, _Glow: corner.small.texture, _Way: [gpu.flipped ? 1 : 0, this.glow, this.realistic ? 1 : 0, 0], _Rect: gpu.flipped ? [inset.rect[0], 1 - inset.rect[1] - inset.rect[3], inset.rect[2], inset.rect[3]] : inset.rect });
     gpu.submit(frame);
   }
 
