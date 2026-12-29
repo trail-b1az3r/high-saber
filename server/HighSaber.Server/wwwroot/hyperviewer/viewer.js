@@ -190,7 +190,7 @@ async function start() {
   $('inset').value = query.get('corner') ?? store.get('corner') ?? 'none';
   if (!$('inset').value) $('inset').value = 'none';
   const corner = () => $('camera').value === 'player' ? 'none' : $('inset').value;
-  const cornered = () => { $('cornered').hidden = $('camera').value === 'player'; const kind = corner(); $('cornerbox').hidden = kind === 'none'; $('cornerbox').classList.toggle('eyes', kind === 'eyes'); $('ahead').hidden = kind !== 'ahead'; if (kind !== 'ahead') ahead.clear(); };
+  const cornered = () => { $('cornered').hidden = $('camera').value === 'player'; const kind = corner(); $('cornerbox').hidden = kind === 'none'; document.body.classList.toggle('cornered', kind !== 'none'); $('cornerbox').classList.toggle('eyes', kind === 'eyes'); $('ahead').hidden = kind !== 'ahead'; if (kind !== 'ahead') ahead.clear(); };
   $('inset').onchange = () => { store.set('corner', $('inset').value); cornered(); };
   // Where the box is, as shares of the picture from its lower left corner
   const boxed = (box = $('cornerbox')) => { const all = $('picture').getBoundingClientRect(), r = box.getBoundingClientRect(), x = r.left + box.clientLeft - all.left, y = r.top + box.clientTop - all.top; return all.width && all.height ? [x / all.width, 1 - (y + box.clientHeight) / all.height, box.clientWidth / all.width, box.clientHeight / all.height] : null; };
