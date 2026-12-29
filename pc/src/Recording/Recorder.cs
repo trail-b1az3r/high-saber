@@ -476,7 +476,7 @@ namespace HighSaber.PC.Recording {
         private static WornAvatar FindAvatar() {
             if (IPA.Loader.PluginManager.GetPluginFromId("CustomAvatars") == null) return null;
             foreach (var folder in new[] { Path.Combine(UnityGame.UserDataPath, "CustomAvatars"), Path.Combine(UnityGame.InstallPath, "CustomAvatars") }) {
-                var worn = Avatar.Find(folder);
+                var worn = HighSaber.PC.Server.Avatar.Find(folder);
                 if (worn != null) return worn;
             }
             return null;

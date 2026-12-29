@@ -109,9 +109,9 @@ namespace SiraUtil.Zenject {
 
 namespace BeatSaberMarkupLanguage {
     namespace Attributes {
-        [AttributeUsage(AttributeTargets.Class)] public class ViewDefinitionAttribute : Attribute { public ViewDefinitionAttribute(string resource) { } }
-        [AttributeUsage(AttributeTargets.Property)] public class UIValueAttribute : Attribute { public UIValueAttribute(string name) { } }
-        [AttributeUsage(AttributeTargets.Method)] public class UIActionAttribute : Attribute { public UIActionAttribute(string name) { } }
+        [AttributeUsage(AttributeTargets.Class)] public class ViewDefinition : Attribute { public ViewDefinition(string resource) { } }
+        [AttributeUsage(AttributeTargets.Property)] public class UIValue : Attribute { public UIValue(string name) { } }
+        [AttributeUsage(AttributeTargets.Method)] public class UIAction : Attribute { public UIAction(string name) { } }
     }
     namespace ViewControllers {
         public class BSMLAutomaticViewController : HMUI.ViewController {

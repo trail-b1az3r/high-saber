@@ -94,6 +94,7 @@ namespace UnityEngine {
     }
 
     public class Canvas : MonoBehaviour { }
+    public class Avatar : Object { }
 
     namespace UI {
         public class Button : MonoBehaviour { public bool interactable; }
