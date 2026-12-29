@@ -40,9 +40,10 @@ printf 'Configuring ANCLE (tests disabled)...\n'
 run_bounded 180 nice -n 19 cmake -S "$vmf1/ancle" -B "$vmf1/ancle/build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DANCLE_BUILD_TESTS=OFF
 
-printf 'Building ANCLE CLI...\n'
-run_bounded "$build_timeout" nice -n 19 ninja -C "$vmf1/ancle/build" -j "$build_jobs" ancle
+printf 'Building ANCLE CLI and libancle.so (the vmf1 tool reads ANCLE through it)...\n'
+run_bounded "$build_timeout" nice -n 19 ninja -C "$vmf1/ancle/build" -j "$build_jobs" ancle ancle_shared
 [[ -x "$vmf1/ancle/build/ancle" ]] || die "ANCLE build completed but the CLI executable is missing."
+[[ -e "$vmf1/ancle/build/libancle.so" ]] || die "ANCLE build completed but libancle.so is missing."
 
 # ANLE is optional. Build it only when its own CMake project exists.
 if [[ -f "$vmf1/anle/CMakeLists.txt" ]]; then

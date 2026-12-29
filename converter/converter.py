@@ -83,7 +83,8 @@ def available():
     return {
         "ancl": ok_ancle,
         "anne": anle_command() is not None,
-        "vmf1": ok_ancle and (VMF1_DIR / "python/vmf1").is_dir(),
+        # The vmf1 tool reads ANCLE through libancle.so, which a build of only the ancle target leaves out.
+        "vmf1": ok_ancle and (VMF1_DIR / "python/vmf1").is_dir() and (Path(ANCLE_BIN).parent / "libancle.so").exists(),
     }
 
 
