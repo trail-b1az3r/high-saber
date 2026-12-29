@@ -69,7 +69,7 @@ namespace HighSaber.PC.UI {
         [UIValue("can-next")] public bool CanNext => _coaching && _page + 1 < Pages();
         [UIValue("stats-text")] public string StatsButton => _stats ? "Overview" : "More";
 
-        private static readonly string[] Names = typeof(DetailsView).GetProperties().Where(p => p.GetCustomAttributes(typeof(UIValueAttribute), true).Length > 0).Select(p => p.Name).ToArray();
+        private static readonly string[] Names = typeof(DetailsView).GetProperties().Where(p => p.GetCustomAttributes(typeof(UIValue), true).Length > 0).Select(p => p.Name).ToArray();
 
         /// Every value the layout shows is told it changed
         private void Changed() {
