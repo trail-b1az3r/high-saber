@@ -1,6 +1,6 @@
 // Trains the habits of the preview player (human.js) on real plays: changes one number at a time while the made-up player
-// comes closer to the players' sabers and hands, and checks the result on maps that weren't used for it (README.md).
-// node train.mjs [--data=DIR] [--workers=4] [--seconds=70] [--before=DIR] [--out=habits.json] [--report=report.json]
+// comes closer to the players' sabers and hands and waits in as many different places as they do, and checks the result on maps that weren't used for it (README.md).
+// node train.mjs [--data=DIR] [--workers=4] [--seconds=70] [--before=DIR] [--variety=.2] [--out=habits.json] [--report=report.json]
 import { Worker } from 'node:worker_threads';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -39,14 +39,27 @@ function team(list, count, human = viewer) {
     w.once('error', fail);
   })));
 }
+// A quarter, half and three quarters of the waits differ less than this, for players and for the made-up one (waits.mjs)
+const PARTS = [.25, .5, .75], FEW = 30;
+function compared(crews) {
+  const out = {};
+  for (const name of new Set(crews.flatMap(c => Object.keys(c)))) {
+    const [real, made] = ['real', 'made'].map(who => crews.flatMap(c => c[name]?.[who] ?? []).sort((a, b) => a - b));
+    if (real.length >= FEW) out[name] = { n: real.length, real: PARTS.map(p => real[Math.floor(real.length * p)]), made: PARTS.map(p => made[Math.floor(made.length * p)]) };
+  }
+  return out;
+}
+/** 0 when the waits differ and move as much as the players' do; 1 when they are off by a factor of e. */
+const sameness = ({ waits }) => { const off = Object.values(waits).flatMap(({ real, made }) => real.map((v, i) => Math.abs(Math.log(Math.max(1e-3, made[i]) / Math.max(1e-3, v))))); return off.length ? off.reduce((a, b) => a + b, 0) / off.length : 0; };
 let asked = 0;
 const ask = (crew, habits) => Promise.all(crew.map(({ w }) => new Promise(done => {
-  const id = ++asked, on = m => { if (m.id === id) { w.off('message', on); done(m.sums); } };
+  const id = ++asked, on = m => { if (m.id === id) { w.off('message', on); done(m); } };
   w.on('message', on); w.postMessage({ id, habits });
-}))).then(all => { const sums = {}; for (const s of all) for (const [k, [a, n]] of Object.entries(s)) { sums[k] = sums[k] ?? [0, 0]; sums[k][0] += a; sums[k][1] += n; } return Object.fromEntries(Object.entries(sums).map(([k, [a, n]]) => [k, n ? a / n : 0])); });
+}))).then(all => { const sums = {}; for (const { sums: s } of all) for (const [k, [a, n]] of Object.entries(s)) { sums[k] = sums[k] ?? [0, 0]; sums[k][0] += a; sums[k][1] += n; } return { ...Object.fromEntries(Object.entries(sums).map(([k, [a, n]]) => [k, n ? a / n : 0])), waits: compared(all.map(m => m.waited)) }; });
 // What is made smaller: how far off the blade points, in radians, and the hand is, in meters, from the first note on
-const cost = m => m['play angle'] + m['play place'];
-const show = m => `cost ${cost(m).toFixed(4)}, angle ${m['all angle'].toFixed(4)} (start ${m['start angle']?.toFixed(3)}, between ${m['idle angle']?.toFixed(3)}, cutting ${m['cut angle']?.toFixed(3)}) place ${m['all place'].toFixed(4)} middle while waiting ${(100 * (m['idle middle'] ?? 0)).toFixed(1)}% (players ${(100 * (m['idle real middle'] ?? 0)).toFixed(1)}%) up at start ${m['start up']?.toFixed(2)} (players ${m['start real up']?.toFixed(2)})`;
+// Only that would make it wait in one spot, the middle of where everybody waits. So its waits also have to differ, and move, as much as theirs
+const variety = Number(args.variety ?? .2), cost = m => m['play angle'] + m['play place'] + variety * sameness(m);
+const show = m => `cost ${cost(m).toFixed(4)}, waits off by ${sameness(m).toFixed(3)}, angle ${m['all angle'].toFixed(4)} (start ${m['start angle']?.toFixed(3)}, between ${m['idle angle']?.toFixed(3)}, cutting ${m['cut angle']?.toFixed(3)}) place ${m['all place'].toFixed(4)} middle while waiting ${(100 * (m['idle middle'] ?? 0)).toFixed(1)}% (players ${(100 * (m['idle real middle'] ?? 0)).toFixed(1)}%) up at start ${m['start up']?.toFixed(2)} (players ${m['start real up']?.toFixed(2)})`;
 
 const crew = await team(train, workers), used = crew.flatMap(c => c.ready);
 console.log(`${used.length} of ${train.length} plays to train on, ${checked.size} maps kept out`);
@@ -67,7 +80,7 @@ for (const change of (args.steps ?? '.25,.1').split(',').map(Number).filter(Bool
 for (const { w } of crew) w.terminate();
 
 // Maps it hasn't seen: the player as it was, the new one with the old habits, and the new one with the new habits
-const report = { least, trainedOn: used.length, maps: boards.length - checked.size, train: { before: first, after: now } };
+const report = { least, trainedOn: used.length, added: train.filter(p => p.batch === 'added' && used.includes(p.score)).length, variety, maps: boards.length - checked.size, plays: used, train: { before: first, after: now } };
 const check = await team(test, Math.min(workers, 2));
 report.checkedOn = check.flatMap(c => c.ready).length;
 report.test = { oldHabits: await ask(check, start), newHabits: await ask(check, best) };

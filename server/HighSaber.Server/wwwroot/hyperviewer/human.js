@@ -14,15 +14,19 @@ const chance = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.545
  * clear, ahead, lift and stay are for bombs: meters from them, seconds before them, how far the hands go up,
  * and how much they want to stay where the last cut ended (raise: 0) or to point up (1).
  * ready and wind are for long breaks: how much of the next wind-up the saber waits in, and how many seconds before the cut the rest begins.
+ * No two waits are the same: readyBy is how much ready differs, aside how far the blade waits to the side of it, and restX, restY and restZ where the hand is instead.
+ * againTurn and againAt are the same for the way back to a cut in the direction of the last one: how far from its usual place blade and hand turn around.
+ * While it waits it wanders as far as roam (the blade) and roamAt (the hand), somewhere else every so many seconds (every).
  */
 export const habits = {
-  quick: .125, quickBy: .194, shareAgain: .204, before: 2.2, beforeBy: .0705, fastest: 32.2, after: 1.76,
-  afterBy: .158, bow: .245, bowBy: .723, gripX: .249, followX: .251, gripY: 1.2, followY: .19,
-  gripZ: .247, arm: .444, backZ: .0631, onZ: .184, armFast: 7.9, lead: .0101, loose: .0756,
-  looseFrom: .992, loosest: .442, rollBy: .381, leanBy: .199, bend: 1.46, driftAcross: 4.66, drift: -.662,
-  leanTo: .323, turnAt: .522, turnFast: 2.12, swayX: .00476, swayX2: .0114, swayY: .00143, swayY2: .00363,
-  clear: 1.93, ahead: .139, lift: .253, stay: .0379, raise: .391, ready: .833, wind: .183,
+  quick: .125, quickBy: .242, shareAgain: .168, before: 2.2, beforeBy: .0529, fastest: 32.2, after: 1.76,
+  afterBy: .106, bow: .166, bowBy: .488, gripX: .249, followX: .314, gripY: 1.2, followY: .143,
+  gripZ: .247, arm: .444, backZ: .0868, onZ: .184, armFast: 5.93, lead: .00682, loose: .0756,
+  looseFrom: .992, loosest: .442, rollBy: .381, leanBy: .149, bend: 1.46, driftAcross: 3.5, drift: -.497,
+  leanTo: .323, turnAt: .522, turnFast: 2.33, swayX: .00476, swayX2: .00855, swayY: .00143, swayY2: .00363,
+  clear: 1.93, ahead: .104, lift: .253, stay: .0341, raise: .43, ready: .916, wind: .151,
   leans: [.107, .0237, -.23, -.193, .321, .0999, -.0561, -.132], rolls: [.194, .654, 1.29, 1.68, .16, .642, 1.4, 2.17],
+  againTurn: .5, againAt: .15, readyBy: .135, aside: .15, restX: .0375, restY: .0525, restZ: .06, roam: .248, roamAt: .0625, every: .6,
 };
 /** Takes over newer numbers, such as those of /api/habits. Whatever isn't a number for one of the habits is left out. */
 export function learn(newer) {
@@ -38,6 +42,8 @@ const WIDEST = 2.75;
 const FLOW = .36, REST = .75;
 // At the start of a map a saber is held up, this much wound up to cut down, as most maps begin. Never less than SOME, which is out of the middle
 const CUT_DOWN = [0, -1], START = .55, SOME = .4;
+// How far from straight ahead a wandering saber stays at least, unless it waits nearer
+const OUT = 1;
 const EYES = 1.7, STEP = .05, ROOM = .24, FAR = .95;
 // Bombs: a blade nearer than CLOSE could touch one. People see them coming, so they are out of the way before, and further than they must be
 const CLOSE = .28, TICK = .04;
@@ -228,12 +234,14 @@ function swingsOf(notes, bombs) {
 }
 
 // Where the hand is when it winds up for a cut, and when it has followed through
-const armBack = s => [s.grip[0] - s.way[0] * s.arm, s.grip[1] - s.way[1] * s.arm, s.grip[2] - habits.backZ],
+const armBack = s => [s.grip[0] - s.way[0] * s.arm + s.offAt[0], s.grip[1] - s.way[1] * s.arm + s.offAt[1], s.grip[2] - habits.backZ + s.offAt[2]],
   armOn = s => [s.grip[0] + s.way[0] * s.arm, s.grip[1] + s.way[1] * s.arm, s.grip[2] - habits.onZ];
 
 class Hand {
-  constructor(notes, side, body, bombs, end = notes.at(-1)?.time ?? 0) {
+  constructor(notes, side, body, bombs, end = notes.at(-1)?.time ?? 0, seed = 0) {
     this.out = side ? 1 : -1;
+    // What differs from swing to swing also differs from map to map
+    this.chance = (a, b) => chance(a + seed, b);
     this.body = body;
     this.end = end;
     // Play it, see which bombs a blade comes near, and plan a way around them. Then look again
@@ -273,18 +281,21 @@ class Hand {
    * many poses. Being near a bomb costs, so does hurrying, and so does being anywhere else than where the last cut ended, with the hands lifted.
    */
   #plan(i, swings, bombs, side) {
+    const { chance } = this;
     const path = this.paths.get(i), before = swings[i], after = swings[i + 1], start = before ? before.time + before.out : path.first - .6, end = after ? after.time - after.in : path.last + .6, steps = Math.min(150, Math.round((end - start) / (path.round > 1 ? TICK * .6 : TICK)));
     path.keys = [];
     if (steps < 2) return;
     const tick = (end - start) / steps, ends = t => ({ arm: this.arm.at(t - habits.lead), turn: this.turns.at(t) }), a = ends(start), b = ends(end), within = v => { const far = Math.hypot(...v); return far > WIDEST ? v.map(k => k * WIDEST / far) : v; };
-    const lifted = (arm, up, out = 0, back = 0) => [clamp(arm[0] + this.out * out, -.8, .8), clamp(arm[1] + up, .7, 1.85), clamp(arm[2] - back, .05, .5)];
+    // Not to the same places after every cut
+    const elsewhere = this.#elsewhere(i, side), askew = Math.PI / 16 * chance(i, side + 22);
+    const lifted = (arm, up, out = 0, back = 0) => [clamp(arm[0] + this.out * out + elsewhere[0], -.8, .8), clamp(arm[1] + up + elsewhere[1], .7, 1.85), clamp(arm[2] - back + elsewhere[2], .05, .5)];
     const arms = [a.arm, b.arm, lifted(a.arm, .2), lifted(b.arm, .2), lifted(mix(a.arm, b.arm, .5), .35, .1), lifted(mix(a.arm, b.arm, .5), .1, .35), lifted(a.arm, .3, 0, .2), lifted(a.arm, .45), lifted(b.arm, .45)];
     const turns = [a.turn, b.turn, ...[1.2, 1.4].flatMap(k => [within(a.turn.map(v => v * k)), within(b.turn.map(v => v * k))]), [0, 0]];
-    for (let ring = 1; ring <= 6; ring++) for (let k = 0; k < 16; k++) turns.push([Math.cos(k * Math.PI / 8) * ring * .42, Math.sin(k * Math.PI / 8) * ring * .42]);
+    for (let ring = 1; ring <= 6; ring++) for (let k = 0; k < 16; k++) turns.push([Math.cos(k * Math.PI / 8 + askew) * ring * .42, Math.sin(k * Math.PI / 8 + askew) * ring * .42]);
     const A = arms.length, T = turns.length, blades = turns.map(t => rotate(turned(t), [0, 0, 1])), near = bombs.filter(o => o.time > start - .3 && o.time < end + habits.ahead && Math.abs(o.spot[0]) < 2), hard = 1 + path.round, keep = CLOSE + .1 + .04 * path.round, until = Math.max(...near.map(o => o.time).filter(t => t < end), path.last);
     const apart = (hand, blade, spot, z) => { const x = spot[0] - hand[0], y = spot[1] - hand[1], w = z - hand[2], along = clamp(x * blade[0] + y * blade[1] + w * blade[2], .05, 1); return Math.hypot(x - blade[0] * along, y - blade[1] * along, w - blade[2] * along); };
     const between = (from, to, much) => from.map(p => to.map(q => p.reduce((sum, v, k) => sum + (v - q[k]) ** 2, 0) * much / tick)), turning = between(turns, turns, .02), moving = between(arms, arms, .16);
-    const goal = lifted(a.arm, habits.lift), wish = mix(a.turn, [clamp(a.turn[0], -.6, .6), 1.4], habits.raise), stray = turns.map(t => habits.stay * Math.min(4, (t[0] - wish[0]) ** 2 + (t[1] - wish[1]) ** 2) + (Math.hypot(...t) < MIDDLE ? AHEAD : 0)), off = arms.map(v => .5 * v.reduce((sum, q, k) => sum + (q - goal[k]) ** 2, 0));
+    const goal = lifted(a.arm, habits.lift), wish = mix(a.turn, [clamp(a.turn[0], -.6, .6) + habits.aside * chance(i, side + 15), 1.4], clamp(habits.raise * (1 + habits.readyBy * chance(i, side + 14)))), stray = turns.map(t => habits.stay * Math.min(4, (t[0] - wish[0]) ** 2 + (t[1] - wish[1]) ** 2) + (Math.hypot(...t) < MIDDLE ? AHEAD : 0)), off = arms.map(v => .5 * v.reduce((sum, q, k) => sum + (q - goal[k]) ** 2, 0));
     let cost = new Float64Array(A * T).fill(1e9), half = new Float64Array(A * T);
     cost[0] = 0;
     const backs = [];
@@ -326,8 +337,11 @@ class Hand {
     }
   }
 
+  /** How far from its usual place a hand waits after swing i. */
+  #elsewhere(i, side) { return [habits.restX, habits.restY, habits.restZ].map((far, k) => far * this.chance(i, side + 16 + 2 * k)); }
+
   #play(swings, side) {
-    const { out, body } = this, arm = [], turns = [], still2 = [0, 0], still3 = [0, 0, 0];
+    const { out, body, chance } = this, arm = [], turns = [], still2 = [0, 0], still3 = [0, 0, 0];
     // A hand with nothing to cut holds its saber up, not in the middle
     const rest = i => ({ arm: [out * (.27 + .03 * chance(i, side + 9)), 1.22 + .04 * chance(i, side + 5), .3 + .04 * chance(i, side + 6)], turn: [-out * (.1 + .06 * chance(i, side + 7)), 1.1 + .12 * chance(i, side + 8)] });
     const key = (list, time, at, speed, pull) => { if (!list.length || time > list.at(-1).time + 1e-4) list.push({ time, at, speed, pull }); };
@@ -340,6 +354,9 @@ class Hand {
       const tilt = s.spots.length > 1 ? 0 : ofWay(habits.leans, s.way, out) + habits.leanBy * chance(i, side + 1), [x, y] = s.way;
       s.way = [x * Math.cos(tilt) - y * Math.sin(tilt), x * Math.sin(tilt) + y * Math.cos(tilt)];
       const room = (gap, again) => Math.min(habits.quick * (1 + habits.quickBy * chance(i, side + 2)), gap * (again ? habits.shareAgain : .5));
+      // Going back for the same cut, nobody turns around in the same place twice. With little time there is little room for it
+      const free = s.again ? clamp((gapIn - .15) / .35) : 0;
+      s.offAt = [18, 20, 22].map(k => free * habits.againAt * chance(i + .5, side + k)); s.offTurn = [24, 26].map(k => free * habits.againTurn * chance(i + .5, side + k));
       s.in = room(gapIn, s.again);
       s.out = room(gapOut, after?.again);
       // Bombs right before or after leave less time, and less room to swing
@@ -359,6 +376,23 @@ class Hand {
       s.arm = habits.arm * Math.min(1, (s.back + s.on) / 3);
     });
 
+    // Where a wait after swing i really is, and where it has wandered to at its nth moment. A blade never sinks to the middle, however far it wanders
+    const waits = (list, i, at, n = 0) => {
+      const hand = list === arm, far = hand ? this.#elsewhere(i, side) : [0, 0], roam = n ? hand ? habits.roamAt : habits.roam : 0;
+      const spot = at.map((v, k) => v + far[k] + roam * chance(i + n * 17.3, side + 24 + 2 * k + (hand ? 0 : 6)));
+      if (hand) return spot;
+      const angle = Math.hypot(...at), side2 = habits.aside * chance(i, side + 15);
+      if (angle > 1e-6) { spot[0] -= at[1] / angle * side2; spot[1] += at[0] / angle * side2; }
+      const now = Math.hypot(...spot), least = Math.min(angle, OUT), most = WIDEST;
+      return now < least ? now < 1e-6 ? at : spot.map(v => v * least / now) : now > most ? spot.map(v => v * most / now) : spot;
+    };
+    /** Waits from one time to another, and nobody holds still until then. */
+    const linger = (list, i, at, from, to, put, still) => {
+      const long = to - from, many = long > .05 ? Math.max(1, Math.round(long / clamp(habits.every, .3, 3))) : 0, stops = Array.from({ length: many + 1 }, (_, n) => waits(list, i, at, n));
+      stops.forEach((spot, n) => put(from + (many && long * n / many), spot, n && n < many ? add(stops[n + 1], stops[n - 1], -1).map(v => v * many / long / 2) : still, still));
+    };
+    // How much of a wind-up a saber waits in after swing i
+    const much = i => Math.max(SOME, habits.ready * (1 + habits.readyBy * chance(i, side + 14)));
     // Then the arm, which goes first, and the saber after it, which has to meet the note from wherever the arm is
     // atReady(s, way, much): so much wound up for a cut that way, where s is cut
     const each = (list, atHit, atBack, atOn, speedAt, still, swerve, pullAt, driftAt, atReady) => swings.forEach((s, i) => {
@@ -368,15 +402,15 @@ class Hand {
       const past = path => path.keys?.forEach((k, n, all) => { const name = list === arm ? 'arm' : 'turn', a = all[n - 1], b = all[n + 1]; put(k.time, k[name], a && b ? add(b[name], a[name], -1).map(v => v / (b.time - a.time)) : still, still); });
       const around = this.paths.get(i), early = this.paths.get(-1);
       // Up and ready to cut down from the start of the map, wherever the first note turns out to be
-      if (i === 0 && early) { put(early.first - .6, atReady(s, CUT_DOWN, START), still, still); past(early); put(s.time - s.in, atBack(s), still, still); }
-      else if (i === 0) { put(s.time - s.in - .35, atReady(s, CUT_DOWN, START), still, still); put(s.time - s.in, atBack(s), still, wave(atBack(s), hit, s.in)); }
+      if (i === 0 && early) { linger(list, -1, atReady(s, CUT_DOWN, START), Math.min(0, early.first - .6), early.first - .6, put, still); past(early); put(s.time - s.in, atBack(s), still, still); }
+      else if (i === 0) { linger(list, -1, atReady(s, CUT_DOWN, START), Math.min(0, s.time - s.in - .35), s.time - s.in - .35, put, still); put(s.time - s.in, atBack(s), still, wave(atBack(s), hit, s.in)); }
       put(s.time, hit, speedAt(s), pullAt(s));
       if (!next) {
         put(s.time + s.out, atOn(s), still, wave(atOn(s), hit, s.out));
         if (around) past(around);
         // While the other hand plays on, ready again for whatever comes
         const after = Math.max(s.time + s.out, around?.last ?? 0);
-        if (this.end - after > 1.5) put(after + .6, atReady(s, CUT_DOWN, START), still, still);
+        if (this.end - after > 1.5) linger(list, i, atReady(s, CUT_DOWN, START), after + .6, this.end, put, still);
         return;
       }
       const gap = next.time - s.time, end = atOn(s), start = atBack(next), ahead = atHit(next);
@@ -391,24 +425,24 @@ class Hand {
       put(begin, end, driftAt(s, -1), wave(end, hit, s.out));
       if (gap > REST) {
         // Soon on the way to the next cut, and then it waits there, thinking of it: getting ready takes no longer in a long break
-        const wind = clamp(habits.wind, .1, .6), wait = atReady(next, next.way, Math.max(SOME, habits.ready)), T = clamp(open - wind, .25, .7), over = part => swerve(end, wait, part, gap, i);
+        const wind = clamp(habits.wind, .1, .6), ready = atReady(next, next.way, much(i)), wait = waits(list, i, ready), T = clamp(open - wind, .25, .7), over = part => swerve(end, wait, part, gap, i);
         const edge = Math.min(.25, .2 / T), places = [end, over(edge), over(.5), over(1 - edge), wait], parts = [0, edge, .5, 1 - edge, 1];
         for (let k = 1; k < 4; k++) put(begin + T * parts[k], places[k], add(places[k + 1], places[k - 1], -1).map(v => v / T / (parts[k + 1] - parts[k - 1])), still);
-        put(begin + T, wait, still, still);
-        if (open - T > wind + .05) put(next.time - next.in - wind, wait, still, still);
+        linger(list, i, ready, begin + T, next.time - next.in - Math.min(wind, open - T), put, still);
       } else put(begin + open / 2, swerve(end, start, .5, gap, i), add(start, end, -1).map(v => v / open * 1.2), still);
       put(next.time - next.in, start, driftAt(next, 1), wave(start, ahead, next.in));
     });
 
     each(arm, s => s.grip, armBack, armOn, s => [...s.way.map(v => v * s.arm * habits.armFast), 0], still3, (from, to, part, gap, i) => { const at = mix(from, to, part), much = Math.sin(part * Math.PI); return [at[0] + out * .06 * much, at[1] - .05 * much * letGo(gap), at[2] + (.03 * chance(i, side) - .04) * much]; }, () => still3, () => still3,
       (s, way, much) => [s.grip[0] - way[0] * s.arm * much, s.grip[1] - way[1] * s.arm * much, s.grip[2] - habits.backZ * much]);
-    this.arm = new Line(arm.length ? arm : [{ time: 0, at: rest(0).arm }]);
+    if (!swings.length) for (const [list, at, still] of [[arm, rest(0).arm, still3], [turns, rest(0).turn, still2]]) linger(list, 0, at, 0, this.end, (...k) => key(list, ...k), still);
+    this.arm = new Line(arm);
     for (const s of swings) {
       const grip = this.#grip(s.time), z = body.at(s.time).position[2], off = s.spots.length > 1 ? 0 : .05 * chance(s.time, side);
       s.turn = turnTo([s.spot[0] - s.way[1] * off - grip[0], s.spot[1] + s.way[0] * off - grip[1], s.spot[2] + z - grip[2]]);
     }
     const within = at => { const far = Math.hypot(...at); return far > WIDEST ? at.map(v => v * WIDEST / far) : at; };
-    each(turns, s => s.turn, s => within(add(add(s.turn, s.way, -s.back), s.across, s.bow)), s => within(add(add(s.turn, s.way, s.on), s.across, s.bow)), s => s.way.map(v => v * s.fast), still2, (from, to, part, gap, i) => {
+    each(turns, s => s.turn, s => within(add(add(add(s.turn, s.way, -s.back), s.across, s.bow), s.offTurn)), s => within(add(add(s.turn, s.way, s.on), s.across, s.bow)), s => s.way.map(v => v * s.fast), still2, (from, to, part, gap, i) => {
       // Around the outside from where the last swing ended to where the next one begins, not through the middle,
       // and as far out all the way: however long the break, it doesn't sink back to straight ahead
       const a = Math.atan2(from[1], from[0]), far = mix([Math.hypot(...from)], [Math.hypot(...to)], part)[0];
@@ -423,7 +457,7 @@ class Hand {
     const rolls = [];
     for (const s of swings) key(rolls, s.time, [s.roll], [0], [0]);
     this.rolls = new Line(rolls.length ? rolls : [{ time: 0, at: [-out] }]);
-    this.turns = new Line(turns.length ? turns : [{ time: 0, at: rest(0).turn }]);
+    this.turns = new Line(turns);
   }
 
   #grip(time, at = this.arm.at(time)) {
@@ -448,8 +482,9 @@ export class Autoplay {
   constructor(notes, walls = [], bombs = [], facing = new Facing()) {
     const end = Math.max(notes.at(-1)?.time ?? 0, bombs.at(-1)?.time ?? 0, ...walls.slice(-50).map(w => w.to));
     Object.assign(this, { facing, walls, bombs });
+    const seed = notes.length ? Math.floor((notes.length * 7.31 + notes.at(-1).time * 13.7 + notes.reduce((sum, n, i) => sum + n.spot[0] * (i % 7 + 1), 0)) % 997 + 997) % 997 : 0;
     this.body = new Body(notes, walls, bombs, end);
-    this.hands = [0, 1].map(side => new Hand(notes.filter(n => n.side === side), side, this.body, bombs, end));
+    this.hands = [0, 1].map(side => new Hand(notes.filter(n => n.side === side), side, this.body, bombs, end, seed));
   }
   /** As if the player always faced ahead. */
   within(time) { return { head: this.body.at(time), left: this.hands[0].at(time), right: this.hands[1].at(time) }; }

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readPlain } from './maps.mjs';
+import { seenAt, varied, waitsOf } from './waits.mjs';
 
 // human: the folder of the human.js to play with. viewer: HyperViewer's, for reading replays
 const { plays, folder, human, viewer, seconds, step } = workerData;
@@ -42,17 +43,21 @@ for (const play of plays) {
     }
     const tall = heads.sort((a, b) => a - b)[heads.length >> 1] || 1.7;
     for (const s of samples) s.at = s.at.map(v => v * 1.7 / tall);
-    ready.push({ ...play, notes, bombs, walls, samples });
+    const waits = waitsOf(notes, bombs), real = varied(waits, seenAt(waits, t => posesAt(replay, t), 1.7 / tall));
+    ready.push({ ...play, notes, bombs, walls, samples, waits, real });
   } catch (e) { /* A play that can't be read here is left out */ }
 }
 
 function measure(newer) {
   for (const key of Object.keys(habits)) habits[key] = structuredClone(first[key]);
   learn(newer);
-  const sums = {};
+  const sums = {}, waited = {};
+  const keep = (name, who, list) => { (waited[name] ??= { real: [], made: [] })[who].push(...list); };
   const add = (phase, name, v) => { const k = `${phase} ${name}`; sums[k] = sums[k] ?? [0, 0]; sums[k][0] += v; sums[k][1]++; };
   for (const play of ready) {
     const player = new Autoplay(play.notes, play.walls, play.bombs);
+    const made = varied(play.waits, seenAt(play.waits, t => player.within(t)));
+    for (const kind of Object.keys(made)) for (const what of ['turn', 'at']) { keep(`${kind} ${what}`, 'real', play.real[kind][what]); keep(`${kind} ${what}`, 'made', made[kind][what]); }
     for (const s of play.samples) {
       const pose = player.within(s.t), mine = blade(pose[s.name].rotation), at = pose[s.name].position.map((v, k) => v - pose.head.position[k]);
       const off = angle(mine, s.blade), far = Math.hypot(...at.map((v, k) => v - s.at[k]));
@@ -65,8 +70,8 @@ function measure(newer) {
       add(s.phase, 'high', at[1]); add(s.phase, 'real high', s.at[1]);
     }
   }
-  return sums;
+  return { sums, waited };
 }
 
 parentPort.postMessage({ ready: ready.map(p => p.score) });
-parentPort.on('message', ({ id, habits: newer }) => parentPort.postMessage({ id, sums: measure(newer) }));
+parentPort.on('message', ({ id, habits: newer }) => parentPort.postMessage({ id, ...measure(newer) }));

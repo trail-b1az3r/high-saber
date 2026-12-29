@@ -1,0 +1,19 @@
+{
+  "model_type": "beat-saber-preview-player",
+  "parameters": 68,
+  "space": {
+    "x": "right",
+    "y": "up",
+    "z": "forward",
+    "unit": "metre",
+    "eyes": 1.7,
+    "quaternion": "xyzw"
+  },
+  "training": {
+    "plays": 187,
+    "plays_added": 64,
+    "plays_checked": 67,
+    "least_accuracy": 0.764,
+    "variety_weight": 0.2
+  }
+}

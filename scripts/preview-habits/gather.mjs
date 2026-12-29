@@ -1,6 +1,7 @@
 // Gathers BeatLeader replays to learn the habits of the preview player from (README.md).
 // Ranked Standard maps without Noodle Extensions or Mapping Extensions, and on each a few plays above an accuracy, without modifiers.
-// node gather.mjs [--out=DIR] [--least=0.764] [--maps=80] [--per=4]
+// node gather.mjs [--out=DIR] [--least=0.764] [--maps=80] [--per=4] [--batch=NAME] [--agent=NAME]
+// batch: a name for what this run adds, kept with each play in the manifest. agent: what the sites are told is asking.
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -13,7 +14,7 @@ const exists = file => access(file).then(() => true, () => false);
 async function ask(url) {
   for (let tries = 0; ; tries++) {
     try {
-      const response = await fetch(url, { headers: { 'User-Agent': 'HighSaber preview habits' } });
+      const response = await fetch(url, { headers: { 'User-Agent': args.agent ?? 'HighSaber preview habits' } });
       if (response.status === 404) return null;
       if (!response.ok) throw new Error(`${response.status} from ${url}`);
       await wait(350);
@@ -65,7 +66,7 @@ for (let page = 1; boards.size < wanted && page <= 80; page++) {
         if (!replay) continue;
         await writeFile(file, new Uint8Array(await replay.arrayBuffer()));
       }
-      manifest.plays.push({ score: s.id, leaderboard: board.id, hash, mode: d.modeName, difficulty: d.difficultyName, stars: d.stars, accuracy: s.accuracy, rank: s.rank, njs: d.njs });
+      manifest.plays.push({ score: s.id, leaderboard: board.id, hash, mode: d.modeName, difficulty: d.difficultyName, stars: d.stars, accuracy: s.accuracy, rank: s.rank, njs: d.njs, ...args.batch && { batch: args.batch } });
     }
     if (found.length) boards.add(board.id);
     await save();

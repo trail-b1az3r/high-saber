@@ -119,6 +119,28 @@ test('the player of a preview cuts every note and moves like a person', async ()
   assert.ok(new Autoplay([]).at(3).left.position.every(Number.isFinite));
 });
 
+test('the player of a preview waits somewhere else every time, and never holds still', async () => {
+  const { Autoplay } = await from('human'), { rotate } = await from('math'), apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])), blade = p => rotate(p.rotation, [0, 0, 1]);
+  const middle = list => list.sort((a, b) => a - b)[list.length >> 1], cut = time => ({ time, side: 1, spot: [.3, 1.2, 1.05], way: [0, -1] }), of = (count, gap, first = 1) => Array.from({ length: count }, (_, i) => cut(first + i * gap));
+  // The same cut again and again, with long breaks: the same place on paper
+  const player = new Autoplay(of(12, 4)), waits = Array.from({ length: 11 }, (_, i) => player.at(1 + i * 4 + 2).right), pairs = waits.slice(1).map((p, i) => [p, waits[i]]);
+  assert.ok(middle(pairs.map(([a, b]) => apart(a.position, b.position))) > .04, 'the hand');
+  assert.ok(middle(pairs.map(([a, b]) => apart(blade(a), blade(b)))) > .1, 'the blade');
+  // Also while it waits, before the first note, and with nothing to cut at all
+  const moved = (p, name, from, to) => { let far = 0; for (let t = from; t < to; t += .1) far += apart(blade(p.at(t)[name]), blade(p.at(t + .1)[name])); return far / (to - from); };
+  assert.ok(middle(waits.map((_, i) => moved(player, 'right', 2.5 + i * 4, 4 + i * 4))) > .1, 'while it waits');
+  assert.ok(moved(new Autoplay(of(3, 1, 12)), 'right', 1, 10) > .1 && moved(player, 'left', 1, 40) > .1, 'with nothing to cut yet, or at all');
+  // Another map, other places
+  const other = new Autoplay(of(13, 4));
+  assert.ok(middle(waits.map((p, i) => apart(p.position, other.at(1 + i * 4 + 2).right.position))) > .02, 'another map');
+  // Going back for the same cut again
+  const again = new Autoplay(of(24, .5)), backs = Array.from({ length: 23 }, (_, i) => again.at(1.36 + i * .5).right);
+  assert.ok(middle(backs.slice(1).map((p, i) => apart(p.position, backs[i].position))) > .08 && middle(backs.slice(1).map((p, i) => apart(blade(p), blade(backs[i])))) > .25, 'the same cut again');
+  // After bombs too
+  const reset = new Autoplay(of(12, .9), [], Array.from({ length: 11 }, (_, i) => ({ time: 1.45 + i * .9, spot: [.3, .86, 1.05], speed: 17 }))), after = Array.from({ length: 11 }, (_, i) => reset.at(1.45 + i * .9).right);
+  assert.ok(middle(after.slice(1).map((p, i) => apart(p.position, after[i].position))) > .03, 'after bombs');
+});
+
 test('the player of a preview keeps the blades off bombs, and cuts the same way again after a reset', async () => {
   const { Autoplay } = await from('human'), { rotate } = await from('math');
   const apart = (player, { time, spot, speed }, name) => Math.min(...Array.from({ length: 12 }, (_, i) => {

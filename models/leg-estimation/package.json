@@ -1,0 +1,8 @@
+{
+  "name": "leg-estimation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "model.mjs",
+  "license": "GPL-3.0-only"
+}
