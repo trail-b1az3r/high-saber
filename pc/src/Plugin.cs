@@ -29,6 +29,8 @@ namespace HighSaber.PC {
         public void OnApplicationStart() {
             Harmony = new Harmony("ing.highsaber.pc");
             Recording.Patches.Apply(Harmony);
+            UI.Modifiers.Install(Harmony);
+            Server.Zips.Open = bytes => new Server.IonicZip(bytes);
             App.Start();
         }
 

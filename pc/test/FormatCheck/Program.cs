@@ -15,7 +15,7 @@ internal static class Check {
         var replay = new Replay();
         var info = replay.info;
         info.version = "HighSaber PC test"; info.gameVersion = "1.40.8"; info.timestamp = "1798180000";
-        info.playerName = "Test"; info.platform = "steam"; info.trackingSytem = "OpenXR"; info.hmd = "Test HMD"; info.controller = "Test";
+        info.playerName = "Test"; info.platform = "steam"; info.trackingSystem = "OpenXR"; info.hmd = "Test HMD"; info.controller = "Test";
         info.hash = "0123456789abcdef0123456789abcdef01234567"; info.songName = "Song"; info.mapper = "Mapper"; info.difficulty = "ExpertPlus";
         info.mode = "Standard"; info.environment = "DefaultEnvironment"; info.modifiers = ""; info.jumpDistance = 18;
         for (int i = 0; i < 900; i++)

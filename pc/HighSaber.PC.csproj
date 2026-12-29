@@ -10,7 +10,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>HighSaber</AssemblyName>
     <RootNamespace>HighSaber.PC</RootNamespace>
-    <Version>0.1.37</Version>
+    <Version>0.1.38</Version>
     <GameVersion Condition="'$(GameVersion)' == ''">1.40.8</GameVersion>
     <DefineConstants Condition="'$(GameVersion)' == '1.45.3'">$(DefineConstants);BS_1_45_3</DefineConstants>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
@@ -43,6 +43,7 @@
     <Compile Remove="test/**;out/**;obj/**" />
     <None Remove="test/**" />
     <EmbeddedResource Include="src/Views/*.bsml" LogicalName="HighSaber.PC.Views.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="src/Assets/*.png" LogicalName="HighSaber.PC.Assets.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- BSIPA reads its manifest from the assembly: one for each game version -->

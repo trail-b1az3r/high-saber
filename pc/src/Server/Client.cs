@@ -84,7 +84,7 @@ namespace HighSaber.PC.Server {
         }
 
         /// scope: empty for everyone, friends or clan. Played is the map's stars with the modifiers asked for.
-        public static async Task<Answer<Board>> GetBoard(ServerLink server, string hash, string mode, string difficulty, int page, int count, BoardView view, string modifiers = "") {
+        public static async Task<Answer<Board>> GetBoard(ServerLink server, string hash, string mode, string difficulty, int page, int count, BoardFilter view, string modifiers = "") {
             var answer = Read(await Http.Get(Urls.Board(server.Address, hash, mode, difficulty, page, count, view, modifiers), server.Token), Protocol.ReadBoard);
             if (answer.HasValue) {
                 var b = answer.Value;

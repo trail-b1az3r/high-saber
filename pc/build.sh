@@ -1,10 +1,15 @@
 #!/bin/bash
 # Builds the HighSaber PC mod for Beat Saber 1.40.8 and 1.45.3.
-# REFS/<version>/Managed contains Beat Saber_Data/Managed DLLs.
+# First the checks that need no game: the core unit tests, and a compile of the whole mod against stand-ins for the game and its libraries.
+# Then, with REFS set, the real builds. REFS/<version>/Managed contains Beat Saber_Data/Managed DLLs.
 # REFS/<version>/mods contains the required BSIPA/BSML/SiraUtil/LeaderboardCore DLLs.
 set -euo pipefail
 cd "$(dirname "$0")"
-: "${REFS:?Set REFS to the folder with the game and mod references}"
+
+dotnet test test/CoreTests
+dotnet build test/StubCompile -c Release -nologo -v:q
+
+: "${REFS:?Set REFS to the folder with the game and mod references, to build the packages}"
 version=$(awk -F"[<>]" '/<Version>/{print $3; exit}' HighSaber.PC.csproj)
 mkdir -p dist ../server/HighSaber.Server/PCDownloads
 
@@ -36,6 +41,6 @@ for game in ${GAMES:-1.40.8 1.45.3}; do
   unzip -t "$zipfile"
 
   cp "$zipfile" "../server/HighSaber.Server/PCDownloads/"
-  echo "Created: $zipfile"
+  echo "Created: $zipfile ($(stat -c %s "$zipfile") bytes)"
   echo "Server copy: ../server/HighSaber.Server/PCDownloads/$(basename "$zipfile")"
 done

@@ -1,5 +1,18 @@
-<vertical child-control-height='false' pad-left='2' pad-right='2' pad-top='1' spacing='0.5' bg='round-rect-panel' bg-color='#1A1230CC' preferred-width='100'
+<vertical child-control-height='false' child-expand-height='false' pad-left='2' pad-right='2' pad-top='1' spacing='0.5' bg='round-rect-panel' bg-color='#1A1230CC' preferred-width='100'
           xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
-  <text text='~title' font-size='4.5' align='Center' rich-text='true'/>
+  <horizontal spacing='1' horizontal-fit='PreferredSize'>
+    <image source='~portrait' active='~has-portrait' preferred-width='9' preferred-height='9'/>
+    <vertical child-control-height='false' spacing='0.5'>
+      <text text='~title' font-size='4.5' align='Center' rich-text='true'/>
+      <text text='~player' font-size='3' align='Center' rich-text='true'/>
+    </vertical>
+  </horizontal>
   <text text='~details' font-size='3' align='Center' rich-text='true' word-wrapping='true'/>
+  <horizontal spacing='1' horizontal-fit='PreferredSize'>
+    <image source='~sign-0' active='~has-sign-0' preferred-width='5' preferred-height='5'/>
+    <image source='~sign-1' active='~has-sign-1' preferred-width='5' preferred-height='5'/>
+    <image source='~sign-2' active='~has-sign-2' preferred-width='5' preferred-height='5'/>
+    <image source='~sign-3' active='~has-sign-3' preferred-width='5' preferred-height='5'/>
+  </horizontal>
+  <button text='~sends' on-click='sends' preferred-width='44'/>
 </vertical>

@@ -15,6 +15,10 @@ namespace HighSaber.PC {
         public virtual string Name { get; set; } = "";
         public virtual bool Submit { get; set; } = true;
         public virtual bool ShowPanel { get; set; } = true;
+        /// The ReeSabers preset to put in replays, instead of the one the saber mod's settings name. Empty: what the settings say. SabersOff: none.
+        public virtual string Sabers { get; set; } = "";
+        /// The same as Quest's SabersOff
+        public const string SabersOff = "-";
 
         public string ServerAddress => string.IsNullOrWhiteSpace(Address) ? DefaultAddress : Address;
         public bool Linked => !string.IsNullOrEmpty(Token);

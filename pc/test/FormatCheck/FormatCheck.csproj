@@ -12,6 +12,7 @@
     <Compile Include="../../src/Recording/Bsrp.cs" />
     <Compile Include="../../src/Recording/Replay.cs" />
     <Reference Include="$(ModRefs)/Ionic.Zip.dll" />
+    <PackageReference Include="DotNetZip" Version="1.16.0" />
     <ProjectReference Include="../../../server/HighSaber.Server/HighSaber.Server.csproj" />
   </ItemGroup>
 </Project>

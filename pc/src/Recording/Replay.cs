@@ -21,7 +21,7 @@ namespace HighSaber.PC.Recording {
     internal class ReplayInfo {
         public string version, gameVersion, timestamp;
         public string playerID, playerName, platform;
-        public string trackingSytem, hmd, controller;
+        public string trackingSystem, hmd, controller;
         public string hash, songName, mapper, difficulty;
         public int score;
         public string mode, environment, modifiers;
@@ -110,7 +110,7 @@ namespace HighSaber.PC.Recording {
             EncodeString(info.playerID, stream);
             EncodeString(info.playerName, stream);
             EncodeString(info.platform, stream);
-            EncodeString(info.trackingSytem, stream);
+            EncodeString(info.trackingSystem, stream);
             EncodeString(info.hmd, stream);
             EncodeString(info.controller, stream);
             EncodeString(info.hash, stream);

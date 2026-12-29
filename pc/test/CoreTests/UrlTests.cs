@@ -4,7 +4,7 @@ using Xunit;
 public class UrlTests {
     [Fact]
     public void BoardUrlCarriesKindScopeAndModifiers() {
-        var url = Urls.Board("https://h.example", "ABC", "Standard", "ExpertPlus", 2, 10, new BoardView { Kind = "nomods", Scope = "friends" }, "SF,DA");
+        var url = Urls.Board("https://h.example", "ABC", "Standard", "ExpertPlus", 2, 10, new BoardFilter { Kind = "nomods", Scope = "friends" }, "SF,DA");
         Assert.Equal("https://h.example/api/leaderboard/ABC/Standard/ExpertPlus?page=2&count=10&kind=nomods&scope=friends&modifiers=SF%2CDA", url);
     }
 

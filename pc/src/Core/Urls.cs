@@ -6,7 +6,7 @@ namespace HighSaber.PC.Server {
     public static class Urls {
         private static string E(string part) => Protocol.Escape(part);
 
-        public static string Board(string address, string hash, string mode, string difficulty, int page, int count, BoardView view, string modifiers = "") =>
+        public static string Board(string address, string hash, string mode, string difficulty, int page, int count, BoardFilter view, string modifiers = "") =>
             $"{address}/api/leaderboard/{E(hash)}/{E(mode)}/{E(difficulty)}?page={page}&count={count}&kind={E(view?.Kind)}&scope={E(view?.Scope)}"
             + (string.IsNullOrEmpty(modifiers) ? "" : "&modifiers=" + E(modifiers));
 

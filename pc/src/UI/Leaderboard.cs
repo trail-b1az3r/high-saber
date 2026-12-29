@@ -1,19 +1,23 @@
+// HighSaber's leaderboard beside song select, through LeaderboardCore. The Quest mod's leaderboard, in BSML: quest/src/ui/leaderboard.cpp.
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
 using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.ViewControllers;
+using HighSaber.PC.Live;
 using HighSaber.PC.Recording;
 using HighSaber.PC.Server;
 using HMUI;
 using LeaderboardCore.Interfaces;
 using LeaderboardCore.Managers;
 using LeaderboardCore.Models;
+using UnityEngine;
 using Zenject;
 
 namespace HighSaber.PC.UI {
-    /// HighSaber's leaderboard beside song select, through LeaderboardCore. A short form of quest/src/ui/leaderboard.cpp.
+    /// The leaderboard, and its panel above it: the map's stars, your place and the posting state
     internal class HighSaberLeaderboard : CustomLeaderboard, IInitializable, IDisposable, INotifyLeaderboardSet {
         private readonly CustomLeaderboardManager _manager;
         private readonly PanelView _panel;
@@ -42,39 +46,87 @@ namespace HighSaber.PC.UI {
 
     [ViewDefinition("HighSaber.PC.Views.Panel.bsml")]
     internal class PanelView : BSMLAutomaticViewController {
-        private string _title = "<color=#FF8AF5>High</color>Saber", _details = "";
+        private string _title = $"<color={Style.Accent}>High</color>Saber", _details = "", _player = "", _sends = "";
+        private Sprite _portrait;
+        private readonly Sprite[] _signs = new Sprite[4];
 
         [UIValue("title")] public string Title { get => _title; set { _title = value; NotifyPropertyChanged(); } }
         [UIValue("details")] public string Details { get => _details; set { _details = value; NotifyPropertyChanged(); } }
+        [UIValue("player")] public string PlayerLine { get => _player; set { _player = value; NotifyPropertyChanged(); } }
+        [UIValue("sends")] public string Sends { get => _sends; set { _sends = value; NotifyPropertyChanged(); } }
+        [UIValue("portrait")] public Sprite Portrait { get => _portrait; set { _portrait = value; NotifyPropertyChanged(); NotifyPropertyChanged(nameof(HasPortrait)); } }
+        [UIValue("has-portrait")] public bool HasPortrait => _portrait != null;
 
-        public void Show(Board board) {
+        [UIValue("sign-0")] public Sprite Sign0 => _signs[0];
+        [UIValue("sign-1")] public Sprite Sign1 => _signs[1];
+        [UIValue("sign-2")] public Sprite Sign2 => _signs[2];
+        [UIValue("sign-3")] public Sprite Sign3 => _signs[3];
+        [UIValue("has-sign-0")] public bool HasSign0 => _signs[0] != null;
+        [UIValue("has-sign-1")] public bool HasSign1 => _signs[1] != null;
+        [UIValue("has-sign-2")] public bool HasSign2 => _signs[2] != null;
+        [UIValue("has-sign-3")] public bool HasSign3 => _signs[3] != null;
+
+        protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling) {
+            base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
+            App.Changed += ShowPosting;
+            ShowPosting();
+        }
+
+        protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling) {
+            App.Changed -= ShowPosting;
+            base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
+        }
+
+        /// The send button and the line about posting
+        private void ShowPosting() {
+            Sends = Plugin.Config.Submit ? $"Send scores: <color={Style.Green}>on</color>" : $"Send scores: <color={Style.Red}>off</color>";
+        }
+
+        [UIAction("sends")]
+        private void ToggleSends() {
+            Plugin.Config.Submit = !Plugin.Config.Submit;
+            Plugin.Config.Changed();
+            App.NotifyChanged();
+        }
+
+        /// The map's stars, your place, and the signs of what the map asks for
+        public void Show(Board board, Stars played) {
             if (board == null) return;
             var state = board.State switch {
-                "ranked" => "<color=#6FE39A>Ranked</color>",
+                "ranked" => $"<color={Style.Ranked}>Ranked</color>",
                 "rated" => "Rated, without pp",
                 "pending" => "Waiting to be ranked",
                 "unrequested" => "Not ranked yet",
                 _ => "Unranked"
             };
-            var stars = board.Stars.Value > 0 ? $" · {board.Stars.Value.ToString("0.00", CultureInfo.InvariantCulture)}★" + (board.Stars.Type.Length > 0 ? $" {board.Stars.Type}" : "") : "";
-            Title = $"<color=#FF8AF5>High</color>Saber · {state}{stars}";
-            var mine = board.Mine != null ? $"You: #{board.Mine.Rank} of {board.Total} · {Percent(board.Mine.Accuracy)}" + (board.Mine.Pp > 0 ? $" · {Pp(board.Mine.Pp)}" : "") : $"{board.Total} {(board.Total == 1 ? "player" : "players")}";
+            var stars = played.Value > 0 ? $" · {played.Value.ToString("0.00", CultureInfo.InvariantCulture)}★" + (played.Type.Length > 0 ? $" {played.Type}" : "")
+                + (played.Modifiers.Length > 0 ? $" <color={Style.Modifiers}>{Format.Plain(played.Modifiers.Replace(',', ' '), 20)}</color>" : "") : "";
+            Title = $"<color={Style.Accent}>High</color>Saber · {state}{stars}";
+            var mine = board.Mine != null ? $"You: #{board.Mine.Rank} of {board.Total} · {Format.Accuracy(board.Mine.Accuracy)}" + (board.Mine.Pp > 0 ? $" · {Format.Pp(board.Mine.Pp)}" : "") : $"{board.Total} {(board.Total == 1 ? "player" : "players")}";
             var post = App.State;
-            var posting = post.Step switch {
-                App.Step.Sending => " · Posting your score…",
-                App.Step.Waiting => " · " + LinkView.Plain(post.Message, 80),
-                _ => ""
-            };
-            Details = mine + (board.Event.Length > 0 ? $" · Event: {LinkView.Plain(board.Event, 30)}" : "") + posting;
+            var posting = post.Step == App.Step.Sending ? " · Posting your score…" : post.Step == App.Step.Waiting ? " · " + Format.Plain(post.Message, 80) : "";
+            Details = mine + (board.Event.Length > 0 ? $" · Event: {Format.Plain(board.Event, 30)}" : "") + posting;
+            ShowSigns(played.Signs);
+        }
+
+        private void ShowSigns(IList<Sign> signs) {
+            for (int i = 0; i < _signs.Length; i++) _signs[i] = i < signs.Count ? Textures.Asset("type_" + signs[i].Icon) : null;
+            NotifyPropertyChanged(nameof(Sign0)); NotifyPropertyChanged(nameof(Sign1)); NotifyPropertyChanged(nameof(Sign2)); NotifyPropertyChanged(nameof(Sign3));
+            NotifyPropertyChanged(nameof(HasSign0)); NotifyPropertyChanged(nameof(HasSign1)); NotifyPropertyChanged(nameof(HasSign2)); NotifyPropertyChanged(nameof(HasSign3));
+        }
+
+        /// The header's player line: name, rank, pp and prestige
+        public void ShowPlayer(Player player, Profile profile, Sprite picture) {
+            Portrait = picture;
+            if (player == null) { PlayerLine = ""; return; }
+            var level = profile != null && profile.Id == player.Id ? $"   Level {profile.Level}" + (profile.Prestige > 0 ? $" · Prestige {profile.Prestige}" : "") : "";
+            PlayerLine = $"{Format.Plain(player.Name, 24)}   #{player.Rank}   {Format.Pp(player.Pp)}{level}";
         }
 
         public void ShowMessage(string message) {
-            Title = "<color=#FF8AF5>High</color>Saber";
+            Title = $"<color={Style.Accent}>High</color>Saber";
             Details = message;
         }
-
-        internal static string Percent(double accuracy) => (accuracy * 100).ToString("0.00", CultureInfo.InvariantCulture) + "%";
-        internal static string Pp(double pp) => pp.ToString("0.##", CultureInfo.InvariantCulture) + "pp";
     }
 
     [ViewDefinition("HighSaber.PC.Views.Board.bsml")]
@@ -82,16 +134,18 @@ namespace HighSaber.PC.UI {
         private const int PageSize = 10;
         private BeatmapKey? _key;
         private PanelView _panel;
-        private string _scope = "";
+        [Inject] private readonly DetailsFlowCoordinator _details;
+
+        private string _scope = "", _kind = "";
+        private bool _attempts;
         private int _page = 1, _shown;
         private Board _last;
-        private string _rows = "";
-
-        [UIValue("rows")] public string Rows { get => _rows; set { _rows = value; NotifyPropertyChanged(); } }
-        [UIValue("can-up")] public bool CanUp => _page > 1;
-        [UIValue("can-down")] public bool CanDown => _last != null && _page * PageSize < _last.Total;
-        [UIValue("can-request")] public bool CanRequest => _last != null && _last.State == "unrequested" && !_last.Requested && Plugin.Config.Linked;
-        [UIValue("request-text")] public string RequestText => "Ask for it to be ranked";
+        private List<Score> _rows = new List<Score>();
+        private string _status = "", _captor = "";
+        private Player _player;
+        private Profile _profile;
+        private Sprite _picture;
+        private long _pictureOf = -1;
 
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling) {
             base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
@@ -107,6 +161,7 @@ namespace HighSaber.PC.UI {
             _key = key;
             _panel = panel;
             _page = 1;
+            _retries = 0;
             Load();
         }
 
@@ -115,65 +170,203 @@ namespace HighSaber.PC.UI {
             if (App.State.Step == App.Step.Sent && _key.HasValue) Load();
         }
 
-        private async void Load() {
-            if (!_key.HasValue) return;
-            var key = _key.Value;
-            int mine = ++_shown;
-            if (!Plugin.Config.Linked) {
-                Rows = "";
-                _panel?.ShowMessage("Press HighSaber in the main menu to link this game.");
-                return;
-            }
-            Rows = "<color=#B0A8D6>Loading…</color>";
-            try {
-                var answer = await Client.GetBoard(ServerLink.Current, GameApi.MapHash(key), GameApi.ModeName(key), GameApi.DifficultyName(key), _page, PageSize, _scope);
-                if (mine != _shown) return;
-                if (!answer.HasValue) {
-                    _last = null;
-                    Rows = $"<color=#FF8AF5>{LinkView.Plain(answer.Error, 120)}</color>";
-                    _panel?.ShowMessage(LinkView.Plain(answer.Error, 120));
-                } else {
-                    _last = answer.Value;
-                    Rows = Format(_last);
-                    _panel?.Show(_last);
-                }
-            } catch (Exception e) {
-                Plugin.Log.Error(e);
-                if (mine == _shown) Rows = "<color=#FF8AF5>The leaderboard couldn't be loaded.</color>";
-            }
-            NotifyPropertyChanged(nameof(CanUp));
-            NotifyPropertyChanged(nameof(CanDown));
-            NotifyPropertyChanged(nameof(CanRequest));
+        // ---- what the rows show ----
+
+        [UIValue("status")] public string Status { get => _status; set { _status = value; NotifyPropertyChanged(); } }
+        [UIValue("captor")] public string CaptorLine { get => _captor; set { _captor = value; NotifyPropertyChanged(); } }
+        [UIValue("can-up")] public bool CanUp => _page > 1;
+        [UIValue("can-down")] public bool CanDown => _last != null && !_attempts && _page * PageSize < _last.Total;
+        [UIValue("can-request")] public bool CanRequest => _last != null && !_attempts && _last.State == "unrequested" && !_last.Requested && Plugin.Config.Linked;
+        [UIValue("request-text")] public string RequestText => "Ask for it to be ranked";
+        [UIValue("page-text")] public string PageText => _attempts ? "Your attempts" : $"Page {_page}";
+        [UIValue("tab-everyone")] public string TabEveryone => _scope.Length == 0 && !_attempts ? $"<color={Style.Accent}>Everyone</color>" : "Everyone";
+        [UIValue("tab-friends")] public string TabFriends => _scope == "friends" && !_attempts ? $"<color={Style.Accent}>Friends</color>" : "Friends";
+        [UIValue("tab-clan")] public string TabClan => _scope == "clan" && !_attempts ? $"<color={Style.Accent}>My clans</color>" : "My clans";
+        [UIValue("tab-attempts")] public string TabAttempts => _attempts ? $"<color={Style.Accent}>Attempts</color>" : "Attempts";
+        [UIValue("kind-text")] public string KindText => "Runs: " + KindName();
+
+        private string KindName() => _kind switch {
+            "nomods" => "no modifiers",
+            "nopause" => "no pauses",
+            "scpm" => "small + pro",
+            _ => "all",
+        };
+
+        [UIValue("row-0")] public string Row0 => RowText(0);
+        [UIValue("row-1")] public string Row1 => RowText(1);
+        [UIValue("row-2")] public string Row2 => RowText(2);
+        [UIValue("row-3")] public string Row3 => RowText(3);
+        [UIValue("row-4")] public string Row4 => RowText(4);
+        [UIValue("row-5")] public string Row5 => RowText(5);
+        [UIValue("row-6")] public string Row6 => RowText(6);
+        [UIValue("row-7")] public string Row7 => RowText(7);
+        [UIValue("row-8")] public string Row8 => RowText(8);
+        [UIValue("row-9")] public string Row9 => RowText(9);
+        [UIValue("has-0")] public bool Has0 => _rows.Count > 0;
+        [UIValue("has-1")] public bool Has1 => _rows.Count > 1;
+        [UIValue("has-2")] public bool Has2 => _rows.Count > 2;
+        [UIValue("has-3")] public bool Has3 => _rows.Count > 3;
+        [UIValue("has-4")] public bool Has4 => _rows.Count > 4;
+        [UIValue("has-5")] public bool Has5 => _rows.Count > 5;
+        [UIValue("has-6")] public bool Has6 => _rows.Count > 6;
+        [UIValue("has-7")] public bool Has7 => _rows.Count > 7;
+        [UIValue("has-8")] public bool Has8 => _rows.Count > 8;
+        [UIValue("has-9")] public bool Has9 => _rows.Count > 9;
+
+        private string RowText(int i) => i < _rows.Count ? RowFor(_rows[i], _last, _attempts) : "";
+
+        private void RefreshRows() {
+            foreach (var name in new[] { "row-0", "row-1", "row-2", "row-3", "row-4", "row-5", "row-6", "row-7", "row-8", "row-9", "has-0", "has-1", "has-2", "has-3", "has-4", "has-5", "has-6", "has-7", "has-8", "has-9",
+                "can-up", "can-down", "can-request", "page-text", "tab-everyone", "tab-friends", "tab-clan", "tab-attempts", "kind-text" })
+                NotifyPropertyChanged(name);
         }
 
-        private static string Format(Board board) {
-            if (board.Scores.Count == 0) return "<color=#B0A8D6>No scores yet. Be the first.</color>";
-            var text = new StringBuilder();
-            foreach (var s in board.Scores) {
-                var clans = string.Concat(s.Clans.Take(3).Select(c => $"<color={c.Color}>[{LinkView.Plain(c.Tag, 6)}]</color> "));
-                var own = board.Mine != null && board.Mine.Id == s.Id;
-                var name = LinkView.Plain(s.Player, 22);
-                if (own) name = $"<color=#FF8AF5>{name}</color>";
-                var extras = s.Modifiers.Length > 0 ? $" <size=75%>{LinkView.Plain(s.Modifiers, 20)}</size>" : "";
-                var pp = s.Pp > 0 ? $"  <color=#8CFFFF>{PanelView.Pp(s.Pp)}</color>" : "";
-                text.AppendLine($"<color=#B0A8D6>#{s.Rank}</color>  {clans}{name}<pos=62%>{PanelView.Percent(s.Accuracy)}{pp}{extras}");
+        /// One score, as a row: its place, clans, name, accuracy, pp and the mistakes or modifiers that go with it
+        private static string RowFor(Score s, Board board, bool attempts) {
+            if (attempts) {
+                var result = s.Failed && s.Ending != "lower" ? $"<color={Style.Red}>{Format.Ending(s)}</color>" : $"<color={Style.Green}>Cleared</color>";
+                return $"{result}   {Format.Accuracy(s.Accuracy)}   {Format.Marks(s)}   <size=75%><color={Style.Dim}>{Format.Ago(s.SetAt, DateTimeOffset.UtcNow.ToUnixTimeSeconds())}</color></size>";
             }
-            return text.ToString();
+            var clans = Format.Clans(s.Clans, 3);
+            bool own = board != null && board.Mine != null && board.Mine.Id == s.Id;
+            var name = Format.Plain(s.Player, 22);
+            if (own) name = $"<color={Style.Accent}>{name}</color>";
+            var pp = s.Pp > 0 ? Format.Pp(s.Pp) : $"<color={Style.Dim}>no pp</color>";
+            var results = Results(s);
+            return $"<color={Style.Dim}>#{s.Rank}</color>  {clans}{name}   {Format.Accuracy(s.Accuracy)}   {pp}   {results}";
         }
 
-        [UIAction("everyone")] private void Everyone() { _scope = ""; _page = 1; Load(); }
-        [UIAction("friends")] private void Friends() { _scope = "friends"; _page = 1; Load(); }
-        [UIAction("clan")] private void Clan() { _scope = "clan"; _page = 1; Load(); }
+        /// FC, or how many mistakes, then the modifiers
+        private static string Results(Score s) {
+            int mistakes = s.Misses + s.BadCuts + s.Bombs;
+            var marks = Format.Marks(s);
+            if (s.FullCombo || mistakes == 0) return marks;
+            return $"<color={Style.Red}>{mistakes}x</color>" + (marks.Length == 0 ? "" : " " + marks);
+        }
+
+        // ---- the buttons ----
+
+        [UIAction("everyone")] private void Everyone() { _scope = ""; _attempts = false; _page = 1; Load(); }
+        [UIAction("friends")] private void Friends() { _scope = "friends"; _attempts = false; _page = 1; Load(); }
+        [UIAction("clan")] private void Clan() { _scope = "clan"; _attempts = false; _page = 1; Load(); }
+        [UIAction("attempts")] private void ShowAttempts() { _attempts = !_attempts; _page = 1; Load(); }
+        [UIAction("kind")] private void NextKind() {
+            _kind = _kind switch { "" => "nomods", "nomods" => "nopause", "nopause" => "scpm", _ => "" };
+            _page = 1;
+            Load();
+        }
         [UIAction("up")] private void Up() { if (_page > 1) { _page--; Load(); } }
         [UIAction("down")] private void Down() { if (CanDown) { _page++; Load(); } }
+
+        [UIAction("pick-0")] private void Pick0() => Pick(0);
+        [UIAction("pick-1")] private void Pick1() => Pick(1);
+        [UIAction("pick-2")] private void Pick2() => Pick(2);
+        [UIAction("pick-3")] private void Pick3() => Pick(3);
+        [UIAction("pick-4")] private void Pick4() => Pick(4);
+        [UIAction("pick-5")] private void Pick5() => Pick(5);
+        [UIAction("pick-6")] private void Pick6() => Pick(6);
+        [UIAction("pick-7")] private void Pick7() => Pick(7);
+        [UIAction("pick-8")] private void Pick8() => Pick(8);
+        [UIAction("pick-9")] private void Pick9() => Pick(9);
+
+        /// Opens the score: its replay, its pentagram and Ayva
+        private void Pick(int i) {
+            if (i >= _rows.Count) return;
+            var score = _rows[i];
+            bool mine = _attempts || (_last?.Mine != null && _last.Mine.Id == score.Id);
+            _details.Show(score, mine);
+        }
 
         [UIAction("request")]
         private async void Request() {
             if (!_key.HasValue || !CanRequest) return;
             var answer = await Client.RequestRanking(ServerLink.Current, GameApi.MapHash(_key.Value));
-            _panel?.ShowMessage(answer.HasValue ? $"Asked. {answer.Value} {(answer.Value == 1 ? "player wants" : "players want")} this map ranked." : LinkView.Plain(answer.Error, 120));
+            _panel?.ShowMessage(answer.HasValue ? $"Asked. {answer.Value} {(answer.Value == 1 ? "player wants" : "players want")} this map ranked." : Format.Plain(answer.Error, 120));
             if (answer.HasValue && _last != null) _last.Requested = true;
             NotifyPropertyChanged(nameof(CanRequest));
+        }
+
+        // ---- loading ----
+
+        private async void Load() {
+            if (!_key.HasValue) return;
+            var key = _key.Value;
+            int mine = ++_shown;
+            if (!Plugin.Config.Linked) {
+                _rows = new List<Score>();
+                RefreshRows();
+                _panel?.ShowMessage("Press HighSaber in the main menu to link this game.");
+                return;
+            }
+            var server = ServerLink.Current;
+            var hash = GameApi.MapHash(key);
+            var mode = GameApi.ModeName(key);
+            var difficulty = GameApi.DifficultyName(key);
+            var modifiers = ModifierList.Scoring(Modifiers.Chosen());
+            Status = $"<color={Style.Dim}>Loading…</color>";
+            try {
+                var answer = _attempts
+                    ? await Client.GetAttempts(server, hash, mode, difficulty, _page, PageSize)
+                    : await Client.GetBoard(server, hash, mode, difficulty, _page, PageSize, new BoardFilter { Kind = _kind, Scope = _scope }, modifiers);
+                if (mine != _shown) return;
+                if (!answer.HasValue) {
+                    _last = null;
+                    _rows = new List<Score>();
+                    Status = $"<color={Style.Accent}>{Format.Plain(answer.Error, 120)}</color>";
+                    _panel?.ShowMessage(Format.Plain(answer.Error, 120));
+                } else {
+                    _last = answer.Value;
+                    ShowBoard(_last);
+                    _panel?.Show(_last, _last.Played);
+                    // Rated in the background: look again in a few seconds
+                    if (!_attempts && _last.State == "pending" && _page == 1 && _retries++ < 10) ScheduleRetry(key);
+                }
+                await LoadPlayer(server, mine);
+            } catch (Exception e) {
+                Plugin.Log.Error(e);
+                if (mine == _shown) Status = $"<color={Style.Accent}>The leaderboard couldn't be loaded.</color>";
+            }
+            RefreshRows();
+            NotifyPropertyChanged(nameof(CanRequest));
+        }
+
+        private void ShowBoard(Board board) {
+            _rows = new List<Score>(board.Scores);
+            // Your own score stays in sight on every page, above or below the others
+            if (!_attempts && board.Mine != null && _rows.All(s => s.Id != board.Mine.Id)) {
+                if (board.Mine.Rank < (_rows.Count > 0 ? _rows[0].Rank : int.MaxValue)) _rows.Insert(0, board.Mine);
+                else _rows.Add(board.Mine);
+            }
+            _captor = board.Captor != null ? $"<size=80%><color={Style.Dim}>Captured by</color></size> {Format.Clans(new[] { board.Captor.Tag }, 1)}{Format.Plain(board.Captor.Name, 22)}" : "";
+            NotifyPropertyChanged(nameof(CaptorLine));
+            Status = _rows.Count == 0
+                ? (_attempts ? $"<color={Style.Dim}>You haven't played this yet.</color>" : $"<color={Style.Dim}>Nobody has played this yet. Be the first.</color>")
+                : _attempts ? "" : board.Modifiers.Count > 0 ? $"<color={Style.Dim}>{Format.Modifiers(board.Modifiers)}</color>" : "";
+        }
+
+        private int _retries;
+
+        /// The map is rated in the background: ask again in a few seconds, as long as the player is still on it
+        private async void ScheduleRetry(BeatmapKey key) {
+            int ask = _shown;
+            await System.Threading.Tasks.Task.Delay(3000);
+            if (ask == _shown && _key.HasValue && _key.Value.Equals(key)) Load();
+        }
+
+        /// The player and their picture, once for each link
+        private async System.Threading.Tasks.Task LoadPlayer(ServerLink server, int mine) {
+            if (!server.Linked) return;
+            var me = await Client.GetMe(server);
+            if (mine != _shown || !me.HasValue) return;
+            _player = me.Value;
+            var profile = await Client.GetProfile(server, _player.Id);
+            if (profile.HasValue) _profile = profile.Value;
+            if (_pictureOf != _player.Picture) {
+                _pictureOf = _player.Picture;
+                var picture = await Client.GetPicture(server, _player.Id, _player.Picture);
+                _picture = picture.HasValue ? Textures.FromBytes(picture.Value) : null;
+            }
+            _panel?.ShowPlayer(_player, _profile, _picture);
         }
     }
 }

@@ -37,7 +37,7 @@ namespace HighSaber.PC.Server {
     public class Captor { public string Name = ""; public ClanTag Tag = new ClanTag(); public double Pp; }
 
     /// Which runs a leaderboard shows, as the server calls them. Kind: "", nomods, nopause or scpm. Scope: "", friends or clan
-    public class BoardView { public string Kind = "", Scope = ""; }
+    public class BoardFilter { public string Kind = "", Scope = ""; }
 
     public class Board {
         /// ranked, rated (stars without pp), unranked, unrated, pending or unrequested

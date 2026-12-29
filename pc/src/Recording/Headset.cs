@@ -6,7 +6,7 @@ namespace HighSaber.PC.Recording {
     /// Which headset and controllers played, as far as Unity's XR knows them
     internal static class Headset {
         public static void Describe(ReplayInfo info) {
-            info.trackingSytem = "OpenXR";
+            info.trackingSystem = "OpenXR";
             info.hmd = NameAt(XRNode.Head);
             info.controller = NameAt(XRNode.RightHand);
         }
