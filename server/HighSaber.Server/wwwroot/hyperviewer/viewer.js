@@ -338,7 +338,8 @@ async function start() {
   let before = 0, last = -1, slow = 0, seen = 0, busy = false;
   const draw = now => {
     if (busy) return;
-    const { stage, events, canvas, assets, gpu } = shown, time = filming || rendering ? filmTime : sound.time, delta = Math.min(.1, Math.max(0, time - (last < 0 ? time : last)));
+    // The game of what is shown now: after the GPU stopped, the picture is made again with a game of its own
+    const { stage, events, canvas, assets, gpu, game } = shown, time = filming || rendering ? filmTime : sound.time, delta = Math.min(.1, Math.max(0, time - (last < 0 ? time : last)));
     if (gpu.problem) return again();
     last = time;
     size(canvas);
