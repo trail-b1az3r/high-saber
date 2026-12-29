@@ -5,11 +5,11 @@ using RatingAPI.Pp;
 
 namespace HighSaber.Server.Maps;
 
-/// <summary>One difficulty of a song that comes with the game. State: "ranked", or "rated" when it gives no pp.</summary>
-public sealed record GameMap(string Mode, string Difficulty, string State, SongInfo Song, RatedMap Map);
+/// <summary>One difficulty of a song that comes with the game. State: "ranked", or "rated" when it gives no pp. Board: its leaderboard at BeatLeader.</summary>
+public sealed record GameMap(string Mode, string Difficulty, string State, SongInfo Song, RatedMap Map, string Board, int Bombs, int Walls);
 
 /// <summary>
-/// The free songs of Beat Saber, from gamesongs.json: names, counts and ratings, none of the game's own files.
+/// The free songs of Beat Saber, from gamesongs.json: names, counts, ratings and where their covers are, none of the game's own files.
 /// The ratings are the ones BeatLeader publishes, with its formula of today where its own are from an older one.
 /// Free OST volumes 1–7 give pp; OST 8/9 and paid DLC do not. Songs of the game that are not in the list are treated as bought, see <see cref="ReplayChart"/>.
 /// </summary>
@@ -37,17 +37,22 @@ public sealed class GameSongs
             bool pp = pack is "OST 1" or "OST 2" or "OST 3" or "OST 4" or "OST 5" or "OST 6" or "OST 7"
                 || (pack is "Camellia" or "Extras") && (bool)song["pp"]!;
             string state = pp ? "ranked" : "rated";
-            var info = new SongInfo(id, "", name, song["author"].Text()!, song["mapper"].Text()!, "", song["bpm"].Num(), song["duration"].Num(), pack);
-            foreach (var map in song["maps"]!.AsArray())
+            var info = new SongInfo(id, "", name, song["author"].Text()!, song["mapper"].Text()!, song["cover"].Text() ?? "", song["bpm"].Num(), song["duration"].Num(), pack);
+            // [leaderboard, bombs, walls] of each map, in the same order
+            var boards = song["boards"] as JsonArray;
+            foreach (var (map, at) in song["maps"]!.AsArray().Select((m, i) => (m, i)))
             {
+                var board = boards.At(at);
                 string mode = map![0].Text()!, difficulty = map[1].Text()!;
                 int notes = map[3].Int();
-                maps[(id, mode, difficulty)] = new(mode, difficulty, state, info, new(map[4].Int(), notes, map[2].Num(), Ratings(map.AsArray().Skip(5).ToList(), notes, info.Duration)));
+                maps[(id, mode, difficulty)] = new(mode, difficulty, state, info, new(map[4].Int(), notes, map[2].Num(), Ratings(map.AsArray().Skip(5).ToList(), notes, info.Duration)), board.At(0).Text() ?? "", board.At(1).Int(), board.At(2).Int());
             }
         }
     }
 
     public IEnumerable<GameMap> All => maps.Values;
+    /// <summary>For tests: a map as the list could have it.</summary>
+    internal void Put(GameMap map) => maps[(map.Song.Hash, map.Mode, map.Difficulty)] = map;
     public GameMap? Find(string hash, string mode, string difficulty) => maps.GetValueOrDefault((hash.ToLowerInvariant(), mode, difficulty));
 
     /// <summary>
@@ -116,6 +121,7 @@ public sealed class GameSongs
         string prefix = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         if (!path.StartsWith(prefix, StringComparison.Ordinal)) return null;
         if (File.Exists(path)) return path;
+        if (!Directory.Exists(root)) return null;
 
         // Linux filesystems are case-sensitive; accept the same song filename regardless
         // of capitalization or the extension's capitalization.

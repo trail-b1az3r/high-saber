@@ -28,6 +28,8 @@ public interface IPlayerSource
     Task<byte[]?> GetPictureAsync(string address, int most, CancellationToken cancel);
     /// <summary>Null when the replay is gone.</summary>
     Task<byte[]?> GetReplayAsync(string address, CancellationToken cancel);
+    /// <summary>Where the replays of some of the best runs on a leaderboard are, those without modifiers first.</summary>
+    Task<List<string>> GetRunsAsync(string board, int most, CancellationToken cancel) => Task.FromResult<List<string>>([]);
 }
 
 public sealed class BeatLeaderApi(IHttpClientFactory clients) : IPlayerSource
@@ -89,6 +91,16 @@ public sealed class BeatLeaderApi(IHttpClientFactory clients) : IPlayerSource
     public async Task<byte[]?> GetReplayAsync(string address, CancellationToken cancel)
     {
         return IsReplay(address) ? await GetFileAsync(address, MostReplayBytes, cancel) : null;
+    }
+
+    public async Task<List<string>> GetRunsAsync(string board, int most, CancellationToken cancel)
+    {
+        if (await GetAsync($"https://api.beatleader.com/leaderboard/{Uri.EscapeDataString(board)}?page=1&count=20", cancel) is not { } text) return [];
+        // The list leaves the addresses out. Each score has its own
+        var runs = new List<string>();
+        foreach (long id in JsonNode.Parse(text)?["scores"].Items().Where(s => !Text(s, "modifiers").Contains("NA")).OrderBy(s => Text(s, "modifiers").Length).Take(most).Select(s => (long)s["id"].Num()).ToList() ?? [])
+            if (await GetAsync($"https://api.beatleader.com/score/{id}", cancel) is { } score && Text(JsonNode.Parse(score), "replay") is var address && IsReplay(address)) runs.Add(address);
+        return runs;
     }
 
     public async Task<string?> GetBioAsync(string id, long at, CancellationToken cancel)

@@ -258,7 +258,7 @@ function credits() {
     ['Carnegie Mellon Motion Capture Database', 'http://mocap.cs.cmu.edu', 'Recordings of real people. The bodies of avatars in HyperViewer move by numbers measured from them. The database was created with funding from NSF EIA-0196217.'],
     ['AIST++ Dance Motion Dataset', 'https://google.github.io/aistplusplus_dataset/', 'Dances of 24 people by Google, from the AIST Dance Video Database. The same numbers are measured from them too. CC BY 4.0.'],
     ['BeatSaber Web Replays', 'https://github.com/BeatLeader/BeatSaber-Web-Replays', 'The BeatLeader viewer for browsers without WebGPU. MIT.', ['webreplays/SOURCE.txt', 'Source and changes']],
-    ['BeatLeader', 'https://github.com/BeatLeader', 'Ratings, map analyzer, parser, replay format, parts of the mod and several icons. MIT, and GPL 3.0 for the replay icon.'],
+    ['BeatLeader', 'https://github.com/BeatLeader', 'Ratings, map analyzer, parser, replay format, parts of the mod, several icons and the covers of the game\'s own songs. MIT, and GPL 3.0 for the replay icon.'],
     ['game-icons.net', 'https://game-icons.net', 'Icons for some map types. CC BY 3.0.'],
     ['gifenc', 'https://github.com/mattdesl/gifenc', 'Writes the GIFs. MIT.'],
     ['Saira', 'https://github.com/Omnibus-Type/Saira', 'The typeface. SIL Open Font License 1.1.'],

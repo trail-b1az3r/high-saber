@@ -110,6 +110,7 @@ services.AddSingleton(s => new MapRater(s.GetRequiredService<ILoggerFactory>()) 
 services.AddSingleton<MapSheets>();
 services.AddSingleton(builder.Configuration.GetSection("Ranking").Get<RankingOptions>() ?? new());
 services.AddSingleton(s => new GameSongs(s.GetRequiredService<RankingOptions>().GameSongs, builder.Configuration["Ranking:GameSongsAudioPath"]));
+services.AddSingleton(s => ActivatorUtilities.CreateInstance<GameCharts>(s, Path.Combine(data, "charts")));
 services.AddSingleton<RuleService>();
 services.AddSingleton<RankingService>();
 services.AddHostedService(s => s.GetRequiredService<RankingService>());
@@ -246,7 +247,7 @@ app.Use(async (context, next) =>
     else if (context.Request.Path.StartsWithSegments(ReplayerFiles.Root)) headers.ContentSecurityPolicy = replayer.Policy;
     else if (context.Request.Path.StartsWithSegments(ReplayerFiles.Old)) headers.ContentSecurityPolicy = replayer.OldPolicy;
     else if (context.Request.Path.StartsWithSegments(ModsBeforeSunday.Root)) headers.ContentSecurityPolicy = ModsBeforeSunday.Policy;
-    else headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' https://*.beatsaver.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
+    else headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' https://*.beatsaver.com https://cdn.assets.beatleader.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
     headers.XContentTypeOptions = "nosniff";
     // Pages, scripts and answers change with updates and new scores
     headers.CacheControl = "no-cache";
@@ -338,8 +339,8 @@ app.MapGet("/clips/{id:long}.mp4", (long id, HttpContext context, Store store, C
 // Copies in other formats, for the owner alone: SVT-AV2 is too slow to make them for everyone, and nothing plays AV2 yet
 foreach (var (kind, ending, type) in new[] { (CopyKind.Av2, "av2.ivf", "video/x-ivf"), (CopyKind.Hevc, "hevc.mp4", "video/mp4") })
     app.MapGet($"/clips/{{id:long}}.{ending}", (long id, HttpContext context, Store store, ClipService clips, BeatLeaderOptions accounts) =>
-        SignedIn(context, store) is { } me && me == accounts.Owner && File.Exists(clips.CopyOf(id, kind)) ? Results.File(clips.CopyOf(id, kind), type, $"{id}.{ending}", enableRangeProcessing: true) : NotYet(context));
-app.MapGet("/clips/{id:long}.jpg", (long id, HttpContext context, Store store, ClipService clips) => !IsPrivate(context, store, id) && File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : NotYet(context));
+        SignedIn(context, store) is { } me && me == accounts.Owner && !clips.Barred(id) && File.Exists(clips.CopyOf(id, kind)) ? Results.File(clips.CopyOf(id, kind), type, $"{id}.{ending}", enableRangeProcessing: true) : NotYet(context));
+app.MapGet("/clips/{id:long}.jpg", (long id, HttpContext context, Store store, ClipService clips) => !IsPrivate(context, store, id) && !clips.Barred(id) && File.Exists(clips.PosterOf(id)) ? Results.File(clips.PosterOf(id), "image/jpeg") : NotYet(context));
 // The trailers, if this server has them: trailer.mp4 and trailer.jpg in its data folder, and trailer-pc.mp4 and trailer-pc.jpg for the PC beta
 foreach (var trailer in Sharing.Trailers)
 {
@@ -646,12 +647,12 @@ api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}", (string hash, string mode,
     return Results.Ok(new { map = View(map), @event = plan != null ? new { plan.Id, plan.Name, state = events.StateOf(plan) } : null, looks = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(looks.ContainsKey).ToDictionary(p => p, p => looks[p]), badges = all.Skip((at - 1) * size).Take(size).Select(s => s.PlayerId).Distinct().ToDictionary(p => p, store.BadgeOf), clans = all.Skip((at - 1) * size).Take(size).Append(mine).OfType<ScoreRow>().Select(s => s.PlayerId).Distinct().Where(tags.ContainsKey).ToDictionary(p => p, p => tags[p]), standing = Standing(clans, clans.OnMap(map.Id), 50), others = store.OtherDifficulties(map), total = all.Count, page = at, pageSize = size, scores = all.Skip((at - 1) * size).Take(size), mine, broken = rules.Broken(map), request = map.State == "ranked" ? null : requests.StateOf(map, player), passed = player is { } one && store.HasPassed(one, map.Id) });
 });
 // The rest of a map's page. It can take a while for a map nobody has opened yet, so the leaderboard doesn't wait for it
-api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}/sheet", async (string hash, string mode, string difficulty, Store store, MapSheets sheets, CancellationToken cancel) =>
+api.MapGet("/leaderboard/{hash}/{mode}/{difficulty}/sheet", async (string hash, string mode, string difficulty, Store store, MapSheets sheets, GameCharts charts, CancellationToken cancel) =>
 {
     if (store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty) is not { } map) return Problem(404, "Nobody has played this yet.");
     try
     {
-        if (await sheets.GetAsync(map, cancel) is not { } sheet) return Problem(404, "The map's files can't be read.");
+        if (await (GameSongs.Is(map.Hash) ? charts.SheetAsync(map, cancel) : sheets.GetAsync(map, cancel)) is not { } sheet) return Problem(404, "The map's files can't be read.");
         return Results.Ok(new { sheet, at96 = map.State == "ranked" ? PpV1.Score(.96, "", map.Ratings) : null });
     }
     catch (MapUnavailableException) { return Problem(503, "BeatSaver can't be reached right now."); }
@@ -1180,9 +1181,14 @@ api.MapGet("/maps/{hash}/files.zip", async (string hash, HttpContext context, IM
 });
 // Newer numbers for how the player of previews moves, if there are any. human.js has its own
 api.MapGet("/habits", () => Path.Combine(data, "habits.json") is var habits && File.Exists(habits) ? Results.File(habits, "application/json") : Results.Json(new { }));
-api.MapGet("/maps/{hash}/{mode}/{difficulty}/scene", async (string hash, string mode, string difficulty, IMapSource source, Store store, CancellationToken cancel) =>
+api.MapGet("/maps/{hash}/{mode}/{difficulty}/scene", async (string hash, string mode, string difficulty, IMapSource source, Store store, GameCharts charts, CancellationToken cancel) =>
 {
-    if (store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty) == null) return Problem(404, "The map isn't available.");
+    if (store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty) is not { } map) return Problem(404, "The map isn't available.");
+    if (GameSongs.Is(hash))
+    {
+        try { return await charts.SceneAsync(map, cancel) is { } seen ? Results.Bytes(seen, "application/json") : Problem(404, "This map has no preview yet. It is made from the first whole run somebody plays."); }
+        catch (MapUnavailableException) { return Problem(503, "BeatLeader could not be reached. Try again later."); }
+    }
     string? folder;
     try { folder = await source.GetFolderAsync(hash, cancel); }
     catch (MapUnavailableException) { return Problem(503, "BeatSaver could not be reached."); }
@@ -1242,7 +1248,7 @@ run.MapGet("", (long id, HttpContext context, Store store, ReplayFiles files, Be
     if (metrics == null) store.SaveMetrics(id, metrics = ScoreService.MetricsOf(statistic));
     return Results.Ok(new
     {
-        score, replay = true, bsrp = !files.IsPlain(id), more = More(metrics), win = statistic.winTracker, map = View(map), graph = statistic.scoreGraphTracker.graph, hits = statistic.hitTracker, accuracy = statistic.accuracyTracker, sheet = RunSheet.Of(replay),
+        score, replay = true, bsrp = !files.IsPlain(id) && !GameSongs.Is(score.Hash), more = More(metrics), win = statistic.winTracker, map = View(map), graph = statistic.scoreGraphTracker.graph, hits = statistic.hitTracker, accuracy = statistic.accuracyTracker, sheet = RunSheet.Of(replay),
         mistakes = replay.notes.Where(n => n.eventType != ReplayDecoder.NoteEventType.good).Select(n => new { time = n.eventTime, kind = n.eventType.ToString() }),
     });
 });
@@ -1325,6 +1331,7 @@ void Watched(long id, long owner, HttpContext context, Store store, IMapSource m
 run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, HttpContext context, Store store, ReplayFiles files, IMapSource maps) =>
 {
     if (store.GetScore(id) is not { } score || files.Load(id) is not { } file || kind == "bsrp" && files.IsPlain(id)) return Problem(404, "There is no such replay.");
+    if (kind == "bsrp" && GameSongs.Is(score.Hash)) return Problem(403, "Replays of the game's own songs can't be downloaded.");
     // BeatLeader's viewer asks for it piece by piece: only the first one is somebody starting to watch
     if (kind == "bsor" && context.Request.GetTypedHeaders().Range?.Ranges.FirstOrDefault()?.From is null or 0) Watched(id, score.PlayerId, context, store, maps);
     return Results.File(kind == "bsor" ? file[BsrpFile.Bsor]! : file.Write(), kind == "bsor" ? ReplayType : "application/octet-stream", $"highsaber-{score.Id}.{kind}", enableRangeProcessing: true);
