@@ -1,12 +1,30 @@
 <vertical child-control-height='false' child-expand-height='false' spacing='1' pad='2' preferred-width='100'
           xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
   <horizontal spacing='1' horizontal-fit='PreferredSize'>
-    <button text='Everyone' on-click='everyone' preferred-width='20'/>
-    <button text='Friends' on-click='friends' preferred-width='20'/>
-    <button text='Clan' on-click='clan' preferred-width='16'/>
+    <button text='~tab-everyone' on-click='everyone' preferred-width='19'/>
+    <button text='~tab-friends' on-click='friends' preferred-width='17'/>
+    <button text='~tab-clan' on-click='clan' preferred-width='17'/>
+    <button text='~kind-text' on-click='kind' preferred-width='22'/>
+    <button text='~tab-attempts' on-click='attempts' preferred-width='17'/>
+  </horizontal>
+  <horizontal spacing='1' horizontal-fit='PreferredSize'>
     <button text='▲' on-click='up' interactable='~can-up' preferred-width='9'/>
     <button text='▼' on-click='down' interactable='~can-down' preferred-width='9'/>
+    <text text='~page-text' font-size='3' color='#B0A8D6' preferred-width='40'/>
   </horizontal>
-  <text text='~rows' font-size='3.2' rich-text='true' word-wrapping='false' preferred-width='96'/>
+  <vertical child-control-height='false' spacing='0.5' preferred-width='98'>
+    <button text='~row-0' on-click='pick-0' interactable='~has-0' preferred-width='98'/>
+    <button text='~row-1' on-click='pick-1' interactable='~has-1' preferred-width='98'/>
+    <button text='~row-2' on-click='pick-2' interactable='~has-2' preferred-width='98'/>
+    <button text='~row-3' on-click='pick-3' interactable='~has-3' preferred-width='98'/>
+    <button text='~row-4' on-click='pick-4' interactable='~has-4' preferred-width='98'/>
+    <button text='~row-5' on-click='pick-5' interactable='~has-5' preferred-width='98'/>
+    <button text='~row-6' on-click='pick-6' interactable='~has-6' preferred-width='98'/>
+    <button text='~row-7' on-click='pick-7' interactable='~has-7' preferred-width='98'/>
+    <button text='~row-8' on-click='pick-8' interactable='~has-8' preferred-width='98'/>
+    <button text='~row-9' on-click='pick-9' interactable='~has-9' preferred-width='98'/>
+  </vertical>
+  <text text='~captor' rich-text='true' font-size='2.8' preferred-width='98'/>
+  <text text='~status' rich-text='true' font-size='2.8' word-wrapping='true' preferred-width='98'/>
   <button text='~request-text' on-click='request' active='~can-request' preferred-width='44'/>
 </vertical>

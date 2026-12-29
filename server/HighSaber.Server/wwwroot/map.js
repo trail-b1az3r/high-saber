@@ -79,7 +79,7 @@ export async function map(hash, mode, difficulty, query) {
       h('aside', {}, h('section.panel.song', {}, none && triangle(none), h('dl.figures', {}, m.song.duration > 0 && figure('Length', clock(m.song.duration)), m.song.bpm > 0 && figure('BPM', Math.round(m.song.bpm)), m.notes > 0 && figure('Notes', whole(m.notes)), m.njs > 0 && figure('Jump speed', m.njs), m.effort && estimate('Calories', kcalText(m.effort.kcal)), m.effort && estimate('Energy', kjText(m.effort.kcal))), facts),
         view !== 'clans' && standing(board.standing && { ...board.standing, clans: board.standing.clans.slice(0, 5) }),
         m.modifiers && h('section.panel', {}, h('h2', {}, 'Modifiers'), h('dl.figures', {}, Object.entries(m.modifiers).map(([key, v]) => figure(modifierNames[key], '+' + (v * 100).toFixed(1) + '%'))), h('p.dim', {}, 'Extra PP, worked out from how fast, dense and varied this map is. With several, the largest counts in full, the next half and so on.')),
-        none && h('section.panel', {}, h('h2', {}, 'How PPv1.1 rates it'),
+        none && h('section.panel', {}, h('h2', {}, 'How PPv1.2 rates it'),
           h('dl.figures', {}, figure('BeatLeader v4.1', none.baseStars.toFixed(2) + '★'), figure('With patterns and objects', none.stars.toFixed(2) + '★'),
             none.stamina > 0 && figure('Stamina', none.stamina.toFixed(2)), none.reading > 0 && figure('Reading', none.reading.toFixed(2)),
             [['SS', 'Slower'], ['FS', 'Faster'], ['SF', 'Super fast']].filter(([key]) => m.ratings[key]).map(([key, name]) => figure(name, m.ratings[key].stars.toFixed(2) + '★'))),

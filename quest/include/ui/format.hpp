@@ -21,7 +21,7 @@ namespace HighSaber {
         /// With the modifiers it is for, such as 9.81★ SF DA
         std::string StarRating(Stars const& stars);
         /// Their tags in their colours, with a space after them. At most `most` of them
-        std::string Clans(std::vector<HighSaber::ClanTag> const& clans, size_t most = 3);
+        std::string Clans(std::vector<HighSaber::ClanTag> const& clans, size_t most = 2);
         /// "GN +35%   PM +32%"
         std::string Modifiers(std::vector<std::pair<std::string, double>> const& modifiers);
         std::string Number(int value);

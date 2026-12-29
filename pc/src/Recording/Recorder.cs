@@ -5,6 +5,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using HarmonyLib;
+using System.IO;
+using HighSaber.PC.Live;
+using HighSaber.PC.Server;
+using IPA.Utilities;
 using Newtonsoft.Json;
 using UnityEngine;
 using Zenject;
@@ -45,6 +49,13 @@ namespace HighSaber.PC.Recording {
         /// Set when a part of the game this was built for isn't there: the run goes on without being recorded
         private bool _broken;
 
+        /// Where the hands were from the offsets recorded at the start, for the TRIK section
+        private readonly Tricks _tricks = new Tricks();
+        private Transform _leftController, _rightController;
+        private object _leftNode, _rightNode;
+        private int _leftIndex, _rightIndex;
+        private System.Reflection.MethodInfo _nodePose;
+
         /// Every call from the game goes through here, so that a game version this wasn't built against can't break the run
         private void Safe(Action work) {
             if (_broken) return;
@@ -60,6 +71,7 @@ namespace HighSaber.PC.Recording {
         public void Initialize() => Safe(Start);
         public void Dispose() {
             if (Current == this) Current = null;
+            LivePp.Stopped();
             Safe(Stop);
         }
         public void LateTick() => Safe(Tick);
@@ -71,6 +83,9 @@ namespace HighSaber.PC.Recording {
                 return;
             }
             Current = this;
+            // Live pp for counter mods: what the map is worth, asked from the server as the run starts
+            var mapKey = _setup.beatmapKey;
+            LivePp.Started(ServerLink.Current, GameApi.MapHash(mapKey), GameApi.ModeName(mapKey), GameApi.DifficultyName(mapKey), Modifiers(_setup.gameplayModifiers, 1));
             var info = _replay.info;
             info.version = "HighSaber PC " + typeof(Recorder).Assembly.GetName().Version.ToString(3);
             info.gameVersion = Application.version;
@@ -109,6 +124,7 @@ namespace HighSaber.PC.Recording {
         private void Tick() {
             if (_practice || _timeSyncController == null || _playerTransforms == null || _currentPause != null || _stopRecording) return;
             RecordFrame();
+            TrackTricks();
             if (_currentWallEvent != null && !_phaoi.playerHeadIsInObstacle) {
                 _currentWallEvent.energy = _gameEnergyCounter.energy;
                 _currentWallEvent = null;
@@ -150,9 +166,46 @@ namespace HighSaber.PC.Recording {
             try {
                 SaberOffset(_saberManager.leftSaber, out _replay.saberOffsets.LeftSaberLocalPosition, out _replay.saberOffsets.LeftSaberLocalRotation);
                 SaberOffset(_saberManager.rightSaber, out _replay.saberOffsets.RightSaberLocalPosition, out _replay.saberOffsets.RightSaberLocalRotation);
+                RememberHands();
             } catch (Exception e) {
                 Plugin.Log.Debug("No saber offsets: " + e.Message);
             }
+        }
+
+        /// Remembers the controllers and their nodes, so the hands can be found every frame
+        private void RememberHands() {
+            _nodePose = _vrPlatformHelper == null ? null : AccessTools.Method(_vrPlatformHelper.GetType(), "GetNodePose");
+            for (int side = 0; side < 2; side++) {
+                var saber = side == 0 ? _saberManager.leftSaber : _saberManager.rightSaber;
+                var controller = saber.gameObject.GetComponentInParent<VRController>();
+                var node = controller == null ? null : Traverse.Create(controller).Field("_node").GetValue();
+                var index = controller == null ? 0 : Traverse.Create(controller).Field("_nodeIndex").GetValue<int>();
+                if (side == 0) { _leftController = controller?.transform; _leftNode = node; _leftIndex = index; }
+                else { _rightController = controller?.transform; _rightNode = node; _rightIndex = index; }
+            }
+        }
+
+        /// Where the hand is, in the recording's space: the controller's pose with the saber's offset from it
+        private Pose? HandPlace(int side) {
+            var rig = side == 0 ? _leftController : _rightController;
+            var node = side == 0 ? _leftNode : _rightNode;
+            if (rig == null || node == null || _nodePose == null || _vrPlatformHelper == null) return null;
+            var args = new object[] { node, side == 0 ? _leftIndex : _rightIndex, Vector3.zero, Quaternion.identity };
+            _nodePose.Invoke(_vrPlatformHelper, args);
+            var controllerPosition = rig.position + rig.rotation * (Vector3)args[2];
+            var controllerRotation = rig.rotation * (Quaternion)args[3];
+            var offsets = _replay.saberOffsets;
+            var localPosition = side == 0 ? offsets.LeftSaberLocalPosition : offsets.RightSaberLocalPosition;
+            var localRotation = side == 0 ? offsets.LeftSaberLocalRotation : offsets.RightSaberLocalRotation;
+            var world = controllerPosition + controllerRotation * localPosition;
+            var worldRotation = controllerRotation * localRotation;
+            return new Pose(_origin.InverseTransformPoint(world), Quaternion.Inverse(_origin.rotation) * worldRotation);
+        }
+
+        private void TrackTricks() {
+            if (_origin == null || !_saberOffsetsRecorded) return;
+            _tricks.Track(_timeSyncController.songTime, _saberManager.leftSaber.transform, _saberManager.rightSaber.transform,
+                HandPlace, t => new Pose(_origin.InverseTransformPoint(t.position), Quaternion.Inverse(_origin.rotation) * t.rotation));
         }
 
         private void SaberOffset(Saber saber, out Vector3 localPosition, out Quaternion localRotation) {
@@ -368,18 +421,65 @@ namespace HighSaber.PC.Recording {
             details["duration"] = level.songDuration;
             var look = Look(info.environment, _setup.colorScheme);
             var replay = _replay;
+            var avatar = FindAvatar();
+            if (avatar != null) {
+                details["avatar"] = new Dictionary<string, object> { ["name"] = avatar.Name, ["bytes"] = avatar.Bytes, ["sha256"] = avatar.Sha256 };
+            }
+            var choice = ChosenSabers();
+            var rees = Sabers.SaberSection(choice, _presetsOverride);
+            if (rees.Length == 0 && _presetsFound > 0) details["sabers"] = $"none of {_presetsFound} presets named in {_settingsFound} files";
+            var trick = _tricks.Section();
             // Packing a megabyte takes a moment: not on the game's thread
             Task.Run(() => {
                 try {
-                    var file = Bsrp.Write(
-                        ("INFO", System.Text.Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(details))),
-                        ("BSOR", ReplayEncoder.Encode(replay)),
-                        ("ENVR", System.Text.Encoding.UTF8.GetBytes(look)));
-                    App.Post(file, ending);
+                    var sections = new List<KeyValuePair<string, byte[]>> {
+                        new KeyValuePair<string, byte[]>("INFO", System.Text.Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(details))),
+                        new KeyValuePair<string, byte[]>("BSOR", ReplayEncoder.Encode(replay)),
+                        new KeyValuePair<string, byte[]>("ENVR", System.Text.Encoding.UTF8.GetBytes(look)),
+                    };
+                    if (rees.Length > 0) sections.Add(new KeyValuePair<string, byte[]>("REES", System.Text.Encoding.UTF8.GetBytes(rees)));
+                    if (trick != null) sections.Add(new KeyValuePair<string, byte[]>("TRIK", System.Text.Encoding.UTF8.GetBytes(trick)));
+                    App.Post(Bsrp.Write(sections), ending);
                 } catch (Exception e) {
                     Plugin.Log.Error("The run couldn't be packed: " + e);
                 }
             });
+        }
+
+        // The ReeSabers presets and settings that the last run looked at, for INFO
+        private List<SaberPreset> _presetsOverride = new List<SaberPreset>();
+        private int _presetsFound, _settingsFound;
+
+        /// The mod's player-facing choice: "-" for none, a preset name, or empty for what the saber mod's settings say
+        private SaberChoice ChosenSabers() {
+            _presetsOverride = new List<SaberPreset>();
+            if (Plugin.Config.Sabers == PluginConfig.SabersOff) return new SaberChoice();
+            var folders = new List<string>();
+            foreach (var name in new[] { "ReeSabers", "FreeSabers" }) {
+                var folder = Path.Combine(UnityGame.UserDataPath, name);
+                if (Directory.Exists(folder)) folders.Add(folder);
+            }
+            if (folders.Count == 0 || !SabersInstalled()) return new SaberChoice();
+            var settings = Sabers.FindSettings(folders);
+            _presetsOverride = Sabers.FindPresets(folders);
+            _presetsFound = _presetsOverride.Count;
+            _settingsFound = settings.Count;
+            var choice = Sabers.Choose(settings, _presetsOverride);
+            if (!string.IsNullOrEmpty(Plugin.Config.Sabers)) choice.Left = choice.Right = Plugin.Config.Sabers;
+            return choice;
+        }
+
+        private static bool SabersInstalled() =>
+            IPA.Loader.PluginManager.GetPluginFromId("ReeSabers") != null || IPA.Loader.PluginManager.GetPluginFromId("FreeSabers") != null;
+
+        /// The custom avatar the player wears, for INFO. Only with CustomAvatars installed.
+        private static WornAvatar FindAvatar() {
+            if (IPA.Loader.PluginManager.GetPluginFromId("CustomAvatars") == null) return null;
+            foreach (var folder in new[] { Path.Combine(UnityGame.UserDataPath, "CustomAvatars"), Path.Combine(UnityGame.InstallPath, "CustomAvatars") }) {
+                var worn = Avatar.Find(folder);
+                if (worn != null) return worn;
+            }
+            return null;
         }
 
         internal static string Modifiers(GameplayModifiers m, float energy) {

@@ -22,7 +22,7 @@ const plain = color => /^#[0-9a-f]{6}$/.test(color ?? '') ? color : '#b93aff';
 const inkOn = color => { const [r, g, b] = [1, 3, 5].map(i => (parseInt(plain(color).slice(i, i + 2), 16) / 255) ** 2.2); return r * .2126 + g * .7152 + b * .0722 > .18 ? '#160f2e' : '#fff'; };
 export const clanTag = c => h('a.tag.clan', { href: '#/clan/' + c.id, title: c.name, style: { background: plain(c.color), color: inkOn(c.color) } }, c.tag);
 const eyesTag = () => h('a.tag.clan', { href: '#/eyes', title: 'THE ALL SEEING EYE', style: { background: eyeColor, color: inkOn(eyeColor) } }, 'EYES');
-export const clanTags = (clans, eyes) => clans?.length || eyes ? h('span.clantags', {}, eyes && eyesTag(), clans?.map(clanTag)) : null;
+export const clanTags = (clans, eyes) => clans?.length || eyes ? h('span.clantags', {}, eyes && eyesTag(), clans?.slice(0, 2).map(clanTag)) : null;
 const emblem = c => c.picture ? h('span.avatar' + (c.outline ? '' : '.bare'), { vars: { '--shade': plain(c.color) } }, h('img', { src: `/api/clans/${c.id}/picture?v=${c.picture}`, alt: '' })) : h('span.avatar.letters' + (c.outline ? '' : '.bare'), { 'aria-hidden': 'true', vars: { '--shade': plain(c.color) } }, h('b', {}, c.tag));
 const members = n => n === 1 ? '1 player' : whole(n) + ' players', maps = n => n === 1 ? '1 map' : whole(n) + ' maps';
 

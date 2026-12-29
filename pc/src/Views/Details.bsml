@@ -1,0 +1,49 @@
+<vertical child-control-height='false' child-expand-height='false' spacing='1' pad='2' preferred-width='120'
+          xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
+  <text text='~title' font-size='4.5' align='Center' rich-text='true'/>
+  <text text='~when' font-size='2.8' align='Center' rich-text='true'/>
+  <horizontal spacing='3' horizontal-fit='PreferredSize' active='~not-coaching'>
+    <vertical child-control-height='false' spacing='1' preferred-width='50'>
+      <horizontal spacing='1' horizontal-fit='PreferredSize'>
+        <image source='~portrait' active='~has-portrait' preferred-width='10' preferred-height='10'/>
+        <text text='~standing' font-size='3' rich-text='true'/>
+      </horizontal>
+      <text text='~level' font-size='2.8' rich-text='true'/>
+      <text text='~skills' font-size='2.6' rich-text='true' word-wrapping='true' preferred-width='48'/>
+    </vertical>
+    <vertical child-control-height='false' spacing='1' preferred-width='58'>
+      <horizontal spacing='2' horizontal-fit='PreferredSize'>
+        <text text='~result' font-size='3.5' rich-text='true'/>
+        <text text='~accuracy' font-size='3.5' rich-text='true'/>
+        <text text='~worth' font-size='3.5' rich-text='true'/>
+      </horizontal>
+      <vertical active='~not-stats' child-control-height='false' spacing='1'>
+        <text text='~points' font-size='2.6' rich-text='true' word-wrapping='true' preferred-width='56'/>
+        <text text='~counts' font-size='2.6' rich-text='true' word-wrapping='true' preferred-width='56'/>
+        <image source='~chart' active='~has-chart' preferred-width='56' preferred-height='18'/>
+        <text text='~chart-note' font-size='2.4' rich-text='true'/>
+        <text text='~hands' font-size='2.8' rich-text='true' preferred-width='56'/>
+        <text text='~figures' font-size='2.4' rich-text='true' word-wrapping='true' preferred-width='56'/>
+      </vertical>
+      <text text='~stats' font-size='2.4' rich-text='true' word-wrapping='true' preferred-width='56' active='~has-stats'/>
+    </vertical>
+  </horizontal>
+  <horizontal spacing='1' horizontal-fit='PreferredSize' active='~not-coaching'>
+    <button text='Watch replay' on-click='replay' interactable='~can-replay' preferred-width='26'/>
+    <button text='~stats-text' on-click='stats' interactable='~can-stats' preferred-width='20'/>
+    <button text='Ask Ayva' on-click='coach' active='~is-mine' interactable='~can-coach' preferred-width='22'/>
+    <button text='~friend-text' on-click='friend' active='~has-friend' interactable='~can-friend' preferred-width='24'/>
+    <button text='Close' on-click='close' preferred-width='16'/>
+  </horizontal>
+  <text text='~hint' font-size='2.4' rich-text='true' active='~not-coaching'/>
+  <vertical active='~coaching' child-control-height='false' spacing='1' preferred-width='110'>
+    <text text='~coach-title' font-size='4.5' rich-text='true' align='Center'/>
+    <text text='~coach-text' font-size='3.2' rich-text='true' word-wrapping='true' align='Center' preferred-width='104'/>
+    <horizontal spacing='1' horizontal-fit='PreferredSize'>
+      <button text='Back' on-click='back' interactable='~can-back' preferred-width='20'/>
+      <button text='Watch replay' on-click='replay' interactable='~can-replay' preferred-width='26'/>
+      <button text='Next' on-click='next' interactable='~can-next' preferred-width='20'/>
+      <button text='Close' on-click='close' preferred-width='16'/>
+    </horizontal>
+  </vertical>
+</vertical>

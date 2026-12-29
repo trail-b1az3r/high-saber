@@ -86,26 +86,58 @@ public sealed class ObjectTests : IDisposable
     }
 
     [Fact]
-    public void A_note_on_an_arc_is_worth_seven_eighths_unless_the_arc_says_otherwise()
+    public void A_straight_arc_between_two_notes_is_valued_by_the_arc_not_as_seven_eighths()
     {
-        var plain = Rating();
-        // Down on beat 4, up on beat 6: with the flow, a second long
-        var usual = Rating(arcs: [Arc(4, 1, 0, 1, 6, 1, 0)]);
-        Assert.Equal(2, usual.Objects.ArcNotes);
-        Assert.Equal(0.875, usual.Objects.ArcWorth, 6);
-        Assert.Equal((60 - 2 * 0.125) / 60, usual.Objects.Acc, 6);
-        Assert.Equal(plain.Acc * usual.Objects.Acc, usual.Acc, 4);
-        Assert.True(usual.Stars < plain.Stars);
-        double Worth(object[] arcs, IEnumerable<JsonObject>? notes = null) => Rating(arcs: arcs, notes: notes).Objects.ArcWorth;
-        // Every left hand note between two arcs, but for the ends
-        Assert.InRange(Worth([.. Enumerable.Range(0, 29).Select(i => Arc(4 + i * 2, 1, 0, i % 2 == 0 ? 1 : 0, 6 + i * 2, 1, i % 2 == 0 ? 0 : 1))]), 0.85, 0.86);
-        // Two seconds long; too fast to use; back along the arc
-        Assert.Equal(0.85, Worth([Arc(4, 1, 0, 1, 8, 1, 1)], OneWayPairs(4)), 6);
-        Assert.Equal(0.95, Worth([Arc(4, 1, 0, 1, 4.3, 1, 0)], OneWayPairs(0.3)), 6);
-        Assert.Equal(0.975, Worth([Arc(4, 1, 0, 1, 6, 1, 1)], OneWay(1)), 6);
+        // Down on beat 4, down on beat 6: a straight arc, a second long, with only its own two notes around it
+        // The usual notes, but with the arc's own two notes at its ends
+        var notes = Plain().Where(n => n["b"]!.GetValue<double>() is not (4 or 6)).Concat([Note(4, 1, 0, 1), Note(6, 1, 0, 1)]);
+        var straight = Rating(arcs: [Arc(4, 1, 0, 1, 6, 1, 0)], notes: notes);
+        Assert.Equal(2, straight.Objects.ArcNotes);
+        Assert.InRange(straight.Objects.ArcWorth, 0.7, 1.1);
         // On no note: decoration
+        var plain = Rating();
         var loose = Rating(arcs: [Arc(4.5, 3, 0, 1, 5.5, 3, 0)]);
         Assert.Equal((Parts(plain), 0), (Parts(loose), loose.Objects.ArcNotes));
+    }
+
+    [Fact]
+    public void An_arc_is_judged_by_its_own_shape()
+    {
+        // Straight, a fair time long, with notes around it
+        double straight = PpV1Arc.Value(0, 0, 1, 1);
+        // Turned at a right angle, or with no direction known: each is valued higher than a straight arc
+        double turned = PpV1Arc.Value(0, 90, 1, 1), unknown = PpV1Arc.Value(-1, -1, 1, 0);
+        // Turning back on itself: nothing for free, so as valuable as a normal note
+        double back = PpV1Arc.Value(0, 180, 1, 1);
+        Assert.Equal(0.75, straight, 6);
+        Assert.True(straight < turned && turned < back);
+        Assert.Equal(1, back, 6);
+        Assert.Equal(0.9375, unknown, 6);
+        // Too fast to use what it gives, or long enough that the time is spent, so less is given than for a fair arc
+        Assert.Equal(0.875, PpV1Arc.Value(0, 0, 0.1, 1), 6);
+        Assert.Equal(0.85, PpV1Arc.Value(0, 0, 3, 1), 6);
+        // With no notes around it, a straight arc gives half what it gives among them
+        Assert.Equal(0.875, PpV1Arc.Value(0, 0, 1, 0), 6);
+        // Not every arc is the same
+        Assert.NotEqual(PpV1Arc.Value(0, 0, 1, 1), PpV1Arc.Value(0, 45, 1, 1));
+    }
+
+    static class PpV1Arc
+    {
+        public static double Value(double head, double tail, double length, double nearby) => ObjectAnalyzer.ArcValue(head, tail, length, nearby);
+    }
+
+    [Fact]
+    public void A_turning_arc_is_valued_higher_than_a_straight_one_of_a_map()
+    {
+        // Arcs ten beats apart, each from down (on the left) to where its tail note points
+        static IEnumerable<JsonObject> Pairs(int tailDirection) => Enumerable.Range(0, 20).SelectMany(i => new[] { Note(4 + 10.0 * i, 1, 0, 1), Note(6 + 10.0 * i, 1, 0, tailDirection) });
+        static object[] Arcs() => [.. Enumerable.Range(0, 20).Select(i => Arc(4 + 10.0 * i, 1, 0, 1, 6 + 10.0 * i, 1, 0))];
+        double Worth(int tailDirection) => Rating(arcs: Arcs(), notes: Pairs(tailDirection)).Objects.ArcWorth;
+        double straight = Worth(1), turned = Worth(3);
+        Assert.True(turned > straight, $"turned {turned} should be above straight {straight}");
+        Assert.InRange(straight, 0.7, 1.1);
+        Assert.InRange(turned, 0.7, 1.1);
     }
 
     /// <summary>Down and up, so far apart.</summary>

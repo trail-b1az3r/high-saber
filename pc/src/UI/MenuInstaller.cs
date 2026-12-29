@@ -13,6 +13,11 @@ namespace HighSaber.PC.UI {
             Container.BindInterfacesTo<LinkButton>().AsSingle();
             Container.Bind<PanelView>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<BoardView>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<DetailsView>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<DetailsFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
+            Container.Bind<NewsView>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<NewsFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
+            Container.BindInterfacesTo<NewsButton>().AsSingle();
             Container.BindInterfacesAndSelfTo<HighSaberLeaderboard>().AsSingle();
         }
     }
