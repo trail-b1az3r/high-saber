@@ -48,9 +48,9 @@ public class FormatTests {
     }
 
     [Fact]
-    public void ClansShowAtMostThree() {
+    public void ClansShowAtMostTwo() {
         var clans = new List<ClanTag> { new ClanTag { Tag = "A", Color = "#111111" }, new ClanTag { Tag = "BB", Color = "#222222" }, new ClanTag { Tag = "C", Color = "#333333" }, new ClanTag { Tag = "D", Color = "#444444" } };
-        Assert.Equal("<color=#111111>A</color> <color=#222222>BB</color> <color=#333333>C</color> ", Format.Clans(clans));
+        Assert.Equal("<color=#111111>A</color> <color=#222222>BB</color> ", Format.Clans(clans));
         Assert.Equal("<color=#111111>A</color> ", Format.Clans(clans, 1));
     }
 

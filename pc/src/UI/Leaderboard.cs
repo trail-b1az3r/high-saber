@@ -227,7 +227,7 @@ namespace HighSaber.PC.UI {
                 var result = s.Failed && s.Ending != "lower" ? $"<color={Style.Red}>{Format.Ending(s)}</color>" : $"<color={Style.Green}>Cleared</color>";
                 return $"{result}   {Format.Accuracy(s.Accuracy)}   {Format.Marks(s)}   <size=75%><color={Style.Dim}>{Format.Ago(s.SetAt, DateTimeOffset.UtcNow.ToUnixTimeSeconds())}</color></size>";
             }
-            var clans = Format.Clans(s.Clans, 3);
+            var clans = Format.Clans(s.Clans, 2);
             bool own = board != null && board.Mine != null && board.Mine.Id == s.Id;
             var name = Format.Plain(s.Player, 22);
             if (own) name = $"<color={Style.Accent}>{name}</color>";

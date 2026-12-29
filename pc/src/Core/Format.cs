@@ -40,7 +40,7 @@ namespace HighSaber.PC.Server {
         }
 
         /// Their tags in their colours, with a space after each. At most `most` of them.
-        public static string Clans(IList<ClanTag> clans, int most = 3) {
+        public static string Clans(IList<ClanTag> clans, int most = 2) {
             var output = new StringBuilder();
             for (int i = 0; i < Math.Min(most, clans.Count); i++) output.Append($"<color={clans[i].Color}>{Plain(clans[i].Tag, 4)}</color> ");
             return output.ToString();
