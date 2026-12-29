@@ -10,7 +10,7 @@ namespace HighSaber.PC.UI {
         private static readonly Dictionary<string, Sprite> embedded = new Dictionary<string, Sprite>();
 
         /// A sprite from RGBA rows (see Canvas). Unity wants the rows from the bottom up.
-        public static Sprite FromCanvas(Canvas canvas) {
+        public static Sprite FromCanvas(HighSaber.PC.Server.Canvas canvas) {
             var texture = new Texture2D(canvas.Width, canvas.Height, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             texture.LoadRawTextureData(canvas.BottomUpPixels());
             texture.Apply();

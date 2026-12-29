@@ -93,6 +93,8 @@ namespace UnityEngine {
         public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot) => new Sprite();
     }
 
+    public class Canvas : MonoBehaviour { }
+
     namespace UI {
         public class Button : MonoBehaviour { public bool interactable; }
     }
