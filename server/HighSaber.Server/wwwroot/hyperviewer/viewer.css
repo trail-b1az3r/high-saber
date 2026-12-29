@@ -22,6 +22,10 @@ button:hover, select:hover, summary:hover { background: var(--line); }
 .main:hover { background: #ff7bff; }
 
 #numbers { position: fixed; inset: 0; width: 100%; height: calc(100% - var(--under)); pointer-events: none; }
+/* A small screen in the upper right corner, under the place notes come up: the notes coming, flat, or what the player saw (drawn by the GPU in this box) */
+#cornerbox { position: fixed; top: 58px; right: 18px; width: clamp(150px, 24vw, 420px); aspect-ratio: 16 / 10; border: 2px solid #ffffff38; border-radius: 4px; overflow: hidden; pointer-events: none; box-shadow: 0 2px 12px #0008; }
+#cornerbox.eyes { box-shadow: none; border-radius: 0; }
+#ahead { display: block; width: 100%; height: 100%; }
 #who { position: fixed; top: 14px; left: 18px; max-width: 46vw; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px #000; pointer-events: none; }
 /* Beside the notes, and as big as the picture allows */
 #qounters { font-size: clamp(9px, min(2.5vh, 1.7vw), 24px); line-height: 1.25; font-weight: 600; text-shadow: 0 0 .3em #000, 0 1px .2em #000; pointer-events: none; }

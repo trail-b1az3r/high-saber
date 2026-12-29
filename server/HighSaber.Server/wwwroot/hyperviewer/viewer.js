@@ -11,6 +11,7 @@ import { mapFiles } from './load.js';
 import { readMap } from './map.js';
 import { facing, lens, rotate, times, viewFrom } from './math.js';
 import { Numbers, numbersOf } from './numbers.js';
+import { Ahead } from './ahead.js';
 import { ready } from './picture.js';
 import { posesAt, readReplay } from './replay.js';
 import { scoreboard } from './play.js';
@@ -184,6 +185,15 @@ async function start() {
   if (query.has('embed')) { $('home').href = `/#/${score ? 'score/' + score.id : 'maps'}`; $('home').hidden = false; }
   for (const id of ['hits', 'counters']) { $(id).checked = (query.get(id) ?? store.get(id)) !== 'off'; $(id).onchange = () => { store.set(id, $(id).checked ? 'on' : 'off'); $('qounters').hidden = !$('counters').checked; }; }
   $('qounters').hidden = !$('counters').checked;
+  // A screen in the corner, from outside only: the notes that are coming, flat, or what the player saw
+  const ahead = new Ahead($('ahead'), game);
+  $('inset').value = query.get('corner') ?? store.get('corner') ?? 'none';
+  if (!$('inset').value) $('inset').value = 'none';
+  const corner = () => $('camera').value === 'player' ? 'none' : $('inset').value;
+  const cornered = () => { $('cornered').hidden = $('camera').value === 'player'; const kind = corner(); $('cornerbox').hidden = kind === 'none'; $('cornerbox').classList.toggle('eyes', kind === 'eyes'); $('ahead').hidden = kind !== 'ahead'; if (kind !== 'ahead') ahead.clear(); };
+  $('inset').onchange = () => { store.set('corner', $('inset').value); cornered(); };
+  // Where the box is, as shares of the picture from its lower left corner
+  const boxed = (box = $('cornerbox')) => { const all = $('picture').getBoundingClientRect(), r = box.getBoundingClientRect(), x = r.left + box.clientLeft - all.left, y = r.top + box.clientTop - all.top; return all.width && all.height ? [x / all.width, 1 - (y + box.clientHeight) / all.height, box.clientWidth / all.width, box.clientHeight / all.height] : null; };
   // Graphics: simple, or closer to the game with glow, film-like colours, game-like notes and walls, and full resolution. Advanced+ is realistic with avatars whose whole bodies have weight, jump and walk
   const graphics = () => { realistic = $('graphics').value !== 'simple'; shown.stage.realistic = realistic; shown.stage.glow = realistic ? Math.max(shown.stage.ownGlow, shown.own ? .4 : .8) : shown.stage.ownGlow; if (game.avatar && game.avatar.physics !== realistic) game.avatar.physics = realistic; if (game.avatar) game.avatar.advanced = $('graphics').value === 'advanced'; };
   $('graphics').value = query.get('graphics') ?? store.get('graphics') ?? 'simple';
@@ -267,6 +277,7 @@ async function start() {
   $('fovValue').textContent = `${firstPersonFov}°`;
   $('fov').oninput = () => { firstPersonFov = +$('fov').value; $('fovValue').textContent = `${firstPersonFov}°`; store.set('fov', String(firstPersonFov)); };
   showFov();
+  cornered();
   worn();
   sound.volume = +$('volume').value;
   const marks = () => {
@@ -286,7 +297,7 @@ async function start() {
   $('picture').onclick = () => { if (!hidden) toggle(); };
   $('seek').oninput = () => sound.seek(+$('seek').value);
   $('speed').onchange = () => sound.speed(+$('speed').value);
-  $('camera').onchange = () => { store.set('camera', $('camera').value); showFov(); worn(); };
+  $('camera').onchange = () => { store.set('camera', $('camera').value); showFov(); cornered(); worn(); };
   $('volume').oninput = () => { sound.volume = +$('volume').value; store.set('volume', $('volume').value); };
   $('calm').onchange = () => { calm = $('calm').checked; if (calm && shown.own) note('This map brings its own scenery, which can still flash with calm lights.'); else note(''); store.set('lights', calm ? 'calm' : 'all'); };
   // iPhones only give videos the whole screen. There HighSaber's page around this one makes it as big as the window
@@ -338,6 +349,13 @@ async function start() {
       const { things, blits, ...more } = events.update(beat, stage.painter);
       eye = game.carried(eyeAt($('camera').value, game.player, replay?.times.length ? replay : null, time), beat);
       game.eye = eye.position;
+      // The player's own view in the corner: from inside, without the headset, with the avatar as first person has it
+      let inset = null;
+      const rect = now && corner() === 'eyes' ? boxed() : null;
+      if (rect) {
+        const own = game.carried(eyeAt('player', game.player, replay?.times.length ? replay : null, time), beat), outside = game.outside;
+        inset = { eye: own, rect, before: () => { game.outside = false; game.eye = own.position; }, after: () => { game.outside = outside; game.eye = eye.position; } };
+      }
       if (now) shown.films.show(things, sound.playing ? +$('speed').value : 0);
       // Calm: no effects over the whole picture, which is where the flashing is
       const effects = blits.filter(b => !calm || !b.to.includes('_Main')).map(b => ({ ...b, material: b.asset ? assets?.materialAt(b.asset) : null })).filter(b => b.material || !b.asset);
@@ -351,7 +369,7 @@ async function start() {
         shown.place?.add(painter);
         if (!shown.scenery.empty) shown.scenery.add(painter, time, beat, calm, shown.lights);
         shown.game.add(painter, time, beat, calm);
-      }, { ...more, blits: effects, probe, things, place: shown.place });
+      }, { ...more, blits: effects, probe, things, place: shown.place, inset });
     };
     // Effects can show a moment from before again. That one is drawn first, also after a jump
     for (const beat of events.missed(map.clock.beat(time))) picture(map.clock.seconds(beat), beat, 0, false);
@@ -360,6 +378,7 @@ async function start() {
     if (document.activeElement !== $('seek') || sound.playing) $('seek').value = time;
     $('clock').textContent = `${clock(time)} / ${clock(sound.length)}`;
     if ($('counters').checked) qounters.show(time);
+    if (corner() === 'ahead') ahead.draw(time);
     const see = $('hits').checked ? times(lens(eye.angle, canvas.width / canvas.height, .05, 5000), viewFrom(eye.position, eye.rotation)) : null;
     if (see) see.tall = .5 / Math.tan(eye.angle * Math.PI / 360);
     numbers.draw(time, see);
@@ -371,7 +390,7 @@ async function start() {
   // ---- a link to this moment, with these settings ----
   $('link').hidden = filming;
   $('link').onclick = async () => {
-    const on = id => $(id).checked ? 'on' : 'off', settings = new URLSearchParams({ t: (Math.floor(sound.time * 10) / 10).toString(), camera: $('camera').value, speed: $('speed').value, graphics: $('graphics').value, lights: calm ? 'calm' : 'all', hits: on('hits'), counters: on('counters'), mirrors: on('mirrors'), headset: $('headset').value, fov: String(firstPersonFov) });
+    const on = id => $(id).checked ? 'on' : 'off', settings = new URLSearchParams({ t: (Math.floor(sound.time * 10) / 10).toString(), camera: $('camera').value, speed: $('speed').value, graphics: $('graphics').value, lights: calm ? 'calm' : 'all', hits: on('hits'), counters: on('counters'), mirrors: on('mirrors'), headset: $('headset').value, fov: String(firstPersonFov), corner: $('inset').value });
     // Others can see the player's avatar or none, never the ones that are yours alone
     if (!$('dressed').hidden && ['player', 'none'].includes($('avatar').value)) { settings.set('avatar', $('avatar').value); settings.set('within', on('within')); settings.set('torso', on('torso')); }
     const link = score ? `${location.origin}/watch/${score.id}?${settings}` : `${location.origin}/hyperviewer/index.html?${new URLSearchParams({ map: query.get('map') ?? '', mode: query.get('mode') ?? '', difficulty: query.get('difficulty') ?? '' })}&${settings}`;
@@ -392,7 +411,7 @@ async function start() {
     sound.pause(); button();
     rendering = true; stop = false; $('here').textContent = 'Stop making the video'; $('server').disabled = true;
     try {
-      const video = await render({ canvas: () => shown.canvas, draw: t => { filmTime = t; draw(performance.now()); }, from, to, song: sound.song, stopped: () => stop, progress: share => made(`Making the video: ${Math.round(share * 100)}%. Keep this tab in front.`) });
+      const video = await render({ canvas: () => shown.canvas, draw: t => { filmTime = t; draw(performance.now()); }, over: () => corner() === 'ahead' ? [{ canvas: $('ahead'), rect: boxed() }] : [], from, to, song: sound.song, stopped: () => stop, progress: share => made(`Making the video: ${Math.round(share * 100)}%. Keep this tab in front.`) });
       if (!video) made('Stopped.');
       else { if (file) URL.revokeObjectURL(file); file = URL.createObjectURL(video); made(`Done, ${(video.size / 1e6).toFixed(0)} MB.`, { href: file, text: 'Save the video', file: title + '.webm' }); $('made').querySelector('a').click(); }
     } catch (error) { console.warn(error); made('The video couldn\'t be made: ' + error.message); }

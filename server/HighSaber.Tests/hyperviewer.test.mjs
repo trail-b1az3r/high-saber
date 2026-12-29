@@ -827,3 +827,19 @@ test('a video made on this device is a WebM file whose index points at its piece
   const blocks = named(0x1F43B675).flatMap(c => children(c.start, c.end).filter(b => b.id === 0xA3)).map(b => [bytes[b.start] & 0x7f, new DataView(bytes.buffer, b.start + 1, 2).getInt16(0), bytes[b.start + 3]]);
   assert.deepEqual(blocks, [[1, 0, 128], [2, 0, 128], [2, 20, 128], [1, 33, 0], [1, 0, 128], [2, 0, 128], [1, 33, 0]]);
 });
+
+test('the corner screen shows the notes that are coming, and marks the ones that were missed', async () => {
+  const { Ahead } = await from('ahead'), calls = [];
+  const brush = new Proxy({}, { get: (_, name) => typeof name === 'string' && /^[a-z]/.test(name) && !['fillStyle', 'strokeStyle', 'lineWidth', 'globalAlpha'].includes(name) ? (...args) => calls.push(name) : undefined, set: () => true });
+  const canvas = { clientWidth: 320, clientHeight: 200, width: 0, height: 0, getContext: () => brush };
+  const note = (time, extra = {}) => ({ kind: 'note', time, x: 1, y: 0, side: 0, way: 1, angle: 0, half: .6, gone: time, ...extra });
+  const game = { colors: [[1, 0, 0], [0, 0, 1]], wall: [1, .1, .1], objects: [note(1), note(1.2, { way: 8, side: 1 }), note(1.1, { hit: { event: 'miss' }, gone: Infinity }), { kind: 'bomb', time: 1.3, x: 2, y: 1, half: .6, gone: Infinity }, { kind: 'wall', time: 1.1, lasts: 1, x: 0, y: 0, wide: 1, high: 5, half: .6 }, note(9)] };
+  const ahead = new Ahead(canvas, game), count = name => calls.filter(c => c === name).length;
+  ahead.draw(.7);
+  assert.deepEqual([count('roundRect'), count('strokeRect')], [3, 1], 'three notes and a wall on their way, the far note not yet');
+  calls.length = 0;
+  ahead.draw(1.15);
+  // The first two are cut; the missed one is marked where it was, the bomb and the wall are still coming
+  assert.deepEqual([count('roundRect'), count('strokeRect')], [1, 1]);
+  assert.ok(calls.includes('lineTo'));
+});

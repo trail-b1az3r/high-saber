@@ -10,7 +10,7 @@ export const canRender = () => typeof VideoEncoder === 'function' && typeof Vide
  * Makes a video. canvas: what is drawn on, which may change. draw(t): draws the moment t on it, at once. song: an AudioBuffer, or null for none.
  * progress(share): how far it is. stopped(): true to stop, which gives null. Gives a Blob.
  */
-export async function render({ canvas, draw, from, to, song, progress = () => {}, stopped = () => false }) {
+export async function render({ canvas, draw, over = () => [], from, to, song, progress = () => {}, stopped = () => false }) {
   const big = canvas().width >= 1600, width = big ? 1920 : 1280, height = big ? 1080 : 720, frames = Math.max(1, Math.round((to - from) * FPS));
   const video = await videoCodec(width, height);
   if (!video) throw new Error('This browser can\'t encode video.');
@@ -30,6 +30,8 @@ export async function render({ canvas, draw, from, to, song, progress = () => {}
       const shown = canvas(), k = Math.min(width / shown.width, height / shown.height), w = shown.width * k, h = shown.height * k;
       c.fillStyle = '#000'; c.fillRect(0, 0, width, height);
       c.drawImage(shown, (width - w) / 2, (height - h) / 2, w, h);
+      // What is drawn over the picture in the page goes over it here too. rect: left, bottom, width, height as shares of the picture
+      for (const { canvas: on, rect } of over()) if (rect && on.width > 1) c.drawImage(on, (width - w) / 2 + rect[0] * w, (height - h) / 2 + (1 - rect[1] - rect[3]) * h, rect[2] * w, rect[3] * h);
       const frame = new VideoFrame(page, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
       encoder.encode(frame, { keyFrame: i % KEY === 0 });
       frame.close();

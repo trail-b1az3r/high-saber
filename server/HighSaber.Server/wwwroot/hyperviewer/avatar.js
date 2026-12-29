@@ -269,7 +269,7 @@ export class Avatar {
     this.model = model;
     this.meshes = model.meshes.map(mesh => {
       const { count, points, normals = null, spots, indices, skin, node, parts } = mesh, attributes = new Map([['in_POSITION0', { size: 3, data: points.slice() }], ['in_NORMAL0', { size: 3, data: normals?.slice() ?? new Float32Array(count * 3) }], ['in_TEXCOORD0', { size: 2, data: spots ?? new Float32Array(count * 2) }]]);
-      return { node, points, normals, indices, skin: skin && { ...skin, now: new Float32Array(skin.bones.length * 16) }, plain: skin?.plain && { ...skin.plain, now: new Float32Array(skin.plain.bones.length * 16) }, drawn: gpu.mesh({ attributes, indices }), moved: new Map([...attributes].slice(0, 2)), parts: parts.map(p => ({ start: p.start, count: p.count, material: materials[p.look] })) };
+      return { node, points, normals, indices, attributes, skin: skin && { ...skin, now: new Float32Array(skin.bones.length * 16) }, plain: skin?.plain && { ...skin.plain, now: new Float32Array(skin.plain.bones.length * 16) }, drawn: gpu.mesh({ attributes, indices }), moved: new Map([...attributes].slice(0, 2)), parts: parts.map(p => ({ start: p.start, count: p.count, material: materials[p.look] })) };
     });
   }
 
@@ -281,11 +281,15 @@ export class Avatar {
   get torso() { return this.chest; }
   set torso(on) { if (this.chest !== on) { this.chest = on; if (this.inside) this.#shown(); } }
 
+  // What the player sees of themselves is a mesh of its own, beside the whole one: a picture can show both at once, as the player's view in a corner of one from outside
   #shown() {
+    if (!this.inside) return;
     for (const mesh of this.meshes) {
       const kind = this.chest ? 'torso' : 'limbs';
-      if (this.inside) mesh[kind] ??= limbs(this.model, mesh, this.chest);
-      this.gpu.move(mesh.drawn, NOTHING, this.inside ? mesh[kind] : mesh.indices);
+      mesh[kind] ??= limbs(this.model, mesh, this.chest);
+      if (!mesh.inner) mesh.inner = this.gpu.mesh({ attributes: mesh.attributes, indices: mesh[kind] });
+      else if (mesh.innerKind !== kind) this.gpu.move(mesh.inner, NOTHING, mesh[kind]);
+      mesh.innerKind = kind;
     }
   }
 
@@ -305,17 +309,18 @@ export class Avatar {
     if (this.time !== time) {
       this.time = time;
       body.pose(time, pose);
-      for (const mesh of this.meshes) if (mesh.skin) { bend(mesh, body.matrices, this.physics ? mesh.skin : mesh.plain ?? mesh.skin); gpu.move(mesh.drawn, mesh.moved); }
+      for (const mesh of this.meshes) if (mesh.skin) { bend(mesh, body.matrices, this.physics ? mesh.skin : mesh.plain ?? mesh.skin); gpu.move(mesh.drawn, mesh.moved); if (mesh.inner) gpu.move(mesh.inner, mesh.moved); }
     }
     const whole = times(root, place([0, 0, 0], [0, 0, 0, 1], [body.scale, body.scale, body.scale]));
     painter.tracks = [];
     for (const mesh of this.meshes) {
       const matrix = mesh.skin ? whole : times(whole, body.matrices[mesh.node]);
-      for (const { material, start, count } of mesh.parts) painter.put({ material, mesh: mesh.drawn, part: { start, count }, matrix, order: 0, far: matrix[14], own: NONE });
+      const drawn = this.inside && mesh.inner ? mesh.inner : mesh.drawn;
+      for (const { material, start, count } of mesh.parts) painter.put({ material, mesh: drawn, part: { start, count }, matrix, order: 0, far: matrix[14], own: NONE });
     }
   }
 
-  free() { for (const mesh of this.meshes) mesh.drawn.free?.(); }
+  free() { for (const mesh of this.meshes) { mesh.drawn.free?.(); mesh.inner?.free?.(); } }
 }
 
 const NONE = new Map();

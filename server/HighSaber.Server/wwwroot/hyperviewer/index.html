@@ -10,6 +10,7 @@
 <body>
 <div id="picture"></div>
 <canvas id="numbers" aria-hidden="true"></canvas>
+<div id="cornerbox" hidden><canvas id="ahead" aria-hidden="true" hidden></canvas></div>
 <p id="who" hidden></p>
 <a id="home" href="/" target="_blank" rel="noopener" hidden>Open on HighSaber</a>
 <div id="qounters" hidden>
@@ -44,6 +45,7 @@
         <label class="check"><input id="hits" type="checkbox"><span>Hit scores</span></label>
         <label class="check"><input id="counters" type="checkbox"><span>Qounters</span></label>
         <label class="check"><input id="calm" type="checkbox"><span>Calm lights</span></label>
+        <label class="pick" id="cornered" hidden title="Only when seen from outside"><span>Corner</span><select id="inset"><option value="none">None</option><option value="ahead">Upcoming notes, flat</option><option value="eyes">Player's view</option></select></label>
         <label class="pick" id="dressed" hidden><span>Avatar</span><select id="avatar"><option value="player">The player's</option><option value="none">None</option></select></label>
         <label class="slide" id="fovControl"><span>First-person FOV <output id="fovValue">90°</output></span><input id="fov" type="range" min="60" max="120" step="1" value="90" aria-label="First-person field of view"></label>
         <label class="check" id="self" hidden><input id="within" type="checkbox"><span>Avatar in first person</span></label>

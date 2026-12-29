@@ -36,6 +36,8 @@ void main() {
   }
   SV_Target0 = vec4(mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, vec3(lessThan(c, vec3(0.0031308)))), 1.0);
 }`);
+// The same, into a rectangle of the screen (_Rect: left, bottom, width, height, as shares of it): the picture in a corner
+const CORNER = LAST.replace('void main() { vs_TEXCOORD0 = in_POSITION0.xy; gl_Position = vec4(in_POSITION0.xy * 2.0 - 1.0, 0.0, 1.0); }', 'uniform vec4 _Rect;\nvoid main() { vs_TEXCOORD0 = in_POSITION0.xy; gl_Position = vec4((_Rect.xy + in_POSITION0.xy * _Rect.zw) * 2.0 - 1.0, 0.0, 1.0); }');
 // The alpha of what shines says how much
 const PICK = flat(`uniform sampler2D _MainTex;
 uniform vec4 _Step;
@@ -89,14 +91,14 @@ export class Stage {
     this.gpu = gpu;
     this.frame = new Frame(gpu);
     this.painter = new Painter(gpu, this.frame);
-    [this.last, this.pick, this.soften, this.same, this.sides] = [LAST, PICK, SOFTEN, COPY, SIDES].map(s => gpu.program(s));
+    [this.last, this.pick, this.soften, this.same, this.sides, this.corner] = [LAST, PICK, SOFTEN, COPY, SIDES, CORNER].map(s => gpu.program(s));
   }
 
   /** Makes everything as big as the canvas. Gives true when what was kept in textures is gone with that. */
   fit() {
     const { width, height } = this.gpu.canvas;
     if (this.main?.width === width && this.main.height === height) return false;
-    for (const t of [this.main, this.one, this.two, this.small, this.other, ...[this.grabs, this.screens, this.more].flatMap(all => [...all?.values() ?? []])]) t?.free();
+    for (const t of [this.main, this.one, this.two, this.small, this.other, ...Object.values(this.inset ?? {}), ...[this.grabs, this.screens, this.more].flatMap(all => [...all?.values() ?? []])]) t?.free();
     this.screens = new Map();
     this.more = new Map();
     this.main = this.gpu.target(width, height, { depth: true, many: true });
@@ -106,6 +108,7 @@ export class Stage {
     this.small = this.gpu.target(w, h);
     this.other = this.gpu.target(w, h);
     this.grabs = new Map();
+    this.inset = null;
     return true;
   }
 
@@ -142,8 +145,9 @@ export class Stage {
   #grab(from) {
     const { gpu, frame, painter } = this, { width, height } = from;
     return name => {
-      if (!this.grabs.has(name)) this.grabs.set(name, gpu.target(width, height));
-      const to = this.grabs.get(name);
+      const key = `${name} ${width} ${height}`;
+      if (!this.grabs.has(key)) this.grabs.set(key, gpu.target(width, height));
+      const to = this.grabs.get(key);
       frame.copy(from, to);
       frame.pass(from);
       painter.globals.set(name, to.texture).set(name + '_TexelSize', [1 / width, 1 / height, width, height]);
@@ -163,11 +167,11 @@ export class Stage {
       painter.deepen(to, true);
       painter.globals.set(deep, to.texture);
     } else if (sides || this.deep && painter.reads('_CameraDepthTexture', materials)) {
-      const to = this.#keep('depth', () => gpu.target(width, height, { depth: true, smooth: false })), tall = Math.tan(this.angle * Math.PI / 360);
+      const to = this.#keep(`depth ${width} ${height}`, () => gpu.target(width, height, { depth: true, smooth: false })), tall = Math.tan(this.angle * Math.PI / 360);
       painter.deepen(to);
       painter.globals.set('_CameraDepthTexture', to.texture).set('_CameraDepthTexture_TexelSize', [1 / width, 1 / height, width, height]);
       if (sides) {
-        const both = this.#keep('sides', () => gpu.target(width, height, { smooth: false }));
+        const both = this.#keep(`sides ${width} ${height}`, () => gpu.target(width, height, { smooth: false }));
         frame.pass(both, [0, 0, 0, 0]);
         this.#sheet(this.sides, { _MainTex: to.texture, _Lens: [tall * width / height, tall, this.near, this.far], _Step: [1 / width, 1 / height, 0, 0] });
         painter.globals.set('_CameraDepthNormalsTexture', both.texture);
@@ -220,8 +224,9 @@ export class Stage {
    * eye: { position, rotation, angle }. fill(painter) adds what there is. probe: a reflection probe, or null.
    * place: the environment around, or null.
    * blits: effects in their order, with what they read and write. screens, cameras, look, sky: what Events.update gives.
+   * inset: a second eye drawn into a corner, or null: { eye, rect: [left, bottom, width, height] as shares of the screen, before(), after() around its drawing }.
    */
-  draw(eye, seconds, delta, clear, fill, { blits = [], probe = null, screens = [], cameras = [], look = {}, sky = null, things = [], place = null } = {}) {
+  draw(eye, seconds, delta, clear, fill, { blits = [], probe = null, screens = [], cameras = [], look = {}, sky = null, things = [], place = null, inset = null } = {}) {
     const { gpu, frame, painter } = this, { width, height } = gpu.canvas;
     this.fit();
     this.angle = eye.angle;
@@ -260,9 +265,32 @@ export class Stage {
       step(this.main, small, 0, 0, this.pick);
       for (const wide of [1, 2, 4]) { step(small, other, wide / small.width, 0); step(other, small, 0, wide / small.height); }
     }
+    const corner = inset ? this.#corner(inset, seconds, delta, colour(look.background) ?? clear, fill, look.sees, look.clear === 'Skybox' ? sky : null) : null;
     frame.pass(null, [0, 0, 0, 1]);
     this.#sheet(this.last, { _MainTex: from.texture, _Glow: this.small.texture, _Way: [gpu.flipped ? 1 : 0, this.glow, this.realistic ? 1 : 0, 0] });
+    if (corner) this.#sheet(this.corner, { _MainTex: corner.main.texture, _Glow: corner.small.texture, _Way: [gpu.flipped ? 1 : 0, this.glow, this.realistic ? 1 : 0, 0], _Rect: inset.rect });
     gpu.submit(frame);
+  }
+
+  /** The world from a second eye, as big as its rectangle of the screen: without the map's effects over the whole picture, with the glow. */
+  #corner({ eye, rect, before, after }, seconds, delta, clear, fill, sees, sky) {
+    const { gpu, frame, painter } = this, { width, height } = gpu.canvas, w = Math.max(2, Math.round(width * rect[2])), h = Math.max(2, Math.round(height * rect[3]));
+    if (this.inset?.main.width !== w || this.inset.main.height !== h) {
+      for (const t of Object.values(this.inset ?? {})) t.free();
+      this.inset = { main: gpu.target(w, h, { depth: true, many: true }), small: gpu.target(Math.max(1, w >> 2), Math.max(1, h >> 2)), other: gpu.target(Math.max(1, w >> 2), Math.max(1, h >> 2)) };
+    }
+    const { main, small, other } = this.inset, angle = this.angle;
+    before?.();
+    this.angle = eye.angle;
+    painter.camera({ position: eye.position, view: viewFrom(eye.position, eye.rotation), projection: lens(eye.angle, w / h, this.near, this.far), width: w, height: h, near: this.near, far: this.far });
+    painter.time(seconds, delta);
+    try { this.#world(main, clear, fill, { sees, sky }); } finally { this.angle = angle; after?.(); }
+    if (this.glow > 0) {
+      const step = (source, target, x, y, program = this.soften) => { frame.pass(target, [0, 0, 0, 1]); this.#sheet(program, { _MainTex: source.texture, _Step: [x, y, this.realistic && this.game ? 1 : 0, 0] }); };
+      step(main, small, 0, 0, this.pick);
+      for (const wide of [1, 2, 4]) { step(small, other, wide / small.width, 0); step(other, small, 0, wide / small.height); }
+    }
+    return this.inset;
   }
 
   #sheet(program, values) { this.frame.draw(program, OVER, this.painter.sheet, 0, 6, name => values[name]); }
