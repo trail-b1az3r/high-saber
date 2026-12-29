@@ -240,3 +240,27 @@
 - Spec coverage: every Quest feature area in the README maps to Tasks 1–11 (client, leaderboard, details and Ayva, level info and signs, news, modifiers, pictures, sabers, avatars, tricks, live pp, updates, reach, background). Restart is not ported: the PC game does not rebuild its menus the way the headset does (documented in README).
 - Discovery on the LAN is not ported: the PC is the server or links to highsaber.ing; documented.
 - Type names are consistent across tasks: `Score`, `Stars`, `Board`, `PlayedRun`, `Profile`, `Coaching`, `NewsItem`, `PpCurve`, `ModUpdate`, `WornAvatar`, `SaberChoice`, `TrickRecorder`.
+
+## UI pattern checklist (finding-patterns)
+
+Sized as a new set of pages: the whole phase. Reference: `pc/src/Views/Board.bsml` for list-shaped pages (leaderboard, news); `pc/src/Views/Link.bsml` for settings-shaped layout. Recency doesn't separate them (all three changed in one commit), so the reference was chosen by kind.
+
+| Role | Project's component | Written as | Notes |
+|---|---|---|---|
+| Page holder | `<vertical>` with `child-control-height='false' child-expand-height='false'`, `pad`, `spacing` | BSML view | every view has the xsi schema header |
+| Header row of filters | `<horizontal spacing='1' horizontal-fit='PreferredSize'>` with `<button>` | Board.bsml | Everyone / Friends / Clan, then up/down pager |
+| Pager buttons | `interactable='~can-up'` / `'~can-down'` | Board.bsml | disabled, not hidden |
+| List body | `<text rich-text='true' word-wrapping='false'>` bound to `~rows` | Board.bsml | rich text built in C# |
+| Action button | `<button on-click=... active='~can-request'>` | Board.bsml | shown only when allowed |
+| Settings row | `<bool-setting>` / `<string-setting>` with `hover-hint` | Link.bsml | hints say what the setting does |
+| Status line | `<text align='Center' font-size='3.6'>` bound to `~status` | Link.bsml | errors are magenta or orange in rich text |
+| Panel | `<vertical bg='round-rect-panel' bg-color='#1A1230CC'>` | Panel.bsml | the leaderboard header |
+
+Colours: a single constants class `pc/src/UI/Style.cs` holds the hex values used now (`#FF8AF5` accent, `#B0A8D6` dim, `#6FE39A` ranked, `#8CFFFF` modifiers, `#C08BFF` pp, `#FF8B7A` red, `#5FD38A` green, `#FFB454` amber). Proposal, not asked: the project has no theme, so this is the single place for shared values. Nothing else changes.
+
+Decisions and what settled them:
+- Reference: Board.bsml by kind (list shape), level 7 of the order; tie on recency, so the kind decided.
+- Shared piece: none exists; nothing imported.
+- New copy the user reads (Quest wording, kept where it fits, phrased like the existing strings).
+
+Cost of this phase: 4 searches, 3 project files opened in full plus the Quest UI files read earlier. Estimates only.
