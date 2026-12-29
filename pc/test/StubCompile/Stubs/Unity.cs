@@ -31,7 +31,7 @@ namespace UnityEngine {
 
     public struct Plane { public bool SameSide(Vector3 a, Vector3 b) => true; }
 
-    public struct Rect { public float x, y, width, height; public Rect(float x, float y, float w, float h) { this.x = x; this.y = y; width = w; height = h; } }
+    public struct Rect { public float x, y, width, height; public float xMin => x; public Rect(float x, float y, float w, float h) { this.x = x; this.y = y; width = w; height = h; } }
 
     public class Object {
         public static T FindObjectOfType<T>() where T : class => null;
@@ -62,7 +62,9 @@ namespace UnityEngine {
         public Quaternion rotation;
         public Transform parent;
         public Vector3 InverseTransformPoint(Vector3 p) => p;
+        public Vector3 TransformPoint(Vector3 p) => p;
     }
+    public class RectTransform : Transform { public Rect rect => default; }
 
     public static class Application { public static string version => ""; }
 
@@ -93,10 +95,18 @@ namespace UnityEngine {
         public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot) => new Sprite();
     }
 
-    public class Canvas : MonoBehaviour { }
+    public class Canvas : MonoBehaviour { public Canvas rootCanvas => this; }
     public class Avatar : Object { }
 
+    namespace EventSystems {
+        public struct RaycastResult { public Vector3 worldPosition; public bool isValid => true; }
+        public class PointerEventData { public RaycastResult pointerCurrentRaycast { get; set; } }
+        public interface IPointerEnterHandler { void OnPointerEnter(PointerEventData data); }
+        public interface IPointerExitHandler { void OnPointerExit(PointerEventData data); }
+    }
+
     namespace UI {
+        public class Image : MonoBehaviour { public bool preserveAspect { get; set; } public bool raycastTarget { get; set; } }
         public class Button : MonoBehaviour { public bool interactable; }
     }
 

@@ -261,6 +261,39 @@ namespace HighSaber::Draw {
 
     // ---- the accuracy so far, drawn like accuracyGraph in the website's app.js ----
 
+    /// Room beside the line, so its ends aren't cut off
+    static constexpr double ChartSide = 3;
+
+    /// Nothing to show before the first note
+    static size_t FirstNote(std::vector<double> const& graph) {
+        size_t first = 0;
+        while (first < graph.size() && !(graph[first] > 0 && graph[first] < 1)) first++;
+        return first == graph.size() || first == 0 ? 0 : first - 1;
+    }
+
+    double PartOf(PlayedRun const& run, double second) {
+        double const end = std::max(1.0, static_cast<double>(run.graph.size()) - 1);
+        return (ChartSide + std::clamp(second / end, 0.0, 1.0) * (ChartWidth - 2 * ChartSide)) / ChartWidth;
+    }
+
+    std::optional<Moment> MomentAt(PlayedRun const& run, double part) {
+        auto const& graph = run.graph;
+        if (graph.size() < 2 || std::none_of(graph.begin() + 1, graph.end(), [](double v) { return v > 0; })) return std::nullopt;
+        double const end = static_cast<double>(graph.size() - 1);
+        auto const second = static_cast<size_t>(std::lround(std::clamp((part * ChartWidth - ChartSide) / (ChartWidth - 2 * ChartSide), 0.0, 1.0) * end));
+        Moment moment{static_cast<int>(second)};
+        // A second without a value has the one before it
+        for (size_t i = second + 1; i-- > FirstNote(graph) && moment.accuracy <= 0;) moment.accuracy = graph[i];
+        // On a long song a mark is wider than a second, and hard to point at exactly
+        double const near = std::max(0.75, end / 100);
+        for (auto const& m : run.mistakes) {
+            double const time = std::clamp(m.time, 0.0, end), away = time - static_cast<double>(second);
+            if (away <= near) moment.mistakes++;
+            if (std::abs(away) <= near) (m.kind == "bad" ? moment.badCuts : m.kind == "bomb" ? moment.bombs : moment.misses)++;
+        }
+        return moment;
+    }
+
     std::optional<Chart> AccuracyChart(PlayedRun const& run) {
         auto const& graph = run.graph;
         if (graph.size() < 2) return std::nullopt;
@@ -270,13 +303,10 @@ namespace HighSaber::Draw {
         // The first notes jump about, and would squash the rest
         auto settled = values.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(10, values.size() / 4));
         double least = std::min(0.99, *std::min_element(settled, values.end())), low = std::max(0.0, std::floor((least - 0.01) * 50) / 50), end = static_cast<double>(graph.size() - 1);
-        // Nothing to show before the first note
-        size_t first = 0;
-        while (first < graph.size() && !(graph[first] > 0 && graph[first] < 1)) first++;
-        first = first == graph.size() || first == 0 ? 0 : first - 1;
+        size_t const first = FirstNote(graph);
         double begins = values.front();
         constexpr double top = 4, floor = ChartHeight - 4;
-        auto x = [&](double t) { return 3 + std::clamp(t / end, 0.0, 1.0) * (ChartWidth - 6); };
+        auto x = [&](double t) { return ChartSide + std::clamp(t / end, 0.0, 1.0) * (ChartWidth - 2 * ChartSide); };
         auto y = [&](double v) { return top + (1 - (std::clamp(v, low, 1.0) - low) / (1 - low)) * (floor - top); };
         Canvas canvas(ChartWidth, ChartHeight, 1.5);
         for (double part : {0.0, 0.5, 1.0}) canvas.Line({{0, y(low + (1 - low) * part)}, {ChartWidth, y(low + (1 - low) * part)}}, 1.5, {0.247f, 0.169f, 0.333f});

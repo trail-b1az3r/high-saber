@@ -12,6 +12,18 @@ namespace HighSaber.PC.Server {
         public double End;
     }
 
+    /// What the chart shows at one place
+    public class ChartMoment {
+        /// In seconds. The accuracy is known for whole ones
+        public int Time;
+        /// The accuracy so far. 0 before the first note
+        public double Accuracy;
+        /// All mistakes until then
+        public int Mistakes;
+        /// Those that are marked right there
+        public int Misses, BadCuts, Bombs;
+    }
+
     public static class Draw {
         private const double Turn = 2 * Math.PI;
         public const int StarWidth = 420, StarHeight = 376, ChartWidth = 700, ChartHeight = 200;
@@ -193,6 +205,38 @@ namespace HighSaber.PC.Server {
             }
         }
 
+        /// Room beside the line of the chart, so its ends aren't cut off
+        private const double ChartSide = 3;
+
+        /// Nothing to show before the first note
+        private static int FirstNote(List<double> graph) {
+            int first = 0;
+            while (first < graph.Count && !(graph[first] > 0 && graph[first] < 1)) first++;
+            return first == graph.Count || first == 0 ? 0 : first - 1;
+        }
+
+        /// `part` of the way from the left edge of the chart to the right one. Null when there is no chart
+        public static ChartMoment MomentAt(PlayedRun run, double part) {
+            var graph = run.Graph;
+            if (graph.Count < 2 || graph.FindIndex(1, v => v > 0) < 0) return null;
+            double end = graph.Count - 1, way = (part * ChartWidth - ChartSide) / (ChartWidth - 2 * ChartSide);
+            int second = (int)Math.Round(Math.Max(0, Math.Min(1, way)) * end, MidpointRounding.AwayFromZero), first = FirstNote(graph);
+            var moment = new ChartMoment { Time = second };
+            // A second without a value has the one before it
+            for (int i = second; i >= first && moment.Accuracy <= 0; i--) moment.Accuracy = graph[i];
+            // On a long song a mark is wider than a second, and hard to point at exactly
+            double near = Math.Max(0.75, end / 100);
+            foreach (var m in run.Mistakes) {
+                double away = Math.Max(0, Math.Min(end, m.Time)) - second;
+                if (away <= near) moment.Mistakes++;
+                if (Math.Abs(away) > near) continue;
+                if (m.Kind == "bad") moment.BadCuts++;
+                else if (m.Kind == "bomb") moment.Bombs++;
+                else moment.Misses++;
+            }
+            return moment;
+        }
+
         /// The accuracy so far, drawn like accuracyGraph in the website's app.js. Null when there is nothing to show.
         public static AccuracyChartResult AccuracyChart(PlayedRun run) {
             var graph = run.Graph;
@@ -205,13 +249,10 @@ namespace HighSaber.PC.Server {
             double least = 0.99;
             for (int i = skip; i < values.Count; i++) least = Math.Min(least, values[i]);
             double low = Math.Max(0.0, Math.Floor((least - 0.01) * 50) / 50), end = graph.Count - 1;
-            // Nothing to show before the first note
-            int first = 0;
-            while (first < graph.Count && !(graph[first] > 0 && graph[first] < 1)) first++;
-            first = first == graph.Count || first == 0 ? 0 : first - 1;
+            int first = FirstNote(graph);
             double begins = values[0];
             const double top = 4, floor = ChartHeight - 4;
-            Func<double, double> x = t => 3 + Math.Max(0, Math.Min(1, t / end)) * (ChartWidth - 6);
+            Func<double, double> x = t => ChartSide + Math.Max(0, Math.Min(1, t / end)) * (ChartWidth - 2 * ChartSide);
             Func<double, double> y = v => top + (1 - (Math.Max(low, Math.Min(1, v)) - low) / (1 - low)) * (floor - top);
             var canvas = new Canvas(ChartWidth, ChartHeight, 1.5);
             foreach (double part in new[] { 0.0, 0.5, 1.0 }) {

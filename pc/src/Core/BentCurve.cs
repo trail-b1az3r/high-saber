@@ -23,6 +23,9 @@ namespace HighSaber.PC.Server {
             return new ScreenTouch { X = (float)Math.Atan2(x + dx * times, ahead + dz * times) * radius, Y = y + dy * times, Times = times };
         }
 
+        /// How far to the right a place on the bent screen is when the screen is flat: Bend the other way round
+        public static float Flat(float x, float z, float radius) => radius < 1 ? x : (float)Math.Atan2(x, z + radius) * radius;
+
         /// The same place in the room of the screen
         public static float[] Bend(float x, float y, float radius) {
             if (radius < 1) return new[] { x, y, 0 };

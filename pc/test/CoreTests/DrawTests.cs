@@ -84,6 +84,40 @@ public class PictureTests {
         Assert.Equal((int)(Draw.ChartWidth * 1.5), chart.Canvas.Width);
     }
 
+    /// The part of the way across the chart where a second is, with three of its 700 left free on each side
+    static double PartOf(double second, double end) => (3 + second / end * 694) / 700;
+
+    [Fact]
+    public void PointingAtTheChartTellsWhatWasThere() {
+        var run = new PlayedRun { Mistakes = new List<Mistake> { new Mistake { Time = 20, Kind = "miss" }, new Mistake { Time = 90, Kind = "bad" }, new Mistake { Time = 90.5, Kind = "bomb" }, new Mistake { Time = 500, Kind = "miss" } } };
+        for (int i = 0; i <= 180; i++) run.Graph.Add(i < 3 ? 0 : 0.95 - i / 10000.0);
+        ChartMoment At(double second) => Draw.MomentAt(run, PartOf(second, 180));
+        Assert.Equal(60, At(60).Time);
+        Assert.Equal(run.Graph[60], At(60).Accuracy);
+        Assert.Equal((1, 0), (At(60).Mistakes, At(60).Misses));
+        Assert.Equal((1, 1), (At(20).Mistakes, At(20).Misses));
+        Assert.Equal((3, 0, 1, 1), (At(90).Mistakes, At(90).Misses, At(90).BadCuts, At(90).Bombs));
+        // Outside the line, and a mistake that is later than the graph, both count as its end
+        Assert.Equal((180, 1, 4), (Draw.MomentAt(run, 1).Time, Draw.MomentAt(run, 1).Misses, Draw.MomentAt(run, 1).Mistakes));
+        Assert.Equal((0, 0.0), (Draw.MomentAt(run, 0).Time, Draw.MomentAt(run, 0).Accuracy));
+    }
+
+    [Fact]
+    public void ASecondWithoutAValueKeepsTheOneBefore() {
+        Assert.Equal(0.9, Draw.MomentAt(new PlayedRun { Graph = new List<double> { 0, 0.9, 0, 0.8, 0.7 } }, 0.5).Accuracy);
+        Assert.Null(Draw.MomentAt(new PlayedRun { Graph = new List<double> { 0, 0, 0 } }, 0.5));
+        Assert.Null(Draw.MomentAt(new PlayedRun(), 0.5));
+    }
+
+    [Theory]
+    [InlineData(28f, 140f)]
+    [InlineData(-60f, 90f)]
+    [InlineData(28f, 0f)]
+    public void ABentPlaceIsFoundOnTheFlatScreen(float x, float radius) {
+        var bent = BentCurve.Bend(x, 5, radius);
+        Assert.Equal(x, BentCurve.Flat(bent[0], bent[2], radius), 3);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

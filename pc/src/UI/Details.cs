@@ -28,6 +28,9 @@ namespace HighSaber.PC.UI {
         private string _title = "", _when = "", _result = "", _accuracy = "", _worth = "", _points = "", _counts = "", _standing = "", _level = "", _skills = "";
         private string _hands = "", _figures = "", _statsText = "", _hint = "", _chartNote = "", _coachTitle = "", _coachText = "", _friendText = "Add friend";
         private Sprite _portrait, _chart;
+        /// What stands under the chart while nobody points at it
+        private string _chartTitle = "";
+        [UIComponent("chart-picture")] private ImageView _chartPicture;
         private bool _canFriend = true;
 
         /// Set by the window that shows this view: closes it
@@ -74,6 +77,26 @@ namespace HighSaber.PC.UI {
         /// Every value the layout shows is told it changed
         private void Changed() {
             foreach (var name in Names) NotifyPropertyChanged(name);
+        }
+
+        [UIAction("#post-parse")]
+        private void Built() {
+            if (_chartPicture == null) return;
+            // Or it would be narrower than its place, and the pointer beside the time it shows
+            _chartPicture.preserveAspect = false;
+            _chartPicture.raycastTarget = true;
+            _chartPicture.gameObject.AddComponent<ChartPointer>().Moved = PointAt;
+        }
+
+        /// Shows what the chart says there, and its title again when it is no longer pointed at
+        private void PointAt(float? part) {
+            if (_run == null || _chart == null) return;
+            var moment = part.HasValue ? Draw.MomentAt(_run, part.Value) : null;
+            var text = moment != null ? Format.Moment(moment) : _chartTitle;
+            if (text == _chartNote) return;
+            // Only this one: it changes with every move
+            _chartNote = text;
+            NotifyPropertyChanged(nameof(ChartNote));
         }
 
         /// The window of this score. `mine`: the player's own run, which can be coached.
@@ -186,7 +209,7 @@ namespace HighSaber.PC.UI {
             var chart = Draw.AccuracyChart(run);
             if (chart != null) {
                 Chart = Textures.FromCanvas(chart.Canvas);
-                ChartNote = $"<color={Style.Dim}>Acc over time, from {chart.Low * 100:0}% to 100%, {Format.Clock(chart.End)}</color>";
+                ChartNote = _chartTitle = $"<color={Style.Dim}>Acc over time, from {chart.Low * 100:0}% to 100%, {Format.Clock(chart.End)}</color>";
             } else ChartNote = $"<color={Style.Dim}>Too few notes to draw the accuracy.</color>";
             Accuracy = _fcAccuracy > 0 && !(_score.FullCombo || _score.Failed) ? $"<size=60%><color={Style.Dim}>FC</color></size> {Format.Accuracy(_fcAccuracy)}" : Format.Accuracy(_score.Accuracy);
             Worth = _fcPp > 0 && !(_score.FullCombo || _score.Failed) ? $"<size=60%><color={Style.Dim}>FC</color></size> {Format.Pp(_fcPp)}" : Format.Pp(_score.Pp);
