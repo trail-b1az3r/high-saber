@@ -80,7 +80,7 @@ for (const change of (args.steps ?? '.25,.1').split(',').map(Number).filter(Bool
 for (const { w } of crew) w.terminate();
 
 // Maps it hasn't seen: the player as it was, the new one with the old habits, and the new one with the new habits
-const report = { least, trainedOn: used.length, added: train.filter(p => p.batch === 'added' && used.includes(p.score)).length, variety, maps: boards.length - checked.size, train: { before: first, after: now } };
+const report = { least, trainedOn: used.length, added: train.filter(p => p.batch === 'added' && used.includes(p.score)).length, variety, maps: boards.length - checked.size, plays: used, train: { before: first, after: now } };
 const check = await team(test, Math.min(workers, 2));
 report.checkedOn = check.flatMap(c => c.ready).length;
 report.test = { oldHabits: await ask(check, start), newHabits: await ask(check, best) };
