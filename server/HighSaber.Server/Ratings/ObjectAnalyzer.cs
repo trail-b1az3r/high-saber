@@ -35,9 +35,15 @@ public sealed record ObjectProfile
 /// </summary>
 public static class ObjectAnalyzer
 {
-    /// <summary>A note on an arc: the arc gives its follow-through or its wind-up for free.</summary>
-    const double OnArc = 0.875;
-    const double BothEnds = -0.025, LongArc = -0.025, ShortArc = 0.075, AgainstFlow = 0.1;
+    /// <summary>
+    /// What a straight arc gives a note for free, at most: its follow-through or its wind-up. PPv1.2 works it out from each
+    /// arc's own shape (ArcValue), so arcs that turn back on themselves are not valued less at all.
+    /// </summary>
+    const double ArcGive = 0.25;
+    /// <summary>The notes that count as around an arc end: up to ArcEachSide before and after, within ArcNear beats.</summary>
+    const double ArcNear = 0.5;
+    const int ArcEachSide = 2;
+    const double BothEnds = -0.025, AgainstFlow = 0.1;
     const double Short = 0.2, Long = 1.5;
     /// <summary>A bomb this close to a cut (seconds), in the next cell, is in its way.</summary>
     const double Close = 0.15;
@@ -165,17 +171,19 @@ public static class ObjectAnalyzer
         var worth = new Dictionary<Cube, double>(ReferenceEqualityComparer.Instance);
         var at = new Dictionary<(int, float, int, int), (Cube Cube, SwingData Swing)>();
         foreach (var swing in hands.SelectMany(h => h)) foreach (var cube in swing.Cubes) at.TryAdd((cube.Type, cube.BpmTime, cube.X, cube.Y), (cube, swing));
+        // The times of every note of the hands, in order, for counting the notes around an arc
+        var starts = hands.SelectMany(h => h).Select(s => (double)s.Cubes[0].Seconds).OrderBy(t => t).ToArray();
         var ends = new Dictionary<Cube, (bool Head, bool Tail)>(ReferenceEqualityComparer.Instance);
         foreach (var arc in arcs)
         {
             bool hasHead = at.TryGetValue((arc.Color, arc.BpmTime, arc.x, arc.y), out var head), hasTail = at.TryGetValue((arc.Color, arc.TailBpmTime, arc.tx, arc.ty), out var tail);
-            double value = OnArc;
+            // One end only: nothing to judge the arc by, so it is valued in the middle
+            double value = 1 - ArcGive / 2;
             if (hasHead && hasTail)
             {
                 double length = (tail.Cube.Seconds - head.Cube.Seconds) / timescale;
-                // Too fast to make use of what the arc gives
-                if (length < Short) value += ShortArc;
-                if (length > Long) value += LongArc;
+                double nearby = (Nearby(starts, head.Cube.Seconds, timescale) + Nearby(starts, tail.Cube.Seconds, timescale)) / 2;
+                value = ArcValue(head.Cube.Direction, tail.Cube.Direction, length, nearby);
                 // Both cuts the same way round: the hand has to come back along the arc
                 if (head.Swing != tail.Swing && head.Swing.Forehand == tail.Swing.Forehand) value += AgainstFlow;
             }
@@ -191,5 +199,48 @@ public static class ObjectAnalyzer
         }
         foreach (var (cube, end) in ends) if (end.Head && end.Tail) worth[cube] += BothEnds;
         return (worth, ends.Count);
+    }
+
+    /// <summary>
+    /// What an arc is worth to a note on it, from its shape: 1 for a normal note, less for an arc that is straight, lasts a fair
+    /// time, and has notes around it (so its help is used). Its start and end directions decide how straight it is: an arc that
+    /// turns back on itself gives nothing for free. Degrees; a direction of -1 is unknown and counts as a right angle.
+    /// </summary>
+    public static double ArcValue(double headDirection, double tailDirection, double length, double nearby)
+    {
+        double turn = 90;
+        if (headDirection >= 0 && tailDirection >= 0)
+        {
+            turn = Math.Abs(headDirection - tailDirection) % 360;
+            if (turn > 180) turn = 360 - turn;
+        }
+        double straight = 1 - turn / 180;
+        double lengthShare = length < Short ? 0.5 : length > Long ? 0.6 : 1;
+        return 1 - ArcGive * straight * lengthShare * (0.5 + 0.5 * nearby);
+    }
+
+    /// <summary>The share (0 to 1) of the notes around a time: up to ArcEachSide before and after, within ArcNear beats.</summary>
+    static double Nearby(double[] starts, double at, double timescale)
+    {
+        double near = ArcNear * timescale;
+        int before = Math.Min(ArcEachSide, LowerBound(starts, at) - LowerBound(starts, at - near));
+        int after = Math.Min(ArcEachSide, UpperBound(starts, at + near) - UpperBound(starts, at));
+        return (before + after) / (2.0 * ArcEachSide);
+    }
+
+    /// <summary>The first index whose value is at least `value`.</summary>
+    static int LowerBound(double[] sorted, double value)
+    {
+        int low = 0, high = sorted.Length;
+        while (low < high) { int middle = (low + high) / 2; if (sorted[middle] < value) low = middle + 1; else high = middle; }
+        return low;
+    }
+
+    /// <summary>The first index whose value is greater than `value`.</summary>
+    static int UpperBound(double[] sorted, double value)
+    {
+        int low = 0, high = sorted.Length;
+        while (low < high) { int middle = (low + high) / 2; if (sorted[middle] <= value) low = middle + 1; else high = middle; }
+        return low;
     }
 }

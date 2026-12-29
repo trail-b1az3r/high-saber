@@ -107,7 +107,7 @@ namespace HighSaber {
     struct Player { int64_t id = 0; std::string name; double pp = 0; int rank = 0; int64_t picture = 0; };
 
     /// What the website calls its pp formula
-    constexpr char const* PpName = "PPv1.1";
+    constexpr char const* PpName = "PPv1.2";
 
     /// The arms of the pentagram, clockwise from the top, with the website's colours
     constexpr std::array<char const*, 5> SkillNames{"Accuracy", "Pass", "Stamina", "Reading", "Tech"};

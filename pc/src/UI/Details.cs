@@ -111,7 +111,7 @@ namespace HighSaber.PC.UI {
             LoadAll(ask, score, mine);
         }
 
-        private const string PpName = "PPv1.1";
+        private const string PpName = "PPv1.2";
 
         /// Whether a replay can be watched, and whether Ayva can be asked
         private void Playable(bool replay) {
