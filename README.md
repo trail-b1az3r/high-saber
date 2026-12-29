@@ -80,6 +80,10 @@ Shaders are translated for WebGPU by [naga](https://github.com/gfx-rs/wgpu/tree/
 
 The events and posts in `events.json` and `news.json` come with the server. Event managers make more of them on the website under Events: with a title, a description, a PNG or WebP picture (kept as a square PNG of 360 pixels, or 240 when a tenth or less of the room for replays is left) and up to 34 maps with any of their difficulties. An event is open for 31 days. Maps that aren't ranked are measured for the event only (`EventMaps` in `Community/Made.cs`), so they count there and stay unranked. The owner gives out the role on a player's page.
 
+## The game's own songs
+
+`gamesongs.json` lists the free songs of Beat Saber with their ratings, the address of their cover at BeatLeader, and of each map its BeatLeader leaderboard, bombs and walls. None of the game's files are used. Their previews and map details are made the first time somebody opens them (`Maps/GameCharts.cs`), from a whole run on this server or else a public replay from BeatLeader, and kept in `charts` in the data folder. A run has every note but only the walls and bombs that were hit, so previews show neither walls nor bombs.
+
 ## HyperViewer game-song audio
 
 HyperViewer can play OST audio from `Ranking:GameSongsAudioPath` (default: `gamesongs-audio` beside the server executable). Audio files are named after the song, not its internal game ID: `Cathedral.ogg`, `Beat Saber.ogg`, and so on. Only entries whose `pack` in `gamesongs.json` is an OST volume are served; DLC and other packs are excluded.

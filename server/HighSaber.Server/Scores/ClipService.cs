@@ -71,6 +71,8 @@ public sealed class ClipService : BackgroundService
     public string VideoOf(long id) => Path.Combine(folder, $"{id}.mp4");
     public string PosterOf(long id) => Path.Combine(folder, $"{id}.jpg");
     public bool Has(long id) => File.Exists(VideoOf(id));
+    /// <summary>Runs on the game's own songs get no video.</summary>
+    public bool Barred(long id) => store.GetScore(id) is { } score && GameSongs.Is(score.Hash);
     /// <summary>Beside a video that is only the beginning, until the whole one is made.</summary>
     string MarkOf(long id) => Path.Combine(folder, $"{id}.beginning");
     public bool Whole(long id) => Has(id) && !File.Exists(MarkOf(id));
@@ -92,6 +94,7 @@ public sealed class ClipService : BackgroundService
     /// <summary>ready, making, waiting (also while the whole video it is made from is on its way), failed, or off.</summary>
     public string CopyState(long id, CopyKind kind)
     {
+        if (Barred(id)) return "off";
         if (File.Exists(CopyOf(id, kind))) return "ready";
         lock (asked)
         {
@@ -105,7 +108,7 @@ public sealed class ClipService : BackgroundService
     /// <summary>Asks for a copy, made from the whole video, which is asked for too when it isn't there.</summary>
     public string AskCopy(long id, CopyKind kind)
     {
-        if (!CopiesEnabled(kind) || File.Exists(CopyOf(id, kind))) return CopyState(id, kind);
+        if (!CopiesEnabled(kind) || Barred(id) || File.Exists(CopyOf(id, kind))) return CopyState(id, kind);
         if (!Whole(id)) Ask(id);
         lock (asked)
         {
@@ -126,11 +129,12 @@ public sealed class ClipService : BackgroundService
     }
 
     /// <summary>What a link can play now, as the end of the video's address, which differs so that nobody keeps the shorter one. Null: nothing.</summary>
-    public string? Playable(long id) => Whole(id) ? "" : Has(id) ? "?v=beginning" : File.Exists(StillOf(id)) ? "?v=still" : null;
+    public string? Playable(long id) => Barred(id) ? null : Whole(id) ? "" : Has(id) ? "?v=beginning" : File.Exists(StillOf(id)) ? "?v=still" : null;
 
     /// <summary>ready, making, waiting, failed, or off when this computer can't make videos.</summary>
     public string State(long id)
     {
+        if (Barred(id)) return "off";
         if (Has(id)) return "ready";
         lock (asked)
         {
@@ -144,7 +148,7 @@ public sealed class ClipService : BackgroundService
     /// <summary>Asks for a video of a replay. The state after asking.</summary>
     public string Ask(long id)
     {
-        if (!Enabled || Whole(id)) return State(id);
+        if (!Enabled || Barred(id) || Whole(id)) return State(id);
         lock (asked)
         {
             bool known = asked.Contains(id) || Interlocked.Read(ref making) == id || failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromHours(1);
@@ -164,7 +168,7 @@ public sealed class ClipService : BackgroundService
         {
             asked.RemoveAll(Whole);
             if (asked.Find(id => !Has(id)) is > 0 and var first) return (first, true);
-            var able = !ahead || Used() >= room ? [] : replays.Sizes().Keys.OrderDescending().Where(id => !Whole(id) && !File.Exists(ExpiredOf(id)) && !store.IsPrivate(id) && !(failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(1))).ToList();
+            var able = !ahead || Used() >= room ? [] : replays.Sizes().Keys.OrderDescending().Where(id => !Whole(id) && !File.Exists(ExpiredOf(id)) && !store.IsPrivate(id) && !Barred(id) && !(failed.TryGetValue(id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(1))).ToList();
             if (able.Where(id => !Has(id)).OrderBy(id => store.IsAttempt(id)).FirstOrDefault() is > 0 and var missing) return (missing, true);
             if (asked.Count > 0) return (asked[0], false);
             return able.Find(id => !store.IsAttempt(id)) is > 0 and var next ? (next, false) : null;
@@ -318,10 +322,8 @@ public sealed class ClipService : BackgroundService
         var score = store.GetScore(id) ?? throw new InvalidOperationException("There is no such score.");
         var bsor = replays.Load(id)?[BsrpFile.Bsor] ?? throw new InvalidOperationException("It has no replay.");
         var (replay, _) = ReplayReader.Read(bsor);
-        // The game's own songs have no files here, so their videos are silent
-        bool silent = GameSongs.Is(score.Hash);
-        string mapFolder = silent ? "" : await maps.GetFolderAsync(score.Hash, cancel) ?? throw new InvalidOperationException("The map isn't available.");
-        string song = silent ? "" : MapSceneReader.SongFile(mapFolder) ?? throw new InvalidOperationException("The map has no song.");
+        string mapFolder = await maps.GetFolderAsync(score.Hash, cancel) ?? throw new InvalidOperationException("The map isn't available.");
+        string song = MapSceneReader.SongFile(mapFolder) ?? throw new InvalidOperationException("The map has no song.");
         // From just before the first note to the end of the run
         float first = replay.notes.Count > 0 ? replay.notes.Min(n => n.eventTime) : 0, last = replay.frames.Count > 0 ? replay.frames[^1].time : first + (float)Short;
         double start = Math.Max(0, first - 2), whole = Math.Max(1, Math.Min(drawn ? Longest : Short, last - start)), length = beginning ? Math.Min(Beginning, whole) : whole;
@@ -347,8 +349,8 @@ public sealed class ClipService : BackgroundService
             int rate = (int)Math.Min(MostRate, MostBits / length - Sound);
             using var encoder = Start(ffmpeg, [
                 "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", Fps.ToString(), "-c:v", "mjpeg", "-i", "-",
-                .. silent ? (string[])[] : ["-ss", start.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), "-i", song],
-                "-map", "0:v", .. silent ? (string[])[] : ["-map", "1:a?"], "-t", length.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
+                "-ss", start.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), "-i", song,
+                "-map", "0:v", "-map", "1:a?", "-t", length.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
                 "-c:v", "libx264", "-preset", "fast", "-crf", "24", "-maxrate", rate.ToString(), "-bufsize", (rate * 2).ToString(), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-f", "mp4", part], true);
             var input = encoder.StandardInput.BaseStream;
             for (int i = 0; i < frames; i++)
@@ -381,8 +383,8 @@ public sealed class ClipService : BackgroundService
     /// <summary>The song with its cover, for a link that is read before the replay has a video. False when that can't be made, or not in time.</summary>
     public async Task<bool> StillAsync(long id, string logo, CancellationToken cancel)
     {
+        if (!File.Exists(ffmpeg) || store.GetScore(id) is not { } score || GameSongs.Is(score.Hash)) return false;
         if (Has(id) || File.Exists(StillOf(id))) return true;
-        if (!File.Exists(ffmpeg) || store.GetScore(id) is not { } score) return false;
         string part = StillOf(id) + "." + Guid.NewGuid().ToString("N") + ".tmp";
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(TimeSpan.FromSeconds(6));
@@ -392,7 +394,7 @@ public sealed class ClipService : BackgroundService
             try
             {
                 Directory.CreateDirectory(stills);
-                string? map = GameSongs.Is(score.Hash) ? null : await maps.GetFolderAsync(score.Hash, limit.Token), song = map == null ? null : MapSceneReader.SongFile(map);
+                string? map = await maps.GetFolderAsync(score.Hash, limit.Token), song = map == null ? null : MapSceneReader.SongFile(map);
                 string cover = map == null ? logo : MapSceneReader.Inside(map, MapSceneReader.Find(map, score.Mode, score.Difficulty)?.Cover) ?? logo;
                 double start = 0;
                 if (song != null && replays.Load(id)?[BsrpFile.Bsor] is { } bsor && ReplayReader.Read(bsor).Item1 is { notes.Count: > 0 } replay) start = Math.Max(0, replay.notes.Min(n => n.eventTime) - 2);

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using HighSaber.Server.Accounts;
 using HighSaber.Server.Data;
 using HighSaber.Server.Maps;
 using HighSaber.Server.Scores;
@@ -121,6 +122,97 @@ public sealed class GameSongTests
         Assert.Equal(HttpStatusCode.OK, (await Send(second, Run("Believer"), info)).StatusCode);
         var third = await app.Headset("Third");
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(third, Run("Believer", Fixtures.Notes / 2), info)).StatusCode);
+    }
+
+    /// <summary>A song of the list with as many notes as the runs of the tests.</summary>
+    static async Task<Difficulty> Short(App app)
+    {
+        var songs = app.Services.GetRequiredService<GameSongs>();
+        var known = songs.All.First(m => m.Mode == "Standard" && m.Difficulty == "Expert");
+        songs.Put(known with { Map = known.Map with { Notes = Fixtures.Notes } });
+        var store = app.Services.GetRequiredService<Store>();
+        for (int i = 0; i < 300 && store.FindDifficulty(known.Song.Hash, "Standard", "Expert") == null; i++) await Task.Delay(50);
+        return store.FindDifficulty(known.Song.Hash, "Standard", "Expert")!;
+    }
+
+    [Fact]
+    public void Listed_songs_have_a_cover_and_a_leaderboard_to_find_runs_on()
+    {
+        var all = new GameSongs("").All.ToList();
+        Assert.All(all, m => Assert.StartsWith("https://cdn.assets.beatleader.com/songcover-", m.Song.Cover));
+        Assert.Equal(all.Count, all.Select(m => m.Board).Distinct().Count());
+        Assert.All(all, m => Assert.StartsWith(m.Song.Hash, m.Board, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task A_listed_song_gets_its_preview_and_sheet_from_a_whole_run()
+    {
+        using var app = Listed();
+        var players = new FakePlayers { Offline = true };
+        app.Extra = services => services.AddSingleton<IPlayerSource>(players);
+        var visitor = await app.Headset("Ray");
+        var map = await Short(app);
+        string scene = $"/api/maps/{map.Hash}/Standard/Expert/scene", sheet = $"/api/leaderboard/{map.Hash}/Standard/Expert/sheet";
+
+        // Until BeatLeader answers there is what the list says
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await visitor.GetAsync(scene)).StatusCode);
+        var told = (await App.Json(await visitor.GetAsync(sheet)))["sheet"]!;
+        Assert.True((double)told["notesPerSecond"]! > 0 && (int)told["walls"]! > 0);
+        Assert.Null(told["graph"]);
+
+        // A run that ended early, one without arrows and one of a left-handed player don't show the map
+        players.Offline = false;
+        players.Runs["https://cdn.replays.beatleader.com/1.bsor"] = Fixtures.Bsor(Fixtures.Replay(notes: Fixtures.Notes / 2));
+        players.Runs["https://cdn.replays.beatleader.com/2.bsor"] = Fixtures.Bsor(Fixtures.Replay(change: r => r.info.modifiers = "NA"));
+        players.Runs["https://cdn.replays.beatleader.com/3.bsor"] = Fixtures.Bsor(Fixtures.Replay(change: r => r.info.leftHanded = true));
+        players.Runs["https://cdn.replays.beatleader.com/4.bsor"] = Fixtures.Bsor(Fixtures.Replay());
+        var seen = await App.Json(await visitor.GetAsync(scene));
+        Assert.Equal((Fixtures.Notes, map.Song.Name), (seen["objects"]!["notes"]!.AsArray().Count, (string?)seen["song"]));
+        Assert.Equal(4, players.Replays);
+        var made = (await App.Json(await visitor.GetAsync(sheet)))["sheet"]!;
+        Assert.NotNull(made["graph"]);
+        Assert.Equal(((int)told["walls"]!, (int)told["bombs"]!), ((int)made["walls"]!, (int)made["bombs"]!));
+        // It is kept
+        await visitor.GetAsync(scene);
+        Assert.Equal(4, players.Replays);
+    }
+
+    [Fact]
+    public async Task Without_a_whole_run_there_is_no_preview_and_nobody_asks_all_the_time()
+    {
+        using var app = Listed();
+        var players = new FakePlayers();
+        app.Extra = services => services.AddSingleton<IPlayerSource>(players);
+        var visitor = await app.Headset("Ray");
+        var map = await Short(app);
+        players.Runs["https://cdn.replays.beatleader.com/1.bsor"] = Fixtures.Bsor(Fixtures.Replay(notes: Fixtures.Notes / 2));
+        for (int i = 0; i < 3; i++) Assert.Equal(HttpStatusCode.NotFound, (await visitor.GetAsync($"/api/maps/{map.Hash}/Standard/Expert/scene")).StatusCode);
+        Assert.Equal(1, players.Replays);
+        // Only the songs of the list
+        Assert.Equal(HttpStatusCode.NotFound, (await visitor.GetAsync("/api/maps/believer/Standard/Expert/scene")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Replays_of_the_games_songs_can_be_watched_but_not_downloaded_or_made_into_videos()
+    {
+        using var app = new App();
+        var headset = await app.Headset("Ray");
+        var score = await App.Json(await Send(headset, Run("Believer"), new { njs = 14, bpm = 120, duration = 75 }));
+        long id = (long)score["id"]!;
+        Assert.Equal(HttpStatusCode.OK, (await headset.GetAsync($"/api/scores/{id}/replay.packed")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await headset.GetAsync($"/api/scores/{id}/scene")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await headset.GetAsync($"/api/scores/{id}/replay.bsrp")).StatusCode);
+        Assert.False((bool)(await App.Json(await headset.GetAsync($"/api/scores/{id}")))["bsrp"]!);
+        var clips = app.Services.GetRequiredService<ClipService>();
+        Assert.Equal(("off", "off", "off"), (clips.State(id), clips.Ask(id), clips.AskCopy(id, CopyKind.Hevc)));
+        // Not even one from before
+        await File.WriteAllBytesAsync(clips.VideoOf(id), [1]);
+        Assert.Null(clips.Playable(id));
+        Assert.Equal(HttpStatusCode.NotFound, (await headset.GetAsync($"/clips/{id}.mp4")).StatusCode);
+
+        var other = await App.Json(await Send(headset, Fixtures.Replay()));
+        Assert.Equal(HttpStatusCode.OK, (await headset.GetAsync($"/api/scores/{other["id"]}/replay.bsrp")).StatusCode);
+        Assert.False(clips.Barred((long)other["id"]!));
     }
 
     [Fact]

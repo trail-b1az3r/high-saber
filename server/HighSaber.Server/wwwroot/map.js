@@ -49,18 +49,18 @@ export const scoreRow = (s, looks, clans, badges, here) => h('li.row.score' + (h
 export async function map(hash, mode, difficulty, query) {
   const at = +(query.get('page') ?? 1), kind = query.get('kind') ?? '', view = query.get('scope') ?? '', scope = ['friends', 'clan'].includes(view) ? view : '';
   const path = `/leaderboard/${encodeURIComponent(hash)}/${encodeURIComponent(mode)}/${difficulty}`;
-  const board = await api(path + '?' + new URLSearchParams({ page: at, kind, scope })), m = board.map, none = m.ratings.none, ranked = m.state === 'ranked', own = ofGame(m.hash);
+  const board = await api(path + '?' + new URLSearchParams({ page: at, kind, scope })), m = board.map, none = m.ratings.none, ranked = m.state === 'ranked', own = ofGame(m.hash), known = !own || Boolean(m.song.pack);
   const link = change => mapLink(m) + '?' + new URLSearchParams(Object.entries({ kind, scope: view, ...change }).filter(([, v]) => v));
   const views = [['', 'Everyone'], ['friends', 'Friends'], ['clan', 'My clans'], ...ranked ? [['clans', 'Clan ranking']] : [], ['graph', 'Graph']];
-  // The files of the game's own songs are only on the headset
-  const facts = h('div.stack.facts', {}, !own && h('p.dim', { role: 'status' }, 'Reading the map…'));
+  // Of the game's own songs, the server knows those in its list
+  const facts = h('div.stack.facts', {}, known && h('p.dim', { role: 'status' }, 'Reading the map…'));
   const graphs = h('div.stack.graphs');
-  if (!own) api(path + '/sheet').then(got => sheet(m, got, facts, graphs), error => facts.replaceChildren(h('p.dim', {}, error.message)));
+  if (known) api(path + '/sheet').then(got => sheet(m, got, facts, graphs), error => facts.replaceChildren(h('p.dim', {}, error.message)));
   const song = [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', ');
   return { title: m.song.name, content: [
     h('section.hero.maphero', {}, glow(m.song.cover), cover(m.song.cover), h('div.what', {}, h('h1', {}, m.song.name || m.hash), h('p.dim', {}, song),
       h('div.line', {}, starsTag(m.stars, m.state), typeTag(m), difficultyTag(m.difficulty, m.mode, m.lightShow), own && h('span.tag', {}, m.song.pack || 'Game song'), board.event && h('a.tag.event', { href: '#/event/' + board.event.id }, 'Event map: ' + board.event.name)),
-      !own && h('div.line', {}, h('a.button.primary', { href: `#/look/${m.hash}/${encodeURIComponent(m.mode)}/${m.difficulty}` }, 'Preview map'),
+      known && h('div.line', {}, h('a.button.primary', { href: `#/look/${m.hash}/${encodeURIComponent(m.mode)}/${m.difficulty}` }, 'Preview map'),
         /^[0-9a-f]{1,8}$/i.test(m.song.key) && h('a.button', { href: 'https://beatsaver.com/maps/' + m.song.key, target: '_blank', rel: 'noreferrer' }, 'Open on BeatSaver'), ranked && addToPlaylist(m)))),
     h('div.levels', { role: 'group', 'aria-label': 'Difficulties' }, board.others.map(o => h('a', { href: mapLink({ ...m, ...o }), 'aria-current': o.mode === m.mode && o.difficulty === m.difficulty && 'true', vars: { '--diff': colors[o.difficulty] ?? 'var(--dim)' } }, difficultyName(o.difficulty) + (o.mode === 'Standard' ? '' : ' ' + o.mode), h('span', {}, o.lightShow || o.mode === 'Lightshow' ? chainedLock() : hasStars(o.state) ? o.stars.toFixed(2) + '★' : 'Unranked')))),
     h('div.split.board', {},
@@ -91,10 +91,10 @@ const extras = { 'Noodle Extensions': 'Noodle', 'Mapping Extensions': 'Mapping E
 
 /** What only the map's files say. Comes later than the leaderboard when nobody has opened the map before. */
 function sheet(m, { sheet: s, at96 }, facts, graphs) {
-  const share = v => (v * 100).toFixed(v > 0 && v < .1 ? 1 : 0) + '%', newer = /^[34]/.test(s.format) || s.arcs + s.chains > 0;
-  facts.replaceChildren(h('dl.figures', {}, figure('Notes per second', s.notesPerSecond.toFixed(2)), s.peakEbpm > 0 && figure('Peak EBPM', whole(s.peakEbpm)), figure('Jump distance', s.jumpDistance.toFixed(2) + ' m'), figure('Bombs', whole(s.bombs)),
-    figure('Walls', whole(s.walls)), figure('To dodge, duck', `${whole(s.dodge)}, ${whole(s.crouch)}`), figure('Arcs', whole(s.arcs)), figure('Chains', whole(s.chains)), figure('Linear swings', share(s.linear)), figure('Multi hits', share(s.multi))),
-    h('div.line.made', {}, h('span.chip', {}, 'Format ' + s.format), newer && s.arcs + s.chains > 0 && h('span.chip', {}, 'V3 notes'), s.needs.map(n => h('span.chip.needs', { title: 'Needed to play it' }, extras[n] ?? n)), s.uses.map(n => h('span.chip', { title: 'Used when it is there' }, extras[n] ?? n))));
+  const share = v => (v * 100).toFixed(v > 0 && v < .1 ? 1 : 0) + '%', own = ofGame(m.hash), newer = /^[34]/.test(s.format) || s.arcs + s.chains > 0;
+  facts.replaceChildren(h('dl.figures', {}, figure('Notes per second', s.notesPerSecond.toFixed(2)), s.peakEbpm > 0 && figure('Peak EBPM', whole(s.peakEbpm)), s.jumpDistance > 0 && figure('Jump distance', s.jumpDistance.toFixed(2) + ' m'), figure('Bombs', whole(s.bombs)),
+    figure('Walls', whole(s.walls)), !own && figure('To dodge, duck', `${whole(s.dodge)}, ${whole(s.crouch)}`), !own && [figure('Arcs', whole(s.arcs)), figure('Chains', whole(s.chains))], (!own || s.graph) && [figure('Linear swings', share(s.linear)), figure('Multi hits', share(s.multi))]),
+    !own && h('div.line.made', {}, h('span.chip', {}, 'Format ' + s.format), newer && s.arcs + s.chains > 0 && h('span.chip', {}, 'V3 notes'), s.needs.map(n => h('span.chip.needs', { title: 'Needed to play it' }, extras[n] ?? n)), s.uses.map(n => h('span.chip', { title: 'Used when it is there' }, extras[n] ?? n))));
   const g = s.graph, none = m.ratings.none;
   if (!g || !none) return;
   const x = { format: clock, steps: seconds }, at = i => g.start + i, sum = none.pass + none.acc + none.tech;

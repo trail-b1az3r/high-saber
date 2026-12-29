@@ -34,7 +34,10 @@ sealed class FakePlayers : IPlayerSource
     public Task<List<BeatLeaderPlay>> GetPlaysAsync(string id, int page, int count, CancellationToken cancel) => Task.FromResult(Plays.Skip((page - 1) * count).Take(count).ToList());
     public Task<bool> IsImprovementAsync(string score, CancellationToken cancel) => Task.FromResult(score == "1");
     public Task<string?> GetSteamNameAsync(string id, CancellationToken cancel) => Task.FromResult<string?>("Ann");
-    public Task<byte[]?> GetReplayAsync(string address, CancellationToken cancel) { Replays++; return Task.FromResult<byte[]?>(address.EndsWith("/gone.bsor") ? null : Fixtures.Bsor(Fixtures.Replay())); }
+    /// <summary>What GetReplayAsync answers instead, by address.</summary>
+    public Dictionary<string, byte[]> Runs { get; } = [];
+    public Task<List<string>> GetRunsAsync(string board, int most, CancellationToken cancel) => Offline ? throw new HttpRequestException("offline") : Task.FromResult(Runs.Keys.Take(most).ToList());
+    public Task<byte[]?> GetReplayAsync(string address, CancellationToken cancel) { Replays++; return Task.FromResult<byte[]?>(Runs.TryGetValue(address, out var run) ? run : address.EndsWith("/gone.bsor") ? null : Fixtures.Bsor(Fixtures.Replay())); }
 }
 
 /// <summary>Stands in for Steam's and BeatLeader's servers.</summary>

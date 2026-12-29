@@ -169,7 +169,9 @@ async function start() {
   say('Getting the song ready…');
   await breathe();
   const heard = await sound.load(await map.song?.(), end);
-  if (!heard) note(got.what.own ? 'OST audio is not installed on this HighSaber server.' : 'This browser can\'t play the song of this map.');
+  const partial = got.what.own && !score ? 'Made from a recorded run, so walls and bombs aren\'t shown. ' : '';
+  if (partial) note(partial + (heard ? '' : 'The song isn\'t on this HighSaber server.'));
+  else if (!heard) note(got.what.own ? 'OST audio is not installed on this HighSaber server.' : 'This browser can\'t play the song of this map.');
   else if (calm && shown.own) note('This map brings its own scenery, which can still flash with calm lights.');
   else if (map.problems.size) note([...map.problems][0]);
   setTimeout(note, 8000, '');
@@ -179,7 +181,7 @@ async function start() {
   const played = replay ?? { notes: game.cutsMade, walls: [] }, qounters = new Qounters($, scoreboard(played), got.scene.pp, sound.length, score?.accuracy), numbers = new Numbers($('numbers'), numbersOf(played.notes));
   shown.bases.play(game, qounters, played.notes, sound.length);
   const mods = replay?.info.modifiers?.replaceAll(',', ' ');
-  $('who').textContent = score ? `${score.playerName}, ${score.song}${mods ? ` · ${mods}` : ''}` : `${map.info._songName ?? map.info.song?.title ?? 'Map'}, preview`;
+  $('who').textContent = score ? `${score.playerName}, ${score.song}${mods ? ` · ${mods}` : ''}` : `${map.info._songName ?? map.info.song?.title ?? got.scene.song ?? 'Map'}, preview`;
   $('who').hidden = $('controls').hidden = false;
   // Shown on another site: a way to the replay on HighSaber, where there is more about it
   if (query.has('embed')) { $('home').href = `/#/${score ? 'score/' + score.id : 'maps'}`; $('home').hidden = false; }
@@ -401,7 +403,7 @@ async function start() {
   };
 
   // ---- videos of the replay ----
-  $('video').hidden = !replay || filming;
+  $('video').hidden = !replay || filming || got.what.own;
   const made = (text, link) => { $('made').replaceChildren(text); if (link) { const a = document.createElement('a'); a.href = link.href; a.textContent = link.text; if (link.file) a.download = link.file; if (link.target) a.target = link.target; $('made').append(' ', a); } };
   const title = (score ? `${score.playerName} ${score.song}` : 'replay').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'replay';
   let stop = false, file = null;

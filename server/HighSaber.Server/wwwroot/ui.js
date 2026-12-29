@@ -76,8 +76,9 @@ export const gradeColors = { SSS: '#d9a6ff', 'SS+': '#ff8296', SS: '#ffb454', 'S
 export const grades = [['SSS', 1], ['SS+', .95], ['SS', .9], ['S+', .85], ['S', .8], ['A', 0]];
 export const gradeOf = a => grades.find(([, from]) => a >= from)[0];
 export const accuracyTag = a => h('span.tag', { style: { color: accuracyColor(a) } }, percent(a));
-export const cover = url => /^https:\/\/([\w-]+\.)*beatsaver\.com\//.test(url ?? '') ? h('img.cover', { src: url, alt: '', loading: 'lazy' }) : h('img.cover.none', { src: 'logo.webp', alt: '' });
-export const glow = url => /^https:\/\/([\w-]+\.)*beatsaver\.com\/[\w./-]+$/.test(url ?? '') ? h('div.glow', { style: { backgroundImage: `url("${url}")` } }) : null;
+// Covers of maps come from BeatSaver, those of the game's own songs from BeatLeader
+export const cover = url => /^https:\/\/(([\w-]+\.)*beatsaver\.com|cdn\.assets\.beatleader\.com)\//.test(url ?? '') ? h('img.cover', { src: url, alt: '', loading: 'lazy' }) : h('img.cover.none', { src: 'logo.webp', alt: '' });
+export const glow = url => /^https:\/\/(([\w-]+\.)*beatsaver\.com|cdn\.assets\.beatleader\.com)\/[\w./-]+$/.test(url ?? '') ? h('div.glow', { style: { backgroundImage: `url("${url}")` } }) : null;
 export const mapLink = m => `#/map/${encodeURIComponent(m.hash)}/${encodeURIComponent(m.mode)}/${m.difficulty}`;
 export const mistakes = s => s.fullCombo ? h('span', {}, 'FC') : h('span.wrong', { title: `${s.misses} missed, ${s.badCuts} bad cuts, ${s.bombs} bombs` }, s.misses + s.badCuts + s.bombs + '✕');
 export const message = (title, text, ...more) => h('div.note', {}, h('strong', {}, title), text && h('span', {}, text), ...more);
