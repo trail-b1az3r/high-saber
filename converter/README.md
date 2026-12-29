@@ -5,11 +5,11 @@ The site at `converter.highsaber.ing`: visitors upload a video or an audio file 
 | format | what | made by |
 |---|---|---|
 | `.ancl` | lossy audio, ANCLE at 48 to 320 kbit/s | `ancle encode` from [trail-b1az3r/vmf1](https://github.com/trail-b1az3r/vmf1) |
-| `.anne` | lossless or near-lossless audio, ANLE | ANLE's tool from the same repository, once it's built there |
+| `.anne` | lossless audio, or nearly lossless at levels 3, 6 and 9 (at most 6.35 % smaller), ANLE | `anle encode` from the same repository |
 | `.vmf1` | video: AV1 (SVT-AV1, software) with ANCLE sound, up to 480p, 720p or 1080p | `python3 -m vmf1 encode` |
 
-A video given for ANCL or ANNE gives its sound. The page offers a format only while its tool is there,
-so ANNE shows "Not available yet" until ANLE is built.
+A video given for ANCL or ANNE gives its sound. The page offers a format only while its tool is built
+(`ancle/build/ancle` and `libancle.so`, `anle/build/anle`); `deploy.sh` builds all three.
 
 ## How it keeps the PC free
 

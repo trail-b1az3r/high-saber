@@ -161,3 +161,26 @@ def test_restart_keeps_finished_files(conv, tmp_path):
     m.jobs.clear()
     m.restore()
     assert m.jobs[j["id"]].state == "done"
+
+
+@pytest.mark.skipif(not (VMF1 and Path(VMF1, "anle/build/anle").exists()), reason="ANLE not built")
+def test_audio_to_anne_lossless_and_level_9(conv, tmp_path):
+    m, c = conv
+    assert c.get("/api/info").json()["formats"]["anne"]
+    src = song(tmp_path, 3, 48000)
+    ref = tmp_path / "ref.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "pcm_s16le", str(ref)], check=True)
+    sizes = {}
+    for level, ip in ((0, "1.1.1.1"), (9, "2.2.2.2")):
+        j = wait(c, start(c, src, format="anne", level=level, ip=ip).json()["id"])
+        assert j["state"] == "done", (j, (m.JOBS / j["id"] / "log.txt").read_text())
+        out = tmp_path / f"x{level}.anne"
+        out.write_bytes(c.get(f"/api/jobs/{j['id']}/download").content)
+        sizes[level] = out.stat().st_size
+        if level == 0:  # decodes back to exactly the source's samples
+            dec = tmp_path / "dec.wav"
+            subprocess.run([m.anle_command(), "decode", str(out), str(dec)], check=True, capture_output=True)
+            a = subprocess.run(["ffmpeg", "-v", "error", "-i", str(ref), "-f", "s16le", "-"], capture_output=True).stdout
+            b = subprocess.run(["ffmpeg", "-v", "error", "-i", str(dec), "-f", "s16le", "-"], capture_output=True).stdout
+            assert a == b
+    assert sizes[9] <= sizes[0]
