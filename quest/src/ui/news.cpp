@@ -53,6 +53,9 @@
 using namespace GlobalNamespace;
 using namespace UnityEngine;
 
+// From MetaCore 2.0.7 on, PNG_SPRITE looks for the pictures here
+using namespace IncludedAssets;
+
 namespace HighSaber::NewsPanel {
     /// BeatLeader has its posts on the left and its events on the right, each in a box this wide. Here the events stand above
     /// the posts, so that all of it fits beside BeatLeader's. Everything has a fixed place, so nothing can grow out of it.

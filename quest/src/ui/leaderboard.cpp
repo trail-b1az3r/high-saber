@@ -48,6 +48,9 @@
 using namespace GlobalNamespace;
 using namespace UnityEngine;
 
+// From MetaCore 2.0.7 on, PNG_SPRITE looks for the pictures here
+using namespace IncludedAssets;
+
 namespace HighSaber::Leaderboard {
     static constexpr int PageSize = 10;
     /// While HighSaber shows, everything stands where BeatLeader has it: the icons beside the rows, and the logo, the player

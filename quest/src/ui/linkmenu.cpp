@@ -22,6 +22,9 @@
 #include "ui/format.hpp"
 #include "updates.hpp"
 
+// From MetaCore 2.0.7 on, PNG_SPRITE looks for the pictures here
+using namespace IncludedAssets;
+
 /// "HighSaber" in the left menu: which PC the scores go to
 namespace HighSaber::LinkMenu {
     static UnityW<HMUI::ViewController> view;
