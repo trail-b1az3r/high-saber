@@ -1474,6 +1474,8 @@ static object? Around(ScoreRow score, Store store)
 static object View(Difficulty d) => new
 {
     d.Hash, d.Mode, difficulty = d.Name, d.LightShow, d.State, d.MaxScore, d.Notes, d.Njs, d.Stars, d.Type, d.Signs, d.Song,
+    // In the first week of a PP version: the stars from before it, where they show as others
+    was = d.HasStars && d.Was is { } old && Math.Round(old.Stars, 2) != Math.Round(d.Stars, 2) ? new { old.Stars, old.Until, release = PpV1.Release } : null,
     // What one play takes a player of 70 kg, roughly
     effort = Movement.Expected(d) is { } effort ? new { effort.Kcal, effort.Metres } : null,
     ratings = d.Ratings.ToDictionary(r => r.Key, r => r.Value with { Curve = [] }),

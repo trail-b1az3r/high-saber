@@ -17,4 +17,6 @@ These scripts learn those numbers from real BeatLeader plays.
 3. Copy `habits.json` into the server's data folder (`~/.local/share/HighSaber`). It takes effect at once, also on the second server.
    A `habits.json` that is there already wins over the numbers in human.js, so replace it after an update.
 
+Between the cuts a neural network plays along, trained on what these habits do ([how](../preview-instinct/README.md)): after changing them, train that again.
+
 Everything runs on the CPU, so a training run on the graphics card isn't slowed.

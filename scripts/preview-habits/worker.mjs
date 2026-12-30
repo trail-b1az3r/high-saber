@@ -7,8 +7,11 @@ import { readPlain } from './maps.mjs';
 import { seenAt, varied, waitsOf } from './waits.mjs';
 
 // human: the folder of the human.js to play with. viewer: HyperViewer's, for reading replays
-const { plays, folder, human, viewer, seconds, step } = workerData;
-const { Autoplay, habits, learn } = await import(pathToFileURL(path.join(human, 'human.js')));
+// instinct: the numbers of the network that plays along (instinct.bin), if any
+const { plays, folder, human, viewer, seconds, step, instinct } = workerData;
+const { Autoplay, habits, learn, follow } = await import(pathToFileURL(path.join(human, 'human.js')));
+let net = null;
+if (instinct) { const { readInstinct } = await import(pathToFileURL(path.join(human, 'instinct.js'))), bytes = await readFile(instinct); follow(net = readInstinct(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length))); }
 const { rotate } = await import(pathToFileURL(path.join(viewer, 'math.js')));
 const { readReplay, posesAt } = await import(pathToFileURL(path.join(viewer, 'replay.js')));
 const first = structuredClone(habits);
@@ -51,6 +54,7 @@ for (const play of plays) {
 function measure(newer) {
   for (const key of Object.keys(habits)) habits[key] = structuredClone(first[key]);
   learn(newer);
+  if (net && newer.amounts) net.amounts = newer.amounts;
   const sums = {}, waited = {};
   const keep = (name, who, list) => { (waited[name] ??= { real: [], made: [] })[who].push(...list); };
   const add = (phase, name, v) => { const k = `${phase} ${name}`; sums[k] = sums[k] ?? [0, 0]; sums[k][0] += v; sums[k][1]++; };

@@ -1,6 +1,6 @@
 // Trains the habits of the preview player (human.js) on real plays: changes one number at a time while the made-up player
 // comes closer to the players' sabers and hands and waits in as many different places as they do, and checks the result on maps that weren't used for it (README.md).
-// node train.mjs [--data=DIR] [--workers=4] [--seconds=70] [--before=DIR] [--variety=.2] [--out=habits.json] [--report=report.json]
+// node train.mjs [--data=DIR] [--workers=4] [--seconds=70] [--before=DIR] [--variety=.2] [--out=habits.json] [--report=report.json] [--instinct=instinct.bin [--amounts=yes]]
 import { Worker } from 'node:worker_threads';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -31,10 +31,10 @@ const quarter = id => [...String(id)].reduce((sum, c) => sum * 31 + c.charCodeAt
 const boards = [...new Set(plays.map(p => p.leaderboard))].sort(), checked = new Set(boards.filter(quarter));
 const train = plays.filter(p => !checked.has(p.leaderboard)), test = plays.filter(p => checked.has(p.leaderboard));
 
-function team(list, count, human = viewer) {
+function team(list, count, human = viewer, instinct = null, long = seconds) {
   const parts = Array.from({ length: count }, (_, i) => list.filter((_, k) => k % count === i));
   return Promise.all(parts.map(part => new Promise((done, fail) => {
-    const w = new Worker(path.join(here, 'worker.mjs'), { workerData: { plays: part, folder, human, viewer, seconds, step } });
+    const w = new Worker(path.join(here, 'worker.mjs'), { workerData: { plays: part, folder, human, viewer, seconds: long, step, instinct } });
     w.once('message', ({ ready }) => done({ w, ready }));
     w.once('error', fail);
   })));
@@ -61,7 +61,24 @@ const ask = (crew, habits) => Promise.all(crew.map(({ w }) => new Promise(done =
 const variety = Number(args.variety ?? .2), cost = m => m['play angle'] + m['play place'] + variety * sameness(m);
 const show = m => `cost ${cost(m).toFixed(4)}, waits off by ${sameness(m).toFixed(3)}, angle ${m['all angle'].toFixed(4)} (start ${m['start angle']?.toFixed(3)}, between ${m['idle angle']?.toFixed(3)}, cutting ${m['cut angle']?.toFixed(3)}) place ${m['all place'].toFixed(4)} middle while waiting ${(100 * (m['idle middle'] ?? 0)).toFixed(1)}% (players ${(100 * (m['idle real middle'] ?? 0)).toFixed(1)}%) up at start ${m['start up']?.toFixed(2)} (players ${m['start real up']?.toFixed(2)})`;
 
-const crew = await team(train, workers), used = crew.flatMap(c => c.ready);
+// How much one player varies, for the network. It sees where the habits put a wait and undoes what is random about that, so this is set apart from
+// the training: until its waits, over whole maps, differ and move as much as the players' do. Being close counts for little here, or nothing would vary. Goes into the file
+if (args.amounts) {
+  const file = path.resolve(args.instinct), bytes = await readFile(file), part = await team(train.filter((_, i) => i % Math.ceil(train.length / 80) === 0), workers, viewer, file, 600);
+  const off = async amounts => { const m = await ask(part, { ...start, amounts }); return sameness(m) + .3 * (m['play angle'] + m['play place']); };
+  let amounts = [4, 8, 12, 16, 20].map(o => Number(bytes.readFloatLE(o).toFixed(3))), least = await off(amounts);
+  console.log('amounts', amounts.join(' '), least.toFixed(4));
+  for (const by of [.2, .1, .05]) for (let n = 0; n < amounts.length; n++) for (const way of [by, -by]) for (let more = true; more;) {
+    const tried = amounts.map((v, i) => i === n ? Number(Math.max(0, v + way).toFixed(3)) : v), got = tried[n] === amounts[n] ? least : await off(tried);
+    more = got < least - 5e-4;
+    if (more) { amounts = tried; least = got; console.log('amounts', amounts.join(' '), least.toFixed(4)); }
+  }
+  amounts.forEach((v, i) => bytes.writeFloatLE(v, 4 + 4 * i));
+  await writeFile(file, bytes);
+  for (const { w } of part) w.terminate();
+}
+// --train=no: only the check on maps it hasn't seen
+const crew = await team(args.train === 'no' ? train.slice(0, 1) : train, workers), used = crew.flatMap(c => c.ready);
 console.log(`${used.length} of ${train.length} plays to train on, ${checked.size} maps kept out`);
 let best = structuredClone(start), now = await ask(crew, best), first = now;
 console.log('before:', show(now));
@@ -85,6 +102,11 @@ const check = await team(test, Math.min(workers, 2));
 report.checkedOn = check.flatMap(c => c.ready).length;
 report.test = { oldHabits: await ask(check, start), newHabits: await ask(check, best) };
 for (const { w } of check) w.terminate();
+if (args.instinct) {
+  const both = await team(test, Math.min(workers, 2), viewer, path.resolve(args.instinct));
+  report.test.withInstinct = await ask(both, best);
+  for (const { w } of both) w.terminate();
+}
 if (args.before) {
   const old = await team(test, Math.min(workers, 2), args.before);
   report.test.oldPlayer = await ask(old, start);
