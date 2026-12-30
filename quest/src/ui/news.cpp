@@ -507,11 +507,18 @@ namespace HighSaber::NewsPanel {
         if (stale) Fill();
     }
 
+    /// The game only turns off what stood on a screen once it has faded out, and not at all when something else comes there
+    /// before that. Solo does so with a song selected, which left the panel in front of the leaderboard.
+    static void Leave() {
+        visit++;
+        if (panel) panel->gameObject->active = false;
+    }
+
     /// BeatLeader builds its panels later and swaps them during its events, so this looks again as long as the menu is open
     static void Follow(int mine, int step) {
         BSML::MainThreadScheduler::ScheduleAfterTime(step == 0 ? 0.05f : step < 4 ? 0.5f : 2, [=] {
             if (mine != visit || !flow || !flow->_mainMenuViewController || !flow->_mainMenuViewController->isInViewControllerHierarchy) return;
-            if (auto beside = flow->_rightScreenViewController; beside && beside->gameObject->activeInHierarchy) {
+            if (auto beside = flow->_rightScreenViewController; beside && beside->isActivated && beside->gameObject->activeInHierarchy) {
                 if (!panel || panel->parent != beside->transform) {
                     if (panel) Object::Destroy(panel->gameObject);
                     Build(beside->transform);
@@ -536,6 +543,7 @@ namespace HighSaber::NewsPanel {
     MAKE_HOOK_MATCH(MenuChanges, &MainFlowCoordinator::TopViewControllerWillChange, void, MainFlowCoordinator* self, HMUI::ViewController* from, HMUI::ViewController* to, HMUI::ViewController::AnimationType animation) {
         MenuChanges(self, from, to, animation);
         bool menu = to == self->_mainMenuViewController.unsafePtr();
+        if (!menu) Leave();
         auto beside = self->_rightScreenViewController;
         if (menu && !beside) self->SetRightScreenViewController(Host(), animation);
         else if (!menu && host && beside == host) self->SetRightScreenViewController(nullptr, animation);
@@ -551,6 +559,11 @@ namespace HighSaber::NewsPanel {
         if (added && !self->_providedRightScreenViewController) self->_providedRightScreenViewController = Host();
     }
 
+    MAKE_HOOK_MATCH(MenuLeaves, &MainFlowCoordinator::DidDeactivate, void, MainFlowCoordinator* self, bool removed, bool disabling) {
+        MenuLeaves(self, removed, disabling);
+        Leave();
+    }
+
     MAKE_HOOK_MATCH(MenuShows, &MainMenuViewController::DidActivate, void, MainMenuViewController* self, bool first, bool added, bool enabling) {
         MenuShows(self, first, added, enabling);
         Updates::Works();
@@ -564,6 +577,7 @@ namespace HighSaber::NewsPanel {
     void Install() {
         INSTALL_HOOK(logger, MenuStarts);
         INSTALL_HOOK(logger, MenuShows);
+        INSTALL_HOOK(logger, MenuLeaves);
         App::OnChange(ShowUpdate);
         Restart::OnRestart([] {
             visit++;
