@@ -89,6 +89,9 @@ static void TestStalled() {
     at.sin_family = AF_INET;
     at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     socklen_t size = sizeof(at);
+    // A fixed small buffer: the system would make it larger bit by bit, so that the upload never quite stood still
+    int small = 64 << 10;
+    setsockopt(listener, SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
     Same("listens", bind(listener, reinterpret_cast<sockaddr*>(&at), size) == 0 && listen(listener, 4) == 0 && getsockname(listener, reinterpret_cast<sockaddr*>(&at), &size) == 0, true);
     auto url = "http://127.0.0.1:" + std::to_string(ntohs(at.sin_port)) + "/";
     auto took = [&](size_t bytes, Http::Patience patience) {
@@ -97,6 +100,7 @@ static void TestStalled() {
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     };
     double stalled = took(64 << 20, {1, 30, 30}), silent = took(100, {30, 1, 30});
+    std::cout << "Gave up on a stalled upload after " << stalled << " s, on a silent server after " << silent << " s" << std::endl;
     Same("gives up on an upload that stands still", stalled > 0.9 && stalled < 6, true);
     Same("gives up on a server that never answers", silent > 0.9 && silent < 6, true);
     close(listener);
