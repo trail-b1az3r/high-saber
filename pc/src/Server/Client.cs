@@ -131,11 +131,11 @@ namespace HighSaber.PC.Server {
         }
 
         public static async Task<Answer<Score>> SendScore(ServerLink server, byte[] bsrp) =>
-            Read(await Http.Post(Urls.Scores(server.Address), server.Token, bsrp, 180), Protocol.ReadScore);
+            Read(await Http.Post(Urls.Scores(server.Address), server.Token, bsrp, 90), Protocol.ReadScore);
 
         /// A run that was failed, quit or restarted, as a BSOR or BSRP
         public static async Task<Answer<Score>> SendAttempt(ServerLink server, byte[] file, string ending) =>
-            Read(await Http.Post(Urls.Attempt(server.Address, ending), server.Token, file, 180), Protocol.ReadScore);
+            Read(await Http.Post(Urls.Attempt(server.Address, ending), server.Token, file, 90), Protocol.ReadScore);
 
         /// Adds or removes a friend. Gives whether they are one now
         public static async Task<Answer<bool>> SetFriend(ServerLink server, long player, bool on) =>

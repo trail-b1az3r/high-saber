@@ -1,11 +1,15 @@
 // Runs the mod's own recording, upload and network code on a PC, against a real HighSaber server.
 // Built and started by test/run.sh.
+#include "libcurl/shared/curl.h"
 #include <sched.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include <array>
+#include <chrono>
 #include <future>
 #include <thread>
 #include <algorithm>
@@ -77,6 +81,32 @@ static std::string Content(fs::path const& path) {
 static void Put(fs::path const& path, std::string const& bytes) {
     fs::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary) << bytes;
+}
+
+/// A server that takes the connection and then nothing more, like one behind a tunnel that died
+static void TestStalled() {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in at{};
+    at.sin_family = AF_INET;
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t size = sizeof(at);
+    // A fixed small buffer: the system would make it larger bit by bit, so that the upload never quite stood still
+    int small = 64 << 10;
+    setsockopt(listener, SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
+    Same("listens", bind(listener, reinterpret_cast<sockaddr*>(&at), size) == 0 && listen(listener, 4) == 0 && getsockname(listener, reinterpret_cast<sockaddr*>(&at), &size) == 0, true);
+    auto url = "http://127.0.0.1:" + std::to_string(ntohs(at.sin_port)) + "/";
+    auto took = [&](size_t bytes, Http::Patience patience) {
+        auto start = std::chrono::steady_clock::now();
+        Same("no answer", Http::Upload(url, "", std::string(bytes, 'x'), patience).status, 0);
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
+    double stalled = took(64 << 20, {1, 60, 60}), silent = took(100, {30, 1, 30});
+    std::cout << "Gave up on a stalled upload after " << stalled << " s, on a silent server after " << silent << " s" << std::endl;
+    // Newer versions than the mod's own 8.5 first fill a buffer of theirs, 64 KB each second, and count that as sent: 14 to 23 s were seen
+    double most = curl_version_info(CURLVERSION_NOW)->version_num < 0x080600 ? 6 : 40;
+    Same("gives up on an upload that stands still", stalled > 0.9 && stalled < most, true);
+    Same("gives up on a server that never answers", silent > 0.9 && silent < 6, true);
+    close(listener);
 }
 
 static void TestUpdate(std::string const& address, fs::path const& folder) {
@@ -548,6 +578,7 @@ int main(int count, char** args) {
     auto coaching = GetCoaching(server, score.id);
     Same("coach finds something", coaching.value && !coaching.value->findings.empty(), true);
 
+    TestStalled();
     TestUpdate(address, folder);
 
     if (failures) return std::cerr << failures << " checks failed\n", 1;

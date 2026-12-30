@@ -4,6 +4,11 @@ main = "index.js"
 compatibility_date = "2026-12-01"
 routes = [{ pattern = "mail.highsaber.ing", custom_domain = true }]
 
+# The owner's picture until they choose another on the page
+[[rules]]
+type = "Data"
+globs = ["**/*.gif"]
+
 # FORWARD_TO is the owner's own inbox. It is a secret, not written here: npx wrangler secret put FORWARD_TO
 [vars]
 ADDRESS = "rayla@highsaber.ing"

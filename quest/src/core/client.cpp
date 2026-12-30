@@ -353,11 +353,11 @@ namespace HighSaber {
     }
 
     Answer<Score> SendScore(Server const& server, std::string const& bsrp) {
-        return Read<Score>(Http::Post(server.address + "/api/scores", server.token, bsrp, 180), ReadScore);
+        return Read<Score>(Http::Upload(server.address + "/api/scores", server.token, bsrp), ReadScore);
     }
 
     Answer<Score> SendAttempt(Server const& server, std::string const& file, std::string const& ending) {
-        return Read<Score>(Http::Post(server.address + "/api/attempts?ending=" + Escape(ending), server.token, file, 180), ReadScore);
+        return Read<Score>(Http::Upload(server.address + "/api/attempts?ending=" + Escape(ending), server.token, file), ReadScore);
     }
 
     Answer<bool> SetFriend(Server const& server, int64_t player, bool on) {

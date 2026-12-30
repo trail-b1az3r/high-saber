@@ -350,6 +350,30 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task A_headset_does_not_wait_long_for_a_slow_BeatSaver()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        app.Services.GetRequiredService<HighSaber.Server.Scores.ScoreService>().Patience = TimeSpan.FromSeconds(.5);
+        var answers = new TaskCompletionSource();
+        app.Source.Slow = answers.Task;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var kept = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay())));
+        Assert.Equal("pending", (string?)kept["state"]);
+        Assert.InRange(clock.Elapsed.TotalSeconds, .4, 8);
+        // The rating goes on by itself, and the score gets its pp without being sent again
+        answers.SetResult();
+        JsonNode? score = null;
+        for (int i = 0; i < 100 && (string?)score?["state"] != "ranked"; i++)
+        {
+            await Task.Delay(100);
+            score = (await App.Json(await ann.GetAsync($"/api/scores/{kept["id"]}")))["score"];
+        }
+        Assert.True((double)score!["pp"]! > 0);
+        (await ann.GetAsync($"/api/scores/{kept["id"]}/scene")).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
     public async Task Maps_that_are_not_published_stay_unranked()
     {
         using var app = new App();

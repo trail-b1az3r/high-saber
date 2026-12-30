@@ -62,9 +62,27 @@ public static partial class Sharing
             tags.Append($"<link rel=\"alternate\" type=\"application/json+oembed\" href=\"{E(origin)}/api/oembed?url={Uri.EscapeDataString(link)}\" title=\"{E(title)}\">\n");
         }
         tags.Append($"<link rel=\"canonical\" href=\"{E(link)}\">\n");
+        return WithTags(site, tags.ToString());
+    }
+
+    static string WithTags(string site, string tags)
+    {
         site = OwnTags().Replace(site, "");
         int head = site.IndexOf("</head>", StringComparison.Ordinal);
         return site[..head] + tags + site[head..];
+    }
+
+    /// <summary>The site as a link to a Rewind opens it, with what everybody may know about that month.</summary>
+    public static string RewindPage(Scores.Rewind r, string origin, string site)
+    {
+        string month = DateTime.ParseExact(r.Month, "yyyy-MM", CultureInfo.InvariantCulture).ToString("MMMM yyyy", CultureInfo.InvariantCulture), title = $"{r.Name}'s {month} Rewind";
+        string about = string.Create(CultureInfo.InvariantCulture, $"{Math.Round(r.Seconds / 60):N0} minutes in songs, {r.Finished:N0} finished maps") + (r.Pp.After - r.Pp.Before >= 1 ? string.Create(CultureInfo.InvariantCulture, $", +{r.Pp.After - r.Pp.Before:N0}pp") : "") + ". See the whole month on HighSaber.";
+        string link = $"{origin}/rewind/{r.Player}/{r.Month}", picture = r.Songs.FirstOrDefault()?.Cover is { Length: > 0 } cover ? cover : origin + "/icon.png";
+        return WithTags(site, $"<title>{E(title)} - HighSaber</title>\n" + string.Concat(new (string Kind, string Name, string Value)[]
+        {
+            ("name", "description", about), ("name", "theme-color", Color), ("property", "og:site_name", "HighSaber"), ("property", "og:type", "website"), ("property", "og:title", title), ("property", "og:description", about),
+            ("property", "og:url", link), ("property", "og:image", picture), ("name", "twitter:card", "summary"), ("name", "twitter:title", title), ("name", "twitter:description", about), ("name", "twitter:image", picture),
+        }.Select(t => $"<meta {t.Kind}=\"{t.Name}\" content=\"{E(t.Value)}\">\n")) + $"<link rel=\"canonical\" href=\"{E(link)}\">\n");
     }
 
     [GeneratedRegex("""<title>.*?</title>\s*|<meta (name="description"|property="og:)[^>]*>\s*""")]

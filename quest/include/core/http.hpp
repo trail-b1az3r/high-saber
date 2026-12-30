@@ -14,6 +14,10 @@ namespace HighSaber::Http {
     /// Blocks. Not for the main thread.
     Response Get(std::string const& url, std::string const& token = "", int timeoutSeconds = 15);
     Response Post(std::string const& url, std::string const& token = "", std::string const& body = "", int timeoutSeconds = 120, char const* type = "application/octet-stream");
+    /// How long an upload may stand still, how long the server may think once it has everything, and how long it may all take
+    struct Patience { int stalled = 20, answer = 60, all = 180; };
+    /// A large body. Gives up on a connection that died instead of waiting for all of the time, so that it can be tried again
+    Response Upload(std::string const& url, std::string const& token, std::string const& body, Patience patience = {});
     /// PUT or DELETE, without a body
     Response Do(char const* method, std::string const& url, std::string const& token, int timeoutSeconds = 15);
 }

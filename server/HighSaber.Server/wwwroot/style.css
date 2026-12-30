@@ -683,3 +683,109 @@ button.danger { color: var(--bad); }
 .badge.pcvr path:last-of-type { fill: none; stroke: #fff; }
 .chained { width: 1.25em; height: 1.25em; margin-left: 4px; vertical-align: -.25em; fill: none; stroke: currentColor; stroke-width: 1.6; }
 .tag.tier.top { background: linear-gradient(90deg, #ffd45e, #ff9d2e); color: #160f2e; font-weight: 700; }
+
+/* HighSaber Rewind: a month as cards that a saber cuts in two. Each has one colour, flat, with dark letters on it */
+html:has(.rewind) { scrollbar-gutter: auto; }
+main:has(> .rewind) ~ .foot-of-page { display: none; }
+.rewind { --ink: #1d0320; position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); height: calc(100vh - var(--top)); height: calc(100dvh - var(--top)); min-height: 420px; overflow: hidden; }
+#release:not([hidden]) ~ #page .rewind { height: calc(100dvh - var(--top) - 61px); }
+.rw-stage { position: relative; overflow: hidden; cursor: pointer; }
+.rw-card { position: absolute; inset: 0; overflow: auto; background: var(--card); color: var(--ink); --card: var(--ground); --mark: var(--ink); display: grid; }
+.rw-card:focus { outline: none; }
+.rw-card.magenta { --card: #ff5cf4; } .rw-card.blue { --card: #7fd4ff; } .rw-card.violet { --card: #bd84ff; } .rw-card.red { --card: #ff6f98; } .rw-card.orange { --card: #ffb454; }
+.rw-card.dark, .rw-card.open { --card: var(--ground); --ink: var(--text); --mark: var(--magenta); }
+.rw-inside { width: 100%; max-width: 880px; margin: auto; padding: 56px 28px 92px; display: grid; gap: 26px; grid-template-columns: minmax(0, 1fr); align-content: center; }
+.rw-card h1 { font-size: clamp(38px, 7.4vw, 76px); font-weight: 750; font-stretch: 62%; line-height: 1; text-wrap: balance; }
+.rw-card h1.huge { font-size: clamp(54px, 12vw, 128px); font-weight: 800; font-stretch: 52%; line-height: .92; }
+.rw-card h3 { margin: 0 0 8px; font-size: 17px; font-weight: 650; }
+.rw-say { font-size: clamp(18px, 2.4vw, 23px); line-height: 1.4; max-width: 46ch; font-weight: 500; }
+.rw-fine { font-size: 14px; max-width: 62ch; }
+.rw-card a:not(.button) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.rw-card a:not(.button):hover { text-decoration-thickness: 2px; }
+.rw-card :focus-visible { outline-color: var(--ink); }
+.rw-card:not(.dark, .open) .button { background: var(--ink); color: #fff; }
+.rw-card ul, .rw-card ol { margin: 0; padding: 0; list-style: none; }
+.rw-who { display: flex; align-items: center; gap: 12px; font-size: 20px; font-weight: 600; order: -1; }
+.rw-card h1 { order: 0; } .rw-card h1 ~ * { order: 1; } .rw-card h1 ~ .rw-who { order: -1; }
+
+.rw-steps { position: absolute; z-index: 3; top: 0; left: 0; right: 0; margin: 0; padding: 8px 12px 0; display: flex; gap: 5px; list-style: none; }
+.rw-steps li { flex: 1; }
+.rw-steps button { width: 100%; padding: 8px 0; background: none; }
+.rw-steps button::before { content: ""; display: block; width: 100%; height: 5px; border-radius: 1px; background: #fff; box-shadow: 0 0 0 1px #0006; opacity: .35; }
+.rw-steps .done button::before { opacity: 1; }
+.rw-nav { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; padding: 0 16px 18px; display: flex; justify-content: space-between; pointer-events: none; }
+.rw-nav button { pointer-events: auto; min-width: 88px; padding: 10px 18px; background: #121014; color: #fff; border: 1px solid #ffffff3d; }
+.rw-nav button:hover { background: var(--line); }
+.rw-nav button:disabled { visibility: hidden; }
+
+.rw-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; width: 100%; max-width: 440px; }
+.rw-month { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 24px 48px; align-items: center; }
+.rw-month > div { display: grid; gap: 16px; }
+.rw-days li { position: relative; aspect-ratio: 1; display: grid; place-items: center; }
+.rw-days i { grid-area: 1 / 1; width: calc(100% * var(--size)); aspect-ratio: 1; background: var(--mark); border-radius: 12%; }
+.rw-days span { grid-area: 1 / 1; font-size: 13px; font-weight: 650; color: var(--dim); }
+.rw-days li:not([style*="--size: 0;"]) span { color: #1d0320; }
+.rw-songs, .rw-names, .rw-plays, .rw-bars { display: grid; gap: 12px; }
+.rw-songs li { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 14px; align-items: center; }
+.rw-songs li:first-child { grid-template-columns: 104px minmax(0, 1fr) auto; }
+.rw-songs .cover { width: 100%; height: auto; aspect-ratio: 1; border-radius: 5px; }
+.rw-songs a, .rw-songs span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rw-songs a { font-size: 19px; font-weight: 650; } .rw-songs li:first-child a { font-size: clamp(22px, 4vw, 32px); font-stretch: 78%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; }
+.rw-card b { font-weight: 650; white-space: nowrap; }
+.rw-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 26px 48px; }
+.rw-names li { display: flex; align-items: center; gap: 12px; font-size: 18px; }
+.rw-names span:not(.avatar) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rw-names li:first-child { font-size: 25px; font-weight: 650; }
+.rw-names.faces { max-width: 520px; }
+.rw-bars li { display: grid; grid-template-columns: minmax(90px, 170px) minmax(0, 1fr) 52px; gap: 14px; align-items: center; font-size: 18px; font-weight: 550; }
+.rw-bars i { height: 20px; width: max(4px, calc(100% * var(--long))); background: var(--mark); border-radius: 0 4px 4px 0; }
+.rw-bars b { text-align: right; }
+.rw-line { display: block; width: 100%; overflow: visible; }
+.rw-line path { fill: none; stroke: var(--mark); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.rw-line circle { fill: var(--mark); stroke: var(--card); stroke-width: 3; }
+.rw-line rect { fill: transparent; } .rw-line rect:hover { fill: #ffffff1c; }
+.rw-plays { gap: 18px; }
+.rw-plays li { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+.rw-plays .cover { width: 84px; height: 84px; border-radius: 5px; }
+.rw-plays strong { display: block; font-size: 32px; line-height: 1.1; font-weight: 750; font-stretch: 70%; }
+.rw-plays a:not(.button) { overflow-wrap: anywhere; }
+.rw-hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; height: 190px; }
+.rw-hours li { display: grid; grid-template-rows: minmax(0, 1fr) 24px; align-items: end; border-radius: 3px; }
+.rw-hours li:hover { background: #0002; }
+.rw-hours i { height: max(2px, calc(100% * var(--tall))); background: var(--mark); border-radius: 4px 4px 0 0; }
+.rw-hours span { font-size: 13px; align-self: end; white-space: nowrap; width: 0; grid-row: 2; }
+.rw-sum { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 20px 28px; }
+.rw-sum dt { color: var(--dim); }
+.rw-sum dd { font-size: 27px; font-weight: 700; font-stretch: 76%; line-height: 1.15; overflow-wrap: anywhere; }
+.rw-card .rw-more { order: 1; grid-area: auto; height: auto; -webkit-mask-image: none; mask-image: none; overflow: visible; margin: 0; } .rw-more { flex-wrap: wrap; gap: 6px 16px; align-self: start; } .rw-card .rw-more a { padding: 0; border: 0; }
+.rw-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 20px 24px; background: #ff5cf4; color: #1d0320; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), 0 100%); }
+.rw-band .button { background: #1d0320; color: #fff; }
+.rw-band h2 { font-size: 26px; }
+.rw-months { margin: 0; padding: 0; list-style: none; }
+.rw-months a { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; padding: 14px 4px; border-bottom: 1px solid var(--line); }
+.rw-months a:hover { background: var(--panel); }
+.rw-months strong { font-size: 20px; font-weight: 650; } .rw-months span { color: var(--dim); }
+
+.rw-card.half { pointer-events: none; z-index: 2; overflow: hidden; }
+.rw-card.half.upper.right { clip-path: polygon(0 0, 100% 0, 100% 38%, 0 62%); } .rw-card.half.lower.right { clip-path: polygon(0 62%, 100% 38%, 100% 100%, 0 100%); }
+.rw-card.half.upper.left { clip-path: polygon(0 0, 100% 0, 100% 62%, 0 38%); } .rw-card.half.lower.left { clip-path: polygon(0 38%, 100% 62%, 100% 100%, 0 100%); }
+.rw-saber { position: absolute; z-index: 3; inset: 0; pointer-events: none; background: var(--right); }
+.rw-saber.right { clip-path: polygon(0 61.4%, 100% 37.6%, 100% 38.4%, 0 62.6%); } .rw-saber.left { background: var(--left); clip-path: polygon(0 37.4%, 100% 61.6%, 100% 62.4%, 0 38.6%); }
+@media (prefers-reduced-motion: no-preference) {
+  /* The month runs backwards, from its last day to its first */
+  .rw-card.first .rw-days i { animation: rw-note .3s calc(var(--turn) * 45ms) backwards ease-out; }
+  .rw-card.half { animation: rw-up .5s .09s cubic-bezier(.5, 0, .9, .6) both; } .rw-card.half.lower { animation-name: rw-down; }
+  .rw-saber { animation: rw-cut .3s ease-out both; }
+}
+@keyframes rw-note { from { scale: 0; } }
+@keyframes rw-up { to { transform: translate(-3%, -72%) rotate(-7deg); } }
+@keyframes rw-down { to { transform: translate(3%, 72%) rotate(7deg); } }
+@keyframes rw-cut { 0% { scale: 0 1; transform-origin: 0 50%; opacity: 1; } 45% { scale: 1 1; transform-origin: 0 50%; opacity: 1; } 100% { opacity: 0; } }
+@media (max-width: 600px) {
+  .rw-inside { padding: 44px 18px 84px; gap: 20px; }
+  .rw-plays li { grid-template-columns: 64px minmax(0, 1fr); } .rw-plays .cover { width: 64px; height: 64px; } .rw-plays .button { grid-column: 2; justify-self: start; }
+  .rw-bars li { grid-template-columns: 112px minmax(0, 1fr) 44px; gap: 10px; font-size: 16px; }
+  .rw-days { gap: 4px; max-width: 360px; } .rw-month { grid-template-columns: minmax(0, 1fr); }
+  .rw-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; } .rw-sum dd { font-size: 22px; }
+  .rw-pair { gap: 18px; } .rw-pair .rw-names { gap: 7px; } .rw-pair .rw-names li { font-size: 16px; } .rw-pair .rw-names li:first-child { font-size: 20px; }
+}

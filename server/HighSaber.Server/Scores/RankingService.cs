@@ -165,6 +165,15 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
         return store.GetDifficulty(difficulty.Id)!;
     }
 
+    /// <summary>Judges the scores of a map again, once nobody is rating it.</summary>
+    public async Task RescoreAsync(long id)
+    {
+        var gate = locks.GetOrAdd(id, _ => new(1));
+        await gate.WaitAsync();
+        try { if (store.GetDifficulty(id) is { } map) Rescore(map); }
+        finally { gate.Release(); }
+    }
+
     void Rescore(Difficulty map)
     {
         foreach (var score in store.ScoresOf(map.Id))

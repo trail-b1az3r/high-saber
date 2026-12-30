@@ -240,14 +240,43 @@ It needs [your own domain](#with-your-own-domain) and a private network between 
 2. Make an API token that may send email.
 3. Set `Mail:Account` (your Cloudflare account ID), `Mail:Token` and `Mail:From` (such as `no-reply@example.com`), and `PublicUrl` with https. `Mail:PerDay` (200) limits how many mails go out in a day.
 
-**A mailbox for yourself.** `cloudflare/mail` is a Worker that takes the mails of one address, forwards them to your own inbox and shows them on a page that only the owner of the HighSaber server can open. It works on the free plan.
+**A mailbox for yourself.** `cloudflare/mail` is a Worker that takes the mails of one address, forwards them to your own inbox and shows them on a page that only the owner of the HighSaber server can open. You can also write, answer and forward mails there, with CC, BCC, files and pictures. Spam and scams are put into folders of their own, with the reasons. It works on the free plan.
 
 1. Put your address, domain and server into `cloudflare/mail/wrangler.toml` and run `npx wrangler deploy` there.
 2. Turn on Email Routing for the domain, verify your own inbox as a destination address, and add a rule that sends your address to the Worker `highsaber-mail`.
 3. Run `npx wrangler secret put FORWARD_TO` with your own inbox.
 
 - To sign in, the page asks HighSaber whether you are its owner. HighSaber expects the page at `https://mail.` and your domain; set `Mailbox` if it is elsewhere. While HighSaber is off, a link can be mailed to your inbox instead.
+- `me.gif` is your picture until you choose another under **Profile**, where your name, signature and color are too.
+- Pictures from elsewhere and players for YouTube, Vimeo and Spotify links load only after a click.
+- The page keeps the newest 2,000 mails you got, and 1 GB of files.
 - Some mail providers refuse mail from domains that are only a few days old. Mails that can't be forwarded stay on the page as a whole, with their files, for the newest 100.
+
+**Its helper on your own server.** Cloudflare's free plan only sends to addresses you verified. A small Python program on your own server sends your mails instead, and asks a model there about scams. It opens no port: it asks the mailbox for work every 15 seconds.
+
+1. Run `bash cloudflare/mail/helper/install.sh` on the server. It needs Python 3.11 and systemd.
+2. Run `~/.local/lib/highsaber-mail/mailhelper.py setup https://mail.example.com`, open the link it shows, compare the code and allow it.
+3. Run `~/.local/lib/highsaber-mail/mailhelper.py smtp` and enter the login of a mail service that may send for your domain. It is kept on that server only, in `~/.config/highsaber-mail.json`.
+
+- Most home connections can't hand mail to other mail servers themselves: port 25 is closed, and the big providers refuse home addresses. So step 3 needs a mail service that takes mail on port 587 or 465, and your domain has to be confirmed there with the DNS records it shows you. Without them, mails end up in spam folders.
+- For the model, run LM Studio, Ollama or llama.cpp on the server. The usual one is `google/gemma-3-4b` in LM Studio at `http://127.0.0.1:1234/v1`. For another, add `"model": {"address": "http://127.0.0.1:11434/v1", "name": "gemma3:4b"}` to the file above.
+- The model only adds to what the fixed rules found: it can move a mail to Spam or Scams if the rules had doubts too, and never calls one safe.
+
+**Your mails over IMAP.** The helper can also keep a mail server with a copy of every mail, for mail apps and for programs that sort mail, such as EmailLm. It uses [Dovecot](https://www.dovecot.org) 2.4 or later, which it runs as your own user, next to one that the system may have.
+
+1. Install Dovecot. On Arch and EndeavourOS: `sudo pacman -S dovecot`. Its system service isn't needed.
+2. Run `~/.local/lib/highsaber-mail/mailhelper.py imap`. It asks for a user name and a new password.
+3. In the program, enter the server `127.0.0.1`, port `1143` without encryption (or `1993` with SSL/TLS), and that user name and password.
+
+- Reading, moving and deleting a mail counts on both sides within a minute. The folders are Inbox, Sent, Spam and Scams.
+- A mail in a folder that a program made, such as Bills, stays where it was on the page. One moved to Trash is deleted there.
+- The page keeps the newest 2,000 mails. The mail server keeps the older ones that have been copied to it.
+- Only programs on the server reach it. For other devices in your home network, run `mailhelper.py imap --network`: they use port 1993 with SSL/TLS and have to accept its self-made certificate. Never open that port in your router.
+- It doesn't send. Mails are sent from the page or the iPhone app, or by a program with the login of your mail service.
+- Forgot the password? Run step 2 again. Mails are in `~/.local/share/highsaber-imap`, and `systemctl --user disable --now highsaber-imap` turns it off.
+- If the server stops in the middle of sending, the page says that the mail may not have been sent. It isn't sent again by itself.
+
+**The dataset.** Each mail in Spam and Scams is also added to a dataset, on the page **Dataset**. The private file has them as they came. For the public one, at `/dataset` and `/dataset.jsonl`, the model on your server marks what is private, fixed rules take out addresses, numbers, links and codes on top, and a mail is added only once you looked at the result and chose **Make public**. You can take one back, but not from people who downloaded it before.
 
 ## Tailscale
 

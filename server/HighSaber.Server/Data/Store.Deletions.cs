@@ -53,6 +53,8 @@ public sealed partial class Store
         DELETE FROM coaching WHERE score IN (SELECT id FROM scores WHERE player = $id);
         DELETE FROM pins WHERE score IN (SELECT id FROM scores WHERE player = $id);
         DELETE FROM removals WHERE score IN (SELECT id FROM scores WHERE player = $id);
+        INSERT INTO watches (month, score, viewer, times) SELECT month, score, 0, times FROM watches WHERE viewer = $id ON CONFLICT (month, score, viewer) DO UPDATE SET times = times + excluded.times;
+        DELETE FROM watches WHERE viewer = $id; DELETE FROM goneRuns WHERE player = $id;
         UPDATE imported SET replay = '' WHERE score IN (SELECT id FROM scores WHERE player = $id);
         UPDATE players SET country = '', countryFrom = 2 WHERE id = $id;
         UPDATE deletions SET name = '', done = 1 WHERE player = $id;
