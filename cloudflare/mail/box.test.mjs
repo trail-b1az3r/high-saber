@@ -152,6 +152,28 @@ test('HighSaber lets its owner in, and the app gets a key of its own', async () 
     assert.deepEqual((await (await app('/api/mails/2')).json()).files, ['a.pdf']);
     assert.equal((await app('/api/mails/2', 'DELETE')).status, 200);
     assert.equal((await app('/api/mails/2')).status, 404);
+    // Writing, sorting and judging
+    const tell = (path, body) => ask(path, { method: 'POST', bearer: key, body });
+    const answer = await (await app('/api/mails/1/answer?kind=reply')).json();
+    assert.equal(answer.subject, 'Re: One');
+    assert.match(answer.text, /wrote:\n> x$/);
+    const form = new FormData(); for (const [k, v] of Object.entries({ about: '1', kind: 'reply', to: answer.to, cc: 'c@example.org', subject: answer.subject, text: 'Hi', do: 'send' })) form.set(k, v);
+    form.set('files', new File([new Uint8Array([1, 2])], 'a.png', { type: 'image/png' }));
+    assert.equal((await (await tell('/api/write', form)).json()).sent, true);
+    form.set('to', ''); form.delete('cc');
+    const bad = await tell('/api/write', form);
+    assert.deepEqual([bad.status, (await bad.json()).error], [400, 'Say who it is for.']);
+    const sent = (await (await app('/api/mails?folder=sent')).json()).mails[0], { kept } = await (await app('/api/mails/' + sent.id)).json();
+    assert.deepEqual([...new Uint8Array(await (await app('/api/files/' + kept[0].token)).arrayBuffer())], [1, 2]);
+    assert.equal((await ask('/api/files/' + kept[0].token)).status, 401);
+    await receive({ subject: 'Three', text: 'z' });
+    const { id: third } = (await (await app('/api/mails')).json()).mails[0];
+    // The iPhone's model reads it without it counting as read
+    assert.equal((await (await app(`/api/mails/${third}?look`)).json()).seen, false);
+    assert.equal((await (await tell(`/api/mails/${third}/judge`, JSON.stringify({ why: 'fine', scam: 0, spam: 0 }))).json()).folder, 'inbox');
+    assert.equal((await tell(`/api/mails/${third}/move`, JSON.stringify({ to: 'sent' }))).status, 400);
+    assert.equal((await tell(`/api/mails/${third}/move`, JSON.stringify({ to: 'spam' }))).status, 200);
+    assert.equal((await (await app('/api/mails?folder=spam')).json()).mails[0].id, third);
     await app('/api/leave', 'POST');
     assert.equal((await app('/api/mails')).status, 401);
   } finally { globalThis.fetch = before; }

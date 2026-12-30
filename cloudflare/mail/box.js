@@ -248,14 +248,14 @@ export class Box {
     const [item] = this.rows("SELECT id, sender, name, subject, text FROM bad WHERE state = 'waiting' ORDER BY id LIMIT 1");
     return item ? { redact: { ...item, text: item.text.slice(0, 12_000) } } : {};
   }
-  done({ kind, id, ok, error, scam, spam, why, found }) {
+  done({ kind, id, ok, error, scam, spam, why, found, by = 'server' }) {
     if (kind === 'send') this.sql.exec("UPDATE mails SET state = ?, at = ? WHERE id = ? AND state = 'sending'", ok ? 'sent' : `failed: ${String(error ?? '').slice(0, 300)}`, Date.now(), id);
     if (kind === 'judge') {
       const mail = this.shown(this.rows("SELECT signs, points FROM mails WHERE id = ? AND folder = 'inbox' AND asked = 0", id)[0]);
       if (!mail) return;
       // The model adds to what the rules found, and can't take away from it: a mail may contain words that are meant to talk it round
       const [a, b] = mail.points, more = v => +v >= 9 ? 4 : +v >= 7 ? 3 : 0, end = settle({ scam: [{ why: '', points: a + more(scam) }], spam: [{ why: '', points: b + (more(scam) ? 0 : more(spam)) }] });
-      const said = more(scam) || more(spam) ? [`Your server's model: ${String(why ?? '').replace(/\s+/g, ' ').slice(0, 200) || 'looks suspicious'}`] : [];
+      const said = more(scam) || more(spam) ? [`Your ${by === 'iPhone' ? 'iPhone' : 'server'}'s model: ${String(why ?? '').replace(/\s+/g, ' ').slice(0, 200) || 'looks suspicious'}`] : [];
       this.sql.exec('UPDATE mails SET asked = 1, points = ?, signs = ?, folder = ? WHERE id = ?', JSON.stringify([end.scam, end.spam]), JSON.stringify([...mail.signs, ...said]), end.folder, id);
       if (BAD.includes(end.folder)) this.collect(id, 'model');
     }

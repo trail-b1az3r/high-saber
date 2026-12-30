@@ -28,6 +28,15 @@ const line = list => (list ?? []).map(person).join(', ');
 const back = '<p><a class="button" href="/">Back to all mails</a></p>';
 const wrongs = list => list.length ? `<div class="note scam" role="alert">${list.map(w => `<p>${escape(w)}</p>`).join('')}</div>` : '';
 
+/** What stands in a new mail that answers this one, or passes it on. `kind`: reply, all or forward. */
+function answerTo(env, mail, kind) {
+  const said = (mail.text.trim() || textOf(mail.html)).slice(0, 50_000), start = kind === 'forward' ? 'Fwd: ' : 'Re: ', me = env.ADDRESS.toLowerCase(), others = list => (list ?? []).filter(p => p.address.toLowerCase() !== me);
+  const subject = (kind === 'forward' ? /^(fwd?|wg):/i : /^(re|aw):/i).test(mail.subject) ? mail.subject : start + mail.subject;
+  if (kind === 'forward') return { to: '', cc: '', subject, text: `\n\n---------- Forwarded mail ----------\nFrom: ${person({ name: mail.name, address: mail.sender })}\nDate: ${when(mail.at)}\nSubject: ${mail.subject}\n${mail.people.to?.length ? `To: ${line(mail.people.to)}\n` : ''}\n${said}` };
+  const from = { name: mail.name, address: mail.people.replyTo || mail.sender }, all = kind === 'all';
+  return { to: line([from, ...(all ? others(mail.people.to) : [])]), cc: all ? line(others(mail.people.cc)) : '', subject, text: `\n\nOn ${when(mail.at)}, ${mail.name || mail.sender} wrote:\n${said.split('\n').map(l => '> ' + l).join('\n')}` };
+}
+
 /** `send` mails the owner a sign-in link, `usual` is the picture until they choose another. `env` has BOX, ADDRESS, FORWARD_TO and HOME. */
 export function mailbox(send, usual = new Uint8Array()) {
   const stub = env => env.BOX.get(env.BOX.idFromName('box'));
@@ -55,8 +64,18 @@ export function mailbox(send, usual = new Uint8Array()) {
     if (!hash || !await box(env, 'isIn', { hash })) return json({ error: 'Connect the app first.' }, 401);
     const id = /^\/api\/mails\/(\d{1,15})$/.exec(url.pathname)?.[1], number = name => { const v = url.searchParams.get(name); return /^\d{1,15}$/.test(v ?? '') ? { [name]: +v } : {}; };
     if (request.method === 'GET' && url.pathname === '/api/mails') { const folder = url.searchParams.get('folder'), mails = await box(env, 'list', { ...number('before'), ...number('after'), ...(FOLDERS.includes(folder) && { folder }) }); return json({ address: env.ADDRESS, mails: mails.slice(0, PAGE).map(({ id, at, sender, name, subject, seen, start, whole, folder }) => ({ id, at, sender, name, subject, seen, start, whole, folder })), more: mails.length > PAGE }); }
-    if (id && request.method === 'GET') { const mail = await box(env, 'open', { id: +id }); return mail ? json({ ...mail, seen: true }) : json({ error: 'This mail is gone.' }, 404); }
+    if (id && request.method === 'GET') { const look = url.searchParams.has('look'), mail = await box(env, 'open', { id: +id, look }); return mail ? json({ ...mail, seen: mail.seen || !look }) : json({ error: 'This mail is gone.' }, 404); }
     if (id && request.method === 'DELETE') { await box(env, 'remove', { id: +id }); return json({}); }
+    // What the app writes, sorts and judges with the model of the iPhone
+    const [, of, does] = /^\/api\/mails\/(\d{1,15})\/(answer|move|judge)$/.exec(url.pathname) ?? [], token = /^\/api\/files\/([0-9a-f]{64}|usual)$/.exec(url.pathname)?.[1];
+    if (request.method === 'GET' && token) return ownFile(env, token);
+    if (request.method === 'GET' && does === 'answer') { const mail = await box(env, 'open', { id: +of, look: true }), kind = url.searchParams.get('kind'); return mail ? json(answerTo(env, mail, ['all', 'forward'].includes(kind) ? kind : 'reply')) : json({ error: 'This mail is gone.' }, 404); }
+    if (request.method === 'POST' && does) {
+      const { to, why, scam, spam } = await request.json().catch(() => ({}));
+      if (does === 'move') return await box(env, 'move', { id: +of, to }) ? json({}) : json({ error: 'This mail can\'t be moved there.' }, 400);
+      if (does === 'judge') { await box(env, 'done', { kind: 'judge', id: +of, scam, spam, why, by: 'iPhone' }); const mail = await box(env, 'open', { id: +of, look: true }); return mail ? json({ folder: mail.folder }) : json({ error: 'This mail is gone.' }, 404); }
+    }
+    if (request.method === 'POST' && url.pathname === '/api/write') { const { id, sent, wrong } = await pass(env, 'write', request); return wrong.length ? json({ error: wrong.join(' '), id }, 400) : json({ id, sent: !!sent }); }
     if (request.method === 'POST' && url.pathname === '/api/leave') { await box(env, 'leave', { hash }); return json({}); }
     return json({ error: 'There is nothing here.' }, 404);
   };
@@ -110,7 +129,7 @@ export function mailbox(send, usual = new Uint8Array()) {
       if (!hash || !await box(env, 'isIn', { hash })) return outside(env, url, post);
       if (post && path === '/leave') { await box(env, 'leave', { hash }); return goTo('/', `${COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`); }
       if (path === '/app') {
-        if (!post) return page('Connect the app', `<section class="panel"><h1>Connect the app</h1><p>The HighSaber Mail app on this iPhone can then read and delete the mails of ${escape(env.ADDRESS)} for a year.</p>${button('/app', 'Connect', 'primary')}</section>`, 200, { 'Content-Security-Policy': policy('', '', ` ${APP}:`) });
+        if (!post) return page('Connect the app', `<section class="panel"><h1>Connect the app</h1><p>The HighSaber Mail app on this iPhone can then read, sort, write and delete the mails of ${escape(env.ADDRESS)} for a year.</p>${button('/app', 'Connect', 'primary')}</section>`, 200, { 'Content-Security-Policy': policy('', '', ` ${APP}:`) });
         const key = secret();
         await box(env, 'enter', { known: true, app: true, session: await hashOf(key) });
         return goTo(`${APP}://connected?key=${key}`);
@@ -249,16 +268,7 @@ export function mailbox(send, usual = new Uint8Array()) {
     if (of && (!mail || ask('draft') && mail.folder !== 'draft')) return gone();
     let to = '', cc = '', bcc = '', subject = '', text = '';
     if (draft) { ({ subject, text } = draft); [to, cc, bcc] = ['to', 'cc', 'bcc'].map(k => line(draft.people[k])); }
-    else if (mail) {
-      const said = (mail.text.trim() || textOf(mail.html)).slice(0, 50_000), start = kind === 'forward' ? 'Fwd: ' : 'Re: ', me = env.ADDRESS.toLowerCase(), others = list => (list ?? []).filter(p => p.address.toLowerCase() !== me);
-      subject = (kind === 'forward' ? /^(fwd?|wg):/i : /^(re|aw):/i).test(mail.subject) ? mail.subject : start + mail.subject;
-      if (kind === 'forward') text = `\n\n---------- Forwarded mail ----------\nFrom: ${person({ name: mail.name, address: mail.sender })}\nDate: ${when(mail.at)}\nSubject: ${mail.subject}\n${mail.people.to?.length ? `To: ${line(mail.people.to)}\n` : ''}\n${said}`;
-      else {
-        to = person({ name: mail.name, address: mail.people.replyTo || mail.sender });
-        if (kind === 'all') { to = line([{ name: mail.name, address: mail.people.replyTo || mail.sender }, ...others(mail.people.to)]); cc = line(others(mail.people.cc)); }
-        text = `\n\nOn ${when(mail.at)}, ${mail.name || mail.sender} wrote:\n${said.split('\n').map(l => '> ' + l).join('\n')}`;
-      }
-    }
+    else if (mail) ({ to, cc, subject, text } = answerTo(env, mail, kind));
     let wrong = []; try { wrong = JSON.parse(url.searchParams.get('wrong') ?? '[]').map(String).slice(0, 10); } catch { /* Somebody changed the address */ }
     const helpers = await box(env, 'helpers'), files = draft?.kept ?? [], bring = kind === 'forward' && about ? mail.kept : [], title = draft || !mail ? 'Write a mail' : kind === 'forward' ? 'Forward' : 'Reply';
     return show(title, draft ? 'draft' : '', `<div class="bar"><h1>${title}</h1>${draft ? button(`/mail/${draft.id}/delete`, 'Delete draft') : ''}</div>${wrongs(wrong)}${url.searchParams.has('saved') ? '<div class="note" role="status"><p>Saved as a draft.</p></div>' : ''}
