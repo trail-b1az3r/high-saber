@@ -8,8 +8,10 @@ project(${COMPILE_ID})
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # c++ standard
-# set by scripts/for-1.45.3.sh, whose packages need C++23
-if(BEAT_SABER_1_45_3)
+# set by scripts/for-1.47.0.sh and for-1.45.3.sh, whose packages need C++26 and C++23
+if(BEAT_SABER_1_47_0)
+    set(CMAKE_CXX_STANDARD 26)
+elseif(BEAT_SABER_1_45_3)
     set(CMAKE_CXX_STANDARD 23)
 else()
     set(CMAKE_CXX_STANDARD 20)
@@ -31,8 +33,12 @@ add_compile_definitions(MOD_ID=\"${MOD_ID}\")
 if(BEAT_SABER_1_40_6)
     add_compile_definitions(BEAT_SABER_1_40_6)
 endif()
-if(BEAT_SABER_1_45_3)
+# 1.47.0 has what 1.45.3 changed too
+if(BEAT_SABER_1_45_3 OR BEAT_SABER_1_47_0)
     add_compile_definitions(BEAT_SABER_1_45_3)
+endif()
+if(BEAT_SABER_1_47_0)
+    add_compile_definitions(BEAT_SABER_1_47_0)
 endif()
 
 string(LENGTH "${CMAKE_CURRENT_LIST_DIR}/" FOLDER_LENGTH)
@@ -62,6 +68,10 @@ include(extern.cmake)
 
 # include assets
 include(extern/includes/metacore/shared/assets.cmake)
+# From MetaCore 2.0.7 on, that only brings the function for it
+if(COMMAND add_included_assets)
+    add_included_assets(NAMESPACE IncludedAssets)
+endif()
 
 add_custom_command(
     TARGET ${COMPILE_ID}

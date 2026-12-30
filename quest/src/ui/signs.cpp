@@ -23,6 +23,9 @@
 
 using namespace UnityEngine;
 
+// From MetaCore 2.0.7 on, PNG_SPRITE looks for the pictures here
+using namespace IncludedAssets;
+
 namespace HighSaber {
     static Sprite* Load(std::string const& icon) {
         // Null for one that only a newer server knows
