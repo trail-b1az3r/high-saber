@@ -21,6 +21,7 @@ For now: **Quest, Beat Saber 1.45.3, 1.40.8 and 1.40.6**, with a server on your 
 - **Or an account with a name and a password**, without either. Until it passes 1700pp, it can send fewer scores per hour and its replays aren't kept, only the scores.
 - **Events**: contests over a few maps, with their own ranking and playlist. The first, *better tech*, runs from 29 December 2026 to 31 January 2027 ([how to plan one](docs/HOSTING.md#events)).
 - **Playlists**: players with 2635pp or more make their own on the website. Everyone can download them for the game.
+- **HighSaber Rewind**: when a month is over, your month as a story: minutes in songs, days, top songs, genres, mappers and artists, PP gained, ranks, best plays, notes cut, replays watched and your play style. It is on the home page in the first two weeks, and under **Rewind** on every profile. Save it as a picture or share its link. Private attempts and the hours you play are only counted for yourself. Months are in UTC.
 - **Your own profile**: name, picture, banner, colour, frame and a few words about you. Click your name, then **Edit profile** at the bottom.
 - **Live pp during a run** with [Qounters Qounts](https://github.com/trail-b1az3r/qounters-qounts), beside BeatLeader's and ScoreSaber's.
 - **Leaderboard beside song select**: everyone, friends or clans; all runs, or only those without modifiers or pauses. A click on a score shows its replay, both hands, timing, the average cut for each place and more. The logo turns into a loading circle while a score is sent.

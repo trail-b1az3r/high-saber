@@ -124,6 +124,9 @@ services.AddSingleton<StorageService>();
 services.AddSingleton<Clans>();
 services.AddSingleton<Tiers>();
 services.AddHostedService<DailyService>();
+services.AddSingleton<Rewinds>();
+services.AddSingleton<GenreFinder>();
+services.AddHostedService(s => s.GetRequiredService<GenreFinder>());
 services.AddSingleton<RequestService>();
 services.AddSingleton(builder.Configuration.GetSection("Attempts").Get<AttemptOptions>() ?? new());
 services.AddHostedService(s => s.GetRequiredService<RequestService>());
@@ -325,6 +328,13 @@ foreach (string kind in (string[])["watch", "replay", "score"]) app.MapGet($"/{k
         await clips.StillAsync(id, Path.Combine(app.Environment.WebRootPath ?? "", "logo.webp"), cancel);
     context.Response.Headers.CacheControl = "no-cache";
     return Results.Content(Sharing.Page(score, OriginOf(context), siteFiles.Main, clips.Playable(id)), "text/html; charset=utf-8");
+});
+// A Rewind's link shows a card too
+app.MapGet("/rewind/{id:long}/{month:regex(^\\d{{4}}-\\d{{2}}$)}", (long id, string month, HttpContext context, Store store, Rewinds rewinds) =>
+{
+    context.Response.Headers.CacheControl = "no-cache";
+    return store.Players().FirstOrDefault(p => p.Id == id) is { } player && rewinds.Of(player, month, false) is { } rewind
+        ? Results.Content(Sharing.RewindPage(rewind, OriginOf(context), siteFiles.Main), "text/html; charset=utf-8") : Results.Redirect($"/#/rewind/{id}/{month}");
 });
 // Videos of replays, which Discord and others play where the link is pasted
 // A video can be there a minute later, so nobody on the way may keep that it isn't
@@ -703,6 +713,12 @@ players.MapGet("/bio", (long id, HttpContext context, Store store) => ShowBio(co
 players.MapGet("/tier", (long id, Tiers tiers) => new { letter = tiers.Of(id) });
 players.MapGet("/history", (long id, Store store) => store.History(id));
 players.MapGet("/skills", (long id, Store store) => store.SkillMonths(id));
+// HighSaber Rewind: a player's month. Others don't get to know about private attempts from it
+players.MapGet("/rewind", (long id, HttpContext context, Store store, Rewinds rewinds) =>
+    store.NameOf(id) == null || store.BanOf(id) is { Until: 0 } ? Problem(404, "There is no such player.") : Results.Ok(rewinds.Months(id, (HeadsetOf(context, store) ?? SignedIn(context, store)) == id)));
+players.MapGet("/rewind/{month}", (long id, string month, string? zone, HttpContext context, Store store, Rewinds rewinds) =>
+    store.Players().FirstOrDefault(p => p.Id == id) is not { } player ? Problem(404, "There is no such player.")
+        : rewinds.Of(player, month, (HeadsetOf(context, store) ?? SignedIn(context, store)) == id, zone) is { } rewind ? Results.Ok(rewind) : Problem(404, "There is no Rewind for this month. It comes when the month is over, and needs at least one play."));
 players.MapGet("/attempts", (long id, int? page, HttpContext context, Store store) =>
 {
     var rows = store.Attempts(id, (HeadsetOf(context, store) ?? SignedIn(context, store)) != id, PageSize + 1, (Page(page) - 1) * PageSize);
@@ -1325,7 +1341,8 @@ run.MapDelete("/shared", (long id, HttpContext context, Store store) => Share(id
 void Watched(long id, long owner, HttpContext context, Store store, IMapSource maps)
 {
     if (store.GetScore(id) is { } score) maps.MarkWatched(score.Hash, DateTimeOffset.UtcNow);
-    if ((HeadsetOf(context, store) ?? SignedIn(context, store)) != owner) store.CountWatch(id);
+    long? viewer = HeadsetOf(context, store) ?? SignedIn(context, store);
+    if (viewer != owner) store.CountWatch(id, viewer, DateTimeOffset.UtcNow);
 }
 run.MapGet("/replay.{kind:regex(^(bsrp|bsor)$)}", (long id, string kind, HttpContext context, Store store, ReplayFiles files, IMapSource maps) =>
 {

@@ -31,6 +31,8 @@ public interface IMapSource
     Task<DateTimeOffset?> GetMadeAsync(string hash, CancellationToken cancel) => Task.FromResult<DateTimeOffset?>(null);
     /// <summary>How many like the map on BeatSaver. Null when it isn't there.</summary>
     Task<int?> GetLikesAsync(string hash, CancellationToken cancel) => Task.FromResult<int?>(null);
+    /// <summary>What mappers tagged up to 50 maps with on BeatSaver, by hash in small letters. Maps it doesn't have are left out. Null when nobody knows.</summary>
+    Task<Dictionary<string, string[]>?> GetTagsAsync(IReadOnlyCollection<string> hashes, CancellationToken cancel) => Task.FromResult<Dictionary<string, string[]>?>(null);
     /// <summary>Whether the map's files are here already.</summary>
     bool HasFolder(string hash) => true;
     /// <summary>Marks the map data as recently used by a replay viewer.</summary>
@@ -54,9 +56,22 @@ public sealed class BeatSaverSource(HttpClient http, string mapsFolder) : IMapSo
 
     public static bool IsHash(string hash) => hash.Length == 40 && hash.All(char.IsAsciiHexDigit);
 
-    async Task<JsonNode?> FetchAsync(string hash, CancellationToken cancel)
+    Task<JsonNode?> FetchAsync(string hash, CancellationToken cancel) => IsHash(hash) ? AskAsync(hash, cancel) : Task.FromResult<JsonNode?>(null);
+
+    public async Task<Dictionary<string, string[]>?> GetTagsAsync(IReadOnlyCollection<string> hashes, CancellationToken cancel)
     {
-        if (!IsHash(hash)) return null;
+        var asked = hashes.Where(IsHash).Select(h => h.ToLowerInvariant()).Distinct().ToList();
+        if (asked.Count == 0) return [];
+        static string[] Tags(JsonNode? map) => [.. (map?["tags"] as JsonArray ?? []).Select(t => t.Text()).OfType<string>()];
+        var answer = await AskAsync(string.Join(',', asked), cancel);
+        // For one hash it answers with the map itself
+        if (asked.Count == 1) return answer == null ? [] : new() { [asked[0]] = Tags(answer) };
+        return (answer as JsonObject ?? []).Where(m => m.Value != null).ToDictionary(m => m.Key.ToLowerInvariant(), m => Tags(m.Value));
+    }
+
+    /// <param name="hash">Or up to 50, with commas between them.</param>
+    async Task<JsonNode?> AskAsync(string hash, CancellationToken cancel)
+    {
         try
         {
             using var response = await http.GetAsync($"https://api.beatsaver.com/maps/hash/{hash}", cancel);

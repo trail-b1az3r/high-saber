@@ -11,6 +11,7 @@ import { make } from './make.js';
 import { countdown } from './countdown.js';
 import { suggest, songLook, playerLook, fits } from './suggest.js';
 import { modRequests } from './modrequests.js';
+import { rewind, rewinds, rewindBand } from './rewind.js';
 
 const page = document.getElementById('page'), find = document.getElementById('find');
 let leave = null, visit = 0;
@@ -19,13 +20,14 @@ const routes = [
   [/^\/?$/, 'home', home], [/^\/maps(?:\?.*)?$/, 'maps', maps], [/^\/players(?:\?.*)?$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
   [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/replay\/(\d+)(?:\?.*)?$/, 'maps', replay], [/^\/artifact\/(\d+)(?:\?.*)?$/, 'maps', artifact], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
   [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/forgot$/, 'account', forgot], [/^\/password\/(\w+)$/, 'account', newPassword(async () => { await whoAmI(); location.hash = '/account'; })], [/^\/email\/(\w+)$/, 'account', confirmEmail], [/^\/request$/, 'maps', request], [/^\/rules$/, 'maps', rules], [/^\/requests(?:\?.*)?$/, 'requests', requests],
+  [/^\/rewind\/(\d+)$/, 'players', rewinds], [/^\/rewind\/(\d+)\/(\d{4}-\d{2})$/, 'players', rewind],
   [/^\/clans$/, 'clans', clans], [/^\/clans\/new$/, 'clans', newClan], [/^\/clans\/map(?:\?.*)?$/, 'clans', clanMap], [/^\/clan\/(\d+)$/, 'clans', clan], [/^\/eyes$/, 'clans', eyes],
   [/^\/events$/, 'events', events], [/^\/make(?:\?.*)?$/, 'events', make], [/^\/event\/([\w-]+)$/, 'events', event], [/^\/playlists(?:\?.*)?$/, 'playlists', playlists], [/^\/playlist\/(\d+)$/, 'playlists', playlist], [/^\/get$/, 'get', getMod], [/^\/credits$/, 'credits', credits], [/^\/owners$/, 'owners', owners],
 ];
 
 /** Where the page is. Plays, and the pages that search engines list, have addresses without the #, which Discord, search engines and others can read.
  * The server opens this page at each of them (SearchEngines.Fixed and the routes beside it in Program.cs). */
-const shared = /^\/(?:(?:watch|replay|score|artifact)\/\d+|maps|players|clans|clans\/map|events|playlists|requests|rules|get|credits|owners|player\/\d+|map\/[^/?#]+\/[^/?#]+\/\w+|clan\/\d+|event\/[\w-]+|playlist\/\d+)(\?.*)?$/;
+const shared = /^\/(?:(?:watch|replay|score|artifact)\/\d+|rewind\/\d+\/\d{4}-\d{2}|maps|players|clans|clans\/map|events|playlists|requests|rules|get|credits|owners|player\/\d+|map\/[^/?#]+\/[^/?#]+\/\w+|clan\/\d+|event\/[\w-]+|playlist\/\d+)(\?.*)?$/;
 const here = () => location.hash.length > 1 ? location.hash.slice(1) : shared.test(location.pathname + location.search) ? location.pathname + location.search : '';
 let opened = null;
 
@@ -105,8 +107,9 @@ async function whoAmI() {
 async function home() {
   const [{ counts, plays, batches, rerank, storage }, { maps: fresh }, all, [next], { player: me }] = await Promise.all([api('/home'), api('/maps?sort=new'), api('/players'), api('/events'), api('/account')]);
   const mine = me && all.find(p => p.id === me.id), once = fresh.filter((one, i) => fresh.findIndex(f => f.map.hash === one.map.hash) === i).slice(0, 8);
+  const band = me && await rewindBand(me);
   return { content: [
-    mine ? standingOf(mine, all) : h('section.welcome', {}, h('h1', {}, 'Scores, replays and PP for Beat Saber on Quest'),
+    band, mine ? standingOf(mine, all) : h('section.welcome', {}, h('h1', {}, 'Scores, replays and PP for Beat Saber on Quest'),
       h('p', {}, `Play a map with the mod and it shows up here with its replay. ${whole(counts.difficulties)} difficulties on ${whole(counts.maps)} maps give PP so far, and you can ask for the ones you miss.`),
       h('div.line', {}, h('a.button.primary', { href: '#/get' }, 'Get the mod'), me ? h('a.button', { href: '#/link' }, 'Link headset') : h('a.button', { href: '#/signin' }, 'Sign in'))),
     eventBand(next), batchLine(batches), rerankLine(rerank),

@@ -150,7 +150,7 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         }
         if (validity == Validity.TooMuch) log.LogWarning("Score {Id} of player {Player} says {Accuracy:P2}, so it doesn't count", id, player, accuracy);
         else if (!failed) store.DropImported(player, map.Id, score).ForEach(files.Delete);
-        else if (attempts.PerMap > 0) foreach (long old in store.OldAttempts(player, map.Id, attempts.PerMap)) { store.DeleteScore(old); files.Delete(old); }
+        else if (attempts.PerMap > 0) foreach (long old in store.OldAttempts(player, map.Id, attempts.PerMap)) { store.KeepTimeOf(old); store.DeleteScore(old); files.Delete(old); }
         log.LogInformation("Score {Id}: player {Player}, {Song} {Difficulty}, {Accuracy:P2}, {Pp:F1}pp{Ending}", id, player, map.Song.Name, map.Name, accuracy, pp.Total, failed ? ", " + ending : "");
         return store.GetScore(id)!;
     }
