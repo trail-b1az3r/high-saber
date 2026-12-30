@@ -5,6 +5,9 @@ const { chosen, fromGroups } = await from('groups'), { match, mirror, pointsOf, 
 
 // Other numbers for the player of previews can be tried with HABITS=file
 if (process.env.HABITS) (await from('human')).learn(JSON.parse(await (await import('node:fs/promises')).readFile(process.env.HABITS, 'utf8')));
+// As the viewer does for previews
+const bytes = await (await import('node:fs/promises')).readFile(new URL('../HighSaber.Server/wwwroot/hyperviewer/instinct.bin', import.meta.url)), learnt = (await from('instinct')).readInstinct(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+if (process.env.INSTINCT !== 'no') (await from('human')).follow(learnt);
 
 const near = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-6, `${a} is not ${b}`));
 const good = (id, time, cut = {}) => ({ id, time, spawn: time, event: 'good', cut: { before: 1, after: 1, distance: 0, ...cut } });
@@ -117,6 +120,23 @@ test('the player of a preview cuts every note and moves like a person', async ()
   for (const t of [2.2, 4, 5.5]) assert.ok(up(waits.at(t), 'right') > .4, `waiting at ${t}: ${up(waits.at(t), 'right').toFixed(2)}`);
   assert.deepEqual(new Autoplay(notes, walls).at(12.34), player.at(12.34));
   assert.ok(new Autoplay([]).at(3).left.position.every(Number.isFinite));
+});
+
+test('a network of three layers and 56,000 numbers plays along between the cuts', async () => {
+  const { Autoplay, follow } = await from('human'), { INPUTS, OUTPUTS, think } = await from('instinct');
+  assert.equal(learnt.layers.length, 3);
+  assert.equal(learnt.layers.reduce((sum, l) => sum + l.weights.length + l.biases.length, 0), 56000);
+  assert.ok(learnt.layers.every(l => [...l.weights, ...l.biases].every(Number.isFinite)) && learnt.amounts.every(v => v >= 0 && v < 2));
+  assert.equal(think(learnt, new Float32Array(INPUTS)).length, 2 * OUTPUTS);
+  const notes = Array.from({ length: 20 }, (_, i) => [0, 1].map(side => ({ time: 1 + i * .8, side, spot: [side ? .3 : -.3, 1.2, 1.05], way: [0, i % 2 ? 1 : -1] }))).flat();
+  try {
+    follow(null); const habit = new Autoplay(notes);
+    follow(learnt); const both = new Autoplay(notes);
+    const apart = (t, name) => Math.hypot(...both.at(t)[name].position.map((v, i) => v - habit.at(t)[name].position[i]));
+    // No say when a note is cut, and some in between
+    for (const n of notes) assert.ok(apart(n.time, n.side ? 'right' : 'left') < 1e-9, `the cut at ${n.time}`);
+    assert.ok(Array.from({ length: 18 }, (_, i) => apart(1.4 + i * .8, 'right')).filter(v => v > .01).length > 12);
+  } finally { follow(learnt); }
 });
 
 test('the player of a preview waits somewhere else every time, and never holds still', async () => {

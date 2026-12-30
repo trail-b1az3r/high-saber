@@ -5,7 +5,8 @@ import { Bases } from './bases.js';
 import { Events } from './events.js';
 import { Game } from './game.js';
 import { openGpu } from './gpu.js';
-import { learn } from './human.js';
+import { follow, learn } from './human.js';
+import { readInstinct } from './instinct.js';
 import { Lights } from './lights.js';
 import { mapFiles } from './load.js';
 import { readMap } from './map.js';
@@ -62,7 +63,8 @@ async function gather() {
     try { return readReplay(await (await fetch(url)).arrayBuffer()); } finally { URL.revokeObjectURL(url); }
   };
   // The server has to have the map first
-  if (!id) learn(await ask('/habits').catch(() => null));
+  // Without what was learnt, the habits play on their own
+  if (!id) await Promise.all([ask('/habits').then(learn, () => {}), fetch(new URL('instinct.bin', import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))).then(b => follow(readInstinct(b))).catch(e => console.warn('The preview is played by habit alone:', e))]);
   const scene = await ask(id ? `/scores/${id}/scene` : where), megabytes = v => (v / 1048576).toFixed(1);
   // Songs from the game aren't here. What the server read from the replay is enough to show the notes
   what.own = !/^[0-9a-f]{40}$/i.test(what.hash);

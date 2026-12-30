@@ -1,5 +1,6 @@
 // Plays a map the way a person would: arms that wind up, whip through the note and follow through, and a body that leans, ducks and never stands quite still.
 // The speeds and angles are those of real replays: a tip passes a note at about 38 m/s, after 100 to 140 degrees of swing and with 90 to 120 to follow.
+import { Instinct, lastOf } from './instinct.js';
 import { rotate, spin } from './math.js';
 
 const clamp = (v, low = 0, high = 1) => Math.max(low, Math.min(high, v));
@@ -36,7 +37,11 @@ export function learn(newer) {
   }
 }
 
-const WIDEST = 2.75;
+/** What instinct.js knows (readInstinct). Null: only the habits play. */
+let instinct = null;
+export function follow(known) { instinct = known; }
+
+const WIDEST = 2.75, OUTSIDE = .85;
 // From one swing straight into the next below this. Above the other, the saber goes soon to where the next cut begins and waits there, partly wound up
 // (habits.ready, habits.wind): it never goes back to the middle
 const FLOW = .36, REST = .75;
@@ -238,7 +243,7 @@ const armBack = s => [s.grip[0] - s.way[0] * s.arm + s.offAt[0], s.grip[1] - s.w
   armOn = s => [s.grip[0] + s.way[0] * s.arm, s.grip[1] + s.way[1] * s.arm, s.grip[2] - habits.onZ];
 
 class Hand {
-  constructor(notes, side, body, bombs, end = notes.at(-1)?.time ?? 0, seed = 0) {
+  constructor(notes, side, body, bombs, end = notes.at(-1)?.time ?? 0, seed = 0, others = []) {
     this.out = side ? 1 : -1;
     // What differs from swing to swing also differs from map to map
     this.chance = (a, b) => chance(a + seed, b);
@@ -248,6 +253,7 @@ class Hand {
     const swings = swingsOf(notes, bombs), wary = new Set();
     this.paths = new Map();
     swings.forEach(s => { s.wanted = s.way; });
+    Object.assign(this, { swings, others });
     for (let round = 0; ; round++) {
       this.#play(swings, side);
       if (round === 5) break;
@@ -458,7 +464,12 @@ class Hand {
     for (const s of swings) key(rolls, s.time, [s.roll], [0], [0]);
     this.rolls = new Line(rolls.length ? rolls : [{ time: 0, at: [-out] }]);
     this.turns = new Line(turns);
+    // What was learnt goes on top of these ways, so it is asked again
+    this.instinct = instinct && new Instinct(instinct, swings, this.others, out, chance, time => this.usual(time));
   }
+
+  /** Where blade and hand are by habit alone, for the network. */
+  usual(time) { return { turn: this.turns.at(time), soon: this.turns.at(time + .02), arm: this.arm.at(time), head: this.body.at(time).position }; }
 
   #grip(time, at = this.arm.at(time)) {
     const { position } = this.body.at(time);
@@ -466,7 +477,20 @@ class Hand {
   }
 
   at(time) {
-    const { out } = this, turn = this.turns.at(time), position = this.#grip(time);
+    const { out } = this, position = this.#grip(time);
+    let turn = this.turns.at(time);
+    // Ways around bombs are planned, and stay as they are
+    const i = this.instinct ? lastOf(this.swings, time) : -1, more = i >= 0 && !this.paths.has(i) && this.instinct.at(time, i);
+    if (more) {
+      // Never back to the middle between two cuts: where habit holds the blade out, it stays on that side, and OUTSIDE. Sweeping past the middle is another thing
+      const usual = Math.hypot(...turn), held = clamp((usual - .4) / .35), aside = turn.map(v => v / (usual || 1));
+      turn = [turn[0] + more[0], turn[1] + more[1]];
+      const short = Math.min(usual, OUTSIDE) - dot(turn, aside);
+      if (short > -.2) turn = add(turn, aside, held * held * (3 - 2 * held) * (short > .2 ? short : (short + .2) ** 2 / .8));
+      const far = Math.hypot(...turn);
+      if (far > WIDEST) turn = turn.map(v => v * WIDEST / far);
+      for (let k = 0; k < 3; k++) position[k] += more[k + 2];
+    }
     // Hands are never quite still
     position[0] += .004 * Math.sin(time * 2.3 + out); position[1] += .005 * Math.sin(time * 3.1 + out * 2);
     const roll = this.rolls.at(time)[0] / 2;
@@ -484,7 +508,7 @@ export class Autoplay {
     Object.assign(this, { facing, walls, bombs });
     const seed = notes.length ? Math.floor((notes.length * 7.31 + notes.at(-1).time * 13.7 + notes.reduce((sum, n, i) => sum + n.spot[0] * (i % 7 + 1), 0)) % 997 + 997) % 997 : 0;
     this.body = new Body(notes, walls, bombs, end);
-    this.hands = [0, 1].map(side => new Hand(notes.filter(n => n.side === side), side, this.body, bombs, end, seed));
+    this.hands = [0, 1].map(side => new Hand(notes.filter(n => n.side === side), side, this.body, bombs, end, seed, swingsOf(notes.filter(n => n.side !== side), bombs).map(s => ({ ...s, wanted: s.way }))));
   }
   /** As if the player always faced ahead. */
   within(time) { return { head: this.body.at(time), left: this.hands[0].at(time), right: this.hands[1].at(time) }; }

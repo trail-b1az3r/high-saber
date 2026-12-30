@@ -1,9 +1,10 @@
 // Makes two folders that can be put on Hugging Face as they are: the player of previews, and the estimate of hips, legs and steps (README.md).
-// node export.mjs [--out=models] [--report=FILE of train.mjs]
+// node export.mjs [--out=models] [--report=FILE of train.mjs] [--moments=index.json of extract.mjs]
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { habits } from '../../server/HighSaber.Server/wwwroot/hyperviewer/human.js';
+import { AMOUNTS, readInstinct } from '../../server/HighSaber.Server/wwwroot/hyperviewer/instinct.js';
 import { BODY, ELBOW, KNOWN } from '../../server/HighSaber.Server/wwwroot/hyperviewer/people.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../..'), viewer = path.join(root, 'server/HighSaber.Server/wwwroot/hyperviewer');
@@ -39,13 +40,19 @@ async function make(name, { sources, tensors, config }) {
 
 const parameters = tensors => Object.values(tensors).reduce((sum, t) => sum + t.values.length, 0);
 const player = Object.fromEntries(Object.entries(habits).map(([name, v]) => [name, Array.isArray(v) ? { shape: [v.length], values: v } : { shape: [], values: [v] }]));
+// The network: PyTorch's order, [out, in]
+const bytes = await readFile(path.join(viewer, 'instinct.bin')), net = readInstinct(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+net.layers.forEach(({ from, to, weights, biases }, i) => Object.assign(player, { [`layers.${i}.weight`]: { shape: [to, from], values: weights }, [`layers.${i}.bias`]: { shape: [to], values: biases } }));
+player.amounts = { shape: [AMOUNTS], values: net.amounts };
+const network = net.layers.reduce((sum, l) => sum + l.weights.length + l.biases.length, 0), moments = args.moments ? JSON.parse(await readFile(args.moments, 'utf8')).plays : [];
 const report = args.report ? JSON.parse(await readFile(args.report, 'utf8')) : null;
 await make('preview-player', {
-  sources: ['human.js', 'math.js'], tensors: player,
+  sources: ['human.js', 'instinct.js', 'math.js'], tensors: player,
   config: {
-    model_type: 'beat-saber-preview-player', parameters: parameters(player), files: ['README.md', 'model.mjs', 'example.mjs'],
+    model_type: 'beat-saber-preview-player', parameters: parameters(player), network: { parameters: network, layers: net.layers.length, sizes: [net.layers[0].from, ...net.layers.map(l => l.to)], activation: 'leaky_relu', slope: .01 }, files: ['README.md', 'model.mjs', 'example.mjs'],
     space: { x: 'right', y: 'up', z: 'forward', unit: 'metre', eyes: 1.7, quaternion: 'xyzw' },
     ...report && { training: { plays: report.trainedOn, plays_added: report.added, plays_checked: report.checkedOn, least_accuracy: report.least, variety_weight: report.variety } },
+    ...moments.length && { network_training: { plays: moments.filter(p => !p.checked).length, maps: new Set(moments.filter(p => !p.checked).map(p => p.leaderboard)).size, plays_checked: moments.filter(p => p.checked).length, maps_checked: new Set(moments.filter(p => p.checked).map(p => p.leaderboard)).size, moments: moments.filter(p => !p.checked).reduce((n, p) => n + p.rows, 0) } },
   },
 });
 const legs = { 'body.weight': { shape: [Object.keys(BODY).length, KNOWN.length], values: Object.values(BODY).flat() }, 'elbow.weight': { shape: [ELBOW.length, ELBOW[0].length], values: ELBOW.flat() } };

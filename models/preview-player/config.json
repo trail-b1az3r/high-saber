@@ -1,6 +1,18 @@
 {
   "model_type": "beat-saber-preview-player",
-  "parameters": 68,
+  "parameters": 56073,
+  "network": {
+    "parameters": 56000,
+    "layers": 3,
+    "sizes": [
+      71,
+      167,
+      247,
+      10
+    ],
+    "activation": "leaky_relu",
+    "slope": 0.01
+  },
   "space": {
     "x": "right",
     "y": "up",
@@ -15,5 +27,12 @@
     "plays_checked": 67,
     "least_accuracy": 0.764,
     "variety_weight": 0.2
+  },
+  "network_training": {
+    "plays": 406,
+    "maps": 142,
+    "plays_checked": 110,
+    "maps_checked": 40,
+    "moments": 1890918
   }
 }
