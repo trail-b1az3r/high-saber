@@ -374,6 +374,35 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task A_map_is_never_ranked_before_its_scores_have_their_pp()
+    {
+        using var app = new App();
+        var ann = await app.Headset("Ann");
+        app.Source.Offline = true;
+        var kept = await App.Json(await Send(ann, Fixtures.Bsrp(Fixtures.Replay())));
+        Assert.Equal("pending", (string?)kept["state"]);
+        app.Source.Offline = false;
+        var store = app.Services.GetRequiredService<HighSaber.Server.Data.Store>();
+        var ranking = app.Services.GetRequiredService<HighSaber.Server.Scores.RankingService>();
+        var map = store.Unfinished().Single(m => m.Hash == Fixtures.Hash);
+        void Sql(string sql)
+        {
+            using var file = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + Path.Combine(app.Data, "highsaber.db"));
+            file.Open();
+            using var command = file.CreateCommand();
+            command.CommandText = sql;
+            command.ExecuteNonQuery();
+        }
+        // Stops the server right between the two
+        Sql("CREATE TRIGGER stop BEFORE UPDATE OF pp ON scores BEGIN SELECT RAISE(ABORT, 'stopped'); END");
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => ranking.EnsureRatedAsync(map, default));
+        Assert.Equal("pending", store.GetDifficulty(map.Id)!.State);
+        Sql("DROP TRIGGER stop");
+        Assert.Equal("ranked", (await ranking.EnsureRatedAsync(map, default)).State);
+        Assert.True((double)(await App.Json(await ann.GetAsync($"/api/scores/{kept["id"]}")))["score"]!["pp"]! > 0);
+    }
+
+    [Fact]
     public async Task Maps_that_are_not_published_stay_unranked()
     {
         using var app = new App();

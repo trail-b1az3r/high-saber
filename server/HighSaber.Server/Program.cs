@@ -168,7 +168,7 @@ services.AddSingleton<IDiscord, Discord>();
 services.AddSingleton(builder.Configuration.GetSection("Mail").Get<MailOptions>() ?? new());
 services.AddSingleton<IMailer, CloudflareMailer>();
 services.AddSingleton(s => ActivatorUtilities.CreateInstance<EmailService>(s, publicUrl));
-services.AddSingleton<MailboxDoor>();
+services.AddSingleton<OwnerDoor>();
 services.AddSingleton<SignIn>();
 services.AddSingleton<AccountService>();
 services.AddSingleton<ImportService>();
@@ -463,10 +463,18 @@ email.MapPost("/password", async (EmailLink link, HttpContext context, EmailServ
 });
 // The owner's mailbox, see cloudflare/mail
 string mailbox = builder.Configuration["Mailbox"] ?? (Uri.TryCreate(publicUrl, UriKind.Absolute, out var home) && home.Scheme == "https" ? "https://mail." + home.Host : "");
-api.MapGet("/mailbox", (HttpContext context, Store store, BeatLeaderOptions accounts, MailboxDoor door) =>
+api.MapGet("/mailbox", (HttpContext context, Store store, BeatLeaderOptions accounts, OwnerDoor door) =>
     mailbox.Length == 0 ? Problem(404, "This server has no mailbox.") : SignedIn(context, store) is not { } id ? Results.Redirect("/#/signin") : id != accounts.Owner ? Problem(403, "Only the owner of this server can open the mailbox.")
-        : Results.Redirect($"{mailbox.TrimEnd('/')}/enter?code={door.Open()}"));
-api.MapPost("/mailbox/check", (EmailLink link, MailboxDoor door) => door.Knows(link.Key) ? Results.Ok(new { owner = true }) : Problem(403, "This code isn't known."));
+        : Results.Redirect($"{mailbox.TrimEnd('/')}/enter?code={door.Open(OwnerDoor.Mailbox)}"));
+api.MapPost("/mailbox/check", (EmailLink link, OwnerDoor door) => door.Knows(link.Key, OwnerDoor.Mailbox) ? Results.Ok(new { owner = true }) : Problem(403, "This code isn't known."));
+// The same for the side sites with a program of their own, which decides what the owner may do there
+api.MapGet("/sites/{name}/enter", (string name, HttpContext context, Store store, BeatLeaderOptions accounts, OwnerDoor door) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return sideSites.EntranceOf(name) is not { } site ? Problem(404, "There is no such site.") : SignedIn(context, store) is not { } id ? Results.Redirect("/#/signin?to=" + site.Name)
+        : Results.Redirect(site.Address + (id == accounts.Owner ? "?code=" + door.Open("site:" + site.Name) : "?problem=not-owner"));
+});
+api.MapPost("/sites/{name}/check", (string name, EmailLink link, OwnerDoor door) => door.Knows(link.Key, "site:" + name.ToLowerInvariant()) ? Results.Ok(new { owner = true }) : Problem(403, "This code isn't known."));
 // Name\password, or only the name when there is no password. What is left goes with the next monthly batch
 api.MapPost("/account/delete", async (AccountDeletion wish, HttpContext context, DeletionService deletions, Store store) =>
 {

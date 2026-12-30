@@ -149,4 +149,31 @@ public sealed class EmailTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, (await Check(to[^64..])).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Check(to[^64..])).StatusCode);
     }
+
+    [Fact]
+    public async Task Only_the_owner_gets_into_a_side_site_and_a_code_is_for_that_site_only()
+    {
+        app.Settings["Sites"] = "papers, board";
+        app.Settings["SiteServer"] = "http://127.0.0.1:1";
+        var owner = await SignUp("Ann");
+        var bob = await SignUp("Bob");
+        async Task<string> Enter(HttpClient who, string site) => (await who.GetAsync($"/api/sites/{site}/enter")).Headers.Location!.ToString();
+        Assert.Equal("/#/signin?to=papers", await Enter(Browser(), "papers"));
+        Assert.Equal("https://papers.test.example/enter?problem=not-owner", await Enter(bob, "papers"));
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync("/api/sites/elsewhere/enter")).StatusCode);
+        async Task<string> Code(string site)
+        {
+            string to = await Enter(owner, site);
+            Assert.Matches($"^https://{site}\\.test\\.example/enter\\?code=[0-9a-f]{{64}}$", to);
+            return to[^64..];
+        }
+        async Task<HttpStatusCode> Check(string path, string key) => (await Browser().PostAsJsonAsync("/api/" + path, new { key })).StatusCode;
+        string code = await Code("papers");
+        Assert.Equal(HttpStatusCode.OK, await Check("sites/papers/check", code));
+        Assert.Equal(HttpStatusCode.Forbidden, await Check("sites/papers/check", code));
+        Assert.Equal(HttpStatusCode.Forbidden, await Check("sites/board/check", await Code("papers")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Check("mailbox/check", await Code("papers")));
+        string mail = (await owner.GetAsync("/api/mailbox")).Headers.Location!.ToString();
+        Assert.Equal(HttpStatusCode.Forbidden, await Check("sites/papers/check", mail[^64..]));
+    }
 }

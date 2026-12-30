@@ -34,7 +34,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `AdminKey` | none | At least 16 characters. Lets you link headsets from another device than the server. |
 | `PublicUrl` | none | The address others use, such as `https://my-name.ngrok-free.app`. Signing in through a public address needs it. |
 | `Sites` | none | Names under `PublicUrl`'s for small sites of their own, such as `benchmark,releases`. Each shows the files in `sites/<name>` of the data folder, or a short note while there are none |
-| `SiteServer` | none | A program that answers for those sites instead, such as `http://127.0.0.1:7491`. Everything for their names goes there |
+| `SiteServer` | none | A program that answers for those sites instead, such as `http://127.0.0.1:7491`. Everything for their names goes there. It can let you in with your HighSaber account: `/api/sites/<name>/enter` leads your browser to its `/enter` with a code, and `/api/sites/<name>/check` tells it once whether the code is real. Only the owner of this server gets one |
 | `MovedFrom` | none | The name the server had before, such as `my-name.ngrok-free.app`. Pages opened there lead to `PublicUrl`; headsets are still answered. |
 | `Launched` | 2026-12-23 | `true`, `false`, or the day from which it is true, such as `2026-12-23`. Maps are then only ranked through requests, also for the owner and rank admins. |
 | `Downloads` | 2026-12-24 | `true`, `false`, or the day from which everyone can download the mod from the website. Before that only the owner and admins can. The files are those in the `Downloads` folder beside the server. |

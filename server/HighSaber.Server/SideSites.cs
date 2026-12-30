@@ -16,6 +16,7 @@ public sealed class SideSites
     readonly FileExtensionContentTypeProvider kinds = new() { Mappings = { [".md"] = "text/plain; charset=utf-8" } };
     readonly Uri? forward;
     readonly HttpClient? client;
+    readonly string scheme = "https", port = "";
 
     /// <summary>Names: with commas in between.</summary>
     public SideSites(string names, string publicUrl, string data, string forwardTo = "")
@@ -26,6 +27,7 @@ public sealed class SideSites
             client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromMinutes(5) };
         }
         if (!Uri.TryCreate(publicUrl, UriKind.Absolute, out var known)) return;
+        (scheme, port) = (known.Scheme, known.IsDefaultPort ? "" : ":" + known.Port);
         foreach (string name in names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (!name.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')) throw new InvalidOperationException("Sites must look like benchmark,releases.");
@@ -33,6 +35,13 @@ public sealed class SideSites
             Directory.CreateDirectory(folder);
             sites[$"{name}.{known.Host}"] = (name, folder);
         }
+    }
+
+    /// <summary>Where the owner goes in with their HighSaber account. Null for a site that only shows files, or that isn't here.</summary>
+    public (string Name, string Address)? EntranceOf(string name)
+    {
+        var known = sites.FirstOrDefault(s => s.Value.Name != null && s.Value.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return client == null || known.Key == null ? null : (name.ToLowerInvariant(), $"{scheme}://{known.Key}{port}/enter");
     }
 
     /// <summary>False when the request is for HighSaber itself.</summary>

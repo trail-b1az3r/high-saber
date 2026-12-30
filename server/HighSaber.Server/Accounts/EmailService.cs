@@ -132,25 +132,29 @@ public sealed class EmailService(Store store, PasswordService passwords, RateLim
     }
 }
 
-/// <summary>Lets the owner into their mailbox (cloudflare/mail) without a password there: the mailbox gets a code from the browser and asks here whether it is real.</summary>
-public sealed class MailboxDoor(TimeProvider time)
+/// <summary>
+/// Lets the owner into their mailbox (cloudflare/mail) and side sites without a password there: the place gets a code from the browser
+/// and asks here whether it is real. A code is only good for the place it was made for.
+/// </summary>
+public sealed class OwnerDoor(TimeProvider time)
 {
+    public const string Mailbox = "mailbox";
     static readonly TimeSpan Lasts = TimeSpan.FromMinutes(1);
     readonly Lock changing = new();
-    readonly Dictionary<string, DateTimeOffset> codes = [];
+    readonly Dictionary<string, (string To, DateTimeOffset Until)> codes = [];
 
-    public string Open()
+    public string Open(string to)
     {
         string code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         var now = time.GetUtcNow();
         lock (changing)
         {
-            foreach (var old in codes.Where(c => c.Value < now).Select(c => c.Key).ToList()) codes.Remove(old);
-            codes[code] = now + Lasts;
+            foreach (var old in codes.Where(c => c.Value.Until < now).Select(c => c.Key).ToList()) codes.Remove(old);
+            codes[code] = (to, now + Lasts);
         }
         return code;
     }
 
     /// <summary>True once for each code.</summary>
-    public bool Knows(string? code) { lock (changing) return code != null && codes.Remove(code, out var until) && until >= time.GetUtcNow(); }
+    public bool Knows(string? code, string to) { lock (changing) return code != null && codes.Remove(code, out var known) && known.To == to && known.Until >= time.GetUtcNow(); }
 }

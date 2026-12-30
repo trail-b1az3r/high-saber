@@ -95,7 +95,7 @@ public static partial class Sharing
     public static readonly TrailerPage[] Trailers =
     [
         new("/trailer", "trailer", "HighSaber trailer", "Scores, replays and PP for Beat Saber on Quest."),
-        new("/trailer/pc", "trailer-pc", "HighSaber PC beta trailer", "HighSaber for Beat Saber 1.45.3 and 1.40.8 on PC. Public beta releases December 26, 2026."),
+        new("/trailer/pc", "trailer-pc", "HighSaber PC beta trailer", "HighSaber for Beat Saber 1.45.3 and 1.40.8 on PC. Public beta releases January 1, 2027 at 9:35 AM PST."),
     ];
 
     /// <summary>The page of a trailer, which plays where its link is pasted, as replays do.</summary>
