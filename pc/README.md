@@ -1,6 +1,6 @@
 # HighSaber for Beat Saber on PC (alpha)
 
-The HighSaber mod as a BSIPA plugin, for **Beat Saber 1.45.3 and 1.40.8 on PC**. It is a public alpha, and the game-facing parts haven't been run in the game yet (see *Not checked in the game*).
+The HighSaber mod as a BSIPA plugin, for **Beat Saber 1.45.3 and 1.40.8 on PC**. It is a public alpha (see *Not checked in the game*).
 
 ## What it does
 
@@ -25,9 +25,23 @@ The HighSaber mod as a BSIPA plugin, for **Beat Saber 1.45.3 and 1.40.8 on PC**.
 - `dotnet build test/StubCompile -c Release`: compiles the whole mod for net48 against stand-ins for the game, BSIPA, BSML, HMUI, Zenject, Harmony, LeaderboardCore and SiraUtil. It catches errors in our code. It does **not** check the real game APIs.
 - `dotnet run` in `test/FormatCheck` writes runs and reads them back with the server's readers.
 
+## Layouts
+
+The layouts are in `src/Views`. What BSML does with them, and doesn't say:
+
+- Don't use `child-control-height='false'`: a text then keeps Unity's 100 by 100, and a group is 0 high.
+- A group that stretches its children asks for all the height that is left. Give one with a `preferred-height` a `flexible-height='0'` too.
+- A text has no size of its own. Its `preferred-width` is ignored: put it in a group that has one.
+- `source` is the name of a file. A `Sprite` is put in by the code, with `Textures.Put`.
+- `NotifyPropertyChanged` takes the property's name (`Row0`), not the layout's (`row-0`).
+- There is room for a height of 25 in the panel, of which the header covers the lowest 6, and of 60 in the leaderboard.
+
+`ViewTests` checks what can be checked without the game.
+
 ## Not checked in the game
 
-- Every BSML binding, the Zenject bindings, the Harmony patches and the flow coordinators. They compile against the stand-ins only.
+- The windows of a score and of the news, and the pictures, since their layouts were rewritten for 0.1.41. The link page and the leaderboard were seen in the game with 0.1.40, with broken layouts.
+- The Harmony patches.
 - Where ReeSabers keeps its presets and settings (`UserData/ReeSabers`, `UserData/FreeSabers`), where CustomAvatars keeps its settings and avatars (`UserData/CustomAvatars`, then the game folder), and the Replay mod's `PlayBSORFromFile` entry point, which is found by name.
 - The Playlists folder (`<game>/Playlists`), and whether a counter mod reads the live pp API.
 

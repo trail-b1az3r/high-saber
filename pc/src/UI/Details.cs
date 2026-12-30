@@ -31,6 +31,7 @@ namespace HighSaber.PC.UI {
         /// What stands under the chart while nobody points at it
         private string _chartTitle = "";
         [UIComponent("chart-picture")] private ImageView _chartPicture;
+        [UIComponent("portrait")] private ImageView _portraitPicture;
         private bool _canFriend = true;
 
         /// Set by the window that shows this view: closes it
@@ -54,8 +55,8 @@ namespace HighSaber.PC.UI {
         [UIValue("coach-title")] public string CoachTitle { get => _coachTitle; set { _coachTitle = value; Changed(); } }
         [UIValue("coach-text")] public string CoachText { get => _coachText; set { _coachText = value; Changed(); } }
         [UIValue("friend-text")] public string FriendText { get => _friendText; set { _friendText = value; Changed(); } }
-        [UIValue("portrait")] public Sprite Portrait { get => _portrait; set { _portrait = value; Changed(); } }
-        [UIValue("chart")] public Sprite Chart { get => _chart; set { _chart = value; Changed(); } }
+        private Sprite Portrait { set { _portrait = value; Textures.Put(_portraitPicture, value); Changed(); } }
+        private Sprite Chart { set { _chart = value; Textures.Put(_chartPicture, value); Changed(); } }
         [UIValue("has-portrait")] public bool HasPortrait => _portrait != null;
         [UIValue("has-chart")] public bool HasChart => _chart != null;
         [UIValue("coaching")] public bool IsCoaching => _coaching;
@@ -72,7 +73,7 @@ namespace HighSaber.PC.UI {
         [UIValue("can-next")] public bool CanNext => _coaching && _page + 1 < Pages();
         [UIValue("stats-text")] public string StatsButton => _stats ? "Overview" : "More";
 
-        private static readonly string[] Names = typeof(DetailsView).GetProperties().Where(p => p.GetCustomAttributes(typeof(UIValue), true).Length > 0).Select(p => p.Name).ToArray();
+        private static readonly string[] Names = Views.Shown(typeof(DetailsView));
 
         /// Every value the layout shows is told it changed
         private void Changed() {
@@ -81,6 +82,8 @@ namespace HighSaber.PC.UI {
 
         [UIAction("#post-parse")]
         private void Built() {
+            Textures.Put(_portraitPicture, _portrait);
+            Textures.Put(_chartPicture, _chart);
             if (_chartPicture == null) return;
             // Or it would be narrower than its place, and the pointer beside the time it shows
             _chartPicture.preserveAspect = false;
@@ -325,6 +328,8 @@ namespace HighSaber.PC.UI {
     internal class DetailsFlowCoordinator : FlowCoordinator {
         [Inject] private readonly DetailsView _view;
         private bool _presented;
+        /// The window this one was opened from, such as Solo
+        private FlowCoordinator _parent;
 
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling) {
             if (firstActivation) {
@@ -345,13 +350,15 @@ namespace HighSaber.PC.UI {
             _view.Show(score, mine);
             if (_presented) return;
             _presented = true;
-            BeatSaberUI.MainFlowCoordinator.PresentFlowCoordinator(this, null, ViewController.AnimationDirection.Horizontal, false, false);
+            // The main menu's own can't present anything while Solo is open: only the topmost one can
+            _parent = BeatSaberUI.MainFlowCoordinator.YoungestChildFlowCoordinatorOrSelf();
+            _parent.PresentFlowCoordinator(this, null, ViewController.AnimationDirection.Horizontal, false, false);
         }
 
         private void Close() {
             if (!_presented) return;
             _presented = false;
-            BeatSaberUI.MainFlowCoordinator.DismissFlowCoordinator(this, ViewController.AnimationDirection.Horizontal, null, false);
+            _parent.DismissFlowCoordinator(this, ViewController.AnimationDirection.Horizontal, null, false);
         }
 
         protected override void BackButtonWasPressed(ViewController topViewController) => Close();

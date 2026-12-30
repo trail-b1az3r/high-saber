@@ -49,22 +49,37 @@ namespace HighSaber.PC.UI {
         private string _title = $"<color={Style.Accent}>High</color>Saber", _details = "", _player = "", _sends = "";
         private Sprite _portrait;
         private readonly Sprite[] _signs = new Sprite[4];
+        [UIComponent("portrait")] private ImageView _portraitPicture;
+        [UIComponent("sign-0")] private ImageView _sign0;
+        [UIComponent("sign-1")] private ImageView _sign1;
+        [UIComponent("sign-2")] private ImageView _sign2;
+        [UIComponent("sign-3")] private ImageView _sign3;
 
         [UIValue("title")] public string Title { get => _title; set { _title = value; NotifyPropertyChanged(); } }
         [UIValue("details")] public string Details { get => _details; set { _details = value; NotifyPropertyChanged(); } }
-        [UIValue("player")] public string PlayerLine { get => _player; set { _player = value; NotifyPropertyChanged(); } }
+        [UIValue("player")] public string PlayerLine { get => _player; set { _player = value; NotifyPropertyChanged(); NotifyPropertyChanged(nameof(HasPlayer)); } }
+        [UIValue("has-player")] public bool HasPlayer => _player.Length > 0;
         [UIValue("sends")] public string Sends { get => _sends; set { _sends = value; NotifyPropertyChanged(); } }
-        [UIValue("portrait")] public Sprite Portrait { get => _portrait; set { _portrait = value; NotifyPropertyChanged(); NotifyPropertyChanged(nameof(HasPortrait)); } }
+        private Sprite Portrait { set { _portrait = value; Textures.Put(_portraitPicture, value); NotifyPropertyChanged(nameof(HasPortrait)); } }
         [UIValue("has-portrait")] public bool HasPortrait => _portrait != null;
 
-        [UIValue("sign-0")] public Sprite Sign0 => _signs[0];
-        [UIValue("sign-1")] public Sprite Sign1 => _signs[1];
-        [UIValue("sign-2")] public Sprite Sign2 => _signs[2];
-        [UIValue("sign-3")] public Sprite Sign3 => _signs[3];
         [UIValue("has-sign-0")] public bool HasSign0 => _signs[0] != null;
         [UIValue("has-sign-1")] public bool HasSign1 => _signs[1] != null;
         [UIValue("has-sign-2")] public bool HasSign2 => _signs[2] != null;
         [UIValue("has-sign-3")] public bool HasSign3 => _signs[3] != null;
+
+        [UIAction("#post-parse")]
+        private void Built() {
+            Textures.Put(_portraitPicture, _portrait);
+            PutSigns();
+        }
+
+        private void PutSigns() {
+            Textures.Put(_sign0, _signs[0]);
+            Textures.Put(_sign1, _signs[1]);
+            Textures.Put(_sign2, _signs[2]);
+            Textures.Put(_sign3, _signs[3]);
+        }
 
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling) {
             base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
@@ -111,7 +126,7 @@ namespace HighSaber.PC.UI {
 
         private void ShowSigns(IList<Sign> signs) {
             for (int i = 0; i < _signs.Length; i++) _signs[i] = i < signs.Count ? Textures.Asset("type_" + signs[i].Icon) : null;
-            NotifyPropertyChanged(nameof(Sign0)); NotifyPropertyChanged(nameof(Sign1)); NotifyPropertyChanged(nameof(Sign2)); NotifyPropertyChanged(nameof(Sign3));
+            PutSigns();
             NotifyPropertyChanged(nameof(HasSign0)); NotifyPropertyChanged(nameof(HasSign1)); NotifyPropertyChanged(nameof(HasSign2)); NotifyPropertyChanged(nameof(HasSign3));
         }
 
@@ -141,7 +156,7 @@ namespace HighSaber.PC.UI {
         private int _page = 1, _shown;
         private Board _last;
         private List<Score> _rows = new List<Score>();
-        private string _status = "", _captor = "";
+        private string _status = "", _note = "";
         private Player _player;
         private Profile _profile;
         private Sprite _picture;
@@ -162,6 +177,9 @@ namespace HighSaber.PC.UI {
             _panel = panel;
             _page = 1;
             _retries = 0;
+            // Not the scores of the map before while these load
+            Clear();
+            RefreshRows();
             Load();
         }
 
@@ -172,8 +190,12 @@ namespace HighSaber.PC.UI {
 
         // ---- what the rows show ----
 
-        [UIValue("status")] public string Status { get => _status; set { _status = value; NotifyPropertyChanged(); } }
-        [UIValue("captor")] public string CaptorLine { get => _captor; set { _captor = value; NotifyPropertyChanged(); } }
+        [UIValue("status")] public string Status { get => _status; set { _status = value; NotifyPropertyChanged(); NotifyPropertyChanged(nameof(HasStatus)); } }
+        /// Only while there are no rows: they need all the room
+        [UIValue("has-status")] public bool HasStatus => _status.Length > 0 && _rows.Count == 0;
+        /// Who captured the map, and what its modifiers give. In the place of the request button, so not together with it
+        [UIValue("note")] public string Note => _note;
+        [UIValue("has-note")] public bool HasNote => _note.Length > 0 && !CanRequest;
         [UIValue("can-up")] public bool CanUp => _page > 1;
         [UIValue("can-down")] public bool CanDown => _last != null && !_attempts && _page * PageSize < _last.Total;
         [UIValue("can-request")] public bool CanRequest => _last != null && !_attempts && _last.State == "unrequested" && !_last.Requested && Plugin.Config.Linked;
@@ -202,6 +224,8 @@ namespace HighSaber.PC.UI {
         [UIValue("row-7")] public string Row7 => RowText(7);
         [UIValue("row-8")] public string Row8 => RowText(8);
         [UIValue("row-9")] public string Row9 => RowText(9);
+        /// Your own score, below the ten of the page
+        [UIValue("row-10")] public string Row10 => RowText(10);
         [UIValue("has-0")] public bool Has0 => _rows.Count > 0;
         [UIValue("has-1")] public bool Has1 => _rows.Count > 1;
         [UIValue("has-2")] public bool Has2 => _rows.Count > 2;
@@ -212,20 +236,22 @@ namespace HighSaber.PC.UI {
         [UIValue("has-7")] public bool Has7 => _rows.Count > 7;
         [UIValue("has-8")] public bool Has8 => _rows.Count > 8;
         [UIValue("has-9")] public bool Has9 => _rows.Count > 9;
+        [UIValue("has-10")] public bool Has10 => _rows.Count > 10;
 
         private string RowText(int i) => i < _rows.Count ? RowFor(_rows[i], _last, _attempts) : "";
 
+        private static readonly string[] Names = Views.Shown(typeof(BoardView));
+
+        /// Every value the layout shows is told it changed
         private void RefreshRows() {
-            foreach (var name in new[] { "row-0", "row-1", "row-2", "row-3", "row-4", "row-5", "row-6", "row-7", "row-8", "row-9", "has-0", "has-1", "has-2", "has-3", "has-4", "has-5", "has-6", "has-7", "has-8", "has-9",
-                "can-up", "can-down", "can-request", "page-text", "tab-everyone", "tab-friends", "tab-clan", "tab-attempts", "kind-text" })
-                NotifyPropertyChanged(name);
+            foreach (var name in Names) NotifyPropertyChanged(name);
         }
 
         /// One score, as a row: its place, clans, name, accuracy, pp and the mistakes or modifiers that go with it
         private static string RowFor(Score s, Board board, bool attempts) {
             if (attempts) {
                 var result = s.Failed && s.Ending != "lower" ? $"<color={Style.Red}>{Format.Ending(s)}</color>" : $"<color={Style.Green}>Cleared</color>";
-                return $"{result}   {Format.Accuracy(s.Accuracy)}   {Format.Marks(s)}   <size=75%><color={Style.Dim}>{Format.Ago(s.SetAt, DateTimeOffset.UtcNow.ToUnixTimeSeconds())}</color></size>";
+                return $"{result}<pos=30%>{Format.Accuracy(s.Accuracy)}<pos=46%>{Format.Marks(s)}<pos=78%><size=75%><color={Style.Dim}>{Format.Ago(s.SetAt, DateTimeOffset.UtcNow.ToUnixTimeSeconds())}</color></size>";
             }
             var clans = Format.Clans(s.Clans, 2);
             bool own = board != null && board.Mine != null && board.Mine.Id == s.Id;
@@ -233,7 +259,7 @@ namespace HighSaber.PC.UI {
             if (own) name = $"<color={Style.Accent}>{name}</color>";
             var pp = s.Pp > 0 ? Format.Pp(s.Pp) : $"<color={Style.Dim}>no pp</color>";
             var results = Results(s);
-            return $"<color={Style.Dim}>#{s.Rank}</color>  {clans}{name}   {Format.Accuracy(s.Accuracy)}   {pp}   {results}";
+            return $"<color={Style.Dim}>#{s.Rank}</color><pos=9%>{clans}{name}<pos=56%>{Format.Accuracy(s.Accuracy)}<pos=70%>{pp}<pos=85%>{results}";
         }
 
         /// FC, or how many mistakes, then the modifiers
@@ -268,6 +294,7 @@ namespace HighSaber.PC.UI {
         [UIAction("pick-7")] private void Pick7() => Pick(7);
         [UIAction("pick-8")] private void Pick8() => Pick(8);
         [UIAction("pick-9")] private void Pick9() => Pick(9);
+        [UIAction("pick-10")] private void Pick10() => Pick(10);
 
         /// Opens the score: its replay, its pentagram and Ayva
         private void Pick(int i) {
@@ -283,7 +310,7 @@ namespace HighSaber.PC.UI {
             var answer = await Client.RequestRanking(ServerLink.Current, GameApi.MapHash(_key.Value));
             _panel?.ShowMessage(answer.HasValue ? $"Asked. {answer.Value} {(answer.Value == 1 ? "player wants" : "players want")} this map ranked." : Format.Plain(answer.Error, 120));
             if (answer.HasValue && _last != null) _last.Requested = true;
-            NotifyPropertyChanged(nameof(CanRequest));
+            RefreshRows();
         }
 
         // ---- loading ----
@@ -293,9 +320,10 @@ namespace HighSaber.PC.UI {
             var key = _key.Value;
             int mine = ++_shown;
             if (!Plugin.Config.Linked) {
-                _rows = new List<Score>();
+                Clear();
+                Status = "Press HighSaber in the main menu to link this game.";
                 RefreshRows();
-                _panel?.ShowMessage("Press HighSaber in the main menu to link this game.");
+                _panel?.ShowMessage("This game isn't linked yet.");
                 return;
             }
             var server = ServerLink.Current;
@@ -310,8 +338,7 @@ namespace HighSaber.PC.UI {
                     : await Client.GetBoard(server, hash, mode, difficulty, _page, PageSize, new BoardFilter { Kind = _kind, Scope = _scope }, modifiers);
                 if (mine != _shown) return;
                 if (!answer.HasValue) {
-                    _last = null;
-                    _rows = new List<Score>();
+                    Clear();
                     Status = $"<color={Style.Accent}>{Format.Plain(answer.Error, 120)}</color>";
                     _panel?.ShowMessage(Format.Plain(answer.Error, 120));
                 } else {
@@ -321,13 +348,19 @@ namespace HighSaber.PC.UI {
                     // Rated in the background: look again in a few seconds
                     if (!_attempts && _last.State == "pending" && _page == 1 && _retries++ < 10) ScheduleRetry(key);
                 }
+                // Not after the player's name and picture: those take longer
+                RefreshRows();
                 await LoadPlayer(server, mine);
             } catch (Exception e) {
                 Plugin.Log.Error(e);
                 if (mine == _shown) Status = $"<color={Style.Accent}>The leaderboard couldn't be loaded.</color>";
             }
-            RefreshRows();
-            NotifyPropertyChanged(nameof(CanRequest));
+        }
+
+        private void Clear() {
+            _last = null;
+            _rows = new List<Score>();
+            _note = "";
         }
 
         private void ShowBoard(Board board) {
@@ -337,11 +370,11 @@ namespace HighSaber.PC.UI {
                 if (board.Mine.Rank < (_rows.Count > 0 ? _rows[0].Rank : int.MaxValue)) _rows.Insert(0, board.Mine);
                 else _rows.Add(board.Mine);
             }
-            _captor = board.Captor != null ? $"<size=80%><color={Style.Dim}>Captured by</color></size> {Format.Clans(new[] { board.Captor.Tag }, 1)}{Format.Plain(board.Captor.Name, 22)}" : "";
-            NotifyPropertyChanged(nameof(CaptorLine));
+            _note = board.Captor != null ? $"<color={Style.Dim}>Captured by</color> {Format.Clans(new[] { board.Captor.Tag }, 1)}{Format.Plain(board.Captor.Name, 22)}" : "";
+            if (!_attempts && board.Modifiers.Count > 0) _note += (_note.Length > 0 ? "\n" : "") + Format.Modifiers(board.Modifiers);
             Status = _rows.Count == 0
                 ? (_attempts ? $"<color={Style.Dim}>You haven't played this yet.</color>" : $"<color={Style.Dim}>Nobody has played this yet. Be the first.</color>")
-                : _attempts ? "" : board.Modifiers.Count > 0 ? $"<color={Style.Dim}>{Format.Modifiers(board.Modifiers)}</color>" : "";
+                : "";
         }
 
         private int _retries;
