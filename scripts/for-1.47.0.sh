@@ -23,8 +23,9 @@ jq -n --arg version "$version" '{configVersion: "2.0.0", id: "highsaber", versio
     | ."bs-cordl".qmod = "none") + {scotland2: {versionRange: "^0.2.0", qmod: "none"}}),
   devDependencies: {}, qmod: {id: "highsaber", template: "mod.template.json", output: "HighSaber.qmod", searchDirs: ["./build"], includeFiles: []}}' > "$to/qpm2.new"
 if ! cmp -s "$to/qpm2.new" "$to/qpm2.json"; then rm -rf "$to/extern" "$to/qpm2.shared.json"; cp "$to/qpm2.new" "$to/qpm2.json"; fi
-(cd "$to" && [ -d extern/includes ] || qpm2 restore)
+# Before restoring, which refuses any other NDK that this computer has set
 if [ -n "${NDK_30:-}" ]; then echo -n "$NDK_30" > "$to/ndkpath.txt"; elif [ ! -f "$to/ndkpath.txt" ]; then (cd "$to" && qpm2 ndk resolve -d); fi
+(cd "$to" && [ -d extern/includes ] || qpm2 restore)
 
 mkdir -p "$to/curl/libcurl" "$to/include/metacore"
 cp -uL extern/includes/libcurl/shared/*.h "$to/curl/libcurl/"
