@@ -305,7 +305,11 @@ const problems = {
   missing: 'This way to sign in isn\'t set up on this server.',
 };
 
+// A side site that somebody came from to sign in. Kept in the tab, because Steam and BeatLeader lead away from here in between
+const cameFrom = 'highsaber-to';
 async function signin(query) {
+  const to = query.get('to');
+  try { if (/^[a-z0-9-]{1,40}$/.test(to ?? '')) sessionStorage.setItem(cameFrom, to); else if (!query.get('problem')) sessionStorage.removeItem(cameFrom); } catch { /* They stay here after signing in */ }
   const { player: me, providers, mails } = await whoAmI(), until = +query.get('until'), problem = query.get('problem') === 'banned' ? `This account is banned${until ? ' until ' + new Date(until * 1000).toLocaleString('en', { dateStyle: 'long', timeStyle: 'short' }) : ''}.` : problems[query.get('problem')];
   if (me && !problem) { location.replace('#/account'); return { content: null }; }
   return { title: 'Sign in', content: [h('h1', {}, 'Sign in'), problem && message('That didn\'t work', problem),
@@ -446,6 +450,8 @@ async function sabersForm() {
 async function account() {
   const state = await whoAmI();
   if (!state.player) { location.replace('#/signin'); return { content: null }; }
+  let to = null; try { to = sessionStorage.getItem(cameFrom); sessionStorage.removeItem(cameFrom); } catch { /* Then nobody came from elsewhere */ }
+  if (to) { location.replace(`/api/sites/${to}/enter`); return { content: null }; }
   state.links ??= [];
   const [bans, suspects, mods] = state.roles.admin ? await Promise.all([api('/bans'), api('/suspects'), modRequests()]) : [[], [], null];
   const [sabers, avatar] = await Promise.all([sabersForm(), avatarForm()]);
