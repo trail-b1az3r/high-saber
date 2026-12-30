@@ -1,4 +1,4 @@
-import http.server, json, sys, threading, unittest
+import email, email.policy, http.server, json, shutil, sys, tempfile, threading, unittest
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent))
@@ -55,6 +55,95 @@ class Model(unittest.TestCase):
     def test_no_name_is_cut_in_two_between_pieces(self):
         text = "x" * 2995 + " Jane Doe " + "y" * 4000
         self.assertTrue(any("Jane Doe" in p for p in mailhelper.pieces(text)))
+
+
+class Box:
+    """The mailbox as the mail server sees it."""
+    def __init__(self, *numbers):
+        self.mails, self.gone, self.told = {n: ["inbox", False] for n in numbers}, [], []
+
+    def list(self):
+        return {"mails": [[n, *m] for n, m in self.mails.items()], "gone": self.gone}
+
+    def copy(self, n):
+        return {"id": n, "own": False, "at": 1_700_000_000_000 + n, "from": {"name": "Jo", "address": "jo@example.org"}, "subject": f"Mail {n}", "text": "Hi", "html": "", "files": []}, [], None
+
+    def tell(self, n, to=None, seen=None, gone=False):
+        self.told.append(n)
+        if gone:
+            del self.mails[n]; self.gone.append(n)
+        else:
+            self.mails[n] = [to or self.mails[n][0], self.mails[n][1] if seen is None else seen]
+
+
+class MailServer(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.box, self.server = Box(1, 2, 3), mailhelper.Maildir(self.folder)
+
+    def rounds(self, many=3):
+        return [mailhelper.match(self.box, self.server) for _ in range(many)]
+
+    def where(self):
+        return {n: [(folder, flags) for folder, _, flags in copies] for n, copies in self.server.look().items()}
+
+    def put(self, n, folder, flags):
+        (one,) = self.server.look()[n]
+        self.server.change(one, folder, "S" in flags)
+
+    def test_both_sides_get_what_the_other_did(self):
+        self.assertEqual(self.rounds(), [3, 0, 0])
+        self.put(1, ".Spam", ""); self.put(2, "", "S"); self.box.mails[3] = ["scam", True]
+        self.assertEqual(self.rounds(), [3, 0, 0])
+        self.assertEqual(self.box.mails, {1: ["spam", False], 2: ["inbox", True], 3: ["scam", True]})
+        self.assertEqual(self.where(), {1: [(".Spam", "")], 2: [("", "S")], 3: [(".Scams", "S")]})
+
+    def test_deleting_counts_only_when_it_was_meant(self):
+        self.rounds()
+        # Away for one look, as when Dovecot moves it just then
+        (one,) = self.server.look()[1]
+        away = Path(self.folder) / "away"
+        one[1].rename(away); self.rounds(1); away.rename(one[1])
+        self.assertEqual((self.rounds(), self.box.told), ([0, 0, 0], []))
+        one[1].unlink(); self.put(2, ".Trash", "")
+        self.rounds()
+        self.assertEqual((sorted(self.box.gone), self.where()), ([1, 2], {2: [(".Trash", "")], 3: [("", "")]}))
+        # 3 is deleted there by its owner, and 4 only made room for newer ones
+        self.box.mails = {4: ["inbox", False]}; self.box.gone.append(3); self.rounds()
+        self.box.mails = {}; self.rounds()
+        self.assertEqual(sorted(self.where()), [2, 4])
+
+    def test_lost_files_come_again(self):
+        self.rounds()
+        shutil.rmtree(self.folder)
+        self.server = mailhelper.Maildir(self.folder)
+        self.assertEqual((self.rounds(), self.box.told, sorted(self.where())), ([3, 0, 0], [], [1, 2, 3]))
+
+    def test_folders_of_a_program_stay_and_the_mailbox_can_take_a_mail_out(self):
+        self.rounds(); self.server.make(".Bills"); self.put(1, ".Bills", "S")
+        self.rounds()
+        self.assertEqual((self.box.mails[1], self.where()[1]), (["inbox", True], [(".Bills", "S")]))
+        self.box.mails[1][0] = "scam"; self.rounds()
+        self.assertEqual(self.where()[1], [(".Scams", "S")])
+
+    def test_mails_of_the_program_itself_are_left_alone(self):
+        (Path(self.folder) / "new" / "9.x.host").write_bytes(b"Subject: Mine\n\nX-HighSaber-Mail: 1\n")
+        self.rounds()
+        self.assertEqual((sorted(self.where()), (Path(self.folder) / "new" / "9.x.host").exists()), ([1, 2, 3], True))
+
+    def test_odd_mails_become_files_too(self):
+        odd = {"id": 7, "own": False, "at": 1, "from": {"name": "A\r\nX-HighSaber-Mail: 9", "address": "not an address"}, "to": [{"name": "", "address": "jö@exämple.org"}, {"address": None}], "replyTo": "\x00", "subject": "a\nBcc: x@y.z \ud83d", "messageId": "no\nid", "references": ["<a@b>", "\x01"],
+               "text": "", "html": "<img src='cid:p@x'>\udc00", "files": [], "lost": ["<b>.pdf"]}
+        files = [({"token": "a" * 64, "name": "a\n.png", "type": "image/png", "picture": True, "cid": "p@x"}, b"1"), ({"token": "b" * 64, "name": "", "type": "nonsense; x", "picture": False, "cid": ""}, b"2"), ({"token": "c" * 64, "name": "m", "type": "message/rfc822", "picture": False, "cid": "ü"}, b"3")]
+        read = email.message_from_bytes(mailhelper.kept(odd, files, None), policy=email.policy.default)
+        self.assertEqual((read.get_all("X-HighSaber-Mail"), read["Bcc"], [p.get_payload(decode=True) for p in read.walk() if not p.is_multipart()][-3:]), (["7"], None, [b"1", b"2", b"3"]))
+        self.assertIn("&lt;b&gt;.pdf", read.get_body(("html",)).get_content())
+
+    def test_the_password_is_not_in_the_file(self):
+        import hashlib
+        kind, salt, rounds, mark = mailhelper.scrambled("a secret").removeprefix("{PBKDF2}$").split("$")
+        self.assertEqual((kind, mark), ("1", hashlib.pbkdf2_hmac("sha1", b"a secret", salt.encode(), int(rounds)).hex()))
 
 
 if __name__ == "__main__":

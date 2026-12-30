@@ -4,9 +4,11 @@ what in a spam mail is private. Nothing of a mail goes to anybody else. It needs
 
   mailhelper.py setup    connects it to your mailbox: open the link it shows, compare the code and allow it
   mailhelper.py smtp     asks for the mail login it sends with
+  mailhelper.py imap     starts a mail server (IMAP) on this server with a copy of your mailbox, and asks for its password.
+                         Only programs on this server reach it. With --network, others in your network do too
   mailhelper.py run      does the work, until it is stopped
 """
-import getpass, hashlib, json, os, pathlib, secrets, smtplib, ssl, sys, threading, time, urllib.error, urllib.request
+import base64, getpass, hashlib, html, json, os, pathlib, re, secrets, shutil, smtplib, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.request
 from email.headerregistry import Address
 from email.message import EmailMessage
 
@@ -46,9 +48,12 @@ def report(config, **what):
 
 # ---- sending ----
 
+def who(person):
+    return Address(person.get("name") or "", addr_spec=person["address"])
+
+
 def letter(mail, files, picture):
     """files: (what the mailbox says about it, its bytes)."""
-    who = lambda p: Address(p.get("name") or "", addr_spec=p["address"])
     message = EmailMessage()
     message["From"] = who(mail["from"])
     for name in ("To", "Cc"):
@@ -74,14 +79,16 @@ def letter(mail, files, picture):
     return message
 
 
+def picture_of(data):
+    kinds = {b"\x89PNG": "image/png", b"GIF8": "image/gif", b"\xff\xd8\xff": "image/jpeg", b"RIFF": "image/webp"}
+    return data, next((kind for start, kind in kinds.items() if data.startswith(start)), "image/avif")
+
+
 def deliver(config, mail):
     smtp = config["smtp"]
-    kinds = {b"\x89PNG": "image/png", b"GIF8": "image/gif", b"\xff\xd8\xff": "image/jpeg", b"RIFF": "image/webp"}
     get = lambda token: ask(config, "/helper/file/" + token)
     files = [(f, get(f["token"])) for f in mail["files"]]
-    picture = get(mail["picture"]) if mail.get("picture") else None
-    if picture:
-        picture = (picture, next((kind for start, kind in kinds.items() if picture.startswith(start)), "image/avif"))
+    picture = picture_of(get(mail["picture"])) if mail.get("picture") else None
     message = letter(mail, files, picture)
     receivers = [p["address"] for name in ("to", "cc", "bcc") for p in mail.get(name) or []]
     safe = ssl.create_default_context()
@@ -189,6 +196,360 @@ def model_answers(config):
         return False
 
 
+# ---- the mail server ----
+# Dovecot keeps one file for each mail, whose name ends in what the mail is: S for seen, F for flagged and so on.
+# Every copy from the mailbox has its number in MARK. All other mails on the server, such as those a program puts there, are left alone.
+
+MARK = "X-HighSaber-Mail"
+FOLDERS = {"inbox": "", "sent": ".Sent", "spam": ".Spam", "scam": ".Scams"}
+TRASH = ".Trash"
+STATE = "highsaber-state.json"
+
+
+def kept(mail, files, picture):
+    """A mail from the mailbox as one file. Whatever is odd about it, such as a sender that isn't an address, it has to become one."""
+    message = EmailMessage()
+    plain = lambda text: re.sub(r"[\x00-\x1f\x7f\ud800-\udfff]+", " ", str(text or "")).strip()
+
+    def add(name, value):
+        try:
+            if value:
+                message[name] = value
+                message[name].fold(policy=message.policy)
+        except Exception:
+            del message[name]
+
+    def people(some):
+        good = []
+        for person in some or []:
+            try:
+                one = who({"name": plain(person.get("name")), "address": plain(person.get("address"))})
+                one.addr_spec.encode("ascii")
+                good.append(one)
+            except Exception:
+                good.append(Address(plain(f"{person.get('name') or ''} {person.get('address') or ''}"), "unknown", "invalid"))
+        return good
+    message[MARK] = str(mail["id"])
+    add("From", people([mail["from"]]))
+    for name in ("To", "Cc", "Bcc"):
+        add(name, people(mail.get(name.lower())))
+    if mail.get("replyTo"):
+        add("Reply-To", people([{"address": mail["replyTo"]}]))
+    add("Subject", plain(mail["subject"]))
+    add("Date", time.strftime("%a, %d %b %Y %H:%M:%S +0000", time.gmtime(mail["at"] / 1000)))
+    ids = [plain(i) for i in [mail.get("messageId")] + (mail.get("references") or [])]
+    add("Message-ID", ids[0])
+    if ids[1:]:
+        add("In-Reply-To", ids[-1])
+        add("References", " ".join(ids[1:]))
+    text, page = (re.sub(r"[\ud800-\udfff]", "\ufffd", mail[k] or "") for k in ("text", "html"))
+    if mail.get("lost"):
+        # The mailbox had no room for them any more
+        text, page = text and text + "\n\n[No longer kept: " + ", ".join(mail["lost"]) + "]", page and page + "<p>No longer kept: " + html.escape(", ".join(mail["lost"])) + "</p>"
+    message.set_content(text or (" " if page else ""))
+    if page:
+        message.add_alternative(page, subtype="html")
+    if picture:
+        message.get_payload()[1].add_related(picture[0], *picture[1].split("/"), cid="<me@mail>", disposition="inline")
+    for file, data in files:
+        kind = file["type"].split(";")[0].split("/")
+        kind = kind if len(kind) == 2 and all(re.fullmatch(r"[\w.+-]+", k) for k in kind) and kind[0] not in ("text", "message", "multipart") else ["application", "octet-stream"]
+        cid, name = f"file-{file['token'][:16]}@mail" if mail["own"] and file["picture"] else plain(file.get("cid")), plain(file["name"])
+        if page and cid and "cid:" + cid in page and cid.isascii():
+            message.get_payload()[1].add_related(data, *kind, cid=f"<{cid}>", disposition="inline", filename=name)
+        else:
+            message.add_attachment(data, *kind, filename=name)
+    return message.as_bytes()
+
+
+class Maildir:
+    """The folders of the mail server, next to Dovecot, which notices what changes in them."""
+
+    def __init__(self, path):
+        self.path = pathlib.Path(path)
+        for folder in [*FOLDERS.values(), TRASH, ".Drafts"]:
+            self.make(folder)
+        # It is kept with the mails: if they are lost, everything comes again, instead of being deleted from the mailbox
+        self.state = json.loads((self.path / STATE).read_text()) if (self.path / STATE).exists() else {}
+        self.known = {int(i): tuple(m) for i, m in self.state.get("mails", {}).items()}
+        self.names = self.state.get("names", {})
+        self.missing = set()
+
+    def make(self, folder):
+        for part in ("tmp", "new", "cur"):
+            (self.path / folder / part).mkdir(parents=True, exist_ok=True, mode=0o700)
+        if folder:
+            (self.path / folder / "maildirfolder").touch(0o600)
+
+    def save(self):
+        new = self.path / (STATE + ".new")
+        new.write_text(json.dumps({"mails": self.known, "names": self.names}))
+        new.replace(self.path / STATE)
+
+    def number(self, base, file):
+        """Which mail of the mailbox this is, or 0."""
+        if base not in self.names:
+            with file.open("rb") as lines:
+                found = 0
+                for line in lines:
+                    if not line.strip():
+                        break
+                    if line.lower().startswith(MARK.lower().encode() + b":"):
+                        found = int(line.split(b":")[1].strip() or 0) if line.split(b":")[1].strip().isdigit() else 0
+                        break
+            self.names[base] = found
+        return self.names[base]
+
+    def look(self):
+        """number -> its copies: (folder, file, flags)"""
+        found, names = {}, set()
+        for folder in [""] + [d.name for d in self.path.iterdir() if d.name.startswith(".") and (d / "cur").is_dir()]:
+            for part in ("new", "cur"):
+                for file in (self.path / folder / part).iterdir():
+                    base, _, flags = file.name.partition(":2,")
+                    try:
+                        number = self.number(base, file)
+                    except FileNotFoundError:
+                        continue  # Moved a moment ago
+                    names.add(base)
+                    if number and "T" not in flags:
+                        found.setdefault(number, []).append((folder, file, flags))
+        self.names = {base: number for base, number in self.names.items() if base in names}
+        return found
+
+    def put(self, number, folder, seen, data, at):
+        base = f"{int(at / 1000)}.{number}_{secrets.token_hex(6)}.highsaber"
+        new = self.path / FOLDERS[folder] / "tmp" / base
+        with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+            file.write(data)
+        os.utime(new, (at / 1000, at / 1000))
+        self.names[base] = number
+        new.rename(self.path / FOLDERS[folder] / ("cur" if seen else "new") / (base + ":2,S" if seen else base))
+
+    def change(self, copy, folder=None, seen=None):
+        """Gives a copy another folder or marks it."""
+        now, file, flags = copy
+        if seen is not None:
+            flags = "".join(sorted(set(flags) - {"S"} | ({"S"} if seen else set())))
+        base = file.name.partition(":2,")[0]
+        if folder is not None and folder != now:
+            number, base = self.names[base], f"{int(time.time())}.{self.names[base]}_{secrets.token_hex(6)}.highsaber"
+            self.names[base] = number
+        new = self.path / (now if folder is None else folder) / "cur" / (base + ":2," + flags)
+        try:
+            file.rename(new)
+        except FileNotFoundError:
+            return copy  # Dovecot was faster. The next round sees what it is now
+        return (now if folder is None else folder, new, flags)
+
+
+def match(box, server):
+    """One round. `box` is the mailbox: list(), copy(number), tell(number, **what). What changed on one side since the last round is
+    done on the other. If both sides changed, the mailbox decides the folder, and a mail counts as read if it was read anywhere."""
+    listed = box.list()
+    remote, gone = {number: (folder, bool(seen)) for number, folder, seen in listed["mails"]}, set(listed["gone"])
+    local, missing, did, names = server.look(), set(), 0, {v: k for k, v in FOLDERS.items()}
+    for number in sorted(set(remote) | set(server.known) | set(local), reverse=True):
+        was, there, copies = server.known.get(number), remote.get(number), local.get(number, [])
+        if not there:
+            # The owner deleted it, or it only made room for newer ones. Then it stays here
+            if number in gone and was:
+                for folder, file, _ in copies:
+                    if folder != TRASH:
+                        file.unlink(missing_ok=True)
+                        did += 1
+            server.known.pop(number, None)
+            continue
+        if not was:
+            if not copies:
+                got = box.copy(number)
+                if not got:
+                    continue
+                server.put(number, *there, kept(*got), got[0]["at"])
+                did += 1
+            server.known[number] = there
+            if did % 25 == 24:
+                server.save()
+            continue
+        live = [c for c in copies if c[0] != TRASH]
+        if not live:
+            # A file has no name for a moment while it is moved, so it has to be away twice
+            if copies or number in server.missing:
+                box.tell(number, gone=True)
+                server.known.pop(number)
+                did += 1
+            else:
+                missing.add(number)
+            continue
+        # A program may have put a copy into a folder of its own. The mailbox doesn't know those, so there it stays where it was
+        copy = next((c for c in live if c[0] == FOLDERS[was[0]]), None) or next((c for c in live if c[0] in names), live[0])
+        here, seen = names.get(copy[0], was[0]), "S" in copy[2]
+        folder = there[0] if there[0] != was[0] else here if here != "sent" and was[0] != "sent" else was[0]
+        read = there[1] if there[1] != was[1] else seen
+        if there[1] != was[1] and seen != was[1]:
+            read = True
+        what = ({"to": folder} if folder != there[0] else {}) | ({"seen": read} if read != there[1] else {})
+        if what:
+            box.tell(number, **what)
+        moved = FOLDERS[folder] if there[0] != was[0] and copy[0] != FOLDERS[folder] else None
+        if moved is not None or read != seen:
+            server.change(copy, moved, read)
+        did += bool(what) or moved is not None or read != seen
+        server.known[number] = (folder, read)
+    server.missing = missing
+    server.save()
+    return did
+
+
+class Mailbox:
+    def __init__(self, config):
+        self.config, self.last = config, {"turn": -1}
+
+    def list(self):
+        new = json.loads(ask(self.config, f"/helper/mails?since={self.last['turn']}"))
+        if "mails" in new:
+            self.last = new
+        return self.last
+
+    def copy(self, number):
+        try:
+            mail = json.loads(ask(self.config, f"/helper/mail/{number}"))
+            get = lambda token: ask(self.config, "/helper/file/" + token)
+            return mail, [(f, get(f["token"])) for f in mail["files"]], picture_of(get(mail["picture"])) if mail["picture"] else None
+        except urllib.error.HTTPError as problem:
+            if problem.code == 404:
+                return None  # Deleted a moment ago
+            raise
+
+    def tell(self, number, **what):
+        ask(self.config, f"/helper/mail/{number}", what)
+
+
+def keep_matched():
+    box = server = None
+    while True:
+        try:
+            config = read()
+            if config.get("imap"):
+                if not server:
+                    box, server = Mailbox(config), Maildir(config["imap"])
+                if did := match(box, server):
+                    print("Mail server:", did, "changes", flush=True)
+        except Exception as problem:  # It has to go on in any case. What is in a mail never gets into the log
+            print("Mail server:", type(problem).__name__, problem if isinstance(problem, OSError) else "", flush=True)
+            box = server = None
+        time.sleep(20)
+
+
+def scrambled(password):
+    salt, rounds = secrets.token_hex(8), 200_000
+    return f"{{PBKDF2}}$1${salt}${rounds}${hashlib.pbkdf2_hmac('sha1', password.encode(), salt.encode(), rounds).hex()}"
+
+
+def dovecot_settings(folder, mails, run, user, group, network):
+    """For a Dovecot that this user runs, without root and apart from one that the system may have."""
+    listen = lambda name, on, port, safe: f"  inet_listener {name} {{\n    listen = {on}\n    port = {port}\n    ssl = {safe}\n  }}\n"
+    return f"""dovecot_config_version = 2.4.0
+dovecot_storage_version = 2.4.0
+# Made by mailhelper.py imap, which writes it again
+base_dir = {run}
+state_dir = {run}
+log_path = /dev/stderr
+default_internal_user = {user}
+default_login_user = {user}
+default_internal_group = {group}
+protocols = imap
+mail_driver = maildir
+mail_path = {mails}
+mailbox_list_layout = maildir++
+mail_uid = {user}
+mail_gid = {group}
+first_valid_uid = {os.getuid()}
+ssl_server_cert_file = {folder}/cert.pem
+ssl_server_key_file = {folder}/key.pem
+passdb passwd-file {{
+  passwd_file_path = {folder}/users
+}}
+userdb static {{
+  fields {{
+    home = {mails}
+  }}
+}}
+service anvil {{
+  chroot =
+}}
+service imap-login {{
+  chroot =
+{listen("imap", "127.0.0.1", 1143, "no")}{listen("imaps", "*" if network else "127.0.0.1", 1993, "yes")}}}
+namespace inbox {{
+  inbox = yes
+  separator = /
+  mailbox Sent {{
+    special_use = \\Sent
+    auto = subscribe
+  }}
+  mailbox Drafts {{
+    special_use = \\Drafts
+    auto = subscribe
+  }}
+  mailbox Trash {{
+    special_use = \\Trash
+    auto = subscribe
+  }}
+  mailbox Spam {{
+    special_use = \\Junk
+    auto = subscribe
+  }}
+  mailbox Scams {{
+    auto = subscribe
+  }}
+}}
+"""
+
+
+def set_up_imap(network):
+    import grp, pwd
+    if not (dovecot := shutil.which("dovecot") or shutil.which("dovecot", path="/usr/sbin:/usr/bin")):
+        sys.exit("Dovecot isn't installed. Install it first, on Arch and EndeavourOS with:  sudo pacman -S dovecot")
+    version = subprocess.run([dovecot, "--version"], capture_output=True, text=True).stdout.split(" ")[0]
+    if [int(n) for n in re.findall(r"\d+", version)[:2]] < [2, 4]:
+        sys.exit(f"This needs Dovecot 2.4 or later, and here is {version}.")
+    if os.getuid() == 0:
+        sys.exit("Run this as the user that runs the helper, not as root.")
+    if not read().get("key"):
+        sys.exit("Connect the mailbox first: mailhelper.py setup")
+    folder, mails, run = CONFIG.parent / "highsaber-imap", pathlib.Path.home() / ".local/share/highsaber-imap", pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "highsaber-imap"
+    name = input("User name for the mail server [mail]: ").strip() or "mail"
+    if not re.fullmatch(r"[\w.@+-]+", name):
+        sys.exit("The user name may only have letters, numbers and . @ + -")
+    password = getpass.getpass("New password (not shown; leave it empty to get one): ")
+    if password and (len(password) < 10 or getpass.getpass("Once more: ") != password):
+        sys.exit("It needs 10 characters or more, and to be the same twice. Nothing was changed.")
+    if not password:
+        password = secrets.token_urlsafe(18)
+        print("Your password, shown only now:", password)
+    for path in (folder, mails):
+        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not (folder / "cert.pem").exists():
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "3650", "-subj", "/CN=" + socket.gethostname(), "-addext", f"subjectAltName=DNS:{socket.gethostname()},DNS:localhost,IP:127.0.0.1", "-keyout", folder / "key.pem", "-out", folder / "cert.pem"], check=True, capture_output=True, umask=0o077)
+    user = pwd.getpwuid(os.getuid()).pw_name
+    for file, text in (("users", f"{name}:{scrambled(password)}\n"), ("dovecot.conf", dovecot_settings(folder, mails, run, user, grp.getgrgid(os.getgid()).gr_name, network))):
+        (folder / file).touch(0o600)
+        (folder / file).write_text(text)
+    unit = pathlib.Path.home() / ".config/systemd/user/highsaber-imap.service"
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text(f"[Unit]\nDescription=Mail server with a copy of the mailbox\n[Service]\nExecStartPre=mkdir -p {run}\nExecStart={dovecot} -F -c {folder}/dovecot.conf\nRestart=always\nRestartSec=20\nUMask=0077\n[Install]\nWantedBy=default.target\n")
+    Maildir(mails).save()
+    write(imap=str(mails))
+    for command in (["daemon-reload"], ["enable", "-q", "highsaber-imap"], ["restart", "highsaber-imap"], ["restart", "highsaber-mail"]):
+        if subprocess.run(["systemctl", "--user", *command]).returncode:
+            sys.exit("systemctl couldn't do this: " + " ".join(command))
+    print(f"""The mail server runs. Your mails arrive there in the next minutes. For programs on this server:
+  Server 127.0.0.1, port 1143 without encryption, or 1993 with SSL/TLS (its certificate is self-made)
+  User name {name}, and the password you just chose""")
+    print(f"Others in your network reach it at {socket.gethostname()}, port 1993, with SSL/TLS. Never open this port in your router." if network else "Nothing outside of this server reaches it.")
+
+
 # ---- the commands ----
 
 def loop(kind, every, each):
@@ -196,7 +557,7 @@ def loop(kind, every, each):
         did = False
         try:
             config = read()
-            can = ",".join(["send"] * bool(config.get("smtp")) + ["model"] * model_answers(config))
+            can = ",".join(["send"] * bool(config.get("smtp")) + ["model"] * model_answers(config) + ["imap"] * bool(config.get("imap")))
             if kind in can:
                 work = json.loads(ask(config, f"/helper/work?kind={kind}&can={can}"))
                 did = any(work.values())
@@ -239,8 +600,11 @@ def main():
             server.login(user, password)
         write(smtp=smtp)
         print("The login works and is saved.")
+    elif command == "imap":
+        set_up_imap("--network" in sys.argv[2:])
     elif command == "run":
         threading.Thread(target=loop, args=("model", 60, think_one), daemon=True).start()
+        threading.Thread(target=keep_matched, daemon=True).start()
         loop("send", 15, lambda config, work: send_one(config, work["send"]))
     else:
         sys.exit(__doc__)

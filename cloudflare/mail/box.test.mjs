@@ -340,3 +340,33 @@ test('a mailbox from before keeps its mails', async () => {
   assert.match(await (await ask('/mail/1', { cookie })).text(), /Attached: a\.pdf/);
   world(parse, base);
 });
+
+test('the owner\'s mail server has every mail, and what is done there is done here', async () => {
+  const { ask, receive, signIn, helper } = world(parse), cookie = await signIn(), { key, work, done } = await helper(cookie);
+  const get = async path => { const a = await ask('/helper' + path, { bearer: key }); return a.ok ? a.json() : a.status; }, tell = (id, what) => ask('/helper/mail/' + id, { method: 'POST', bearer: key, body: JSON.stringify(what) });
+  const mail = n => `From: "Jo" <jo@example.org>\nTo: me@example.com\nSubject: Hello ${n}\nMessage-ID: <${n}@example.org>\nContent-Type: multipart/related; boundary=x\n\n--x\nContent-Type: text/html\n\n<p>Hi</p><img src="cid:pic@x">\n--x\nContent-Type: image/png\nContent-ID: <pic@x>\nContent-Transfer-Encoding: base64\n\niVBORw==\n--x--\n`;
+  for (const n of [1, 2, 3]) await receive(mail(n));
+  const first = await get('/mails?since=-1');
+  assert.deepEqual([first.mails, first.gone], [[[1, 'inbox', 0], [2, 'inbox', 0], [3, 'inbox', 0]], []]);
+  // Nothing changed, so nothing is listed. Reading a copy doesn't count as reading the mail
+  const copy = await get('/mail/1');
+  assert.deepEqual([copy.own, copy.from, copy.messageId, copy.files[0].cid], [false, { name: 'Jo', address: 'jo@example.org' }, '<1@example.org>', 'pic@x']);
+  assert.deepEqual(await get(`/mails?since=${first.turn}`), { turn: first.turn });
+  await tell(1, { seen: true }); await tell(2, { to: 'spam' }); await tell(3, { gone: true });
+  await tell(1, { to: 'sent' });
+  const then = await get(`/mails?since=${first.turn}`);
+  assert.deepEqual([then.mails, then.gone], [[[1, 'inbox', 1], [2, 'spam', 0]], [3]]);
+  // A program may have moved it there: the sender's next mail isn't spam for that
+  await receive(mail(4));
+  assert.equal((await get('/mails')).mails.at(-1)[1], 'inbox');
+  await ask('/mail/4', { cookie });
+  assert.equal((await get('/mails')).mails.at(-1)[2], 1);
+  // Mails of the owner are there once they are sent, drafts never
+  await ask('/write', { post: true, cookie, form: { to: 'jo@example.org', subject: 'Re', text: 'Yes', do: 'send' } });
+  assert.equal((await get('/mails')).mails.length, 3);
+  const { send } = await work(); await done({ kind: 'send', id: send.id, ok: true });
+  assert.deepEqual((await get('/mails')).mails.at(-1).slice(0, 2), [send.id, 'sent']);
+  assert.equal((await get('/mail/' + send.id)).own, true);
+  assert.equal(await get('/mail/999'), 404);
+  for (const path of ['/helper/mails', '/helper/mail/1']) assert.equal((await ask(path, { bearer: 'f'.repeat(64) })).status, 401);
+});

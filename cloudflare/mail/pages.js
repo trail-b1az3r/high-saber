@@ -87,6 +87,11 @@ export function mailbox(send, usual = new Uint8Array()) {
     const token = /^\/helper\/file\/([0-9a-f]{64}|usual)$/.exec(url.pathname)?.[1];
     if (request.method === 'GET' && token) return ownFile(env, token, true);
     if (request.method === 'POST' && url.pathname === '/helper/done') { const { kind, id, ok, error, scam, spam, why, found } = await request.json().catch(() => ({})); await box(env, 'done', { kind, id: +id, ok: ok === true, error, scam, spam, why, found }); return json({}); }
+    // For the owner's mail server
+    if (request.method === 'GET' && url.pathname === '/helper/mails') return json(await box(env, 'mails', { since: +(url.searchParams.get('since') ?? -1) }));
+    const id = +(/^\/helper\/mail\/(\d{1,15})$/.exec(url.pathname)?.[1] ?? 0);
+    if (request.method === 'GET' && id) { const mail = await box(env, 'copy', { id }); return mail ? json(mail) : json({ error: 'This mail is gone.' }, 404); }
+    if (request.method === 'POST' && id) { const { to, seen, gone } = await request.json().catch(() => ({})); await box(env, 'sync', { id, to, seen, gone: gone === true }); return json({}); }
     return json({ error: 'There is nothing here.' }, 404);
   };
   /** One mail a line. The public one has only what the owner let out. */
@@ -298,14 +303,14 @@ export function mailbox(send, usual = new Uint8Array()) {
         <label class="pick"><input type="checkbox" name="withPicture" value="1"${profile.withPicture ? ' checked' : ''}>Show my picture beside the signature</label>
         <fieldset><legend>Color</legend><div class="row">${Object.entries(COLORS).map(([name, color]) => `<label class="pick"><input type="radio" name="color" value="${name}"${(COLORS[profile.color] ? profile.color : 'magenta') === name ? ' checked' : ''}><span class="dot" style="background:${color}"></span>${name[0].toUpperCase() + name.slice(1)}</label>`).join('')}</div></fieldset>
         <div><button class="primary">Save</button></div></form></section>
-      <section class="panel" id="helper"><h2>Your server</h2>${helpers.length ? helpers.map(h => `<div class="bar" style="margin:0 0 12px"><span>${h.used ? Date.now() - h.used < 180_000 ? 'Connected. ' : '<span class="wrong">Not answering. </span>' : 'Allowed, but it hasn\'t asked for anything yet. '}${h.used ? `<span class="dim">Last here ${ago(h.used)}.</span>${h.can.includes('send') ? '' : ' <span class="wrong">It can\'t send yet: run its <code>smtp</code> command.</span>'}${h.can.includes('model') ? '' : ' <span class="wrong">Its model doesn\'t answer.</span>'}` : ''}</span>${button(`/profile?dismiss=${h.hash}`, 'Disconnect')}</div>`).join('') : '<p>Nothing is connected. A small program on your own server sends your mails and runs the model that finds scams and takes private things out of the dataset.</p><p class="dim">How to set it up is in docs/HOSTING.md, under Email.</p>'}</section>`);
+      <section class="panel" id="helper"><h2>Your server</h2>${helpers.length ? helpers.map(h => `<div class="bar" style="margin:0 0 12px"><span>${h.used ? Date.now() - h.used < 180_000 ? 'Connected. ' : '<span class="wrong">Not answering. </span>' : 'Allowed, but it hasn\'t asked for anything yet. '}${h.used ? `<span class="dim">Last here ${ago(h.used)}.</span>${h.can.includes('send') ? '' : ' <span class="wrong">It can\'t send yet: run its <code>smtp</code> command.</span>'}${h.can.includes('model') ? '' : ' <span class="wrong">Its model doesn\'t answer.</span>'}${h.can.includes('imap') ? ' Your mails are on its mail server too.' : ''}` : ''}</span>${button(`/profile?dismiss=${h.hash}`, 'Disconnect')}</div>`).join('') : '<p>Nothing is connected. A small program on your own server sends your mails and runs the model that finds scams and takes private things out of the dataset.</p><p class="dim">How to set it up is in docs/HOSTING.md, under Email.</p>'}</section>`);
   }
 
   async function allowHelper(env, url, post, show) {
     const key = /^[0-9a-f]{64}$/.exec(url.searchParams.get('key') ?? '')?.[0];
     if (!key) return message('This link isn\'t complete', 'Start the helper\'s setup again and open the whole link.', 400, back);
     if (post) { await box(env, 'enter', { known: true, helper: true, session: key }); return goTo('/profile#helper'); }
-    return show('Connect a server', 'profile', `<section class="panel"><h1>Connect a server</h1><p>Only go on if you just started the setup on your own server and it shows this code:</p><p><code>${key.slice(0, 4)} ${key.slice(4, 8)}</code></p><p>It can then send mails as ${escape(env.ADDRESS)}, and read the ones it checks for scams.</p>${button('/helper?key=' + key, 'Connect', 'primary')}</section>`);
+    return show('Connect a server', 'profile', `<section class="panel"><h1>Connect a server</h1><p>Only go on if you just started the setup on your own server and it shows this code:</p><p><code>${key.slice(0, 4)} ${key.slice(4, 8)}</code></p><p>It can then send mails as ${escape(env.ADDRESS)}, read all your mails, and move and delete them if you set up its mail server (IMAP).</p>${button('/helper?key=' + key, 'Connect', 'primary')}</section>`);
   }
 
   async function showData(env, url, show) {

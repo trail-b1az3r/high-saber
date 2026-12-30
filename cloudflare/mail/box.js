@@ -29,7 +29,7 @@ const NEWER = {
   mails: { folder: "TEXT NOT NULL DEFAULT 'inbox'", people: "TEXT NOT NULL DEFAULT '{}'", messageId: "TEXT NOT NULL DEFAULT ''", refs: "TEXT NOT NULL DEFAULT '[]'", signs: "TEXT NOT NULL DEFAULT '[]'", points: "TEXT NOT NULL DEFAULT '[0,0]'", checks: "TEXT NOT NULL DEFAULT '{}'", state: "TEXT NOT NULL DEFAULT ''", taken: 'INTEGER NOT NULL DEFAULT 0', asked: 'INTEGER NOT NULL DEFAULT 1' },
   sessions: { helper: 'INTEGER NOT NULL DEFAULT 0', used: 'INTEGER NOT NULL DEFAULT 0', can: "TEXT NOT NULL DEFAULT ''" },
 };
-const DOES = new Set(['link', 'enter', 'isIn', 'leave', 'unsend', 'list', 'open', 'remove', 'move', 'again', 'counts', 'profile', 'work', 'done', 'data', 'mark', 'lines', 'helpers', 'dismiss']);
+const DOES = new Set(['link', 'enter', 'isIn', 'leave', 'unsend', 'list', 'open', 'remove', 'move', 'again', 'counts', 'profile', 'work', 'done', 'data', 'mark', 'lines', 'helpers', 'dismiss', 'mails', 'copy', 'sync']);
 
 export class Box {
   constructor(state, env, parse = read) {
@@ -44,6 +44,9 @@ export class Box {
       'fileParts (token TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (token, part))',
       'profile (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
       'senders (address TEXT PRIMARY KEY, folder TEXT NOT NULL)',
+      // For the owner's mail server: a number that goes up with every change, and the mails the owner deleted
+      'turns (id INTEGER PRIMARY KEY, turn INTEGER NOT NULL)',
+      'gone (mail INTEGER PRIMARY KEY)',
       // state: waiting for the helper's model, ready to be looked at, or public. clean: its public line
       'bad (id INTEGER PRIMARY KEY AUTOINCREMENT, mail INTEGER UNIQUE, at INTEGER NOT NULL, label TEXT NOT NULL, chosen TEXT NOT NULL, sender TEXT NOT NULL, name TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, links TEXT NOT NULL, signs TEXT NOT NULL, checks TEXT NOT NULL, files TEXT NOT NULL, state TEXT NOT NULL, clean TEXT NOT NULL)',
     ]) this.sql.exec(`CREATE TABLE IF NOT EXISTS ${table}`);
@@ -81,7 +84,8 @@ export class Box {
     files.forEach((f, n) => { if (f.data?.length) this.keepFile(id, n, f); });
     if (BAD.includes(found.folder)) this.collect(id, 'rules');
     const old = this.rows("SELECT id FROM mails WHERE folder NOT IN ('sent', 'draft') ORDER BY id DESC LIMIT -1 OFFSET ?", KEPT);
-    for (const o of old) this.remove(o);
+    for (const o of old) this.drop(o);
+    this.changed();
     return { id };
   }
 
@@ -127,11 +131,18 @@ export class Box {
     return { ...m, ...lists, seen: !!m.seen, whole: !!m.whole, state: m.state === 'sending' && Date.now() - m.taken > TAKEN ? 'unsure' : m.state };
   }
   open({ id, look }) {
-    if (!look) this.sql.exec('UPDATE mails SET seen = 1 WHERE id = ?', id);
+    if (!look && this.rows('UPDATE mails SET seen = 1 WHERE id = ? AND seen = 0 RETURNING id', id).length) this.changed();
     const mail = this.shown(this.rows(`SELECT *, ${WHOLE} FROM mails WHERE id = ?`, id)[0]);
     return mail && { ...mail, kept: this.filesOf(id), collected: this.rows('SELECT id, state FROM bad WHERE mail = ?', id)[0] ?? null };
   }
+  /** The owner deletes it. The oldest ones, which only make room, may stay on the owner's mail server. */
   remove({ id }) {
+    this.drop({ id });
+    this.sql.exec('INSERT OR IGNORE INTO gone (mail) VALUES (?)', id);
+    this.sql.exec('DELETE FROM gone WHERE mail NOT IN (SELECT mail FROM gone ORDER BY mail DESC LIMIT ?)', 2 * KEPT);
+    this.changed();
+  }
+  drop({ id }) {
     for (const { token } of this.rows('SELECT token FROM files WHERE mail = ?', id)) this.dropFile(token);
     this.sql.exec('DELETE FROM mails WHERE id = ?', id); this.sql.exec('DELETE FROM originals WHERE mail = ?', id);
     this.sql.exec('UPDATE bad SET mail = NULL WHERE mail = ?', id);
@@ -139,12 +150,13 @@ export class Box {
   counts() { return Object.fromEntries(this.rows("SELECT folder, COUNT(*) AS every, SUM(seen = 0) AS fresh FROM mails GROUP BY folder").map(r => [r.folder, r])); }
 
   /** The owner's word counts: for this mail, for the next ones of its sender, and for the dataset. */
-  move({ id, to }) {
+  move({ id, to, learn = true }) {
     const [mail] = this.rows('SELECT sender, folder FROM mails WHERE id = ?', id);
     if (!mail || !['inbox', ...BAD].includes(to) || !['inbox', ...BAD].includes(mail.folder)) return false;
     this.sql.exec('UPDATE mails SET folder = ?, asked = 1 WHERE id = ?', to, id);
-    if (mail.sender) this.sql.exec('INSERT OR REPLACE INTO senders (address, folder) VALUES (?, ?)', mail.sender.toLowerCase(), to);
-    if (to === 'inbox') this.sql.exec('DELETE FROM bad WHERE mail = ?', id); else this.collect(id, 'owner', to);
+    this.changed();
+    if (learn && mail.sender) this.sql.exec('INSERT OR REPLACE INTO senders (address, folder) VALUES (?, ?)', mail.sender.toLowerCase(), to);
+    if (to === 'inbox') this.sql.exec('DELETE FROM bad WHERE mail = ?', id); else this.collect(id, learn ? 'owner' : 'mail server', to);
     return true;
   }
 
@@ -250,6 +262,7 @@ export class Box {
   }
   done({ kind, id, ok, error, scam, spam, why, found, by = 'server' }) {
     if (kind === 'send') this.sql.exec("UPDATE mails SET state = ?, at = ? WHERE id = ? AND state = 'sending'", ok ? 'sent' : `failed: ${String(error ?? '').slice(0, 300)}`, Date.now(), id);
+    if (kind === 'send' && ok) this.changed();
     if (kind === 'judge') {
       const mail = this.shown(this.rows("SELECT signs, points FROM mails WHERE id = ? AND folder = 'inbox' AND asked = 0", id)[0]);
       if (!mail) return;
@@ -257,7 +270,7 @@ export class Box {
       const [a, b] = mail.points, more = v => +v >= 9 ? 4 : +v >= 7 ? 3 : 0, end = settle({ scam: [{ why: '', points: a + more(scam) }], spam: [{ why: '', points: b + (more(scam) ? 0 : more(spam)) }] });
       const said = more(scam) || more(spam) ? [`Your ${by === 'iPhone' ? 'iPhone' : 'server'}'s model: ${String(why ?? '').replace(/\s+/g, ' ').slice(0, 200) || 'looks suspicious'}`] : [];
       this.sql.exec('UPDATE mails SET asked = 1, points = ?, signs = ?, folder = ? WHERE id = ?', JSON.stringify([end.scam, end.spam]), JSON.stringify([...mail.signs, ...said]), end.folder, id);
-      if (BAD.includes(end.folder)) this.collect(id, 'model');
+      if (BAD.includes(end.folder)) { this.collect(id, 'model'); this.changed(); }
     }
     if (kind === 'redact') {
       const [row] = this.rows("SELECT * FROM bad WHERE id = ? AND state = 'waiting'", id);
@@ -266,6 +279,27 @@ export class Box {
       this.sql.exec("UPDATE bad SET state = 'ready', clean = ? WHERE id = ?", JSON.stringify(publicLine(this.item(row), found, own)), id);
     }
   }
+  // ---- the owner's mail server, which has a copy of every mail ----
+
+  changed() { this.sql.exec('INSERT INTO turns (id, turn) VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET turn = turn + 1'); }
+  /** Where each mail is, but only if something changed: this is asked for every few seconds. */
+  mails({ since }) {
+    const turn = this.rows('SELECT turn FROM turns')[0]?.turn ?? 0;
+    return turn === since ? { turn } : { turn, mails: this.rows("SELECT id, folder, seen FROM mails WHERE folder != 'draft' AND (folder != 'sent' OR state = 'sent')").map(m => [m.id, m.folder, m.seen]), gone: this.rows('SELECT mail FROM gone').map(g => g.mail) };
+  }
+  copy({ id }) {
+    const m = this.open({ id, look: true });
+    if (!m || m.folder === 'draft') return null;
+    const own = m.folder === 'sent', { withPicture, picture, name, signature } = this.profile();
+    return { id, own, at: m.at, from: own ? { name, address: this.address } : { name: m.name, address: m.sender }, ...m.people, subject: m.subject, text: m.text + (own && signature ? `\n\n-- \n${signature}` : ''), html: m.html, messageId: m.messageId, references: m.refs, files: m.kept, lost: m.kept.length ? [] : m.files, picture: own && withPicture && m.html.includes('cid:me@mail') ? picture || 'usual' : '' };
+  }
+  /** What was done on the mail server. A program may have sorted the mails there, so it says nothing about their senders. */
+  sync({ id, to, seen, gone }) {
+    if (gone) return this.remove({ id });
+    if (typeof seen === 'boolean' && this.rows('UPDATE mails SET seen = ? WHERE id = ? AND seen != ? RETURNING id', +seen, id, +seen).length) this.changed();
+    if (to) this.move({ id, to, learn: false });
+  }
+
   helpers() { return this.rows('SELECT hash, used, can FROM sessions WHERE helper = 1 AND until > ?', Date.now()); }
   dismiss({ hash }) { this.sql.exec('DELETE FROM sessions WHERE hash = ? AND helper = 1', hash); }
 
