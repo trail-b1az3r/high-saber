@@ -30,6 +30,7 @@
 #include "GlobalNamespace/IVRPlatformHelper.hpp"
 #include "GlobalNamespace/IVariableMovementDataProvider.hpp"
 #include "GlobalNamespace/LevelCompletionResults.hpp"
+#include "GlobalNamespace/MenuTransitionsHelper.hpp"
 #include "GlobalNamespace/MissScoringElement.hpp"
 #include "GlobalNamespace/MultiplayerLevelCompletionResults.hpp"
 #include "GlobalNamespace/MultiplayerPlayerResultsData.hpp"
@@ -325,11 +326,21 @@ namespace HighSaber {
         bool failed = results->levelEndStateType == LevelCompletionResults::LevelEndStateType::Failed;
         bool cleared = results->levelEndStateType == LevelCompletionResults::LevelEndStateType::Cleared;
         auto hash = MapHash(map.key);
-        if (hash.empty() || !done->audio) return;
+        if (hash.empty()) {
+            logger.info("Not posted: the map has no hash");
+            return;
+        }
+        if (!done->audio) {
+            logger.info("Not posted: the song's clock was never found");
+            return;
+        }
         // As the server calls them
         std::string ending = cleared ? "" : failed ? "failed" : results->levelEndAction == LevelCompletionResults::LevelEndAction::Restart ? "restart" : "quit";
         // Left before the first note: nothing to look at
-        if (!cleared && done->replay.notes.empty()) return;
+        if (!cleared && done->replay.notes.empty()) {
+            logger.info("Not posted: left before the first note");
+            return;
+        }
         if (!getConfig().Submit.GetValue()) {
             logger.info("Not posted: the player turned sending off");
             return;
@@ -394,24 +405,53 @@ namespace HighSaber {
     static std::string Environment(MultiplayerSetup* setup) { return static_cast<std::string>(setup->_loadedMultiplayerEnvironmentInfo->_environmentName); }
 #endif
 
-    MAKE_HOOK_MATCH(ProcessResultsSolo, &SoloSetup::Finish, void, SoloSetup* self, LevelCompletionResults* results) {
-        ProcessResultsSolo(self, results);
+    // The end of a level is caught twice: where the game hands out the results, and where the menu gets them back.
+    // In 1.47.0 the game no longer goes through the first one for every level, so the second one is there too. The first that
+    // sees the run takes it, so it is posted once.
+    static void EndedSolo(SoloSetup* self, LevelCompletionResults* results, char const* where) {
+        if (!run) return;
         auto done = std::move(run);
+        logger.info("The level ended ({})", where);
         // Practice runs and party guests don't count
-        if (!done || !results || self->practiceSettings || IsParty(self)) return;
+        if (!results || self->practiceSettings || IsParty(self)) {
+            logger.info("Not posted: practice, party mode or no results");
+            return;
+        }
         Finish(std::move(done), {self->beatmapKey, self->beatmapLevel, self->gameplayModifiers, self->gameplayCoreSceneSetupData->playerSpecificSettings,
                                  Environment(self), self->colorScheme}, results);
     }
 
-    MAKE_HOOK_MATCH(ProcessResultsMultiplayer, &MultiplayerSetup::Finish, void, MultiplayerSetup* self, MultiplayerResultsData* results) {
-        ProcessResultsMultiplayer(self, results);
+    static void EndedMultiplayer(MultiplayerSetup* self, MultiplayerResultsData* results, char const* where) {
+        if (!run) return;
         auto done = std::move(run);
-        if (!done || !results || !results->localPlayerResultData) return;
+        logger.info("The multiplayer level ended ({})", where);
+        if (!results || !results->localPlayerResultData) return;
         auto own = results->localPlayerResultData->multiplayerLevelCompletionResults;
         if (!own || !own->get_hasAnyResults() || own->playerLevelEndReason != MultiplayerLevelCompletionResults::MultiplayerPlayerLevelEndReason::Cleared) return;
         auto setup = reinterpret_cast<GameplayCoreSceneSetupData*>(self->gameplayCoreSceneSetupData);
         Finish(std::move(done), {self->beatmapKey, setup->beatmapLevel, setup->gameplayModifiers, setup->playerSpecificSettings,
                                  Environment(self), self->colorScheme}, own->levelCompletionResults);
+    }
+
+    MAKE_HOOK_MATCH(ProcessResultsSolo, &SoloSetup::Finish, void, SoloSetup* self, LevelCompletionResults* results) {
+        ProcessResultsSolo(self, results);
+        EndedSolo(self, results, "results");
+    }
+
+    MAKE_HOOK_MATCH(ProcessResultsMultiplayer, &MultiplayerSetup::Finish, void, MultiplayerSetup* self, MultiplayerResultsData* results) {
+        ProcessResultsMultiplayer(self, results);
+        EndedMultiplayer(self, results, "results");
+    }
+
+    MAKE_HOOK_MATCH(MenuGotSolo, &MenuTransitionsHelper::HandleMainGameSceneDidFinish, void, MenuTransitionsHelper* self, SoloSetup* setup, LevelCompletionResults* results) {
+        // Before the menu comes back, as the menu may start the next level right away
+        EndedSolo(setup, results, "menu");
+        MenuGotSolo(self, setup, results);
+    }
+
+    MAKE_HOOK_MATCH(MenuGotMultiplayer, &MenuTransitionsHelper::HandleMultiplayerLevelDidFinish, void, MenuTransitionsHelper* self, MultiplayerSetup* setup, MultiplayerResultsData* results) {
+        EndedMultiplayer(setup, results, "menu");
+        MenuGotMultiplayer(self, setup, results);
     }
 
     // ---- during the run ----
@@ -742,6 +782,8 @@ namespace HighSaber {
         if (__system_property_get("ro.product.model", model) > 0) headset = model;
         INSTALL_HOOK(logger, ProcessResultsSolo);
         INSTALL_HOOK(logger, ProcessResultsMultiplayer);
+        INSTALL_HOOK(logger, MenuGotSolo);
+        INSTALL_HOOK(logger, MenuGotMultiplayer);
         INSTALL_HOOK(logger, GameplayCoreInstall);
         INSTALL_HOOK(logger, PlayerHeightDetectorLateUpdate);
         INSTALL_HOOK(logger, SpawnNote);
