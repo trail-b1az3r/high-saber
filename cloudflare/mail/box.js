@@ -1,54 +1,275 @@
-// A mailbox for one address, on a page that only its owner can open. Mail is kept here and also forwarded to the owner's own inbox.
-// The way in is the owner's account at HighSaber, or a link that is sent to their inbox and nowhere else, so there is no password here. See docs/HOSTING.md
+// Keeps the mails with their files, what waits to be sent, the profile, the dataset of spam and scams, and who is signed in. See docs/HOSTING.md
+import { parse as read, people } from './parse.js';
+import { judge, settle, hostOf, linksOf, textOf, ENOUGH } from './judge.js';
+import { publicLine } from './redact.js';
+import { asHtml } from './letter.js';
 
 const MINUTE = 60_000, DAY = 86_400_000;
-const LINK_LASTS = 15 * MINUTE, SIGNED_IN = 30 * DAY, APP_SIGNED_IN = 365 * DAY, LINKS_A_DAY = 30;
-/** How much of a mail is kept, and how many. All of it, with what is attached, is in the owner's own inbox. */
-const LONGEST = 400_000, KEPT = 2000, PAGE = 50;
-/** Whole mails are kept only if they couldn't be forwarded, in parts that fit into the database. */
-const PART = 1_000_000, ORIGINALS = 100;
-const COOKIE = '__Host-mail';
+const LINK_LASTS = 15 * MINUTE, LINKS_A_DAY = 30;
+export const SIGNED_IN = 30 * DAY, APP_SIGNED_IN = 365 * DAY, PAGE = 50;
+/** How much of a mail's text is kept, and how many mails. All of it is also in the owner's own inbox. */
+const LONGEST = 400_000, KEPT = 2000;
+/** Files are kept in parts that fit into the database, up to this much in all. Then those of the oldest mails go. */
+const PART = 1_000_000, FILES = 1_000_000_000;
+/** Whole mails are kept only if they couldn't be forwarded. */
+const ORIGINALS = 100;
+/** A mail may have 25 MiB, and files get a third longer in it. */
+export const MOST_BYTES = 17_000_000;
+const MOST_PEOPLE = 50, MOST_FILES = 30, PICTURE = 1_500_000;
+/** When a helper takes a mail and doesn't come back, nobody knows whether it was sent. */
+const TAKEN = 10 * MINUTE;
+export const FOLDERS = ['inbox', 'sent', 'draft', 'spam', 'scam'];
+const BAD = ['spam', 'scam'];
+/** Pictures that every browser shows and that can't hold a program. */
+const PICTURES = /^image\/(png|jpeg|gif|webp|avif)$/;
 
-const escape = text => String(text ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const secret = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
-const hashOf = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join('');
-const cookieOf = request => new RegExp(`(?:^|; )${COOKIE}=([0-9a-f]{64})(?:;|$)`).exec(request.headers.get('Cookie') ?? '')?.[1];
-
-/** Whether the whole mail is here, as it couldn't be forwarded. */
+const random = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
 const WHOLE = 'EXISTS (SELECT 1 FROM originals WHERE mail = mails.id) AS whole';
+const NEWER = {
+  mails: { folder: "TEXT NOT NULL DEFAULT 'inbox'", people: "TEXT NOT NULL DEFAULT '{}'", messageId: "TEXT NOT NULL DEFAULT ''", refs: "TEXT NOT NULL DEFAULT '[]'", signs: "TEXT NOT NULL DEFAULT '[]'", points: "TEXT NOT NULL DEFAULT '[0,0]'", checks: "TEXT NOT NULL DEFAULT '{}'", state: "TEXT NOT NULL DEFAULT ''", taken: 'INTEGER NOT NULL DEFAULT 0', asked: 'INTEGER NOT NULL DEFAULT 1' },
+  sessions: { helper: 'INTEGER NOT NULL DEFAULT 0', used: 'INTEGER NOT NULL DEFAULT 0', can: "TEXT NOT NULL DEFAULT ''" },
+};
+const DOES = new Set(['link', 'enter', 'isIn', 'leave', 'unsend', 'list', 'open', 'remove', 'move', 'again', 'counts', 'profile', 'work', 'done', 'data', 'mark', 'lines', 'helpers', 'dismiss']);
 
-/** Keeps the mails, the links that were sent and who is signed in. */
 export class Box {
-  constructor(state) {
-    this.sql = state.storage.sql;
-    this.sql.exec('CREATE TABLE IF NOT EXISTS mails (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, sender TEXT NOT NULL, name TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, html TEXT NOT NULL, files TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0)');
-    this.sql.exec('CREATE TABLE IF NOT EXISTS links (hash TEXT PRIMARY KEY, at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0)');
-    this.sql.exec('CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, until INTEGER NOT NULL)');
-    this.sql.exec('CREATE TABLE IF NOT EXISTS originals (mail INTEGER NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (mail, part))');
+  constructor(state, env, parse = read) {
+    this.sql = state.storage.sql; this.parse = parse;
+    this.address = env?.ADDRESS ?? '';
+    for (const table of [
+      'mails (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, sender TEXT NOT NULL, name TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, html TEXT NOT NULL, files TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0)',
+      'links (hash TEXT PRIMARY KEY, at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0)',
+      'sessions (hash TEXT PRIMARY KEY, until INTEGER NOT NULL)',
+      'originals (mail INTEGER NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (mail, part))',
+      'files (token TEXT PRIMARY KEY, mail INTEGER NOT NULL, n INTEGER NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, cid TEXT NOT NULL, size INTEGER NOT NULL)',
+      'fileParts (token TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (token, part))',
+      'profile (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
+      'senders (address TEXT PRIMARY KEY, folder TEXT NOT NULL)',
+      // state: waiting for the helper's model, ready to be looked at, or public. clean: its public line
+      'bad (id INTEGER PRIMARY KEY AUTOINCREMENT, mail INTEGER UNIQUE, at INTEGER NOT NULL, label TEXT NOT NULL, chosen TEXT NOT NULL, sender TEXT NOT NULL, name TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, links TEXT NOT NULL, signs TEXT NOT NULL, checks TEXT NOT NULL, files TEXT NOT NULL, state TEXT NOT NULL, clean TEXT NOT NULL)',
+    ]) this.sql.exec(`CREATE TABLE IF NOT EXISTS ${table}`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS filesOf ON files (mail, n)');
+    // Columns that a mailbox from before doesn't have
+    for (const [table, columns] of Object.entries(NEWER)) for (const [name, kind] of Object.entries(columns)) {
+      try { this.rows(`SELECT ${name} FROM ${table} LIMIT 1`); continue; } catch { /* It isn't there yet */ }
+      this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${kind}`);
+    }
+    this.sql.exec('CREATE INDEX IF NOT EXISTS mailsIn ON mails (folder, id)');
   }
 
   rows(query, ...values) { return [...this.sql.exec(query, ...values)]; }
 
   async fetch(request) {
-    const id = +new URL(request.url).searchParams.get('original');
-    if (id && request.method === 'PUT') { this.keepOriginal(id, await request.arrayBuffer()); return Response.json(null); }
-    if (id) return new Response(new Blob(this.rows('SELECT data FROM originals WHERE mail = ? ORDER BY part', id).map(r => r.data)));
+    const url = new URL(request.url), ask = name => url.searchParams.get(name);
+    if (url.pathname === '/receive') return Response.json(this.receive(await request.arrayBuffer(), ask('from')));
+    if (url.pathname === '/write') return Response.json(await this.write(await request.formData()));
+    if (url.pathname === '/profile') return Response.json(await this.keepProfile(await request.formData()));
+    if (url.pathname === '/original' && request.method === 'PUT') { this.keepOriginal(+ask('id'), await request.arrayBuffer()); return Response.json(null); }
+    if (url.pathname === '/original') return new Response(new Blob(this.rows('SELECT data FROM originals WHERE mail = ? ORDER BY part', +ask('id')).map(r => r.data)));
+    if (url.pathname === '/file') return this.file(ask('token'));
     const { does, ...what } = await request.json();
-    return Response.json(await this[{ keep: 'keep', link: 'link', enter: 'enter', isIn: 'isIn', leave: 'leave', unsend: 'unsend', list: 'list', open: 'open', remove: 'remove' }[does]](what) ?? null);
+    if (!DOES.has(does)) return new Response(null, { status: 404 });
+    return Response.json(await this[does](what) ?? null);
   }
 
-  keep({ sender, name, subject, text, html, files }) {
-    const cut = v => String(v ?? '').slice(0, LONGEST), short = v => String(v ?? '').slice(0, 1000);
-    const [{ id }] = this.rows('INSERT INTO mails (at, sender, name, subject, text, html, files) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id', Date.now(), short(sender), short(name), short(subject), cut(text), cut(html), JSON.stringify((files ?? []).slice(0, 50).map(short)));
-    this.sql.exec('DELETE FROM mails WHERE id <= ?', id - KEPT);
-    this.sql.exec('DELETE FROM originals WHERE mail <= ?', id - KEPT);
-    return id;
+  // ---- mails that come in ----
+
+  receive(raw, from) {
+    const mail = this.parse(raw), short = v => String(v ?? '').slice(0, 1000), sender = short(mail.address || from), files = (mail.files ?? []).slice(0, 50);
+    const all = { ...mail, address: sender, name: mail.name ?? '', subject: mail.subject ?? '', text: mail.text ?? '', html: mail.html ?? '', files };
+    const known = this.rows('SELECT folder FROM senders WHERE address = ?', sender.toLowerCase())[0]?.folder, found = judge(all, known);
+    const id = this.add({ sender, name: short(mail.name), subject: short(mail.subject), text: all.text, html: all.html, names: files.map(f => short(f.name ?? f)), folder: found.folder, signs: found.signs, points: [found.scam, found.spam], checks: mail.checks ?? {}, messageId: short(mail.messageId), refs: mail.references ?? [], people: { to: mail.to ?? [], cc: mail.cc ?? [], replyTo: short(mail.replyTo) }, asked: known === 'inbox' || found.folder !== 'inbox' ? 1 : 0 });
+    files.forEach((f, n) => { if (f.data?.length) this.keepFile(id, n, f); });
+    if (BAD.includes(found.folder)) this.collect(id, 'rules');
+    const old = this.rows("SELECT id FROM mails WHERE folder NOT IN ('sent', 'draft') ORDER BY id DESC LIMIT -1 OFFSET ?", KEPT);
+    for (const o of old) this.remove(o);
+    return { id };
+  }
+
+  add({ sender, name, subject, text, html, names, folder, signs = [], points = [0, 0], checks = {}, messageId = '', refs = [], people = {}, state = '', asked = 1, seen = 0 }) {
+    const cut = v => String(v ?? '').slice(0, LONGEST);
+    return this.rows('INSERT INTO mails (at, sender, name, subject, text, html, files, folder, signs, points, checks, messageId, refs, people, state, asked, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
+      Date.now(), sender, name, subject, cut(text), cut(html), JSON.stringify(names), folder, JSON.stringify(signs), JSON.stringify(points), JSON.stringify(checks), messageId, JSON.stringify(refs), JSON.stringify(people), state, asked, seen)[0].id;
+  }
+
+  keepFile(mail, n, { name, type, cid, data }) {
+    const token = random();
+    this.sql.exec('INSERT INTO files (token, mail, n, name, type, cid, size) VALUES (?, ?, ?, ?, ?, ?, ?)', token, mail, n, String(name).slice(0, 300), String(type || 'application/octet-stream').toLowerCase().slice(0, 200), String(cid ?? '').slice(0, 300), data.length);
+    for (let part = 0; part * PART < data.length; part++) this.sql.exec('INSERT INTO fileParts (token, part, data) VALUES (?, ?, ?)', token, part, data.slice(part * PART, (part + 1) * PART));
+    let [{ all }] = this.rows('SELECT COALESCE(SUM(size), 0) AS "all" FROM files');
+    while (all > FILES) {
+      const [oldest] = this.rows('SELECT token, size FROM files WHERE mail NOT IN (?, 0) ORDER BY mail LIMIT 1', mail);
+      if (!oldest) break;
+      this.dropFile(oldest.token); all -= oldest.size;
+    }
+  }
+  dropFile(token) { this.sql.exec('DELETE FROM files WHERE token = ?', token); this.sql.exec('DELETE FROM fileParts WHERE token = ?', token); }
+  filesOf(mail) { return this.rows('SELECT token, n, name, type, cid, size FROM files WHERE mail = ? ORDER BY n', mail).map(f => ({ ...f, picture: PICTURES.test(f.type) })); }
+  dataOf(token) { return new Blob(this.rows('SELECT data FROM fileParts WHERE token = ? ORDER BY part', token).map(r => r.data)); }
+  file(token) {
+    const [file] = this.rows('SELECT name, type, size FROM files WHERE token = ?', token);
+    return file ? new Response(this.dataOf(token), { headers: { 'Content-Type': PICTURES.test(file.type) ? file.type : 'application/octet-stream', 'X-Name': encodeURIComponent(file.name) } }) : new Response(null, { status: 404 });
   }
 
   keepOriginal(id, data) {
     for (let part = 0; part * PART < data.byteLength; part++) this.sql.exec('INSERT OR REPLACE INTO originals (mail, part, data) VALUES (?, ?, ?)', id, part, data.slice(part * PART, (part + 1) * PART));
     this.sql.exec('DELETE FROM originals WHERE mail NOT IN (SELECT DISTINCT mail FROM originals ORDER BY mail DESC LIMIT ?)', ORIGINALS);
   }
+
+  list({ folder = 'inbox', page = 1, before = Number.MAX_SAFE_INTEGER, after = 0, search = '' }) {
+    const like = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+    return this.rows(`SELECT id, at, sender, name, subject, seen, folder, people, signs, state, taken, files, substr(text, 1, 160) AS start, substr(html, 1, 4000) AS startHtml, ${WHOLE} FROM mails WHERE folder = ? AND id < ? AND id > ? ${search ? "AND (subject LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\' OR people LIKE ? ESCAPE '\\')" : ''} ORDER BY id DESC LIMIT ? OFFSET ?`,
+      folder, before, after, ...(search ? [like, like, like, like, like] : []), PAGE + 1, (page - 1) * PAGE).map(({ startHtml, ...m }) => this.shown({ ...m, start: m.start.trim() || textOf(startHtml).slice(0, 160) }));
+  }
+  /** What is a list or an object again, and what became of a mail that waits. */
+  shown(m) {
+    if (!m) return null;
+    const lists = Object.fromEntries(['files', 'people', 'signs', 'points', 'checks', 'refs'].filter(k => k in m).map(k => [k, JSON.parse(m[k])]));
+    return { ...m, ...lists, seen: !!m.seen, whole: !!m.whole, state: m.state === 'sending' && Date.now() - m.taken > TAKEN ? 'unsure' : m.state };
+  }
+  open({ id, look }) {
+    if (!look) this.sql.exec('UPDATE mails SET seen = 1 WHERE id = ?', id);
+    const mail = this.shown(this.rows(`SELECT *, ${WHOLE} FROM mails WHERE id = ?`, id)[0]);
+    return mail && { ...mail, kept: this.filesOf(id), collected: this.rows('SELECT id, state FROM bad WHERE mail = ?', id)[0] ?? null };
+  }
+  remove({ id }) {
+    for (const { token } of this.rows('SELECT token FROM files WHERE mail = ?', id)) this.dropFile(token);
+    this.sql.exec('DELETE FROM mails WHERE id = ?', id); this.sql.exec('DELETE FROM originals WHERE mail = ?', id);
+    this.sql.exec('UPDATE bad SET mail = NULL WHERE mail = ?', id);
+  }
+  counts() { return Object.fromEntries(this.rows("SELECT folder, COUNT(*) AS every, SUM(seen = 0) AS fresh FROM mails GROUP BY folder").map(r => [r.folder, r])); }
+
+  /** The owner's word counts: for this mail, for the next ones of its sender, and for the dataset. */
+  move({ id, to }) {
+    const [mail] = this.rows('SELECT sender, folder FROM mails WHERE id = ?', id);
+    if (!mail || !['inbox', ...BAD].includes(to) || !['inbox', ...BAD].includes(mail.folder)) return false;
+    this.sql.exec('UPDATE mails SET folder = ?, asked = 1 WHERE id = ?', to, id);
+    if (mail.sender) this.sql.exec('INSERT OR REPLACE INTO senders (address, folder) VALUES (?, ?)', mail.sender.toLowerCase(), to);
+    if (to === 'inbox') this.sql.exec('DELETE FROM bad WHERE mail = ?', id); else this.collect(id, 'owner', to);
+    return true;
+  }
+
+  // ---- the dataset of spam and scams ----
+
+  collect(id, chosen, label) {
+    const m = this.shown(this.rows('SELECT * FROM mails WHERE id = ?', id)[0]), text = m.text.trim() || textOf(m.html);
+    if (this.rows('UPDATE bad SET label = ?, chosen = ? WHERE mail = ? RETURNING id', label ?? m.folder, chosen, id).length) return;
+    this.sql.exec("INSERT INTO bad (mail, at, label, chosen, sender, name, subject, text, links, signs, checks, files, state, clean) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', '')",
+      id, m.at, label ?? m.folder, chosen, m.sender, m.name, m.subject, text.slice(0, 100_000), JSON.stringify([...new Set(linksOf(m.html, m.text).map(l => hostOf(l.to)))].filter(Boolean)), JSON.stringify(m.signs), JSON.stringify(m.checks), JSON.stringify(this.filesOf(id).map(f => ({ name: f.name, type: f.type }))));
+  }
+  item(row) { return { ...row, ...Object.fromEntries(['links', 'signs', 'checks', 'files'].map(k => [k, JSON.parse(row[k])])), clean: row.clean ? JSON.parse(row.clean) : null }; }
+  data({ page = 1, state = '' }) {
+    const counts = Object.fromEntries(this.rows('SELECT state, COUNT(*) AS many FROM bad GROUP BY state').map(r => [r.state, r.many]));
+    return { counts, items: this.rows(`SELECT * FROM bad ${state ? 'WHERE state = ?' : ''} ORDER BY id DESC LIMIT ? OFFSET ?`, ...(state ? [state] : []), PAGE + 1, (page - 1) * PAGE).map(r => this.item(r)) };
+  }
+  mark({ id, how }) {
+    if (how === 'publish') this.sql.exec("UPDATE bad SET state = 'public', chosen = 'owner' WHERE id = ? AND state = 'ready'", id);
+    if (how === 'withdraw') this.sql.exec("UPDATE bad SET state = 'ready' WHERE id = ? AND state = 'public'", id);
+    if (how === 'redo') this.sql.exec("UPDATE bad SET state = 'waiting', clean = '' WHERE id = ?", id);
+    if (how === 'remove') this.sql.exec('DELETE FROM bad WHERE id = ?', id);
+    if (BAD.includes(how)) this.sql.exec('UPDATE bad SET label = ?, chosen = ? WHERE id = ?', how, 'owner', id);
+  }
+  /** The dataset as a file: the public lines, or for the owner everything as it came. */
+  lines({ all, after = 0 }) {
+    const rows = this.rows(`SELECT * FROM bad WHERE id > ? ${all ? '' : "AND state = 'public'"} ORDER BY id LIMIT 500`, after).map(r => this.item(r));
+    return rows.map(r => all ? { id: r.id, at: new Date(r.at).toISOString(), label: r.label, labelled_by: r.chosen, sender: r.sender, sender_name: r.name, subject: r.subject, text: r.text, link_hosts: r.links, files: r.files, signs: r.signs, checks: r.checks, state: r.state }
+      : { id: r.id, month: new Date(r.at).toISOString().slice(0, 7), label: r.label, ...r.clean, checks: r.checks });
+  }
+
+  // ---- writing ----
+
+  /** Everything written becomes a draft first, so nothing is lost when something is wrong with it. */
+  async write(form) {
+    const text = name => String(form.get(name) ?? ''), now = Date.now(), line = v => v.replace(/[\r\n]+/g, ' ').trim();
+    const about = +text('about') || 0, kind = text('kind'), [source] = about ? this.rows('SELECT messageId, refs FROM mails WHERE id = ?', about) : [], answers = source?.messageId && kind !== 'forward';
+    const given = Object.fromEntries(['to', 'cc', 'bcc'].map(k => [k, people(line(text(k)), v => v)]));
+    const [draft] = this.rows("SELECT id, refs FROM mails WHERE id = ? AND folder = 'draft'", +text('id') || 0), subject = line(text('subject')).slice(0, 900), words = text('text').replace(/\r\n?/g, '\n').slice(0, LONGEST);
+    const refs = draft ? JSON.parse(draft.refs) : answers ? [...JSON.parse(source.refs), source.messageId].slice(-20) : [], { name } = this.profile();
+    const id = draft?.id ?? this.add({ sender: this.address, name, subject, text: words, html: '', names: [], folder: 'draft', seen: 1, refs });
+    this.sql.exec('UPDATE mails SET at = ?, subject = ?, text = ?, people = ? WHERE id = ?', now, subject, words, JSON.stringify(given), id);
+
+    const wrong = [], kept = this.filesOf(id), out = new Set(form.getAll('drop'));
+    for (const f of kept) if (out.has(f.token)) this.dropFile(f.token);
+    let n = Math.max(-1, ...kept.map(f => f.n)) + 1, size = this.filesOf(id).reduce((all, f) => all + f.size, 0), many = this.filesOf(id).length;
+    const attach = file => { if (size + file.data.length > MOST_BYTES || many >= MOST_FILES) { wrong.push(`"${file.name}" doesn't fit. All files together may have ${MOST_BYTES / 1e6} MB.`); return; } size += file.data.length; many++; this.keepFile(id, n++, file); };
+    if (!draft && kind === 'forward' && form.get('with')) for (const f of this.filesOf(about)) attach({ ...f, data: new Uint8Array(await this.dataOf(f.token).arrayBuffer()) });
+    for (const f of form.getAll('files')) if (typeof f !== 'string' && f.name && f.size) attach({ name: line(f.name), type: f.type, data: f.size > MOST_BYTES ? { length: f.size } : new Uint8Array(await f.arrayBuffer()) });
+    this.sql.exec('UPDATE mails SET files = ? WHERE id = ?', JSON.stringify(this.filesOf(id).map(f => f.name)), id);
+    if (text('do') !== 'send' || wrong.length) return { id, wrong };
+
+    const all = [...given.to, ...given.cc, ...given.bcc], odd = all.filter(p => !/^[^\s@<>"(),:;[\]\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(p.address));
+    if (!all.length) wrong.push('Say who it is for.');
+    if (odd.length) wrong.push(`This isn't an email address: ${odd.map(p => p.address).join(', ')}`);
+    if (all.length > MOST_PEOPLE) wrong.push(`A mail can go to ${MOST_PEOPLE} people at most.`);
+    if (!words.trim() && !subject && !many) wrong.push('The mail is empty.');
+    if (wrong.length) return { id, wrong };
+    // Later answers name this, so both sides see one conversation
+    const messageId = `<${random().slice(0, 32)}@${this.address.split('@')[1] || 'localhost'}>`;
+    this.sql.exec("UPDATE mails SET folder = 'sent', state = 'waiting', messageId = ?, html = ? WHERE id = ?", messageId, asHtml(words, this.filesOf(id), this.profile()), id);
+    return { id, sent: true, wrong };
+  }
+  /** Again: only the owner can say so, as it may have arrived already. */
+  again({ id }) { const mail = this.open({ id, look: true }); if (mail && ['failed', 'unsure'].includes(mail.state.split(':')[0])) this.sql.exec("UPDATE mails SET state = 'waiting' WHERE id = ?", id); }
+
+  // ---- the profile ----
+
+  profile() { return { name: '', signature: '', about: '', color: 'magenta', withPicture: false, picture: '', ...Object.fromEntries(this.rows('SELECT name, value FROM profile').map(r => [r.name, JSON.parse(r.value)])) }; }
+  async keepProfile(form) {
+    const set = (name, value) => this.sql.exec('INSERT OR REPLACE INTO profile (name, value) VALUES (?, ?)', name, JSON.stringify(value)), file = form.get('picture');
+    for (const [name, most] of [['name', 60], ['about', 200], ['signature', 1000], ['color', 20]]) set(name, String(form.get(name) ?? '').replace(/\r\n?/g, '\n').replace(name === 'signature' ? /$^/ : /\n+/g, ' ').trim().slice(0, most));
+    set('withPicture', !!form.get('withPicture'));
+    const give = value => { const { picture } = this.profile(); if (picture) this.dropFile(picture); set('picture', value); };
+    if (typeof file !== 'string' && file?.size) {
+      if (!PICTURES.test(file.type) || file.size > PICTURE) return { wrong: [`Choose a PNG, JPEG, GIF, WebP or AVIF picture of up to ${PICTURE / 1e6} MB.`] };
+      this.keepFile(0, 0, { name: file.name, type: file.type, data: new Uint8Array(await file.arrayBuffer()) });
+      const [{ token }] = this.rows('SELECT token FROM files WHERE mail = 0 ORDER BY rowid DESC LIMIT 1');
+      give(token);
+    } else if (form.get('usual')) give('');
+    return { wrong: [] };
+  }
+
+  // ---- the helper on the owner's own server: it sends mail and asks a model there ----
+
+  /** `kind`: send or model. `can`: which of the two it is set up for. */
+  work({ hash, kind, can }) {
+    const now = Date.now();
+    this.sql.exec('UPDATE sessions SET used = ?, can = ? WHERE hash = ?', now, String(can ?? '').slice(0, 50), hash);
+    return kind === 'send' ? this.workToSend(now) : kind === 'model' ? this.workForModel(now) : {};
+  }
+  workToSend(now) {
+    const [next] = this.rows("SELECT * FROM mails WHERE folder = 'sent' AND state = 'waiting' ORDER BY id LIMIT 1");
+    if (next) this.sql.exec("UPDATE mails SET state = 'sending', taken = ? WHERE id = ?", now, next.id);
+    const m = this.shown(next), { withPicture, picture, name } = this.profile();
+    const send = m && { id: m.id, from: { name, address: this.address }, ...m.people, subject: m.subject, text: m.text + (this.profile().signature ? `\n\n-- \n${this.profile().signature}` : ''), html: m.html, messageId: m.messageId, references: m.refs, files: this.filesOf(m.id), picture: withPicture ? picture || 'usual' : '' };
+    return { send };
+  }
+  workForModel(now) {
+    const [ask] = this.rows("SELECT id, sender, name, subject, text, html FROM mails WHERE folder = 'inbox' AND asked = 0 AND at > ? ORDER BY id DESC LIMIT 1", now - 3 * DAY);
+    if (ask) return { judge: { id: ask.id, sender: ask.sender, name: ask.name, subject: ask.subject, text: (ask.text.trim() || textOf(ask.html)).slice(0, 6000) } };
+    const [item] = this.rows("SELECT id, sender, name, subject, text FROM bad WHERE state = 'waiting' ORDER BY id LIMIT 1");
+    return item ? { redact: { ...item, text: item.text.slice(0, 12_000) } } : {};
+  }
+  done({ kind, id, ok, error, scam, spam, why, found }) {
+    if (kind === 'send') this.sql.exec("UPDATE mails SET state = ?, at = ? WHERE id = ? AND state = 'sending'", ok ? 'sent' : `failed: ${String(error ?? '').slice(0, 300)}`, Date.now(), id);
+    if (kind === 'judge') {
+      const mail = this.shown(this.rows("SELECT signs, points FROM mails WHERE id = ? AND folder = 'inbox' AND asked = 0", id)[0]);
+      if (!mail) return;
+      // The model adds to what the rules found, and can't take away from it: a mail may contain words that are meant to talk it round
+      const [a, b] = mail.points, more = v => +v >= 9 ? 4 : +v >= 7 ? 3 : 0, end = settle({ scam: [{ why: '', points: a + more(scam) }], spam: [{ why: '', points: b + (more(scam) ? 0 : more(spam)) }] });
+      const said = more(scam) || more(spam) ? [`Your server's model: ${String(why ?? '').replace(/\s+/g, ' ').slice(0, 200) || 'looks suspicious'}`] : [];
+      this.sql.exec('UPDATE mails SET asked = 1, points = ?, signs = ?, folder = ? WHERE id = ?', JSON.stringify([end.scam, end.spam]), JSON.stringify([...mail.signs, ...said]), end.folder, id);
+      if (BAD.includes(end.folder)) this.collect(id, 'model');
+    }
+    if (kind === 'redact') {
+      const [row] = this.rows("SELECT * FROM bad WHERE id = ? AND state = 'waiting'", id);
+      if (!row || !Array.isArray(found)) return;
+      const { name, signature } = this.profile(), own = [this.address, this.address.split('@')[0], name, ...name.split(/\s+/), ...signature.split('\n')];
+      this.sql.exec("UPDATE bad SET state = 'ready', clean = ? WHERE id = ?", JSON.stringify(publicLine(this.item(row), found, own)), id);
+    }
+  }
+  helpers() { return this.rows('SELECT hash, used, can FROM sessions WHERE helper = 1 AND until > ?', Date.now()); }
+  dismiss({ hash }) { this.sql.exec('DELETE FROM sessions WHERE hash = ? AND helper = 1', hash); }
+
+  // ---- who is signed in ----
 
   /** One a minute and not too many a day, or anybody could fill the owner's inbox. */
   link({ hash }) {
@@ -59,164 +280,17 @@ export class Box {
     this.sql.exec('INSERT INTO links (hash, at) VALUES (?, ?)', hash, now);
     return true;
   }
-
   /** A link that couldn't be sent doesn't count. */
   unsend({ hash }) { this.sql.exec('DELETE FROM links WHERE hash = ?', hash); }
-
-  /** Known: HighSaber said that this is the owner, or they are signed in already and add the app. */
-  enter({ hash, session, known, app }) {
+  /** Known: HighSaber said that this is the owner, or they are signed in already and add the app or the helper. */
+  enter({ hash, session, known, app, helper }) {
     const now = Date.now();
     if (!known && !this.rows('UPDATE links SET used = 1 WHERE hash = ? AND used = 0 AND at > ? RETURNING hash', hash, now - LINK_LASTS).length) return false;
     this.sql.exec('DELETE FROM sessions WHERE until < ?', now);
-    this.sql.exec('INSERT INTO sessions (hash, until) VALUES (?, ?)', session, now + (app ? APP_SIGNED_IN : SIGNED_IN));
+    this.sql.exec('INSERT OR REPLACE INTO sessions (hash, until, helper) VALUES (?, ?, ?)', session, now + (helper ? 10 * APP_SIGNED_IN : app ? APP_SIGNED_IN : SIGNED_IN), helper ? 1 : 0);
     return true;
   }
-
-  isIn({ hash }) { return this.rows('SELECT 1 FROM sessions WHERE hash = ? AND until > ?', hash, Date.now()).length > 0; }
+  /** The helper's key opens nothing but its own work. */
+  isIn({ hash, helper }) { return this.rows('SELECT 1 FROM sessions WHERE hash = ? AND until > ? AND helper = ?', hash, Date.now(), helper ? 1 : 0).length > 0; }
   leave({ hash }) { this.sql.exec('DELETE FROM sessions WHERE hash = ?', hash); }
-  list({ page = 1, before = Number.MAX_SAFE_INTEGER, after = 0 }) {
-    return this.rows(`SELECT id, at, sender, name, subject, seen, substr(text, 1, 160) AS start, ${WHOLE} FROM mails WHERE id < ? AND id > ? ORDER BY id DESC LIMIT ? OFFSET ?`, before, after, PAGE + 1, (page - 1) * PAGE);
-  }
-  open({ id }) { this.sql.exec('UPDATE mails SET seen = 1 WHERE id = ?', id); return this.rows(`SELECT *, ${WHOLE} FROM mails WHERE id = ?`, id)[0]; }
-  remove({ id }) { this.sql.exec('DELETE FROM mails WHERE id = ?', id); this.sql.exec('DELETE FROM originals WHERE mail = ?', id); }
-}
-
-const STYLE = `
-:root { color-scheme: dark; --ink: #f3f0f5; --dim: #aaa3b2; --magenta: #ff3df2; --panel: #1a171d; --raised: #28242d; --line: #37323e; }
-* { box-sizing: border-box; }
-body { margin: 0; background: #121014; color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
-main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
-h1 { font-size: 26px; margin: 0; overflow-wrap: anywhere; }
-a { color: inherit; }
-.bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-.panel { background: var(--panel); border-radius: 14px; padding: 20px; }
-.dim { color: var(--dim); }
-ul { list-style: none; margin: 0; padding: 0; }
-li a { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) auto; gap: 4px 16px; padding: 14px 20px; text-decoration: none; }
-li + li { border-top: 1px solid var(--line); }
-li a:hover { background: var(--raised); }
-li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.new { font-weight: 700; }
-.new > span:first-child::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--magenta); }
-button, .button { font: inherit; font-weight: 600; color: var(--ink); background: var(--raised); border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer; text-decoration: none; }
-button.primary, .button.primary { background: var(--magenta); color: #121014; }
-:focus-visible { outline: 2px solid var(--magenta); outline-offset: 2px; }
-form { display: inline; }
-.choices { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
-iframe { width: 100%; height: 70vh; border: 0; border-radius: 10px; background: #fff; }
-pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
-@media (max-width: 600px) { li a { grid-template-columns: minmax(0, 1fr) auto; } li a span:nth-child(2) { grid-column: 1 / -1; grid-row: 2; } }`;
-
-/** Nothing of a mail may run or load anything: no scripts, no pictures from elsewhere that tell the sender it was opened. */
-// (The referrer goes to this page only. Without any, browsers would send its own forms from "null")
-const HEADERS = {
-  'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex',
-  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-};
-const APP = 'highsabermail';
-const page = (title, content, status = 200, more = {}) => new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escape(title)}</title><style>${STYLE}</style><main>${content}</main></html>`, { status, headers: { ...HEADERS, ...more } });
-const message = (title, text, status = 200, more = '') => page(title, `<section class="panel"><h1>${escape(title)}</h1><p>${escape(text)}</p>${more}</section>`, status);
-const goTo = (where, cookie) => new Response(null, { status: 303, headers: { Location: where, 'Cache-Control': 'no-store', ...(cookie && { 'Set-Cookie': cookie }) } });
-const when = at => new Date(at).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Los_Angeles' });
-const button = (action, label, kind = '') => `<form method="post" action="${action}"><button class="${kind}">${label}</button></form>`;
-
-/** `parse` reads a raw mail. `env` has BOX, ADDRESS, FORWARD_TO and send(from, to, subject, text). */
-export function mailbox(parse, send) {
-  const box = async (env, does, what = {}) => (await env.BOX.get(env.BOX.idFromName('box')).fetch('https://box/', { method: 'POST', body: JSON.stringify({ does, ...what }) })).json();
-  const stub = env => env.BOX.get(env.BOX.idFromName('box'));
-  /** Asks HighSaber whether it gave this code to its owner. */
-  const isOwner = async (env, key) => {
-    if (!/^[0-9a-f]{64}$/.test(key ?? '')) return false;
-    const answer = await fetch(`${env.HOME}/api/mailbox/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }), redirect: 'manual' }).catch(() => null);
-    return answer?.status === 200 && (await answer.json().catch(() => null))?.owner === true;
-  };
-  /** What the app asks, with the key it got when it was connected. */
-  const answerApp = async (env, request, url) => {
-    const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
-    const key = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1], hash = key && await hashOf(key);
-    if (!hash || !await box(env, 'isIn', { hash })) return json({ error: 'Connect the app first.' }, 401);
-    const id = /^\/api\/mails\/(\d{1,15})$/.exec(url.pathname)?.[1], number = name => { const v = url.searchParams.get(name); return /^\d{1,15}$/.test(v ?? '') ? { [name]: +v } : {}; };
-    if (request.method === 'GET' && url.pathname === '/api/mails') { const mails = await box(env, 'list', { ...number('before'), ...number('after') }); return json({ address: env.ADDRESS, mails: mails.slice(0, PAGE).map(m => ({ ...m, seen: !!m.seen, whole: !!m.whole })), more: mails.length > PAGE }); }
-    if (id && request.method === 'GET') { const mail = await box(env, 'open', { id: +id }); return mail ? json({ ...mail, seen: true, whole: !!mail.whole, files: JSON.parse(mail.files) }) : json({ error: 'This mail is gone.' }, 404); }
-    if (id && request.method === 'DELETE') { await box(env, 'remove', { id: +id }); return json({}); }
-    if (request.method === 'POST' && url.pathname === '/api/leave') { await box(env, 'leave', { hash }); return json({}); }
-    return json({ error: 'There is nothing here.' }, 404);
-  };
-  return {
-    async email(mail, env) {
-      const raw = await new Response(mail.raw).arrayBuffer();
-      const keep = async () => { const read = await parse(raw); return await box(env, 'keep', { ...read, sender: read.address || mail.from }); };
-      // One of the two is enough. When neither works, the sender's server hears of it and tries again
-      const [kept, sent] = await Promise.allSettled([keep(), mail.forward(env.FORWARD_TO)]);
-      if (kept.status === 'fulfilled' && sent.status === 'rejected') await stub(env).fetch(`https://box/?original=${kept.value}`, { method: 'PUT', body: raw });
-      if (kept.status === 'rejected') console.error('A mail could not be kept:', kept.reason);
-      if (sent.status === 'rejected') console.error('A mail could not be forwarded:', sent.reason);
-      if (kept.status === 'rejected' && sent.status === 'rejected') throw new Error('The mail could not be delivered.');
-    },
-
-    async fetch(request, env) {
-      const url = new URL(request.url), post = request.method === 'POST';
-      if (url.protocol === 'http:') return post ? message('Not possible', 'Open this page with https.', 403) : new Response(null, { status: 301, headers: { Location: 'https:' + url.href.slice(5) } });
-      if (url.pathname.startsWith('/api/')) return answerApp(env, request, url);
-      if (!post && request.method !== 'GET' && request.method !== 'HEAD') return message('Not possible', 'This page only opens and deletes mails.', 405);
-      if (post && request.headers.get('Origin') !== url.origin) return message('Not possible', 'This came from another page.', 403);
-      if (url.pathname === '/enter') {
-        const code = url.searchParams.get('code');
-        if (code && !post) {
-          if (!await isOwner(env, code)) return message('That didn\'t work', 'HighSaber didn\'t confirm this sign-in. A code works once, for a minute.', 403, '<p><a class="button" href="/">Try again</a></p>');
-          const session = secret();
-          await box(env, 'enter', { known: true, session: await hashOf(session) });
-          return goTo(/(?:^|; )__Host-next=app(?:;|$)/.test(request.headers.get('Cookie') ?? '') ? '/app' : '/', `${COOKIE}=${session}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${SIGNED_IN / 1000}`);
-        }
-        const key = url.searchParams.get('key') ?? '';
-        // A click is needed, as some inboxes open every link by themselves
-        if (!post) return page('Sign in', `<section class="panel"><h1>Sign in</h1><p>Open the mailbox of ${escape(env.ADDRESS)} in this browser.</p>${button('/enter?key=' + encodeURIComponent(key), 'Open mailbox', 'primary')}</section>`);
-        const session = secret();
-        if (!/^[0-9a-f]{64}$/.test(key) || !await box(env, 'enter', { hash: await hashOf(key), session: await hashOf(session) })) return message('This link doesn\'t work any more', 'A link works once, for 15 minutes.', 403, '<p><a class="button" href="/">Get a new one</a></p>');
-        return goTo('/', `${COOKIE}=${session}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${SIGNED_IN / 1000}`);
-      }
-      const mine = cookieOf(request), hash = mine && await hashOf(mine);
-      if (!hash || !await box(env, 'isIn', { hash })) {
-        if (post && url.pathname === '/link') {
-          const key = secret(), sent = await hashOf(key);
-          if (!await box(env, 'link', { hash: sent })) return message('Wait a moment', 'A link was sent a short while ago. Look in the inbox, or try again in a minute.', 429);
-          try { await send(env, `Sign in to ${env.ADDRESS}`, `Open this link to sign in to the mailbox of ${env.ADDRESS}:\n\n${url.origin}/enter?key=${key}\n\nIt works once, for 15 minutes. If you didn't ask for it, you can ignore this mail: nobody gets in without the link.`); }
-          catch (e) {
-            console.error('A sign-in link could not be sent:', e);
-            await box(env, 'unsend', { hash: sent });
-            return message('The mail didn\'t get through', 'The owner\'s inbox turned the sign-in link down. Sign in with HighSaber instead.', 502, '<p><a class="button" href="/">Back</a></p>');
-          }
-          return message('Look in your inbox', 'A sign-in link is on its way to the owner. It works once, for 15 minutes.');
-        }
-        return page('Mailbox', `<section class="panel"><h1>This mailbox is private</h1><p>Only its owner can open it.</p><div class="choices"><a class="button primary" href="${escape(env.HOME)}/api/mailbox">Sign in with HighSaber</a> ${button('/link', 'Mail me a link')}</div></section>`, url.pathname === '/' || url.pathname === '/app' ? 200 : 403, { 'Set-Cookie': `__Host-next=${url.pathname === '/app' ? 'app' : ''}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${url.pathname === '/app' ? 600 : 0}` });
-      }
-      if (post && url.pathname === '/leave') { await box(env, 'leave', { hash }); return goTo('/', `${COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`); }
-      if (url.pathname === '/app') {
-        if (!post) return page('Connect the app', `<section class="panel"><h1>Connect the app</h1><p>The HighSaber Mail app on this iPhone can then read and delete the mails of ${escape(env.ADDRESS)} for a year.</p>${button('/app', 'Connect', 'primary')}</section>`, 200, { 'Content-Security-Policy': HEADERS['Content-Security-Policy'].replace("form-action 'self'", `form-action 'self' ${APP}:`) });
-        const key = secret();
-        await box(env, 'enter', { known: true, app: true, session: await hashOf(key) });
-        return goTo(`${APP}://connected?key=${key}`);
-      }
-      const [, id, whole] = /^\/mail\/(\d{1,15})\/(original)$/.exec(url.pathname) ?? [];
-      if (whole && !post) return new Response((await stub(env).fetch(`https://box/?original=${id}`)).body, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="mail-${id}.eml"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
-      return showMails(env, url, post, hash);
-    },
-  };
-  async function showMails(env, url, post, hash) {
-    const [, id, remove] = /^\/mail\/(\d{1,15})(\/delete)?$/.exec(url.pathname) ?? [];
-    if (id && post && remove) { await box(env, 'remove', { id: +id }); return goTo('/'); }
-    if (id && !post && !remove) {
-      const mail = await box(env, 'open', { id: +id });
-      if (!mail) return message('This mail is gone', 'It was deleted, or it never was there.', 404, '<p><a class="button" href="/">Back to all mails</a></p>');
-      const files = JSON.parse(mail.files), inside = `<base target="_blank"><meta charset="utf-8">${mail.html}`;
-      return page(mail.subject || 'No subject', `<div class="bar"><a class="button" href="/">All mails</a>${button(`/mail/${mail.id}/delete`, 'Delete')}</div><section class="panel"><h1>${escape(mail.subject || 'No subject')}</h1>
-        <p>${escape(mail.name)} <span class="dim">${escape(mail.sender)}, ${escape(when(mail.at))}</span></p>${files.length ? `<p class="dim">Attached: ${escape(files.join(', '))}.${mail.whole ? '' : ' The files are in your other inbox.'}</p>` : ''}${mail.whole ? `<p>This mail couldn't be forwarded to your other inbox. <a href="/mail/${mail.id}/original">Download all of it</a></p>` : ''}
-        ${mail.html ? `<iframe title="The mail" sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc="${escape(inside)}"></iframe>` : `<pre>${escape(mail.text)}</pre>`}</section>`);
-    }
-    if (url.pathname !== '/' || post) return message('There is nothing here', 'This address doesn\'t exist.', 404, '<p><a class="button" href="/">All mails</a></p>');
-    const at = Math.min(1000, Math.max(1, Math.floor(+url.searchParams.get('page')) || 1)), mails = await box(env, 'list', { page: at });
-    return page(env.ADDRESS, `<div class="bar"><h1>${escape(env.ADDRESS)}</h1>${button('/leave', 'Sign out')}</div>
-      ${mails.length ? `<ul class="panel" style="padding:0;overflow:hidden">${mails.slice(0, PAGE).map(m => `<li><a href="/mail/${m.id}" class="${m.seen ? '' : 'new'}"><span>${escape(m.name || m.sender)}</span><span>${escape(m.subject || 'No subject')} <span class="dim">${escape(m.start)}</span></span><span class="dim">${escape(when(m.at))}</span></a></li>`).join('')}</ul>` : '<section class="panel"><p>No mails yet. New ones show up here.</p></section>'}
-      <p class="bar">${at > 1 ? `<a class="button" href="/?page=${at - 1}">Newer</a>` : '<span></span>'}${mails.length > PAGE ? `<a class="button" href="/?page=${at + 1}">Older</a>` : ''}</p>`);
-  }
 }
