@@ -1,6 +1,6 @@
 # Better Song Search for HighSaber
 
-A fork of [BetterSongSearch for Quest](https://github.com/bsq-ports/BetterSongSearchQuest) 2.2.13 (commit `6eb3674`), for Beat Saber 1.40.8 and 1.40.6. It replaces the original: both have the same mod id. MIT, see [LICENSE](LICENSE).
+A fork of [BetterSongSearch for Quest](https://github.com/bsq-ports/BetterSongSearchQuest) 2.2.13 (commit `6eb3674`), for Beat Saber 1.47.0, 1.40.8 and 1.40.6. It replaces the original: both have the same mod id. MIT, see [LICENSE](LICENSE).
 
 What this fork adds:
 
@@ -9,7 +9,9 @@ What this fork adds:
 - **Request rank** under a selected song asks for it to be ranked on HighSaber. The HighSaber mod has to be linked. Light shows have no such button.
 - **By Artist**, next to **By Uploader** under a selected song.
 
-`bash build.sh` makes `BetterSongSearch.qmod`, `bash ../scripts/for-1.40.6.sh song-search` the one for 1.40.6, `bash test/run.sh` tests the text rules of the artist filter.
+`bash build.sh` makes `BetterSongSearch.qmod`, `bash ../scripts/for-1.40.6.sh song-search` the one for 1.40.6, `bash for-1.47.0.sh` the one for 1.47.0, `bash test/run.sh` tests the text rules of the artist filter.
+
+The one for 1.47.0 comes from the original's own 2.3.4 for that game (commit `d9cc010`), with these changes on it as `1.47.0.patch`. A change here goes into that patch too.
 
 The rest is the original's README.
 

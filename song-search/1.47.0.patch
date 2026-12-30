@@ -1,0 +1,884 @@
+diff --git a/assets/FilterView.bsml b/assets/FilterView.bsml
+index 1e3f670..3ef8b91 100644
+--- a/assets/FilterView.bsml
++++ b/assets/FilterView.bsml
+@@ -38,6 +38,7 @@
+ 					<text text='&lt;color=#DDD>BeatSaver' align='Center' underlined='true' bold='true' font-size='3.5' color='#69B' size-delta-y='5'/>
+ 					<scroll-view ignore-layout='true' size-delta-x='2' size-delta-y='-2' anchor-min-y='-0.2' anchor-max-y='0.8' anchor-max-x="1.09">
+ 						<vertical child-control-height='false' preferred-width='60' vertical-fit='PreferredSize' pad-left='1' pad-right='-2'>
++							<string-setting text='Song artist(s)' id='songArtistsControl' value='songArtists' bind-value='true' apply-on-change='true' on-change="UpdateFilterSettings" hover-hint='Part of a name is enough. Separate several artists with commas. With an exclamation mark at the beginning, these artists are hidden instead'/>
+ 							<slider-setting text='Min upload date' id='hideOlderThanSlider' value="hideOlderThan"  bind-value="true" apply-on-change="true" min="0" max='2' increment='1' formatter='DateTimeToStr' on-change="UpdateFilterSettings"/>
+ 							<slider-setting id="minimumRatingSlider" text='Min Rating' value="minimumRating" bind-value="true" apply-on-change="true" max='0.9' increment='0.05' formatter='PercentFloat' on-change="UpdateFilterSettings"/>
+ 							<slider-setting text='Min Votes' id='minimumVotesSlider' value="minimumVotes" bind-value="true" apply-on-change="true" increment='1' max='100' on-change="UpdateFilterSettings"/>
+diff --git a/assets/SongList.bsml b/assets/SongList.bsml
+index e0bb0bf..1dfc297 100644
+--- a/assets/SongList.bsml
++++ b/assets/SongList.bsml
+@@ -32,8 +32,14 @@
+ 				<vertical vertical-fit="PreferredSize" active="true" id="detailActions">
+ 					<primary-button id="downloadButton" on-click='Download' text='Download' horizontal-fit='Unconstrained' font-size='3.5' active='false'/>
+ 					<primary-button id="playButton" on-click='Play' text='Play' horizontal-fit='Unconstrained' font-size='3.5' active='false'/>
+-					<button id="infoButton" on-click='ShowSongDetails' text='Upload Details' horizontal-fit='Unconstrained' font-size='3.5'/>
+-					<button on-click='FilterByUploader' text='Filter by Uploader' horizontal-fit='Unconstrained' font-size='3.2'/>
++					<horizontal spacing='1'>
++						<button id="infoButton" on-click='ShowSongDetails' text='Details' horizontal-fit='Unconstrained' font-size='2.8' hover-hint='Upload details'/>
++						<button id="requestButton" on-click='RequestRanking' text='Request rank' horizontal-fit='Unconstrained' font-size='2.8' hover-hint='Ask for this map to be ranked on HighSaber'/>
++					</horizontal>
++					<horizontal spacing='1'>
++						<button id="uploaderButton" on-click='FilterByUploader' text='By Uploader' horizontal-fit='Unconstrained' font-size='2.8' hover-hint='Only show maps of this uploader'/>
++						<button id="artistButton" on-click='FilterByArtist' text='By Artist' horizontal-fit='Unconstrained' font-size='2.8' hover-hint='Only show songs of this artist'/>
++					</horizontal>
+ 				</vertical>
+ 			<!-- </macro.as-host> -->
+ 		</vertical>
+diff --git a/include/FilterOptions.hpp b/include/FilterOptions.hpp
+index a9c1074..21c708f 100644
+--- a/include/FilterOptions.hpp
++++ b/include/FilterOptions.hpp
+@@ -34,6 +34,9 @@ namespace BetterSongSearch {
+         std::vector<std::string> uploaders;
+         bool uploadersBlackList = false;
+ 
++        // Separated by commas. With an exclamation mark in front, these are hidden instead
++        std::string songArtists = "";
++
+         bool onlyCuratedMaps = false;
+         bool onlyVerifiedMappers = false;
+         bool onlyV3Maps = false;
+@@ -90,6 +93,9 @@ namespace BetterSongSearch {
+         // This value is valid only if the related filter is not set to "All" and recalculated
+         SongDetailsCache::MapDifficulty difficultyFilterPreprocessed = SongDetailsCache::MapDifficulty::Easy;
+ 
++        std::vector<std::string> _songArtists;
++        bool _songArtistsBlackList = false;
++
+         uint64_t _mapStyleBitfield = 0;
+         uint64_t _mapGenreBitfield = 0;
+         uint64_t _mapGenreExcludeBitfield = 0;
+diff --git a/include/HighSaber.hpp b/include/HighSaber.hpp
+new file mode 100644
+index 0000000..fb76c9a
+--- /dev/null
++++ b/include/HighSaber.hpp
+@@ -0,0 +1,24 @@
++#pragma once
++
++#include <functional>
++#include <optional>
++#include <string>
++
++#include "song-details/Data/Song.hpp"
++#include "song-details/Data/SongDifficulty.hpp"
++
++/// What is ranked on the player's HighSaber server. The list is kept on the headset, so the filter also works offline.
++namespace BetterSongSearch::HighSaber {
++    /// Loads the stored list the first time and asks the server for a new one, at most every few minutes. Doesn't block.
++    void Refresh();
++    bool IsRanked(SongDetailsCache::Song const* song);
++    /// Empty when this difficulty isn't ranked
++    std::optional<float> Stars(SongDetailsCache::SongDifficulty const* diff);
++    /// What came of a request: one or two words for the button, and the whole of it for pointing at the button
++    struct Asked {
++        std::string says, why;
++        bool again = false;
++    };
++    /// Asks for the map to be ranked, as the player the HighSaber mod is linked to. Calls back on the main thread.
++    void Request(std::string hash, std::function<void(Asked)> done);
++}  // namespace BetterSongSearch::HighSaber
+diff --git a/include/PluginConfig.hpp b/include/PluginConfig.hpp
+index 3ecdf06..5531998 100644
+--- a/include/PluginConfig.hpp
++++ b/include/PluginConfig.hpp
+@@ -21,7 +21,7 @@ static inline std::vector<std::string> const MAP_STYLES_OPTIONS = {"Any", "accur
+ namespace FilterTypes {
+     enum class DownloadFilter { All, OnlyDownloaded, HideDownloaded };
+     enum class LocalScoreFilter { All, HidePassed, OnlyPassed };
+-    enum class RankedFilter { ShowAll, ScoreSaberRanked, BeatLeaderRanked, ScoreSaberQualified, BeatLeaderQualified };
++    enum class RankedFilter { ShowAll, ScoreSaberRanked, BeatLeaderRanked, ScoreSaberQualified, BeatLeaderQualified, HighSaberRanked };
+     enum class DifficultyFilter { All, Easy, Normal, Hard, Expert, ExpertPlus };
+     enum class CharFilter {
+         All,
+@@ -101,6 +101,7 @@ DECLARE_CONFIG(PluginConfig) {
+     CONFIG_VALUE(DifficultyType, int, "Difficulty Type", 0);
+     CONFIG_VALUE(CharacteristicType, int, "Characteristic Type", 0);
+     CONFIG_VALUE(Uploaders, std::string, "Uploaders filter", "");
++    CONFIG_VALUE(SongArtists, std::string, "Song artist filter", "");
+     CONFIG_VALUE(RequirementType, int, "Requirement Type", 0);
+     CONFIG_VALUE(PreferredLeaderboard, std::string, "Preferred Leaderboard", "Scoresaber");
+     CONFIG_VALUE(OnlyVerifiedMappers, bool, "Only Verified Mappers", false);
+diff --git a/include/UI/ViewControllers/FilterView.hpp b/include/UI/ViewControllers/FilterView.hpp
+index b249693..f87f56d 100644
+--- a/include/UI/ViewControllers/FilterView.hpp
++++ b/include/UI/ViewControllers/FilterView.hpp
+@@ -58,7 +58,7 @@ DECLARE_CLASS_CODEGEN(BetterSongSearch::UI::ViewControllers, FilterViewControlle
+     BSML_OPTIONS_LIST_OBJECT(downloadedFilterOptions, "Show All", "Only Downloaded", "Hide Downloaded");
+     BSML_OPTIONS_LIST_OBJECT(scoreFilterOptions, "Show All", "Hide Passed", "Only Passed");
+     BSML_OPTIONS_LIST_OBJECT(
+-        rankedFilterOptions, "Show All", "ScoreSaber Ranked", "BeatLeader Ranked", "Scoresaber Qualified", "BeatLeader Qualified"
++        rankedFilterOptions, "Show All", "ScoreSaber Ranked", "BeatLeader Ranked", "Scoresaber Qualified", "BeatLeader Qualified", "HighSaber Ranked"
+     );
+     BSML_OPTIONS_LIST_OBJECT(
+         characteristics, "Any", "Custom", "Standard", "One Saber", "No Arrows", "90 Degrees", "360 Degrees", "Lightshow", "Lawless"
+@@ -118,9 +118,11 @@ DECLARE_CLASS_CODEGEN(BetterSongSearch::UI::ViewControllers, FilterViewControlle
+     DECLARE_INSTANCE_FIELD(UnityW<BSML::SliderSetting>, maximumSongLengthSlider);
+     DECLARE_INSTANCE_FIELD(UnityW<BSML::SliderSetting>, minimumVotesSlider);
+     DECLARE_INSTANCE_FIELD(UnityW<BSML::StringSetting>, uploadersStringControl);
++    DECLARE_INSTANCE_FIELD(UnityW<BSML::StringSetting>, songArtistsControl);
+ 
+     // Values for string fields
+     DECLARE_INSTANCE_FIELD(StringW, uploadersString);
++    DECLARE_INSTANCE_FIELD(StringW, songArtists);
+ 
+     // Dropdowns and settings
+     DECLARE_INSTANCE_FIELD(UnityW<BSML::ListSetting>, existingSongsSetting);
+diff --git a/include/UI/ViewControllers/SongList.hpp b/include/UI/ViewControllers/SongList.hpp
+index 9b504fc..01e9078 100644
+--- a/include/UI/ViewControllers/SongList.hpp
++++ b/include/UI/ViewControllers/SongList.hpp
+@@ -90,6 +90,9 @@ DECLARE_CLASS_CODEGEN_INTERFACES(BetterSongSearch::UI::ViewControllers, SongList
+ 
+     DECLARE_INSTANCE_METHOD(void, ShowSongDetails);
+     DECLARE_INSTANCE_METHOD(void, FilterByUploader);
++    DECLARE_INSTANCE_METHOD(void, FilterByArtist);
++    DECLARE_INSTANCE_METHOD(void, RequestRanking);
++    void ShowRequest(std::string const& says, std::string const& why, bool open);
+     DECLARE_INSTANCE_METHOD(void, UpdateSearchedSongsList);
+     DECLARE_INSTANCE_METHOD(void, _UpdateSearchedSongsList);
+ 
+@@ -125,6 +128,9 @@ DECLARE_CLASS_CODEGEN_INTERFACES(BetterSongSearch::UI::ViewControllers, SongList
+     DECLARE_INSTANCE_FIELD(UnityW<UnityEngine::UI::Button>, downloadButton);
+     DECLARE_INSTANCE_FIELD(UnityW<UnityEngine::UI::Button>, playButton);
+     DECLARE_INSTANCE_FIELD(UnityW<UnityEngine::UI::Button>, infoButton);
++    DECLARE_INSTANCE_FIELD(UnityW<UnityEngine::UI::Button>, requestButton);
++    DECLARE_INSTANCE_FIELD(UnityW<UnityEngine::UI::Button>, uploaderButton);
++    DECLARE_INSTANCE_FIELD(UnityW<UnityEngine::UI::Button>, artistButton);
+     BSML_OPTIONS_LIST_OBJECT(sortModeSelections, "Newest", "Oldest", "Latest Ranked", "Most Stars", "Least Stars", "Best rated", "Worst rated");
+ 
+     DECLARE_INSTANCE_FIELD(UnityW<BSML::DropdownListSetting>, sortDropdown);
+diff --git a/include/Util/TextUtil.hpp b/include/Util/TextUtil.hpp
+index 591d71e..c3d2927 100644
+--- a/include/Util/TextUtil.hpp
++++ b/include/Util/TextUtil.hpp
+@@ -2,6 +2,7 @@
+ 
+ #include <vector>
+ #include <string>
++#include <utility>
+ #include <algorithm>
+ 
+ namespace BetterSongSearch::Util { 
+@@ -20,6 +21,12 @@ namespace BetterSongSearch::Util {
+     std::string toLower(std::string_view s);
+     std::string toLower(char const* s);
+ 
++    // @brief Reads the artist filter: names separated by commas, hidden instead of shown with an exclamation mark in front
++    // @return The names in lower case, and whether they are hidden
++    std::pair<std::vector<std::string>, bool> parseArtists(std::string_view text);
++    // @brief Whether an artist's name contains one of the names. Expects them in lower case
++    bool matchesArtist(std::string const& artist, std::vector<std::string> const& names);
++
+     bool IsSpace(char x);
+ 
+     std::string httpErrorToString(int code);
+diff --git a/mod.template.json b/mod.template.json
+index 6db6fea..276725b 100644
+--- a/mod.template.json
++++ b/mod.template.json
+@@ -1,11 +1,11 @@
+ {
+   "_QPVersion": "1.1.0",
+-  "name": "BetterSongSearch",
++  "name": "BetterSongSearch (HighSaber)",
+   "id": "${mod_id}",
+   "modloader": "Scotland2",
+-  "author": "FrozenAlex, FernTheDev, FutureMapper, and Christoffyw",
++  "author": "FrozenAlex, FernTheDev, FutureMapper, and Christoffyw. Changed for HighSaber",
+   "version": "${version}",
+-  "description": "Search and download songs with a lot of filtering and sorting options and without frustration!",
++  "description": "Search and download songs with a lot of filtering and sorting options and without frustration! With filters for HighSaber ranked maps and song artists.",
+   "packageVersion": "1.47.0_38915",
+   "dependencies": [],
+   "modFiles": [],
+diff --git a/qpm2.json b/qpm2.json
+index 36eeda3..acfcedb 100644
+--- a/qpm2.json
++++ b/qpm2.json
+@@ -1,7 +1,7 @@
+ {
+   "configVersion": "2.0.0",
+   "id": "BetterSongSearch",
+-  "version": "2.3.4",
++  "version": "2.3.4-highsaber.3",
+   "additionalData": {
+     "url": "https://github.com/bsq-ports/BetterSongSearchQuest"
+   },
+diff --git a/src/DataHolder.cpp b/src/DataHolder.cpp
+index c033e67..cd668e1 100644
+--- a/src/DataHolder.cpp
++++ b/src/DataHolder.cpp
+@@ -11,6 +11,7 @@
+ #include "GlobalNamespace/PlayerData.hpp"
+ #include "GlobalNamespace/PlayerDataModel.hpp"
+ #include "GlobalNamespace/PlayerLevelStatsData.hpp"
++#include "HighSaber.hpp"
+ #include "logging.hpp"
+ #include "song-details/Data/Song.hpp"
+ #include "song-details/Data/SongDifficulty.hpp"
+@@ -76,6 +77,7 @@ void BetterSongSearch::DataHolder::SongDataError(std::string message) {
+ 
+ void BetterSongSearch::DataHolder::DownloadSongList() {
+     DEBUG("DownloadSongList");
++    HighSaber::Refresh();
+     if (this->loading) {
+         return;
+     }
+diff --git a/src/FilterOptions.cpp b/src/FilterOptions.cpp
+index ae83a3d..705b7d5 100644
+--- a/src/FilterOptions.cpp
++++ b/src/FilterOptions.cpp
+@@ -38,6 +38,7 @@ bool BetterSongSearch::FilterProfile::IsDefault() {
+         minRating == 0 &&
+         minVotes == 0 &&
+         uploaders.empty() &&
++        songArtists == "" &&
+         difficultyFilter == (int)FilterTypes::DifficultyFilter::All &&
+         charFilter == (int)FilterTypes::CharFilter::All &&
+         modRequirement == (int)FilterTypes::Requirement::Any &&
+@@ -107,6 +108,8 @@ void BetterSongSearch::FilterProfile::LoadFromConfig() {
+     mapGenreString = getPluginConfig().MapGenreString.GetValue();
+     mapGenreExcludeString = getPluginConfig().MapGenreExcludeString.GetValue();
+ 
++    songArtists = getPluginConfig().SongArtists.GetValue();
++
+     // Custom string loader
+     auto uploadersString = getPluginConfig().Uploaders.GetValue();
+     if (!uploadersString.empty()) {
+@@ -152,6 +155,7 @@ void BetterSongSearch::FilterProfile::SaveToConfig() {
+     getPluginConfig().MapGenreString.SetValue(mapGenreString, false);
+     getPluginConfig().MapGenreExcludeString.SetValue(mapGenreExcludeString, false);
+ 
++    getPluginConfig().SongArtists.SetValue(songArtists, false);
+     getPluginConfig().Uploaders.SetValue((uploadersBlackList ? "!" : "") + join(uploaders, " "), false);
+ 
+     getPluginConfig().Save();
+@@ -298,6 +302,7 @@ void BetterSongSearch::FilterProfile::RecalculatePreprocessedValues() {
+     }
+ 
+     isDefaultPreprocessed = IsDefault();
++    std::tie(_songArtists, _songArtistsBlackList) = parseArtists(songArtists);
+ 
+     // Calculate bit fields
+     _mapStyleBitfield = CalculateTagsBitfield(mapStyleString);
+@@ -369,6 +374,7 @@ void BetterSongSearch::FilterProfile::PrintToDebug() {
+     DEBUG("CharFilter: {}", charFilter);
+     DEBUG("MinUploadDateInMonths: {}", minUploadDateInMonths);
+     DEBUG("Uploaders: {}", join(uploaders, " "));
++    DEBUG("SongArtists: {}", songArtists);
+     DEBUG("UploadersBlackList: {}", uploadersBlackList);
+     DEBUG("OnlyCuratedMaps: {}", onlyCuratedMaps);
+     DEBUG("OnlyVerifiedMappers: {}", onlyVerifiedMappers);
+diff --git a/src/HighSaber.cpp b/src/HighSaber.cpp
+new file mode 100644
+index 0000000..52a0eb9
+--- /dev/null
++++ b/src/HighSaber.cpp
+@@ -0,0 +1,253 @@
++#include "HighSaber.hpp"
++
++#include <atomic>
++#include <chrono>
++#include <fstream>
++#include <mutex>
++#include <shared_mutex>
++#include <sstream>
++#include <thread>
++#include <unordered_map>
++
++#include "bsml/BSML/MainThreadScheduler.hpp"
++#include "DataHolder.hpp"
++#include "logging.hpp"
++#include "main.hpp"
++#include "Util/TextUtil.hpp"
++#include "web-utils/WebUtils.hpp"
++
++namespace BetterSongSearch::HighSaber {
++    using SongDetailsCache::MapCharacteristic, SongDetailsCache::MapDifficulty;
++
++    struct Ranked {
++        MapCharacteristic mode;
++        MapDifficulty difficulty;
++        float stars;
++    };
++    using List = std::unordered_map<std::string, std::vector<Ranked>>;
++
++    static constexpr char const* DefaultAddress = "https://highsaber.ing";
++    /// Where the same server was before
++    static constexpr char const* FormerAddress = "https://pep-wobbly-vivacious.ngrok-free.dev";
++    static constexpr auto Again = std::chrono::minutes(5);
++
++    static std::shared_mutex mutex;
++    static List list;
++    static std::string text;  // What the list was read from
++    static std::atomic_bool busy = false;
++    static std::chrono::steady_clock::time_point asked;  // Only touched while busy
++
++    static std::optional<MapDifficulty> DifficultyOf(std::string const& name) {
++        static std::unordered_map<std::string, MapDifficulty> const names = {
++            {"Easy", MapDifficulty::Easy},
++            {"Normal", MapDifficulty::Normal},
++            {"Hard", MapDifficulty::Hard},
++            {"Expert", MapDifficulty::Expert},
++            {"ExpertPlus", MapDifficulty::ExpertPlus}
++        };
++        auto found = names.find(name);
++        return found == names.end() ? std::nullopt : std::optional(found->second);
++    }
++
++    static MapCharacteristic ModeOf(std::string const& name) {
++        static std::unordered_map<std::string, MapCharacteristic> const names = {
++            {"Standard", MapCharacteristic::Standard},
++            {"OneSaber", MapCharacteristic::OneSaber},
++            {"NoArrows", MapCharacteristic::NoArrows},
++            {"90Degree", MapCharacteristic::NinetyDegree},
++            {"360Degree", MapCharacteristic::ThreeSixtyDegree},
++            {"Lightshow", MapCharacteristic::LightShow},
++            {"Lawless", MapCharacteristic::Lawless}
++        };
++        auto found = names.find(name);
++        return found == names.end() ? MapCharacteristic::Custom : found->second;
++    }
++
++    /// One difficulty a line: hash, difficulty, stars, mode. Anything else, such as an error page, gives an empty list.
++    static List Read(std::string const& from) {
++        List read;
++        std::istringstream lines(from);
++        for (std::string line; std::getline(lines, line);) {
++            std::istringstream parts(line);
++            std::string hash, name, mode;
++            float stars;
++            if (!(parts >> hash >> name >> stars) || !std::getline(parts >> std::ws, mode) || hash.size() != 40) {
++                continue;
++            }
++            if (auto difficulty = DifficultyOf(name)) {
++                read[Util::toLower(hash)].push_back({ModeOf(mode), *difficulty, stars});
++            }
++        }
++        return read;
++    }
++
++    /// False when it holds nothing, or nothing new
++    static bool Take(std::string from) {
++        if (from == text) {
++            return false;
++        }
++        auto read = Read(from);
++        if (read.empty()) {
++            return false;
++        }
++        INFO("{} maps are ranked on HighSaber", read.size());
++        std::unique_lock lock(mutex);
++        list = std::move(read);
++        text = std::move(from);
++        return true;
++    }
++
++    /// The same folder as with the versions for older games
++    static std::string DataDir() {
++        auto path = fmt::format("/sdcard/ModData/{}/Mods/{}/", modloader::get_application_id(), MOD_ID);
++        mkpath(path);
++        return path;
++    }
++
++    static std::string ReadFile(std::string const& path) {
++        std::ifstream file(path, std::ios::binary);
++        return {std::istreambuf_iterator<char>(file), {}};
++    }
++
++    struct Server { std::string address, token; };
++
++    /// The server the HighSaber mod is linked to, and its key
++    static Server Linked() {
++        rapidjson::Document config;
++        config.Parse(ReadFile(fmt::format(CONFIG_PATH_FORMAT, modloader::get_application_id()) + "HighSaber.json").c_str());
++        std::string address, token;
++        if (!config.HasParseError() && config.IsObject()) {
++            auto found = config.FindMember("Server address");
++            if (found != config.MemberEnd() && found->value.IsString()) {
++                address = found->value.GetString();
++            }
++            found = config.FindMember("Headset key");
++            if (found != config.MemberEnd() && found->value.IsString()) {
++                token = found->value.GetString();
++            }
++        }
++        while (address.ends_with('/')) {
++            address.pop_back();
++        }
++        return {address.empty() || address == FormerAddress ? DefaultAddress : address, token};
++    }
++
++    /// Searches again when the player is looking at the maps of the list that just changed
++    static void SearchAgain() {
++        if (dataHolder.filterOptions.getRankedType() != FilterTypes::RankedFilter::HighSaberRanked) {
++            return;
++        }
++        for (int i = 0; i < 100 && dataHolder.searchInProgress; i++) {
++            std::this_thread::sleep_for(std::chrono::milliseconds(100));
++        }
++        BSML::MainThreadScheduler::Schedule([] {
++            dataHolder.forceReload = true;
++            dataHolder.Search();
++        });
++    }
++
++    void Refresh() {
++        if (busy.exchange(true)) {
++            return;
++        }
++        auto now = std::chrono::steady_clock::now();
++        if (asked.time_since_epoch().count() != 0 && now - asked < Again) {
++            busy = false;
++            return;
++        }
++        asked = now;
++        std::thread([] {
++            try {
++                auto path = DataDir() + "HighSaberRanked.txt";
++                bool changed = text.empty() && Take(ReadFile(path));
++                if (changed) {
++                    SearchAgain();
++                }
++                auto response = WebUtils::Get<WebUtils::StringResponse>(WebUtils::URLOptions(Linked().address + "/api/ranked", std::nullopt, 30));
++                if (response.httpCode != 200 || !response.responseData) {
++                    WARNING("The HighSaber server gave no list: HTTP {}, curl {}", response.httpCode, response.curlStatus);
++                } else if (Take(*response.responseData)) {
++                    std::ofstream(path, std::ios::binary) << text;
++                    SearchAgain();
++                }
++            } catch (std::exception const& e) {
++                ERROR("The HighSaber list could not be updated: {}", e.what());
++            }
++            busy = false;
++        }).detach();
++    }
++
++    /// What the server says is wrong
++    static std::string ErrorIn(std::string const& answer) {
++        rapidjson::Document read;
++        read.Parse(answer.c_str());
++        if (read.HasParseError() || !read.IsObject()) {
++            return "";
++        }
++        auto found = read.FindMember("error");
++        return found != read.MemberEnd() && found->value.IsString() ? found->value.GetString() : "";
++    }
++
++    static Asked SendRequest(std::string const& hash) {
++        auto [address, token] = Linked();
++        Asked const notLinked{"Not linked", "Link this headset to your HighSaber account first, in the HighSaber mod", true};
++        if (token.empty()) {
++            return notLinked;
++        }
++        std::string body = "{\"hash\":\"" + hash + "\"}";
++        WebUtils::URLOptions options(address + "/api/requests", std::nullopt, 20);
++        options.headers = {{"Authorization", "Bearer " + token}, {"Content-Type", "application/json"}};
++        auto response = WebUtils::Post<WebUtils::StringResponse>(options, std::span(reinterpret_cast<uint8_t const*>(body.data()), body.size()));
++        auto why = ErrorIn(response.responseData.value_or(""));
++        auto has = [&why](char const* part) { return why.find(part) != std::string::npos; };
++        switch (response.httpCode) {
++            case 200:
++                return {"Requested", "You asked for this map to be ranked. A rank admin decides"};
++            case 401:
++                return notLinked;
++            case 403:
++                return {"Not passed", why, true};
++            case 404:
++                return {"Not found", why};
++            case 409:
++                return {has("already ranked") ? "Ranked" : has("declined") ? "Declined" : has("breaks") ? "Not allowed" : "Requested", why};
++            case 429:
++                return {"Not now", why, true};
++            default:
++                WARNING("The request was not taken: HTTP {}, curl {}", response.httpCode, response.curlStatus);
++                return {"Try again", "The HighSaber server gave no answer", true};
++        }
++    }
++
++    void Request(std::string hash, std::function<void(Asked)> done) {
++        std::thread([hash = std::move(hash), done = std::move(done)] {
++            Asked answer{"Try again", "The request could not be sent", true};
++            try {
++                answer = SendRequest(hash);
++            } catch (std::exception const& e) {
++                ERROR("The request could not be sent: {}", e.what());
++            }
++            BSML::MainThreadScheduler::Schedule([answer, done] { done(answer); });
++        }).detach();
++    }
++
++    bool IsRanked(SongDetailsCache::Song const* song) {
++        auto hash = Util::toLower(song->hash());
++        std::shared_lock lock(mutex);
++        return list.contains(hash);
++    }
++
++    std::optional<float> Stars(SongDetailsCache::SongDifficulty const* diff) {
++        auto hash = Util::toLower(diff->song().hash());
++        std::shared_lock lock(mutex);
++        auto found = list.find(hash);
++        if (found != list.end()) {
++            for (auto const& ranked : found->second) {
++                if (ranked.mode == diff->characteristic && ranked.difficulty == diff->difficulty) {
++                    return ranked.stars;
++                }
++            }
++        }
++        return std::nullopt;
++    }
++}  // namespace BetterSongSearch::HighSaber
+diff --git a/src/UI/FlowCoordinators/BetterSongSearchFlowCoordinator.cpp b/src/UI/FlowCoordinators/BetterSongSearchFlowCoordinator.cpp
+index 0acee15..a02cb25 100644
+--- a/src/UI/FlowCoordinators/BetterSongSearchFlowCoordinator.cpp
++++ b/src/UI/FlowCoordinators/BetterSongSearchFlowCoordinator.cpp
+@@ -1,4 +1,5 @@
+ #include "UI/FlowCoordinators/BetterSongSearchFlowCoordinator.hpp"
++#include "HighSaber.hpp"
+ 
+ #include <bsml/Helpers/creation.hpp>
+ #include <bsml/Helpers/getters.hpp>
+@@ -32,6 +33,7 @@ void BetterSongSearch::UI::FlowCoordinators::BetterSongSearchFlowCoordinator::Aw
+ void BetterSongSearch::UI::FlowCoordinators::BetterSongSearchFlowCoordinator::DidActivate(
+     bool firstActivation, bool addedToHeirarchy, bool screenSystemEnabling
+ ) {
++    HighSaber::Refresh();
+     if (!firstActivation) {
+         return;
+     }
+diff --git a/src/UI/ViewControllers/FilterView.cpp b/src/UI/ViewControllers/FilterView.cpp
+index 640c206..dc36483 100644
+--- a/src/UI/ViewControllers/FilterView.cpp
++++ b/src/UI/ViewControllers/FilterView.cpp
+@@ -1,4 +1,7 @@
+ #include "UI/ViewControllers/FilterView.hpp"
++#include "TMPro/TextOverflowModes.hpp"
++#include "TMPro/TextMeshProUGUI.hpp"
++#include "UnityEngine/RectTransform.hpp"
+ 
+ #include <fmt/chrono.h>
+ #include <ctime>
+@@ -121,6 +124,11 @@ custom_types::Helpers::Coroutine ViewControllers::FilterViewController::_UpdateF
+         getPluginConfig().Uploaders.SetValue(this->uploadersString);
+     }
+ 
++    if (this->songArtists != getPluginConfig().SongArtists.GetValue()) {
++        filtersChanged = true;
++        getPluginConfig().SongArtists.SetValue(this->songArtists);
++    }
++
+     if (this->onlyCuratedMaps != getPluginConfig().OnlyCuratedMaps.GetValue()) {
+         filtersChanged = true;
+         getPluginConfig().OnlyCuratedMaps.SetValue(this->onlyCuratedMaps);
+@@ -286,6 +294,20 @@ void ViewControllers::FilterViewController::PostParse() {
+         );
+     };
+     uploadersStringControl->formatter = uploadersStringFormat;
++
++    std::function<std::string(StringW)> songArtistsFormat = [](std::string value) {
++        auto [names, hide] = parseArtists(value);
++        if (names.empty()) {
++            return std::string("Any");
++        }
++        return fmt::format("{}{}", hide ? "Hide " : "", names.size() == 1 ? names[0] : fmt::format("{} artists", names.size()));
++    };
++    songArtistsControl->formatter = songArtistsFormat;
++    // A long name ends in dots before it runs into the label
++    for (auto control : {songArtistsControl, uploadersStringControl}) {
++        control->text->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
++        control->text->get_rectTransform()->set_offsetMin({1, 0});
++    }
+     mapStyleDropdown->formatter = Formatters::FormatMapStyle;
+ 
+     ForceFormatValues();
+@@ -405,6 +427,7 @@ void ViewControllers::FilterViewController::ForceFormatValues() {
+     FormatSliderSettingValue(this->minimumRatingSlider);
+     FormatSliderSettingValue(this->minimumVotesSlider);
+     FormatStringSettingValue(this->uploadersStringControl);
++    FormatStringSettingValue(this->songArtistsControl);
+ 
+     UpdateGenreFilterText();
+ }
+@@ -459,6 +482,7 @@ void ViewControllers::FilterViewController::UpdateLocalState() {
+     // TODO: Maybe save it to the preset too
+     this->hideOlderThan = getPluginConfig().MinUploadDateInMonths.GetValue();
+     this->uploadersString = getPluginConfig().Uploaders.GetValue();
++    this->songArtists = getPluginConfig().SongArtists.GetValue();
+ 
+     this->onlyCuratedMaps = getPluginConfig().OnlyCuratedMaps.GetValue();
+     this->onlyVerifiedMappers = getPluginConfig().OnlyVerifiedMappers.GetValue();
+@@ -481,6 +505,7 @@ void ViewControllers::FilterViewController::ForceRefreshUI() {
+     SetSliderSettingValue(this->minimumVotesSlider, this->minimumVotes);
+     SetSliderSettingValue(this->hideOlderThanSlider, this->hideOlderThan);
+     SetStringSettingValue(this->uploadersStringControl, getPluginConfig().Uploaders.GetValue());
++    SetStringSettingValue(this->songArtistsControl, getPluginConfig().SongArtists.GetValue());
+     existingSongsSetting->set_Value(static_cast<System::String*>(this->existingSongs.convert()));
+     existingScoreSetting->set_Value(static_cast<System::String*>(this->existingScore.convert()));
+     rankedStateSetting->set_Value(static_cast<System::String*>(this->rankedState.convert()));
+@@ -519,6 +544,7 @@ void ViewControllers::FilterViewController::ClearFilters() {
+     getPluginConfig().MinRating.SetValue(getPluginConfig().MinRating.GetDefaultValue());
+     getPluginConfig().MinVotes.SetValue(getPluginConfig().MinVotes.GetDefaultValue());
+     getPluginConfig().Uploaders.SetValue(getPluginConfig().Uploaders.GetDefaultValue());
++    getPluginConfig().SongArtists.SetValue(getPluginConfig().SongArtists.GetDefaultValue());
+     getPluginConfig().MinUploadDateInMonths.SetValue(getPluginConfig().MinUploadDateInMonths.GetDefaultValue());
+     getPluginConfig().MinUploadDate.SetValue(getPluginConfig().MinUploadDate.GetDefaultValue());
+     getPluginConfig().OnlyVerifiedMappers.SetValue(getPluginConfig().OnlyVerifiedMappers.GetDefaultValue());
+diff --git a/src/UI/ViewControllers/SongList.cpp b/src/UI/ViewControllers/SongList.cpp
+index 99fc3bd..13bb1f2 100644
+--- a/src/UI/ViewControllers/SongList.cpp
++++ b/src/UI/ViewControllers/SongList.cpp
+@@ -28,7 +28,9 @@
+ #include "GlobalNamespace/PlayerDataModel.hpp"
+ #include "GlobalNamespace/SelectLevelCategoryViewController.hpp"
+ #include "GlobalNamespace/SongPreviewPlayer.hpp"
++#include "HighSaber.hpp"
+ #include "HMUI/CurvedTextMeshPro.hpp"
++#include "HMUI/HoverHint.hpp"
+ #include "HMUI/InputFieldViewChangeBinder.hpp"
+ #include "HMUI/TableView.hpp"
+ #include "logging.hpp"
+@@ -44,7 +46,11 @@
+ #include "UnityEngine/Networking/DownloadHandlerAudioClip.hpp"
+ #include "UnityEngine/Networking/UnityWebRequest.hpp"
+ #include "UnityEngine/Networking/UnityWebRequestMultimedia.hpp"
++#include "UnityEngine/RectOffset.hpp"
+ #include "UnityEngine/Resources.hpp"
++#include "UnityEngine/UI/LayoutElement.hpp"
++#include "UnityEngine/UI/LayoutGroup.hpp"
++#include "TMPro/TextOverflowModes.hpp"
+ #include "UnityEngine/WaitForSeconds.hpp"
+ #include "Util/BSMLStuff.hpp"
+ #include "Util/CurrentTimeMs.hpp"
+@@ -86,7 +92,32 @@ void ViewControllers::SongListController::UpdateSearchedSongsList() {
+     this->StartCoroutine(custom_types::Helpers::CoroutineHelper::New(limitedUpdateSearchedSongsList->CallNextFrame()));
+ }
+ 
++/// Two of these share a row, so each keeps to its half: the game's wide margins go, and a label that is still too long gets smaller
++static void KeepInside(UnityEngine::UI::Button* button) {
++    if (auto wish = button->GetComponent<UnityEngine::UI::LayoutElement*>()) {
++        wish->set_minWidth(0);
++        wish->set_preferredWidth(17.5f);
++        wish->set_flexibleWidth(0);
++    }
++    if (auto inside = button->get_transform()->Find("Content")) {
++        if (auto group = inside->GetComponent<UnityEngine::UI::LayoutGroup*>()) {
++            group->set_padding(UnityEngine::RectOffset::New_ctor(1, 1, 0, 0));
++        }
++    }
++    if (auto label = button->GetComponentInChildren<TMPro::TextMeshProUGUI*>()) {
++        label->set_enableWordWrapping(false);
++        label->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
++        label->set_fontSizeMin(1.8f);
++        label->set_fontSizeMax(2.8f);
++        label->set_enableAutoSizing(true);
++    }
++}
++
+ void ViewControllers::SongListController::PostParse() {
++    for (auto button : {infoButton, requestButton, uploaderButton, artistButton}) {
++        KeepInside(button);
++    }
++
+     // Steal search box from the base game
+     UnityW<HMUI::InputFieldView> gameSearchBox;
+     gameSearchBox = BSML::Helpers::GetDiContainer()->Resolve<LevelSearchViewController*>()->_searchTextInputFieldView;
+@@ -579,6 +610,12 @@ void ViewControllers::SongListController::UpdateDetails() {
+ 
+     // downloadButton.set.text = "Download";
+     SetIsDownloaded(downloaded);
++    // Light shows have nothing to play, so they can't be asked for and don't count
++    auto playable = [](auto const& diff) { return diff.characteristic != SongDetailsCache::MapCharacteristic::LightShow; };
++    bool lights = std::none_of(song->begin(), song->end(), playable);
++    bool ranked = std::all_of(song->begin(), song->end(), [&](auto const& diff) { return !playable(diff) || HighSaber::Stars(&diff).has_value(); });
++    requestButton->get_gameObject()->set_active(!lights);
++    ShowRequest(ranked ? "Ranked" : "Request rank", ranked ? "This map is ranked on HighSaber" : "Ask for this map to be ranked on HighSaber", !ranked);
+     selectedSongDiffInfo->set_text(fmt::format("{:.2f} - {:.2f} NPS \n {:.2f} - {:.2f} NJS", minNPS, maxNPS, minNJS, maxNJS));
+     selectedSongName->set_text(song->songName());
+     selectedSongAuthor->set_text(song->songAuthorName());
+@@ -737,6 +774,47 @@ void ViewControllers::SongListController::FilterByUploader() {
+     DEBUG("FilterByUploader");
+ }
+ 
++void ViewControllers::SongListController::FilterByArtist() {
++    auto currentSong = GetCurrentSong();
++    if (!currentSong) {
++        WARNING("currentSong is null, returning");
++        return;
++    }
++
++    // An exclamation mark in front would hide the artist
++    std::string artist = currentSong->songAuthorName();
++    artist.erase(0, artist.find_first_not_of(" !"));
++
++    auto filters = fcInstance->FilterViewController;
++    filters->songArtists = artist;
++    SetStringSettingValue(filters->songArtistsControl, artist);
++    filters->UpdateFilterSettings();
++}
++
++void ViewControllers::SongListController::RequestRanking() {
++    auto currentSong = GetCurrentSong();
++    if (!currentSong) {
++        return;
++    }
++    ShowRequest("Asking…", "", false);
++    auto hash = std::string(currentSong->hash());
++    HighSaber::Request(hash, [self = UnityW<ViewControllers::SongListController>(this), hash](HighSaber::Asked answer) mutable {
++        // Another song may be selected by now
++        if (!self || !self->GetCurrentSong() || std::string(self->GetCurrentSong()->hash()) != hash) {
++            return;
++        }
++        self->ShowRequest(answer.says, answer.why, answer.again);
++    });
++}
++
++void ViewControllers::SongListController::ShowRequest(std::string const& says, std::string const& why, bool open) {
++    requestButton->set_interactable(open);
++    BSML::Lite::SetButtonText(requestButton, says);
++    if (auto hint = requestButton->GetComponent<HMUI::HoverHint*>()) {
++        hint->set_text(why);
++    }
++}
++
+ // BSML::CustomCellInfo
+ HMUI::TableCell* ViewControllers::SongListController::CellForIdx(HMUI::TableView* tableView, int idx) {
+     auto song = dataHolder.GetDisplayedSongByIndex(idx);
+diff --git a/src/UI/ViewControllers/SongListCell.cpp b/src/UI/ViewControllers/SongListCell.cpp
+index 1aa0912..ba60ae3 100644
+--- a/src/UI/ViewControllers/SongListCell.cpp
++++ b/src/UI/ViewControllers/SongListCell.cpp
+@@ -170,7 +170,11 @@ namespace BetterSongSearch::UI::ViewControllers {
+ 
+                 auto lbsvc = GetTargetedRankLeaderboardService(sortedDiffs[i].diff);
+ 
+-                if (lbsvc == RankedStates::ScoresaberRanked && sortedDiffs[i].diff->starsSS > 0) {
++                if (dataHolder.filterOptionsCache.getRankedType() == FilterTypes::RankedFilter::HighSaberRanked) {
++                    if (sortedDiffs[i].stars > 0) {
++                        stars = fmt::format(" <color=#{}>{:.1f}", (passesFilter ? "F4F" : "727"), sortedDiffs[i].stars);
++                    }
++                } else if (lbsvc == RankedStates::ScoresaberRanked && sortedDiffs[i].diff->starsSS > 0) {
+                     stars = fmt::format(" <color=#{}>{:.1f}", (passesFilter ? "D91" : "650"), sortedDiffs[i].stars);
+                 } else if (lbsvc == RankedStates::BeatleaderRanked && sortedDiffs[i].diff->starsBL > 0) {
+                     stars = fmt::format(" <color=#{}>{:.1f}", (passesFilter ? "B1D" : "606"), sortedDiffs[i].stars);
+diff --git a/src/Util/Debug.cpp b/src/Util/Debug.cpp
+index 61cdd25..244aebe 100644
+--- a/src/Util/Debug.cpp
++++ b/src/Util/Debug.cpp
+@@ -104,6 +104,8 @@ std::string BetterSongSearch::Util::RankedFilterTypeToString(int rankedFilterTyp
+             return "ScoreSaberQualified";
+         case 4:
+             return "BeatLeaderQualified";
++        case 5:
++            return "HighSaberRanked";
+         default:
+             return "Unknown";
+     }
+diff --git a/src/Util/SongUtil.cpp b/src/Util/SongUtil.cpp
+index 0277a7b..ccedad5 100644
+--- a/src/Util/SongUtil.cpp
++++ b/src/Util/SongUtil.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include "bsml/BSML-Lite/Creation/Image.hpp"
+ #include "DataHolder.hpp"
++#include "HighSaber.hpp"
+ #include "logging.hpp"
+ #include "songcore/SongLoader/CustomBeatmapLevel.hpp"
+ #include "Util/TextUtil.hpp"
+@@ -95,6 +96,9 @@ namespace BetterSongSearch::Util {
+     }
+ 
+     float getStars(SongDetailsCache::SongDifficulty const* diff) {
++        if (dataHolder.filterOptionsCache.getRankedType() == FilterTypes::RankedFilter::HighSaberRanked) {
++            return HighSaber::Stars(diff).value_or(0);
++        }
+         return getStars(diff, GetTargetedRankLeaderboardService(diff));
+     }
+ 
+@@ -143,6 +147,11 @@ namespace BetterSongSearch::Util {
+             }
+         }
+ 
++        if (!filterOptions._songArtists.empty() &&
++            matchesArtist(toLower(song->songAuthorName()), filterOptions._songArtists) == filterOptions._songArtistsBlackList) {
++            return false;
++        }
++
+         if (song->uploadTimeUnix < filterOptions.minUploadDate) {
+             return false;
+         }
+@@ -176,7 +185,11 @@ namespace BetterSongSearch::Util {
+             }
+         }
+ 
+-        if (static_cast<FilterTypes::RankedFilter>(filterOptions.rankedType) != FilterTypes::RankedFilter::ShowAll) {
++        if (filterOptions.getRankedType() == FilterTypes::RankedFilter::HighSaberRanked) {
++            if (!HighSaber::IsRanked(song)) {
++                return false;
++            }
++        } else if (static_cast<FilterTypes::RankedFilter>(filterOptions.rankedType) != FilterTypes::RankedFilter::ShowAll) {
+             // if not the ranked that we want, skip
+             if (!hasFlags(song->rankedStates, RANK_MAP.at(static_cast<FilterTypes::RankedFilter>(filterOptions.rankedType)))) {
+                 return false;
+@@ -226,7 +239,11 @@ namespace BetterSongSearch::Util {
+             return true;
+         }
+ 
+-        if (static_cast<FilterTypes::RankedFilter>(currentFilter.rankedType) != FilterTypes::RankedFilter::ShowAll) {
++        if (static_cast<FilterTypes::RankedFilter>(currentFilter.rankedType) == FilterTypes::RankedFilter::HighSaberRanked) {
++            if (!HighSaber::Stars(diff)) {
++                return false;
++            }
++        } else if (static_cast<FilterTypes::RankedFilter>(currentFilter.rankedType) != FilterTypes::RankedFilter::ShowAll) {
+             // if not the ranked that we want, skip
+             if (!hasFlags(song->rankedStates, RANK_MAP.at(static_cast<FilterTypes::RankedFilter>(currentFilter.rankedType)))) {
+                 return false;
+diff --git a/src/Util/TextUtil.cpp b/src/Util/TextUtil.cpp
+index 306a19a..e8568c7 100644
+--- a/src/Util/TextUtil.cpp
++++ b/src/Util/TextUtil.cpp
+@@ -82,6 +82,36 @@ namespace BetterSongSearch::Util {
+         return toLower(std::string(s));
+     }
+ 
++    std::pair<std::vector<std::string>, bool> parseArtists(std::string_view text) {
++        auto trim = [](std::string_view s) {
++            while (!s.empty() && s.front() == ' ') {
++                s.remove_prefix(1);
++            }
++            while (!s.empty() && s.back() == ' ') {
++                s.remove_suffix(1);
++            }
++            return s;
++        };
++        text = trim(text);
++        bool hide = text.starts_with('!');
++        if (hide) {
++            text.remove_prefix(1);
++        }
++        std::vector<std::string> names;
++        for (auto const& part : split(text, ",")) {
++            if (auto name = trim(part); !name.empty()) {
++                names.push_back(toLower(name));
++            }
++        }
++        return {names, hide};
++    }
++
++    bool matchesArtist(std::string const& artist, std::vector<std::string> const& names) {
++        return std::any_of(names.begin(), names.end(), [&artist](std::string const& name) {
++            return artist.find(name) != std::string::npos;
++        });
++    }
++
+     bool IsSpace(char x) {
+         return x == ' ' || !std::isalnum(static_cast<unsigned char>(x));
+     };
