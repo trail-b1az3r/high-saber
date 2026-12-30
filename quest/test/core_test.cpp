@@ -1,5 +1,6 @@
 // Runs the mod's own recording, upload and network code on a PC, against a real HighSaber server.
 // Built and started by test/run.sh.
+#include "libcurl/shared/curl.h"
 #include <sched.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
@@ -99,9 +100,11 @@ static void TestStalled() {
         Same("no answer", Http::Upload(url, "", std::string(bytes, 'x'), patience).status, 0);
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     };
-    double stalled = took(64 << 20, {1, 30, 30}), silent = took(100, {30, 1, 30});
+    double stalled = took(64 << 20, {1, 60, 60}), silent = took(100, {30, 1, 30});
     std::cout << "Gave up on a stalled upload after " << stalled << " s, on a silent server after " << silent << " s" << std::endl;
-    Same("gives up on an upload that stands still", stalled > 0.9 && stalled < 6, true);
+    // Newer versions than the mod's own 8.5 first fill a buffer of theirs, 64 KB each second, and count that as sent: 14 to 23 s were seen
+    double most = curl_version_info(CURLVERSION_NOW)->version_num < 0x080600 ? 6 : 40;
+    Same("gives up on an upload that stands still", stalled > 0.9 && stalled < most, true);
     Same("gives up on a server that never answers", silent > 0.9 && silent < 6, true);
     close(listener);
 }
