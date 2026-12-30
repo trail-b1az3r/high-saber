@@ -10,7 +10,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>HighSaber</AssemblyName>
     <RootNamespace>HighSaber.PC</RootNamespace>
-    <Version>0.1.39</Version>
+    <Version>0.1.40</Version>
     <GameVersion Condition="'$(GameVersion)' == ''">1.40.8</GameVersion>
     <DefineConstants Condition="'$(GameVersion)' == '1.45.3'">$(DefineConstants);BS_1_45_3</DefineConstants>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
