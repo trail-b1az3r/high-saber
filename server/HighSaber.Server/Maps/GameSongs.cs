@@ -11,7 +11,7 @@ public sealed record GameMap(string Mode, string Difficulty, string State, SongI
 /// <summary>
 /// The free songs of Beat Saber, from gamesongs.json: names, counts, ratings and where their covers are, none of the game's own files.
 /// The ratings are the ones BeatLeader publishes, with its formula of today where its own are from an older one.
-/// Free OST volumes 1–7 give pp; OST 8/9 and paid DLC do not. Songs of the game that are not in the list are treated as bought, see <see cref="ReplayChart"/>.
+/// Each song says whether it gives pp. Songs of the game that are not in the list are treated as bought and never do, see <see cref="ReplayChart"/>.
 /// </summary>
 public sealed class GameSongs
 {
@@ -32,11 +32,7 @@ public sealed class GameSongs
             string id = song["id"].Text()!.ToLowerInvariant(), pack = song["pack"].Text() ?? "";
             string name = song["name"].Text()!;
             audioCatalog[id] = (name, pack);
-            // The free base-game OST volumes 1–7 award pp. OST 8/9 and paid DLC never do.
-            // Keep the catalog's explicit pp decision for the other non-DLC free packs.
-            bool pp = pack is "OST 1" or "OST 2" or "OST 3" or "OST 4" or "OST 5" or "OST 6" or "OST 7"
-                || (pack is "Camellia" or "Extras") && (bool)song["pp"]!;
-            string state = pp ? "ranked" : "rated";
+            string state = (bool)song["pp"]! ? "ranked" : "rated";
             var info = new SongInfo(id, "", name, song["author"].Text()!, song["mapper"].Text()!, song["cover"].Text() ?? "", song["bpm"].Num(), song["duration"].Num(), pack);
             // [leaderboard, bombs, walls] of each map, in the same order
             var boards = song["boards"] as JsonArray;

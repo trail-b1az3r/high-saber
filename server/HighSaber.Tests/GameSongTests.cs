@@ -26,13 +26,14 @@ public sealed class GameSongTests
         Fixtures.Replay(notes: notes, hash: song, result: i => i == 3 ? missed : NoteEventType.good);
 
     [Fact]
-    public void Free_songs_give_pp_except_the_8th_volume()
+    public void Free_songs_give_pp()
     {
         var songs = new GameSongs("");
-        Assert.Equal(492, songs.All.Count());
-        Assert.Equal(["Camellia", "Extras", "OST 1", "OST 2", "OST 3", "OST 4", "OST 5", "OST 6", "OST 7"], songs.All.Where(m => m.State == "ranked").Select(m => m.Song.Pack).Distinct().Order());
-        Assert.Equal(["OST 8"], songs.All.Where(m => m.State == "rated").Select(m => m.Song.Pack).Distinct().Order());
+        Assert.Equal(527, songs.All.Count());
+        Assert.Equal(["Camellia", "Extras", "OST 1", "OST 2", "OST 3", "OST 4", "OST 5", "OST 6", "OST 7", "OST 8", "OST 9"], songs.All.Select(m => m.Song.Pack).Distinct().Order());
+        Assert.All(songs.All, m => Assert.Equal("ranked", m.State));
         Assert.Equal(6, songs.All.Where(m => m.Song.Pack == "OST 8").Select(m => m.Song.Hash).Distinct().Count());
+        Assert.Equal(7, songs.All.Where(m => m.Song.Pack == "OST 9").Select(m => m.Song.Hash).Distinct().Count());
         Assert.Equal(9.25, songs.Find("worldwideweb", "Standard", "ExpertPlus")!.Map.Ratings["none"].Stars, .05);
         Assert.All(songs.All, m => Assert.True(m.Map is { Njs: > 0, MaxScore: > 0, Notes: > 0 } && m.Map.Ratings["none"].Stars is > 2 and < 14 && m.Map.Ratings["SF"].Stars > m.Map.Ratings["none"].Stars, m.Song.Name + m.Difficulty));
     }
@@ -60,8 +61,15 @@ public sealed class GameSongTests
     [Fact]
     public async Task Listed_songs_are_there_from_the_start_and_only_ranked_ones_give_pp()
     {
-        using var app = Listed();
+        using var app = new App();
+        // The list with one song that gives no pp
+        var list = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "gamesongs.json")))!.AsArray();
+        list.Single(s => (string?)s!["id"] == "Starlight")!["pp"] = false;
+        string file = Path.GetTempFileName();
+        File.WriteAllText(file, list.ToJsonString());
+        app.Settings["Ranking:GameSongs"] = file;
         var headset = await app.Headset("Ray");
+        File.Delete(file);
         var store = app.Services.GetRequiredService<Store>();
         // All of them: they are saved one after another
         var waiting = app.Services.GetRequiredService<GameSongs>().All.ToList();
@@ -76,6 +84,11 @@ public sealed class GameSongTests
 
         var map = store.FindDifficulty("starlight", "Standard", "Expert")!;
         Assert.Equal(0, RankingService.Judge(map, map.MaxScore, map.MaxScore, "", false).Pp.Total);
+        foreach (string song in new[] { "badly", "flameblade" })
+        {
+            map = store.FindDifficulty(song, "Standard", "ExpertPlus")!;
+            Assert.True(RankingService.Judge(map, (int)(map.MaxScore * .96), map.MaxScore, "", false).Pp.Total > 100, song);
+        }
         map = store.FindDifficulty("beatsaber", "Standard", "Expert")!;
         Assert.True(RankingService.Judge(map, (int)(map.MaxScore * .96), map.MaxScore, "FS", false).Pp.Total > RankingService.Judge(map, (int)(map.MaxScore * .96), map.MaxScore, "", false).Pp.Total);
 
