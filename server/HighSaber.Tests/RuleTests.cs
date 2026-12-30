@@ -354,11 +354,12 @@ public sealed class RuleTests : IDisposable
     }
 
     [Fact]
-    public void Better_tech_is_open_for_31_days()
+    public void Better_tech_ends_as_January_ends()
     {
         using var app = new App();
         var events = app.Services.GetRequiredService<Events>();
         var (starts, ends) = events.TimeOf(events.Find("better-tech")!);
-        Assert.Equal(31 * 24 * 60 * 60, ends - starts);
+        Assert.Equal(events.Seconds(new DateTime(2026, 12, 29, 20, 0, 0)), starts);
+        Assert.Equal(events.Seconds(new DateTime(2027, 1, 31)), ends);
     }
 }

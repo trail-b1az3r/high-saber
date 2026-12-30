@@ -19,7 +19,7 @@ For now: **Quest, Beat Saber 1.45.3, 1.40.8 and 1.40.6**, with a server on your 
 - **Ayva**, the Assistant for Your VR Accuracy: one press after a run. Ayva looks at the replay, listens to the song, reads your best and worst plays and your settings, and tells you what to work on. The model runs on your own PC.
 - **Sign in with Steam or BeatLeader** and your BeatLeader plays get HighSaber's pp and ranks ([setup](docs/HOSTING.md#steam-and-beatleader-sign-in)).
 - **Or an account with a name and a password**, without either. Until it passes 1700pp, it can send fewer scores per hour and its replays aren't kept, only the scores.
-- **Events**: contests over a few maps, with their own ranking and playlist. The first, *better tech*, runs from 31 December 2026 to 7 January 2027 ([how to plan one](docs/HOSTING.md#events)).
+- **Events**: contests over a few maps, with their own ranking and playlist. The first, *better tech*, runs from 29 December 2026 to 31 January 2027 ([how to plan one](docs/HOSTING.md#events)).
 - **Playlists**: players with 2635pp or more make their own on the website. Everyone can download them for the game.
 - **Your own profile**: name, picture, banner, colour, frame and a few words about you. Click your name, then **Edit profile** at the bottom.
 - **Live pp during a run** with [Qounters Qounts](https://github.com/trail-b1az3r/qounters-qounts), beside BeatLeader's and ScoreSaber's.

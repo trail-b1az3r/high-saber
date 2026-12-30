@@ -3,7 +3,8 @@
     "id": "better-tech",
     "name": "better tech",
     "about": "Nine tech maps. Your best run on each one counts, if you set it during the event.",
-    "starts": "2026-12-31T00:00:00",
+    "starts": "2026-12-29T20:00:00",
+    "ends": "2027-01-31T00:00:00",
     "picture": "better-tech.png",
     "maps": [
       { "hash": "9a7207e66003f77299d5abd4bdc8c74a21f425bf", "mode": "Standard", "difficulty": "ExpertPlus" },

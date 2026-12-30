@@ -144,8 +144,7 @@ export function addToPlaylist(m) {
 
 const megabytes = size => (size / 1048576).toFixed(1) + ' MB';
 export async function getMod() {
-  const [{ from, open, files, pcFiles = [] }, { roles }] = await Promise.all([api('/downloads'), api('/account')]);
-  const maySeePc = !!(roles?.admin || roles?.ranker);
+  const { from, open, files, pcFiles = [] } = await api('/downloads');
   const version = f => /1\.\d\d\.\d+/.exec(f.name)?.[0] ?? '', kinds = [['HighSaber', 'Leaderboards, replays and your PP in the song menu.', f => f.name.startsWith('HighSaber')], ['Better Song Search', 'Finds and downloads songs, with filters for HighSaber\'s ranked maps and for artists.', f => f.name.startsWith('BetterSongSearch')],
     ['Vivify', 'Shows Vivify maps with their own scenery, effects and shaders. Install one of the two: Lite leaves out the newer features.', f => f.name.startsWith('Vivify-'), f => f.name.startsWith('Vivify-Lite') ? 'Vivify Lite' : 'Vivify', 'https://github.com/trail-b1az3r/vivify-quest'],
     ['Replay4Vivify', 'Records your plays as BSRP replays, plays them back in the game with Vivify effects, and renders them as videos in H264, HEVC, AV1 or VP9.', f => f.name.startsWith('Replay4Vivify')]].filter(([, , mine]) => files.some(mine));
@@ -153,7 +152,7 @@ export async function getMod() {
     from && h('p', {}, `The mod can be downloaded from ${momentOf(from)}.`, open && h('span.dim', {}, ' Until then only admins see these files.')),
     h('section.panel.stack', {}, h('h2', {}, 'Mods Before Sunday'), h('p', {}, 'The easiest way: mods Beat Saber and installs these mods and many others from your browser. Plug your Quest into a computer and open it in Chrome or Edge, or in Firefox with an extension.'),
       h('div.line', {}, h('a.button.primary', { href: '/mbs/', target: '_blank', rel: 'noopener' }, 'Open Mods Before Sunday'))),
-    maySeePc && h('section.panel.stack', {}, h('h2', {}, 'HighSaber for PC'), h('p', {}, 'Beta PC builds for Beat Saber 1.40.8 and 1.45.3. These downloads are visible only to Admin and Rank admin accounts. Extract the ZIP into your Beat Saber installation folder.'),
+    h('section.panel.stack', {}, h('h2', {}, 'HighSaber for PC'), h('p', {}, 'Alpha test builds for Beat Saber 1.40.8 and 1.45.3, open to everyone. The parts that work inside the game have not been tried in it yet, so expect bugs. Needs BSIPA, BeatSaberMarkupLanguage, SiraUtil and LeaderboardCore. Extract the ZIP into your Beat Saber installation folder.'),
       pcFiles.length ? pcFiles.map(f => h('div.line', {}, h('a.button.primary', { href: '/api/downloads/pc/' + encodeURIComponent(f.name), download: true }, 'Beat Saber PC ' + version(f)), h('span.dim', {}, megabytes(f.size))))
         : h('p.dim', {}, 'PC builds have not been published to the server yet.')),
     files.length === 0 ? message('No files yet', 'The mod for Quest shows up here.') : h('div.two', {}, kinds.map(([name, about, mine, called, source]) => h('section.panel.stack', {}, h('h2', {}, name), h('p', {}, about),

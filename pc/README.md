@@ -1,6 +1,6 @@
-# HighSaber for Beat Saber on PC (beta)
+# HighSaber for Beat Saber on PC (alpha)
 
-The HighSaber mod as a BSIPA plugin, for **Beat Saber 1.45.3 and 1.40.8 on PC**. It is a beta, and the game-facing parts haven't been run in the game yet (see *Not checked in the game*).
+The HighSaber mod as a BSIPA plugin, for **Beat Saber 1.45.3 and 1.40.8 on PC**. It is a public alpha, and the game-facing parts haven't been run in the game yet (see *Not checked in the game*).
 
 ## What it does
 
@@ -14,7 +14,7 @@ The HighSaber mod as a BSIPA plugin, for **Beat Saber 1.45.3 and 1.40.8 on PC**.
 
 ## Not on PC
 
-- **Updating by itself.** The server has update files for the headset only (`/api/mod`); PC zips are listed for admins alone. A PC update needs an endpoint on the server first.
+- **Updating by itself.** The server has update files for the headset only (`/api/mod`); PC zips are only downloads on the website. A PC update needs an endpoint on the server first.
 - **Pointer reach over the bent screens.** The Quest mod adds a pointer search for its own panels. Whether PC needs the same is a question for a game test; `pc/src/Core/BentCurve.cs` has the maths ready.
 - **Restart.** The PC game doesn't rebuild its menus the way the headset does.
 - **Finding a PC on the Wi-Fi.** The PC is the server, or links to highsaber.ing.
@@ -42,7 +42,7 @@ test/CoreTests and test/StubCompile run first, without the game.
 REFS=<folder> ./build.sh
 ```
 
-`REFS/<version>/Managed` is the game's `Beat Saber_Data/Managed` (or stripped copies of it), and `REFS/<version>/mods` holds BSIPA's `Libs` and `BSML.dll`, `SiraUtil.dll` and `LeaderboardCore.dll` of that version. The zips land in `dist/` and are copied into `server/HighSaber.Server/PCDownloads/` for the server's admin-only downloads page. Each ZIP contains `Plugins/HighSaber.dll` for the game folder.
+`REFS/<version>/Managed` is the game's `Beat Saber_Data/Managed` (or stripped copies of it), and `REFS/<version>/mods` holds BSIPA's `Libs` and `BSML.dll`, `SiraUtil.dll` and `LeaderboardCore.dll` of that version. The zips land in `dist/` and are copied into `server/HighSaber.Server/PCDownloads/` for the server's public downloads page. Each ZIP contains `Plugins/HighSaber.dll` for the game folder.
 
 The 1.40.8 build is made against that version's own assemblies. No copy of 1.45.3's exists outside the game, so the 1.45.3 build uses 1.42.0's with 1.45.3's mods. The parts that changed by 1.45.3 (the scene setup without `SO`, `score.multiplied`, the characteristic of a `BeatmapKey`) are looked up by name, every patch is applied on its own, and the recorder stops quietly instead of breaking a run when something is missing.
 
