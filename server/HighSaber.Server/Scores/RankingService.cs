@@ -82,10 +82,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
                 store.KeepRating(difficulty.Id);
                 return store.GetDifficulty(difficulty.Id)!;
             }
-            store.SetRating(difficulty.Id, map?.Ratings.ContainsKey("none") == true ? "ranked" : few ? "unrequested" : "unranked", song, map);
-            difficulty = store.GetDifficulty(difficulty.Id)!;
-            Rescore(difficulty);
-            return difficulty;
+            return Change(difficulty.Id, () => store.SetRating(difficulty.Id, map?.Ratings.ContainsKey("none") == true ? "ranked" : few ? "unrequested" : "unranked", song, map));
         }
         finally { gate.Release(); }
     }
@@ -102,8 +99,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             }
             else
             {
-                store.SetRating(map.Id, known.State, known.Song, known.Map);
-                Rescore(store.GetDifficulty(map.Id)!);
+                Change(map.Id, () => store.SetRating(map.Id, known.State, known.Song, known.Map));
             }
         }
         // Rated from a run, or not at all yet. With a pack it was in the list before
@@ -113,8 +109,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
         }
         else
         {
-            store.SetRating(map.Id, "unrated", map.Song with { Pack = "" }, null);
-            Rescore(store.GetDifficulty(map.Id)!);
+            Change(map.Id, () => store.SetRating(map.Id, "unrated", map.Song with { Pack = "" }, null));
         }
         return store.GetDifficulty(map.Id)!;
     }
@@ -138,9 +133,8 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             if (rated == null) return map;
             var song = map.Song with { Bpm = chart.Bpm, Duration = chart.Duration > 0 ? chart.Duration : replay.notes.Max(n => n.spawnTime) };
             // What counts is the score that was possible in the run. The sheet would only know the walls and bombs that were hit
-            store.SetRating(map.Id, rated.Ratings.ContainsKey("none") ? "rated" : "unrated", song, rated with { MaxScore = maxScore, Sheet = null });
-            map = store.GetDifficulty(map.Id)!;
-            Rescore(map);
+            long id = map.Id;
+            map = Change(id, () => store.SetRating(id, rated.Ratings.ContainsKey("none") ? "rated" : "unrated", song, rated with { MaxScore = maxScore, Sheet = null }));
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning(e, "{Hash} {Mode} {Difficulty} could not be rated from a run", map.Hash, map.Mode, map.Name); }
         finally { gate.Release(); }
@@ -172,6 +166,14 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
         await gate.WaitAsync();
         try { if (store.GetDifficulty(id) is { } map) Rescore(map); }
         finally { gate.Release(); }
+    }
+
+    /// <summary>Changes how a map is rated together with its scores, so that nobody sees a ranked map whose scores have no pp yet.</summary>
+    Difficulty Change(long id, Action change)
+    {
+        Difficulty map = null!;
+        store.Together(() => { change(); map = store.GetDifficulty(id)!; Rescore(map); });
+        return map;
     }
 
     void Rescore(Difficulty map)
@@ -241,8 +243,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
             gate.Wait();
             try
             {
-                store.Unrank(map.Id);
-                Rescore(store.GetDifficulty(map.Id)!);
+                Change(map.Id, () => store.Unrank(map.Id));
             }
             finally { gate.Release(); }
         }
@@ -264,8 +265,7 @@ public sealed class RankingService(Store store, IMapSource source, MapRater rate
                 // It may have been rated since the list was made
                 var map = store.GetDifficulty(old[i].Id)!;
                 if (!map.HasStars) continue;
-                store.SetFormula(map.Id, PpV1.Refresh(map.Ratings, map.Notes, map.Song.Duration));
-                Rescore(store.GetDifficulty(map.Id)!);
+                Change(map.Id, () => store.SetFormula(map.Id, PpV1.Refresh(map.Ratings, map.Notes, map.Song.Duration)));
             }
             finally { gate.Release(); }
         }

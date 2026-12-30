@@ -183,6 +183,28 @@ public sealed partial class Store
         return connection;
     }
 
+    /// <summary>The connection of what this thread is changing together, if it is.</summary>
+    readonly ThreadLocal<SqliteConnection?> together = new();
+
+    /// <summary>What it changes shows up all at once, or not at all when it fails. Only for work that waits for nothing, as nobody else can write until then.</summary>
+    public void Together(Action change)
+    {
+        if (together.Value != null) { change(); return; }
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        together.Value = connection;
+        try { change(); }
+        finally { together.Value = null; }
+        transaction.Commit();
+    }
+
+    T With<T>(Func<SqliteConnection, T> work)
+    {
+        if (together.Value is { } held) return work(held);
+        using var connection = Open();
+        return work(connection);
+    }
+
     static SqliteCommand Command(SqliteConnection connection, string sql, (string, object?)[] values)
     {
         var command = connection.CreateCommand();
@@ -191,12 +213,11 @@ public sealed partial class Store
         return command;
     }
 
-    int Run(string sql, params (string, object?)[] values)
+    int Run(string sql, params (string, object?)[] values) => With(connection =>
     {
-        using var connection = Open();
         using var command = Command(connection, sql, values);
         return command.ExecuteNonQuery();
-    }
+    });
 
     /// <summary>All of it or nothing.</summary>
     void RunTogether(string sql, params (string, object?)[] values)
@@ -209,22 +230,20 @@ public sealed partial class Store
         transaction.Commit();
     }
 
-    long? Number(string sql, params (string, object?)[] values)
+    long? Number(string sql, params (string, object?)[] values) => With(connection =>
     {
-        using var connection = Open();
         using var command = Command(connection, sql, values);
-        return command.ExecuteScalar() is long value ? value : null;
-    }
+        return command.ExecuteScalar() is long value ? value : (long?)null;
+    });
 
-    List<T> List<T>(string sql, Func<SqliteDataReader, T> read, params (string, object?)[] values)
+    List<T> List<T>(string sql, Func<SqliteDataReader, T> read, params (string, object?)[] values) => With(connection =>
     {
-        using var connection = Open();
         using var command = Command(connection, sql, values);
         using var reader = command.ExecuteReader();
         var result = new List<T>();
         while (reader.Read()) result.Add(read(reader));
         return result;
-    }
+    });
 
     static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     static string TokenHash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
