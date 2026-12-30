@@ -1,5 +1,7 @@
 #include "core/http.hpp"
 
+#include <chrono>
+
 #include "libcurl/shared/curl.h"
 
 namespace HighSaber::Http {
@@ -18,7 +20,24 @@ namespace HighSaber::Http {
         return size * count;
     }
 
-    static Response Send(std::string const& url, std::string const& token, std::string const* body, int timeoutSeconds, char const* type = nullptr, char const* method = nullptr) {
+    struct Watch {
+        Patience patience;
+        curl_off_t sent = 0;
+        std::chrono::steady_clock::time_point moved = std::chrono::steady_clock::now();
+    };
+
+    /// curl asks this about once a second. Anything but 0 ends the request
+    static int StandsStill(void* of, curl_off_t, curl_off_t got, curl_off_t total, curl_off_t sent) {
+        auto& watch = *static_cast<Watch*>(of);
+        auto now = std::chrono::steady_clock::now();
+        if (sent + got != watch.sent) {
+            watch.sent = sent + got;
+            watch.moved = now;
+        }
+        return now - watch.moved > std::chrono::seconds(total > 0 && sent >= total ? watch.patience.answer : watch.patience.stalled);
+    }
+
+    static Response Send(std::string const& url, std::string const& token, std::string const* body, int timeoutSeconds, char const* type = nullptr, char const* method = nullptr, Watch* watch = nullptr) {
         Response response;
         auto curl = curl_easy_init();
         if (!curl) return response;
@@ -30,6 +49,11 @@ namespace HighSaber::Http {
             curl_easy_setopt(curl, CURLOPT_POST, 1L);
             curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body->data());
             curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body->size()));
+        }
+        if (watch) {
+            curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+            curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, StandsStill);
+            curl_easy_setopt(curl, CURLOPT_XFERINFODATA, watch);
         }
         if (method) curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
         curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
@@ -52,6 +76,10 @@ namespace HighSaber::Http {
 
     Response Get(std::string const& url, std::string const& token, int timeoutSeconds) { return Send(url, token, nullptr, timeoutSeconds); }
     Response Post(std::string const& url, std::string const& token, std::string const& body, int timeoutSeconds, char const* type) { return Send(url, token, &body, timeoutSeconds, type); }
+    Response Upload(std::string const& url, std::string const& token, std::string const& body, Patience patience) {
+        Watch watch{patience};
+        return Send(url, token, &body, patience.all, "application/octet-stream", nullptr, &watch);
+    }
     Response Do(char const* method, std::string const& url, std::string const& token, int timeoutSeconds) {
         std::string const nothing;
         return Send(url, token, &nothing, timeoutSeconds, "application/octet-stream", method);

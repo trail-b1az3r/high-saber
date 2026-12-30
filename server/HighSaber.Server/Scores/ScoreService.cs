@@ -21,6 +21,9 @@ public sealed class AttemptOptions
 /// <summary>Checks an uploaded recording, scores it and stores it.</summary>
 public sealed class ScoreService(Store store, RankingService ranking, ReplayFiles files, IMapSource source, Accounts.BeatLeaderOptions accounts, Accounts.PasswordService passwords, AttemptOptions attempts, StorageService storage, SaberFiles presets, Events events, Community.Tiers tiers, ILogger<ScoreService> log)
 {
+    /// <summary>The longest a headset waits for other websites in all, such as when this PC's internet hardly works. Its score is safe without them.</summary>
+    public TimeSpan Patience { get; set; } = TimeSpan.FromSeconds(8);
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     public static readonly string[] Endings = ["failed", "quit", "restart"];
@@ -91,7 +94,18 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             bool own = GameSongs.Is(hash);
             map = store.NameSong(hash, mode, difficulty, new(hash, "", Shorten(info.songName), own ? Shorten(info.mapper) : "", own ? "" : Shorten(info.mapper), "", 0, 0));
         }
-        map = map.State == "unrequested" && !GameSongs.Is(hash) ? await ranking.EnsureNamedAsync(map, cancel) : await ranking.EnsureRatedAsync(map, cancel);
+        // Not cancelled with the wait: what comes too late for this answer is there for the next one
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        patience.CancelAfter(Patience);
+        var rating = map.State == "unrequested" && !GameSongs.Is(hash) ? ranking.EnsureNamedAsync(map, CancellationToken.None) : ranking.EnsureRatedAsync(map, CancellationToken.None);
+        bool late = false;
+        try { map = await rating.WaitAsync(patience.Token); }
+        catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+        {
+            late = true;
+            map = store.GetDifficulty(map.Id)!;
+            log.LogInformation("{Hash} takes too long to rate now, so the score is stored first", hash);
+        }
         if (!failed && score <= max) map = await ranking.LearnAsync(map, player, replay, file[BsrpFile.Info], max, modifiers, cancel);
         var (accuracy, pp, validity) = RankingService.Judge(map, score, max, modifiers, failed);
         if (validity == Validity.NotWhole) throw new RejectedException("The replay doesn't cover the whole map.");
@@ -109,6 +123,8 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         if (file[BsrpFile.Sabers] is { } sabers && SaberLook.Read(sabers) == null) file[BsrpFile.Sabers] = null;
         var before = store.BestOf(player, map.Id);
         if (store.AddScore(made) is not { } id) return Known(store.FindFingerprint(fingerprint)!.Value, player);
+        // The rating can have come in just before the score, and would have missed it
+        if (late) _ = RescoreAfterAsync(rating, map.Id);
         store.SaveMetrics(id, MetricsOf(statistic));
         store.SaveEffort(id, Movement.Of(replay));
         try
@@ -119,7 +135,9 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
             else if (!all && store.BestOf(player, map.Id) != id) files.SavePlain(id, bsor);
             else
             {
-                await AddSceneAsync(file, map, cancel);
+                // Without them, they are made when somebody first watches it
+                try { await AddSceneAsync(file, map, patience.Token); }
+                catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { }
                 files.Save(id, file);
                 // The one it beats is an attempt from now on
                 if (!all && before is { } beaten) files.MakePlain(beaten);
@@ -135,6 +153,12 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         else if (attempts.PerMap > 0) foreach (long old in store.OldAttempts(player, map.Id, attempts.PerMap)) { store.DeleteScore(old); files.Delete(old); }
         log.LogInformation("Score {Id}: player {Player}, {Song} {Difficulty}, {Accuracy:P2}, {Pp:F1}pp{Ending}", id, player, map.Song.Name, map.Name, accuracy, pp.Total, failed ? ", " + ending : "");
         return store.GetScore(id)!;
+    }
+
+    async Task RescoreAfterAsync(Task rating, long map)
+    {
+        try { await rating; await ranking.RescoreAsync(map); }
+        catch (Exception e) { log.LogWarning(e, "The scores of map {Id} could not be brought up to date", map); }
     }
 
     /// <summary>Numbers a replay can't really have are left out, as they would spoil the player's averages.</summary>
