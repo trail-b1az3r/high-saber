@@ -46,3 +46,29 @@ jobs:
       - name: Say so if it could not be stored
         if: steps.mod.outcome == 'failure' || steps.old.outcome == 'failure'
         run: echo "::warning title=No download for this build::The build passed, but GitHub didn't store the file. The upload step says why, and it is mostly full storage."
+  # Made from the original's own version for that game
+  qmod-1_47_0:
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: song-search }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install qpm2
+        working-directory: .
+        run: |
+          curl -fsSL -o qpm2.zip https://github.com/QuestPackageManager/QPM.CLI/releases/download/v2.0.0/qpm2-linux-x64.zip
+          echo "d9a1250e9b1cd82d11a93a7871500abf82e14f0584d77d341e0955d39238f559  qpm2.zip" | sha256sum -c
+          mkdir -p "$HOME/qpm" && unzip -q qpm2.zip -d "$HOME/qpm" && chmod +x "$HOME/qpm/qpm2" && echo "$HOME/qpm" >> "$GITHUB_PATH"
+          sudo apt-get update -q && sudo apt-get install -qy ninja-build
+      - run: bash for-1.47.0.sh
+      - name: Check the package
+        run: |
+          unzip -p BetterSongSearch-1.47.0.qmod mod.json | jq -e '.packageVersion == "1.47.0_38915" and (.lateModFiles | index("libBetterSongSearch.so")) and (.dependencies | length > 0)'
+          unzip -l BetterSongSearch-1.47.0.qmod | grep -q libBetterSongSearch.so
+      - uses: actions/upload-artifact@v7
+        id: mod
+        continue-on-error: true
+        with: { path: song-search/BetterSongSearch-1.47.0.qmod, archive: false, if-no-files-found: error, retention-days: 3 }
+      - name: Say so if it could not be stored
+        if: steps.mod.outcome == 'failure'
+        run: echo "::warning title=No download for this build::The build passed, but GitHub didn't store the file. The upload step says why, and it is mostly full storage."
