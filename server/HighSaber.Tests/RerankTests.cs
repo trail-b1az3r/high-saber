@@ -1,9 +1,11 @@
+using System.Text.Json.Nodes;
 using System.Net;
 using System.Net.Http.Json;
 using HighSaber.Server.Data;
 using HighSaber.Server.Maps;
 using HighSaber.Server.Ratings;
 using HighSaber.Server.Scores;
+using Microsoft.Extensions.DependencyInjection;
 using RatingAPI.Pp;
 
 namespace HighSaber.Tests;
@@ -119,5 +121,52 @@ public sealed class RerankTests
             Assert.Single(new Store(file).OldFormula());
         }
         finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(file); }
+    }
+
+    [Fact]
+    public async Task Maps_show_their_old_stars_for_a_week_after_a_new_pp_version()
+    {
+        using var app = new App();
+        var headset = await app.Headset("Ray");
+        var sent = await headset.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay())));
+        Assert.True(sent.IsSuccessStatusCode, await sent.Content.ReadAsStringAsync());
+        var store = app.Services.GetRequiredService<Store>();
+        var map = store.FindDifficulty(Fixtures.Hash, "Standard", "Expert")!;
+        async Task<JsonNode> Shown() => (await App.Json(await headset.GetAsync($"/api/leaderboard/{Fixtures.Hash}/Standard/Expert")))["map"]!;
+        var rating = PpV1.Adjust(new(9, 5, 6, null, 0.975f), new(0, 0, 0, 0, 0));
+        void Stars(double stars) => store.SetRating(map.Id, "ranked", map.Song, new(1000, 300, 14, new() { ["none"] = rating with { Stars = stars } }));
+        void Sql(string sql)
+        {
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + Path.Combine(app.Data, "highsaber.db"));
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = sql;
+            command.ExecuteNonQuery();
+        }
+
+        // The version the server began with has nothing before it
+        Stars(5);
+        Assert.Null((await Shown())["was"]);
+        Sql("UPDATE ppReleases SET at = at - 1000");
+        store.StartRelease("next");
+        Assert.Null((await Shown())["was"]);
+        Stars(6.5);
+        // Starting the server again, or a change that nobody can see, keeps the first ones
+        store.StartRelease("next");
+        var was = (await Shown())["was"]!;
+        Assert.Equal(5, (double)was["stars"]!);
+        Assert.InRange((long)was["until"]!, DateTimeOffset.UtcNow.AddDays(7).ToUnixTimeSeconds() - 60, DateTimeOffset.UtcNow.AddDays(7).ToUnixTimeSeconds());
+        var card = (await App.Json(await headset.GetAsync("/api/maps")))["maps"]!.AsArray().Single(m => (string?)m!["map"]!["difficulty"] == "Expert")!;
+        Assert.Equal((5, 1), ((double)card["map"]!["was"]!["stars"]!, (int)card["players"]!));
+        Stars(5.001);
+        Assert.Null((await Shown())["was"]);
+
+        Stars(6.5);
+        Sql("UPDATE ppReleases SET at = at - 7 * 86400");
+        Assert.Null((await Shown())["was"]);
+        // The next version compares with this one
+        store.StartRelease("after");
+        Stars(7);
+        Assert.Equal(6.5, (double)(await Shown())["was"]!["stars"]!);
     }
 }

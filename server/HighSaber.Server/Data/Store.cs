@@ -28,6 +28,8 @@ public sealed record Look(string Bio, string Color, string Frame, long Picture, 
 public sealed record MapFilter(string Search = "", string Sort = "", string Difficulty = "", double? From = null, double? To = null, bool Played = false, string Status = "");
 
 public sealed record PpRelease(string Name, long Day);
+/// <summary>Until: when they are no longer shown.</summary>
+public sealed record OldStars(double Stars, long Until);
 public sealed record OtherDifficulty(string Mode, string Difficulty, double Stars, string State, bool LightShow = false);
 
 /// <summary>State: "ranked", "rated" (a song of the game that has stars but gives no pp), "unrated" (one nobody has cleared yet), "unranked" (not on BeatSaver, or too few notes) "pending" (is about to be rated) or "unrequested" (nobody who may rank it has looked at it, and no request was approved).</summary>
@@ -36,6 +38,8 @@ public sealed record Difficulty(long Id, string Hash, string Mode, string Name, 
 {
     /// <summary>A difficulty that is only lights. It can never be ranked.</summary>
     public bool LightShow { get; init; }
+    /// <summary>The stars before the newest PP version, for a week after it came (Store.CompareFor). Null otherwise, or when there were none.</summary>
+    public OldStars? Was { get; init; }
     /// <summary>"tech", "speed", "acc" or "stamina". Null while it isn't ranked.</summary>
     public bool HasStars => State is "ranked" or "rated";
     public string? Type => HasStars && Ratings.TryGetValue("none", out var rating) ? MapTypes.Of(rating) : null;
@@ -154,7 +158,8 @@ public sealed partial class Store
         MakeClanTables();
         // The day each PP version first ran here, for the graph on profiles
         Run("CREATE TABLE IF NOT EXISTS ppReleases (name TEXT PRIMARY KEY, at INTEGER NOT NULL)");
-        Run("INSERT OR IGNORE INTO ppReleases (name, at) VALUES ($name, $now)", ("$name", PpV1.Release), ("$now", Now));
+        Run("CREATE TABLE IF NOT EXISTS oldStars (difficulty INTEGER PRIMARY KEY, stars REAL NOT NULL)");
+        StartRelease(PpV1.Release);
         MakeRunTables();
         MakeEventTables();
         MakeModTables();
@@ -682,11 +687,12 @@ public sealed partial class Store
     public List<string> RankedDifficulties() =>
         List("SELECT hash, name, stars, mode FROM difficulties WHERE state = 'ranked' ORDER BY hash, mode, id", r => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{r.GetString(0)} {r.GetString(1)} {r.GetDouble(2):0.00} {r.GetString(3)}\n"));
 
-    const string DifficultyColumns = "d.id, d.hash, d.mode, d.name, d.state, d.maxScore, d.notes, d.njs, d.stars, d.ratings, d.checked, d.song, d.lightshow";
+    const string DifficultyColumns = "d.id, d.hash, d.mode, d.name, d.state, d.maxScore, d.notes, d.njs, d.stars, d.ratings, d.checked, d.song, d.lightshow, "
+        + "(SELECT o.stars FROM oldStars o WHERE o.difficulty = d.id AND (SELECT MAX(at) FROM ppReleases) + 604800 > unixepoch()), (SELECT MAX(at) FROM ppReleases)";
 
     static Difficulty ReadDifficulty(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
         r.GetInt32(5), r.GetInt32(6), r.GetDouble(7), r.GetDouble(8), JsonSerializer.Deserialize<Dictionary<string, SpeedRating>>(r.GetString(9))!,
-        r.GetInt64(10), JsonSerializer.Deserialize<SongInfo>(r.GetString(11))!) { LightShow = r.GetBoolean(12) };
+        r.GetInt64(10), JsonSerializer.Deserialize<SongInfo>(r.GetString(11))!) { LightShow = r.GetBoolean(12), Was = r.IsDBNull(13) ? null : new(r.GetDouble(13), r.GetInt64(14) + (long)CompareFor.TotalSeconds) };
 
     public Difficulty? FindDifficulty(string hash, string mode, string name) =>
         List($"SELECT {DifficultyColumns} FROM difficulties d WHERE hash = $hash AND mode = $mode AND name = $name", ReadDifficulty,
@@ -787,7 +793,7 @@ public sealed partial class Store
         const string From = "FROM difficulties d LEFT JOIN scores s ON s.difficulty = d.id AND s.rejected = 0 AND s.failed = 0";
         long total = Number($"SELECT COUNT(DISTINCT d.id) {From} WHERE {where}", [.. values]) ?? 0;
         var rows = List($"SELECT {DifficultyColumns}, COUNT(DISTINCT s.player) AS players, MAX(s.setAt) AS latest {From} WHERE {where} GROUP BY d.id ORDER BY {order}, d.id DESC LIMIT $size OFFSET $skip",
-            r => (ReadDifficulty(r), r.GetInt32(12)), [.. values, ("$size", size), ("$skip", (long)(page - 1) * size)]);
+            r => (ReadDifficulty(r), r.GetInt32(r.GetOrdinal("players"))), [.. values, ("$size", size), ("$skip", (long)(page - 1) * size)]);
         return (rows, total);
     }
 
@@ -834,6 +840,18 @@ public sealed partial class Store
 
     /// <summary>The player's pp and new best scores, day by day. All of it with the pp formula of today.</summary>
     /// <summary>Day: days since 1970 in UTC, as in a player's history.</summary>
+    /// <summary>How long a new PP version's stars are shown beside the old ones.</summary>
+    public static readonly TimeSpan CompareFor = TimeSpan.FromDays(7);
+
+    /// <summary>Marks the day a PP version first runs here, and keeps the stars of every map from before it. Nothing happens the next times.</summary>
+    internal void StartRelease(string name) => Run("""
+        BEGIN IMMEDIATE;
+        DELETE FROM oldStars WHERE NOT EXISTS (SELECT 1 FROM ppReleases WHERE name = $name);
+        INSERT INTO oldStars (difficulty, stars) SELECT id, stars FROM difficulties WHERE state IN ('ranked', 'rated') AND stars > 0 AND NOT EXISTS (SELECT 1 FROM ppReleases WHERE name = $name);
+        INSERT OR IGNORE INTO ppReleases (name, at) VALUES ($name, $now);
+        COMMIT;
+        """, ("$name", name), ("$now", Now));
+
     public List<PpRelease> PpReleases() => List("SELECT name, at FROM ppReleases ORDER BY at", r => new PpRelease(r.GetString(0), r.GetInt64(1) / 86400));
 
     public List<HistoryDay> History(long player)

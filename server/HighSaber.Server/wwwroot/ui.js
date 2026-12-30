@@ -64,7 +64,8 @@ export const difficultyTag = (difficulty, mode, lightShow) =>
 export const ofGame = hash => !/^[0-9a-f]{40}$/i.test(hash);
 /** "rated" maps have stars but give no pp. */
 export const hasStars = state => state === 'ranked' || state === 'rated';
-export const starsTag = (stars, state) => h('span.tag' + (hasStars(state) ? '.stars' : '.dim'), {}, hasStars(state) ? stars.toFixed(2) + '★' : state === 'pending' ? 'Rating…' : 'Unranked');
+/** Was: the stars from before a new PP version, which the server only sends in its first week. */
+export const starsTag = (stars, state, was) => h('span.tag' + (hasStars(state) ? '.stars' : '.dim'), was ? { title: `${was.stars.toFixed(2)}★ before PPv${was.release}` } : {}, was && h('span.was', {}, was.stars.toFixed(2) + ' → '), hasStars(state) ? stars.toFixed(2) + '★' : state === 'pending' ? 'Rating…' : 'Unranked');
 const typeAbout = { rattlesnake: 'Unusual angles and patterns', cobra: 'Unusual angles and patterns, and hard ones', penguin: 'Clean, precise cuts, at an easy level', seal: 'Clean, precise cuts', snail: 'Regular patterns at a low speed', turtle: 'Regular patterns at a moderate speed', rabbit: 'Fast swings', cheetah: 'Very fast swings', camel: 'Fast and long: made to tire you out', linear: 'Straight up and down, with few turns', bombs: 'Bombs that force resets', fitbeat: 'Walls to duck under' };
 const typeIcon = sign => h('i.sign', { vars: { '--sign': `url(/types/${sign.icon}.png)` } });
 /** What a ranked map asks for most, then what else is special about it. */
@@ -152,7 +153,7 @@ export const rank = r => h('span.rank' + (['', '.first', '.second', '.third'][r]
 export const send = (path, method, body) => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 export const mapCard = ({ map: m, players, more = '' }) => h('li.card', {}, cover(m.song.cover), h('div.about', {}, h('a.title', { href: mapLink(m) + more }, m.song.name || m.hash),
-  h('span.dim', {}, [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', ')), h('div.tags', {}, starsTag(m.stars, m.state), typeTag(m), difficultyTag(m.difficulty, m.mode))),
+  h('span.dim', {}, [m.song.author, m.song.mapper && 'mapped by ' + m.song.mapper].filter(Boolean).join(', ')), h('div.tags', {}, starsTag(m.stars, m.state, m.was), typeTag(m), difficultyTag(m.difficulty, m.mode))),
   h('div.foot', {}, m.song.duration > 0 && h('span', {}, clock(m.song.duration)), players != null && h('span', {}, players === 0 ? 'Not played' : players === 1 ? '1 player' : players + ' players')));
 
 export const playlistRow = (l, by) => h('li.row.listed', {}, cover(l.cover), h('div', {}, h('div.title', {}, h('a', { href: '#/playlist/' + l.id }, l.name)), h('div.sub', {}, [by && 'By ' + l.playerName, l.about].filter(Boolean).join(', '))), h('span.right.dim', {}, l.maps === 1 ? '1 map' : l.maps + ' maps'));

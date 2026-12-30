@@ -195,6 +195,7 @@ button.chip[aria-pressed="true"] { background: var(--magenta); color: #1d0320; }
 .badged .badge { margin: 0 6px 0 -3px; }
 .tag.pp { color: var(--accent); }
 .tag.stars { color: var(--text); }
+.tag .was { color: var(--dim); font-weight: 400; }
 .tag.tech { color: var(--tech); }
 .tag.speed { color: var(--pass); }
 .tag.acc { color: var(--acc); }
