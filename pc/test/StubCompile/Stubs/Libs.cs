@@ -154,11 +154,11 @@ namespace HMUI {
         protected virtual void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling) { }
         protected virtual void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling) { }
         protected virtual void BackButtonWasPressed(ViewController topViewController) { }
-    }
-    public class MainFlowCoordinator : FlowCoordinator {
+        public FlowCoordinator YoungestChildFlowCoordinatorOrSelf() => this;
         public void PresentFlowCoordinator(FlowCoordinator flow, Action finished, ViewController.AnimationDirection direction, bool immediately, bool replaceTop) { }
         public void DismissFlowCoordinator(FlowCoordinator flow, ViewController.AnimationDirection direction, Action finished, bool immediately) { }
     }
+    public class MainFlowCoordinator : FlowCoordinator { }
 }
 
 namespace LeaderboardCore {

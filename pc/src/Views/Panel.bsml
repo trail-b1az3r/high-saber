@@ -1,18 +1,23 @@
-<vertical child-control-height='false' child-expand-height='false' pad-left='2' pad-right='2' pad-top='1' spacing='0.5' bg='round-rect-panel' bg-color='#1A1230CC' preferred-width='100'
+<!-- The screen is 100 by 25, and the leaderboard's header covers its lowest 6 -->
+<vertical child-expand-height='false' vertical-fit='PreferredSize' anchor-pos-y='2.5' pad-left='2' pad-right='2' pad-top='1' spacing='0' bg='round-rect-panel' bg-color='#1A1230CC' preferred-width='98' preferred-height='19'
           xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
-  <horizontal spacing='1' horizontal-fit='PreferredSize'>
-    <image source='~portrait' active='~has-portrait' preferred-width='9' preferred-height='9'/>
-    <vertical child-control-height='false' spacing='0.5'>
-      <text text='~title' font-size='4.5' align='Center' rich-text='true'/>
-      <text text='~player' font-size='3' align='Center' rich-text='true'/>
+  <horizontal preferred-height='5' flexible-height='0'>
+    <text text='~title' font-size='4' align='Center' word-wrapping='false' overflow-mode='Ellipsis'/>
+  </horizontal>
+  <horizontal child-expand-height='false' child-expand-width='false' child-align='MiddleLeft' spacing='2' preferred-height='12.5'>
+    <image id='portrait' active='~has-portrait' preferred-width='11' preferred-height='11'/>
+    <vertical child-expand-height='false' child-align='MiddleLeft' spacing='0.5' preferred-width='51'>
+      <text text='~player' active='~has-player' font-size='3.4' align='Left' word-wrapping='false' overflow-mode='Ellipsis'/>
+      <text text='~details' font-size='2.8' align='Left' word-wrapping='true'/>
+    </vertical>
+    <vertical child-expand-height='false' child-align='MiddleCenter' spacing='0.5' preferred-width='27'>
+      <horizontal child-expand-height='false' child-expand-width='false' child-align='MiddleCenter' spacing='1' preferred-height='4.5'>
+        <image id='sign-0' active='~has-sign-0' preserve-aspect='true' preferred-width='4.5' preferred-height='4.5'/>
+        <image id='sign-1' active='~has-sign-1' preserve-aspect='true' preferred-width='4.5' preferred-height='4.5'/>
+        <image id='sign-2' active='~has-sign-2' preserve-aspect='true' preferred-width='4.5' preferred-height='4.5'/>
+        <image id='sign-3' active='~has-sign-3' preserve-aspect='true' preferred-width='4.5' preferred-height='4.5'/>
+      </horizontal>
+      <button text='~sends' on-click='sends' preferred-width='27'/>
     </vertical>
   </horizontal>
-  <text text='~details' font-size='3' align='Center' rich-text='true' word-wrapping='true'/>
-  <horizontal spacing='1' horizontal-fit='PreferredSize'>
-    <image source='~sign-0' active='~has-sign-0' preferred-width='5' preferred-height='5'/>
-    <image source='~sign-1' active='~has-sign-1' preferred-width='5' preferred-height='5'/>
-    <image source='~sign-2' active='~has-sign-2' preferred-width='5' preferred-height='5'/>
-    <image source='~sign-3' active='~has-sign-3' preferred-width='5' preferred-height='5'/>
-  </horizontal>
-  <button text='~sends' on-click='sends' preferred-width='44'/>
 </vertical>

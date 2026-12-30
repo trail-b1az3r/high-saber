@@ -1,30 +1,58 @@
-<vertical child-control-height='false' child-expand-height='false' spacing='1' pad='2' preferred-width='100'
+<!-- Between the leaderboard's header and the line with "Max combo" there is room for a height of 60. Sizes: README, Layouts -->
+<vertical child-expand-height='false' spacing='0' preferred-width='98'
           xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
-  <horizontal spacing='1' horizontal-fit='PreferredSize'>
+  <horizontal child-expand-height='false' spacing='1' horizontal-fit='PreferredSize'>
     <button text='~tab-everyone' on-click='everyone' preferred-width='19'/>
     <button text='~tab-friends' on-click='friends' preferred-width='17'/>
     <button text='~tab-clan' on-click='clan' preferred-width='17'/>
     <button text='~kind-text' on-click='kind' preferred-width='22'/>
     <button text='~tab-attempts' on-click='attempts' preferred-width='17'/>
   </horizontal>
-  <horizontal spacing='1' horizontal-fit='PreferredSize'>
+  <vertical child-expand-height='false' spacing='0' pad-left='1' pad-right='1' preferred-width='98'>
+    <horizontal active='~has-0' preferred-height='4.2' flexible-height='0'>
+      <clickable-text text='~row-0' on-click='pick-0' font-size='3.3' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <horizontal active='~has-1' preferred-height='4.2' flexible-height='0'>
+      <clickable-text text='~row-1' on-click='pick-1' font-size='3.3' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <horizontal active='~has-2' preferred-height='4.2' flexible-height='0'>
+      <clickable-text text='~row-2' on-click='pick-2' font-size='3.3' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <horizontal active='~has-3' preferred-height='4.2' flexible-height='0'>
+      <clickable-text text='~row-3' on-click='pick-3' font-size='3.3' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <horizontal active='~has-4' preferred-height='4.2' flexible-height='0'>
+      <clickable-text text='~row-4' on-click='pick-4' font-size='3.3' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <horizontal active='~has-5' preferred-height='4.2' flexible-height='0'>
+      <clickable-text text='~row-5' on-click='pick-5' font-size='3.3' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <horizontal active='~has-6' preferred-height='4.2' flexible-height='0'>
+      <clickable-text text='~row-6' on-click='pick-6' font-size='3.3' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <horizontal active='~has-7' preferred-height='4.2' flexible-height='0'>
+      <clickable-text text='~row-7' on-click='pick-7' font-size='3.3' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <horizontal active='~has-8' preferred-height='4.2' flexible-height='0'>
+      <clickable-text text='~row-8' on-click='pick-8' font-size='3.3' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <horizontal active='~has-9' preferred-height='4.2' flexible-height='0'>
+      <clickable-text text='~row-9' on-click='pick-9' font-size='3.3' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <horizontal active='~has-10' preferred-height='4.2' flexible-height='0'>
+      <clickable-text text='~row-10' on-click='pick-10' font-size='3.3' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <text text='~status' active='~has-status' font-size='3.4' align='Center' word-wrapping='true'/>
+  </vertical>
+  <horizontal child-expand-height='false' child-expand-width='false' child-align='MiddleLeft' spacing='1' pad-left='1'>
     <button text='▲' on-click='up' interactable='~can-up' preferred-width='9'/>
     <button text='▼' on-click='down' interactable='~can-down' preferred-width='9'/>
-    <text text='~page-text' font-size='3' color='#B0A8D6' preferred-width='40'/>
+    <horizontal preferred-width='16' preferred-height='6' flexible-height='0'>
+      <text text='~page-text' font-size='3' color='#B0A8D6' align='Left' word-wrapping='false'/>
+    </horizontal>
+    <horizontal active='~has-note' preferred-width='58' preferred-height='6' flexible-height='0'>
+      <text text='~note' font-size='2.6' align='Left' word-wrapping='true'/>
+    </horizontal>
+    <button text='~request-text' on-click='request' active='~can-request' preferred-width='44'/>
   </horizontal>
-  <vertical child-control-height='false' spacing='0.5' preferred-width='98'>
-    <button text='~row-0' on-click='pick-0' interactable='~has-0' preferred-width='98'/>
-    <button text='~row-1' on-click='pick-1' interactable='~has-1' preferred-width='98'/>
-    <button text='~row-2' on-click='pick-2' interactable='~has-2' preferred-width='98'/>
-    <button text='~row-3' on-click='pick-3' interactable='~has-3' preferred-width='98'/>
-    <button text='~row-4' on-click='pick-4' interactable='~has-4' preferred-width='98'/>
-    <button text='~row-5' on-click='pick-5' interactable='~has-5' preferred-width='98'/>
-    <button text='~row-6' on-click='pick-6' interactable='~has-6' preferred-width='98'/>
-    <button text='~row-7' on-click='pick-7' interactable='~has-7' preferred-width='98'/>
-    <button text='~row-8' on-click='pick-8' interactable='~has-8' preferred-width='98'/>
-    <button text='~row-9' on-click='pick-9' interactable='~has-9' preferred-width='98'/>
-  </vertical>
-  <text text='~captor' rich-text='true' font-size='2.8' preferred-width='98'/>
-  <text text='~status' rich-text='true' font-size='2.8' word-wrapping='true' preferred-width='98'/>
-  <button text='~request-text' on-click='request' active='~can-request' preferred-width='44'/>
 </vertical>

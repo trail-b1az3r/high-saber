@@ -14,7 +14,8 @@ namespace HighSaber.PC.UI {
         private int _attempt;
 
         [UIValue("status")] public string Status { get => _status; set { _status = value; NotifyPropertyChanged(); } }
-        [UIValue("code")] public string Code { get => _code; set { _code = value; NotifyPropertyChanged(); } }
+        [UIValue("code")] public string Code { get => _code; set { _code = value; NotifyPropertyChanged(); NotifyPropertyChanged(nameof(HasCode)); } }
+        [UIValue("has-code")] public bool HasCode => _code.Length > 0;
         [UIValue("buttons")] public bool Buttons { get => _buttons; set { _buttons = value; NotifyPropertyChanged(); } }
         [UIValue("link-text")] public string LinkText => Plugin.Config.Linked ? "Link again" : "Link this game";
 

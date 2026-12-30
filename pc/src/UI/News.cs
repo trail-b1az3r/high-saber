@@ -24,12 +24,17 @@ namespace HighSaber.PC.UI {
         private NewsItem _event;
         public Action RequestClose;
 
-        [UIValue("status")] public string Status { get => _status; set { _status = value; NotifyPropertyChanged(); } }
+        [UIComponent("cover")] private ImageView _coverPicture;
+
+        [UIValue("status")] public string Status { get => _status; set { _status = value; NotifyPropertyChanged(); NotifyPropertyChanged(nameof(HasStatus)); } }
+        [UIValue("has-status")] public bool HasStatus => _status.Length > 0;
         [UIValue("news")] public string NewsText { get => _news; set { _news = value; NotifyPropertyChanged(); } }
         [UIValue("playlist-text")] public string PlaylistText { get => _playlist; set { _playlist = value; NotifyPropertyChanged(); } }
         [UIValue("can-playlist")] public bool CanPlaylist { get => _canPlaylist; set { _canPlaylist = value; NotifyPropertyChanged(); } }
-        [UIValue("cover")] public Sprite Cover { get => _cover; set { _cover = value; NotifyPropertyChanged(); NotifyPropertyChanged(nameof(HasCover)); } }
+        private Sprite Cover { set { _cover = value; Textures.Put(_coverPicture, value); NotifyPropertyChanged(nameof(HasCover)); } }
         [UIValue("has-cover")] public bool HasCover => _cover != null;
+
+        [UIAction("#post-parse")] private void Built() => Textures.Put(_coverPicture, _cover);
 
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling) {
             base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);

@@ -106,7 +106,7 @@ namespace UnityEngine {
     }
 
     namespace UI {
-        public class Image : MonoBehaviour { public bool preserveAspect { get; set; } public bool raycastTarget { get; set; } }
+        public class Image : MonoBehaviour { public Sprite sprite { get; set; } public bool preserveAspect { get; set; } public bool raycastTarget { get; set; } }
         public class Button : MonoBehaviour { public bool interactable; }
     }
 

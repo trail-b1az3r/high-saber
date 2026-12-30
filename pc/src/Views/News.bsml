@@ -1,11 +1,13 @@
-<vertical child-control-height='false' child-expand-height='false' spacing='1' pad='2' preferred-width='110'
+<vertical child-expand-height='false' vertical-fit='PreferredSize' spacing='1' pad='2' preferred-width='122'
           xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
-  <text text='~status' rich-text='true' font-size='3' align='Center' word-wrapping='true' preferred-width='104'/>
-  <horizontal spacing='2' horizontal-fit='PreferredSize' active='~has-cover'>
-    <image source='~cover' preferred-width='30' preferred-height='30'/>
+  <text text='~status' active='~has-status' font-size='3' align='Center' word-wrapping='true'/>
+  <horizontal child-expand-height='false' child-expand-width='false' child-align='UpperCenter' spacing='3'>
+    <image id='cover' active='~has-cover' preserve-aspect='true' preferred-width='28' preferred-height='28'/>
+    <vertical preferred-width='86' preferred-height='56' flexible-height='0'>
+      <text-page text='~news' font-size='3'/>
+    </vertical>
   </horizontal>
-  <text text='~news' rich-text='true' font-size='2.8' word-wrapping='true' preferred-width='104'/>
-  <horizontal spacing='1' horizontal-fit='PreferredSize'>
+  <horizontal child-expand-height='false' spacing='1' horizontal-fit='PreferredSize'>
     <button text='~playlist-text' on-click='playlist' interactable='~can-playlist' preferred-width='44'/>
     <button text='Close' on-click='close' preferred-width='20'/>
   </horizontal>

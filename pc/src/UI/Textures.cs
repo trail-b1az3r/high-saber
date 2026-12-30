@@ -3,10 +3,17 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using HighSaber.PC.Server;
+using HMUI;
 using UnityEngine;
 
 namespace HighSaber.PC.UI {
     internal static class Textures {
+        /// Puts a sprite into a picture of a layout. BSML's own `source` takes the name of a file, not a sprite.
+        /// `image` is null until the layout is built, so views call this again in their "#post-parse".
+        public static void Put(ImageView image, Sprite sprite) {
+            if (image != null && sprite != null) image.sprite = sprite;
+        }
+
         private static readonly Dictionary<string, Sprite> embedded = new Dictionary<string, Sprite>();
 
         /// A sprite from RGBA rows (see Canvas). Unity wants the rows from the bottom up.
