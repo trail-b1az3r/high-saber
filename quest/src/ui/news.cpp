@@ -165,7 +165,6 @@ namespace HighSaber::NewsPanel {
     /// To where PlaylistManager looks, beside this mod's folder
     static Saved Save(std::string const& event) {
         auto server = App::CurrentServer();
-        if (server.address.empty()) server.address = DefaultAddress;
         auto answer = GetEventPlaylist(server, event);
         if (!answer.value) return {answer.error};
         auto own = std::filesystem::path(App::Folder()).lexically_normal();
@@ -252,7 +251,6 @@ namespace HighSaber::NewsPanel {
             return;
         }
         auto server = App::CurrentServer();
-        if (server.address.empty()) server.address = DefaultAddress;
         App::Async<Answer<std::string>>([=] { return get(server, of); }, [name, image = UnityW<HMUI::ImageView>(image)](Answer<std::string>& answer) mutable {
             if (!answer.value) return;
             auto sprite = Pictures::Keep(name, *answer.value);
@@ -354,7 +352,6 @@ namespace HighSaber::NewsPanel {
         loading = true;
         // The news are there for everyone, also before a headset is linked
         auto server = App::CurrentServer();
-        if (server.address.empty()) server.address = DefaultAddress;
         App::Async<Answer<std::vector<NewsItem>>>([server] { return GetNews(server); }, [](Answer<std::vector<NewsItem>>& answer) {
             loading = false;
             failure = answer.error;
