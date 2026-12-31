@@ -73,7 +73,7 @@ export function mailbox(send, usual = new Uint8Array()) {
     if (request.method === 'POST' && does) {
       const { to, why, scam, spam } = await request.json().catch(() => ({}));
       if (does === 'move') return await box(env, 'move', { id: +of, to }) ? json({}) : json({ error: 'This mail can\'t be moved there.' }, 400);
-      if (does === 'judge') { await box(env, 'done', { kind: 'judge', id: +of, scam, spam, why, by: 'iPhone' }); const mail = await box(env, 'open', { id: +of, look: true }); return mail ? json({ folder: mail.folder }) : json({ error: 'This mail is gone.' }, 404); }
+      if (does === 'judge') { await box(env, 'done', { kind: 'judge', id: +of, scam, spam, why, by: 'iPhone' }); const mail = await box(env, 'open', { id: +of, look: true }); return mail ? json({ folder: mail.folder, fine: mail.fine }) : json({ error: 'This mail is gone.' }, 404); }
     }
     if (request.method === 'POST' && url.pathname === '/api/write') { const { id, sent, wrong } = await pass(env, 'write', request); return wrong.length ? json({ error: wrong.join(' '), id }, 400) : json({ id, sent: !!sent }); }
     if (request.method === 'POST' && url.pathname === '/api/leave') { await box(env, 'leave', { hash }); return json({}); }

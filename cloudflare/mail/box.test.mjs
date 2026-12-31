@@ -211,6 +211,53 @@ test('scams and spam are sorted out with reasons, and the owner\'s word counts m
   assert.equal(judge({ subject: 'Rank your website on Google', text: 'We sell backlinks and SEO services. Click here for a limited time offer', html: '', name: 'Al', address: 'al@x.example', files: [] }).folder, 'spam');
 });
 
+const from = (name, address, subject, text, checks = 'pass') => `From: "${name}" <${address}>
+To: me@example.com
+Subject: ${subject}
+Authentication-Results: mx.cloudflare.net; dkim=${checks}; dmarc=${checks}; spf=${checks}
+
+${text}`;
+const REAL = [
+  ['Last.fm', 'noreply@last.fm', 'Last.fm account verification for player', 'Please verify your account to continue using the service: https://www.last.fm/verify/1. This link expires in 24 hours.'],
+  ['Anthropic', 'no-reply@mail.anthropic.com', 'Your secure link to Claude is here', 'Sign in to Claude: https://claude.ai/magic-link#1. It expires in 10 minutes.'],
+  ['huggingface', 'website@huggingface.co', '[Hugging Face] Click this link to confirm your email address', 'Confirm your email address to finish your account: https://huggingface.co/email_confirmation/1'],
+  ['Fluxer', 'noreply@fluxer.app', 'Confirm your Fluxer email address', 'Confirm your email address to finish setting up your account.'],
+  ['SLM Consortium', 'alerts@slm.example', 'Confirm your email for SLM Consortium alerts', 'Confirm your email address to get alerts to your account.'],
+];
+const FAKE = [
+  ['Anthropic', 'help@claude-login.example', 'Your secure link to Claude is here', 'Verify your account: https://claude-login.example/1'],
+  ['Last.fm', 'noreply@last.fm', 'Verify your account', 'Verify your account within 24 hours: https://evil.example/1', 'fail'],
+  ['Shop', 'noreply@shop.example', 'Confirm your email address', 'Your account will be suspended. Confirm your email address within 24 hours.'],
+  ['Shop', 'noreply@shop.example', 'Verify your account', 'Enter your password to verify your account.'],
+  ['Al', 'al@x.example', 'Hello', 'Please verify your account at my page.'],
+];
+
+test('mails to confirm an address or to sign in stay in the inbox, whatever a model says, and fakes don\'t', async () => {
+  const { ask, receive, signIn, helper } = world(parse), cookie = await signIn(), { work, done } = await helper(cookie);
+  for (const [n, mail] of [...REAL, ...FAKE].entries()) {
+    await receive(from(...mail));
+    const { judge: next } = await work('model');
+    if (next) await done({ kind: 'judge', id: next.id, scam: 9, why: 'Asks to verify an account' });
+    assert.equal(/<b>This looks like a scam/.test(await (await ask(`/mail/${n + 1}`, { cookie })).text()), n >= REAL.length, mail.join(' '));
+  }
+  for (const line of (await (await ask('/data/private.jsonl', { cookie })).text()).split('\n').filter(Boolean)) assert.ok(JSON.parse(line).id > 0 && FAKE.some(f => f[1] === JSON.parse(line).sender), line);
+});
+
+test('real mails that were sorted out before come back once, and what the owner put there stays', async () => {
+  const base = new DatabaseSync(':memory:'), old = world(parse, base), cookie = await old.signIn();
+  for (const mail of [REAL[0], REAL[2], REAL[3], FAKE[3]]) await old.receive(from(...mail));
+  // As the rules of before left them
+  base.exec("UPDATE mails SET folder = 'scam', signs = '[\"x\"]', points = '[6,0]'");
+  base.exec("INSERT OR IGNORE INTO bad (mail, at, label, chosen, sender, name, subject, text, links, signs, checks, files, state, clean) SELECT id, at, 'scam', CASE id WHEN 3 THEN 'owner' ELSE 'model' END, sender, name, subject, text, '[]', '[]', '{}', '[]', 'waiting', '' FROM mails");
+  base.exec('DELETE FROM fixes');
+  const now = world(parse, base), folders = () => base.prepare('SELECT id, folder FROM mails ORDER BY id').all().map(m => m.folder);
+  assert.deepEqual(folders(), ['inbox', 'inbox', 'scam', 'scam']);
+  assert.deepEqual(base.prepare('SELECT mail FROM bad ORDER BY mail').all().map(b => b.mail), [3, 4]);
+  await now.ask('/mail/1/scam', { post: true, cookie });
+  world(parse, base);
+  assert.deepEqual(folders(), ['scam', 'inbox', 'scam', 'scam']);
+});
+
 test('the dataset is private until it is redacted and let out', async () => {
   const { ask, receive, signIn, helper } = world(parse), cookie = await signIn();
   await receive(SCAM);
