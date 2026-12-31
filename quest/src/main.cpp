@@ -4,6 +4,7 @@
 #include "bsml/shared/BSML.hpp"
 #include "config.hpp"
 #include "custom-types/shared/register.hpp"
+#include "eventmaps.hpp"
 #include "livepp.hpp"
 #include "recorder.hpp"
 #include "restart.hpp"
@@ -37,6 +38,7 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     HighSaber::Modifiers::Install();
     HighSaber::LevelInfo::Install();
     HighSaber::NewsPanel::Install();
+    HighSaber::EventMaps::Install();
     HighSaber::Reach::Install();
     HighSaber::Updates::Look();
 }

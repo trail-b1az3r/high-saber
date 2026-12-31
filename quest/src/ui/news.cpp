@@ -2,13 +2,9 @@
 // BeatLeader's beatleader-qmod, src/UI/MainMenu (MIT, see THIRD_PARTY.md).
 #include "ui/news.hpp"
 
-#include <dlfcn.h>
-
 #include <algorithm>
 #include <cmath>
 #include <ctime>
-#include <filesystem>
-#include <fstream>
 #include <optional>
 #include <utility>
 
@@ -37,10 +33,10 @@
 #include "bsml/shared/BSML/Components/Backgroundable.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "bsml/shared/Helpers/creation.hpp"
-#include "conditional-dependencies/shared/main.hpp"
 #include "config.hpp"
 #include "core/draw.hpp"
 #include "core/news.hpp"
+#include "eventmaps.hpp"
 #include "main.hpp"
 #include "metacore/shared/ui.hpp"
 #include "restart.hpp"
@@ -149,57 +145,12 @@ namespace HighSaber::NewsPanel {
 
     // ---- the popup ----
 
-    /// PlaylistCore reads the playlists again. It is no requirement of this mod, so its function is looked up.
-    static bool ReloadPlaylists(bool all) {
-        if (!App::HasMod("PlaylistCore")) return false;
-        auto library = dlopen(CondDeps::Internal::find_cond("libplaylistcore.so").c_str(), RTLD_LOCAL | RTLD_NOW);
-        // void PlaylistCore::ReloadPlaylists(bool)
-        auto reload = library ? reinterpret_cast<void (*)(bool)>(dlsym(library, "_ZN12PlaylistCore15ReloadPlaylistsEb")) : nullptr;
-        if (!reload) return false;
-        reload(all);
-        return true;
-    }
-
-    struct Saved { std::string error; bool again = false; };
-
-    /// To where PlaylistManager looks, beside this mod's folder
-    static Saved Save(std::string const& event) {
-        auto server = App::CurrentServer();
-        auto answer = GetEventPlaylist(server, event);
-        if (!answer.value) return {answer.error};
-        auto own = std::filesystem::path(App::Folder()).lexically_normal();
-        auto folder = (own.has_filename() ? own.parent_path() : own.parent_path().parent_path()) / "PlaylistManager" / "Playlists";
-        auto to = folder / News::PlaylistFile(event), draft = to;
-        draft += ".part";
-        std::error_code error;
-        std::filesystem::create_directories(folder, error);
-        bool again = std::filesystem::exists(to, error);
-        std::ofstream file(draft, std::ios::binary);
-        file.write(answer.value->data(), static_cast<std::streamsize>(answer.value->size()));
-        file.close();
-        if (file) std::filesystem::rename(draft, to, error);
-        if (!file || error) {
-            logger.error("The playlist can't be stored as {}: {}", to.string(), error.message());
-            std::filesystem::remove(draft, error);
-            return {"The playlist could not be stored on the headset."};
-        }
-        return {"", again};
-    }
-
-    static void Download() {
-        download->interactable = false;
-        status->text = "Downloading…";
-        App::Async<Saved>([event = open.id] { return Save(event); }, [event = open.id, name = open.title](Saved& saved) {
-            std::string say = Format::Plain(saved.error, 200);
-            if (say.empty()) {
-                if (ReloadPlaylists(saved.again)) say = fmt::format("<color=#88FF88>\"{}\" is in your playlists.</color> Songs you don't have can be downloaded there.", Format::Plain(name, 40));
-                else if (App::HasMod("PlaylistCore")) say = "The playlist is stored. Restart the game to see it.";
-                else say = "The playlist is stored, but only the PlaylistManager mod can show it.";
-            }
-            if (!popup || open.id != event) return;
-            status->text = say;
-            download->interactable = true;
-        });
+    /// How far the download of the event in the popup is
+    static void ShowProgress() {
+        if (!popup || !open.IsEvent()) return;
+        auto said = EventMaps::Said(open.id);
+        status->text = !said.empty() ? said : open.maps == 0 ? "Its maps aren't known yet." : "";
+        download->interactable = open.maps > 0 && !EventMaps::Busy();
     }
 
     static void Open(NewsItem const& item) {
@@ -210,10 +161,10 @@ namespace HighSaber::NewsPanel {
         when->text = News::Deadline(item, now);
         when->color = item.IsEvent() && News::StateOf(item, now) == News::State::On ? Color{0.53f, 1, 0.53f, 1} : Color{0.79f, 0.72f, 1, 1};
         about->text = Format::Plain(item.text, 500);
-        status->text = item.IsEvent() && item.maps == 0 ? "Its maps aren't known yet." : "";
+        status->text = "";
         download->gameObject->active = item.IsEvent();
-        download->interactable = item.maps > 0;
-        PlaceButton(close, {item.IsEvent() ? 20.f : 0.f, -21}, {20, 8});
+        ShowProgress();
+        PlaceButton(close, {item.IsEvent() ? 22.f : 0.f, -21}, {20, 8});
         Windows::Open(popup);
     }
 
@@ -225,11 +176,11 @@ namespace HighSaber::NewsPanel {
         title = Text(inside, 5, {0, 20.5f}, {64, 9}, true);
         when = Text(inside, 3.4f, {0, 12}, {64, 9}, true);
         about = Text(inside, 3.2f, {0, -1}, {64, 15}, true);
-        status = Text(inside, 2.8f, {0, -12.5f}, {64, 7}, true);
-        download = BSML::Lite::CreateUIButton(inside, "Download playlist", Download);
-        PlaceButton(download, {-12, -21}, {40, 8});
+        status = Text(inside, 2.8f, {0, -12.5f}, {64, 8}, true);
+        download = BSML::Lite::CreateUIButton(inside, "Download and install", [] { EventMaps::Start(open); });
+        PlaceButton(download, {-11, -21}, {44, 8});
         close = BSML::Lite::CreateUIButton(inside, "Close", [] { if (popup) popup->Hide(); });
-        PlaceButton(close, {20, -21}, {20, 8});
+        PlaceButton(close, {22, -21}, {20, 8});
     }
 
     // ---- the list ----
@@ -275,15 +226,20 @@ namespace HighSaber::NewsPanel {
         Skew(picture);
         // The one its maker chose, or the covers of its hardest maps
         ShowPicture(picture, "event " + item.id, GetEventPicture, item.id);
-        auto name = Text(row->transform, 4, {-0.5f, 2.2f}, {37, 8}, false);
+        auto name = Text(row->transform, 4, {-4, 2.2f}, {30, 8}, false);
         name->alignment = TMPro::TextAlignmentOptions::Left;
         name->text = Format::Plain(item.title, 60);
-        auto line = Text(row->transform, 3, {-0.5f, -2.6f}, {37, 6}, false);
+        auto line = Text(row->transform, 3, {-4, -2.6f}, {30, 6}, false);
         line->alignment = TMPro::TextAlignmentOptions::Left;
         line->color = Grey;
         line->text = Line(item);
-        auto button = BSML::Lite::CreateUIButton(row->transform, "Details", show);
-        PlaceButton(button, {24.5f, 0}, {13, 8});
+        // The row itself opens the details. This gets its maps right away, with the popup to show how far it is
+        auto button = BSML::Lite::CreateUIButton(row->transform, "Download", [item] {
+            Open(item);
+            EventMaps::Start(item);
+        });
+        button->interactable = item.maps > 0;
+        PlaceButton(button, {21.5f, 0}, {19, 8});
         BSML::Lite::SetButtonTextSize(button, 3);
         if (auto inside = button->GetComponentInChildren<UI::LayoutGroup*>()) inside->padding = RectOffset::New_ctor(0, 0, 0, 0);
     }
@@ -576,6 +532,7 @@ namespace HighSaber::NewsPanel {
         INSTALL_HOOK(logger, MenuShows);
         INSTALL_HOOK(logger, MenuLeaves);
         App::OnChange(ShowUpdate);
+        EventMaps::OnChange(ShowProgress);
         Restart::OnRestart([] {
             visit++;
             host = nullptr;

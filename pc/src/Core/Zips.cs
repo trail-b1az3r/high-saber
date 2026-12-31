@@ -6,6 +6,8 @@ namespace HighSaber.PC.Server {
     public interface IZipReader {
         /// The bytes of one entry, or null when it is missing, broken, or longer than `longest`
         byte[] Read(string entry, long longest);
+        /// What it says it has in it, folders too
+        string[] Names();
     }
 
     public static class Zips {

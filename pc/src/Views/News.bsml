@@ -3,12 +3,32 @@
   <text text='~status' active='~has-status' font-size='3' align='Center' word-wrapping='true'/>
   <horizontal child-expand-height='false' child-expand-width='false' child-align='UpperCenter' spacing='3'>
     <image id='cover' active='~has-cover' preserve-aspect='true' preferred-width='28' preferred-height='28'/>
-    <vertical preferred-width='86' preferred-height='56' flexible-height='0'>
-      <text-page text='~news' font-size='3'/>
+    <vertical child-expand-height='false' spacing='1' preferred-width='86'>
+      <horizontal child-expand-height='false' child-expand-width='false' child-align='MiddleLeft' spacing='2' active='~has-event-0' preferred-height='8' flexible-height='0'>
+        <horizontal preferred-width='52' preferred-height='8' flexible-height='0'>
+          <text text='~event-0' font-size='3' align='Left'/>
+        </horizontal>
+        <button text='Download and install' on-click='install-0' interactable='~can-install-0' preferred-width='32'/>
+      </horizontal>
+      <horizontal child-expand-height='false' child-expand-width='false' child-align='MiddleLeft' spacing='2' active='~has-event-1' preferred-height='8' flexible-height='0'>
+        <horizontal preferred-width='52' preferred-height='8' flexible-height='0'>
+          <text text='~event-1' font-size='3' align='Left'/>
+        </horizontal>
+        <button text='Download and install' on-click='install-1' interactable='~can-install-1' preferred-width='32'/>
+      </horizontal>
+      <horizontal child-expand-height='false' child-expand-width='false' child-align='MiddleLeft' spacing='2' active='~has-event-2' preferred-height='8' flexible-height='0'>
+        <horizontal preferred-width='52' preferred-height='8' flexible-height='0'>
+          <text text='~event-2' font-size='3' align='Left'/>
+        </horizontal>
+        <button text='Download and install' on-click='install-2' interactable='~can-install-2' preferred-width='32'/>
+      </horizontal>
+      <vertical preferred-width='86' preferred-height='32' flexible-height='0'>
+        <text-page text='~news' font-size='3'/>
+      </vertical>
     </vertical>
   </horizontal>
   <horizontal child-expand-height='false' spacing='1' horizontal-fit='PreferredSize'>
-    <button text='~playlist-text' on-click='playlist' interactable='~can-playlist' preferred-width='44'/>
+    <button text='More events' on-click='more' active='~has-more' preferred-width='26'/>
     <button text='Close' on-click='close' preferred-width='20'/>
   </horizontal>
 </vertical>

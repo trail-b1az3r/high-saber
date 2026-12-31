@@ -27,6 +27,7 @@
 #include "core/http.hpp"
 #include "core/curve.hpp"
 #include "core/news.hpp"
+#include "core/playlist.hpp"
 #include "core/replay.hpp"
 #include "core/sabers.hpp"
 #include "core/uploads.hpp"
@@ -265,6 +266,59 @@ static void NewsTexts() {
     Same("no way out of the folder", News::PlaylistFile("../../a b"), "HighSaber_______a_b.bplist");
 }
 
+/// A zip that packs nothing, so that every byte of it is known
+static std::string Zipped(std::vector<std::pair<std::string, std::string>> const& files) {
+    auto little = [](size_t value, int count) { std::string out; for (int i = 0; i < count; i++) out += i < 8 ? static_cast<char>(value >> (8 * i)) : 0; return out; };
+    std::string out, list;
+    for (auto& [name, text] : files) {
+        auto sizes = little(0, 4) + little(text.size(), 4) + little(text.size(), 4) + little(name.size(), 2) + little(0, 2);
+        list += "PK\1\2" + little(20, 2) + little(20, 2) + little(0, 8) + sizes + little(0, 10) + little(out.size(), 4) + name;
+        out += "PK\3\4" + little(20, 2) + little(0, 8) + sizes + name + text;
+    }
+    return out + list + "PK\5\6" + little(0, 4) + little(files.size(), 2) + little(files.size(), 2) + little(list.size(), 4) + little(out.size(), 4) + little(0, 2);
+}
+
+static void EventPlaylists(fs::path const& folder) {
+    std::string const a(40, 'a'), b(40, 'B'), c(40, 'c'), d(40, 'd');
+    auto maps = Playlist::Read(R"({"playlistTitle":"x","songs":[{"hash":")" + a + R"(","key":"2C7D6","songName":"Up/../Down: \"Söng\"","levelAuthorName":"M?"},{"hash":")" + b +
+        R"(","songName":"Second"},{"hash":")" + a + R"("},{"hash":"../../etc"},{"levelid":"BeatSaber"},7,{"hash":")" + c + R"(","key":"../1","songName":"Third"},{"hash":")" + d + R"(","key":"4"}]})");
+    Same("each map once, only by hash", maps.size(), 4u);
+    if (maps.size() != 4) return;
+    Same("hash in small letters", maps[1].hash, std::string(40, 'b'));
+    Same("folder of a map", Playlist::FolderOf(maps[0]), "2c7d6 (Up..Down Söng - M)");
+    Same("folder without a key", Playlist::FolderOf(maps[2]), c + " (Third - )");
+    Same("cut between letters", Playlist::FolderOf({a, "1", "x" + [] { std::string s; for (int i = 0; i < 40; i++) s += "ö"; return s; }(), ""}).size(), 1u + 2 + 59 + 3 + 1);
+    for (auto broken : {"", "[]", "{", "{\"songs\":5}"}) Same("no playlist", Playlist::Read(broken).size(), 0u);
+
+    auto levels = folder / "levels";
+    auto good = Zipped({{"Info.dat", "{}"}, {"song.egg", "la"}, {"empty.txt", ""}, {"../out.txt", "no"}, {"inside/", ""}, {"inside/a.dat", "no"}, {"/abs", "no"}});
+    Same("unpacked", Playlist::Unpack(good, levels, "one"), "");
+    Same("its files", fs::exists(levels / "one/Info.dat") && fs::file_size(levels / "one/song.egg") == 2 && fs::exists(levels / "one/empty.txt"), true);
+    Same("nothing elsewhere", std::distance(fs::directory_iterator(levels / "one"), fs::directory_iterator()) == 3 && std::distance(fs::directory_iterator(levels), fs::directory_iterator()) == 1, true);
+    Same("no map", Playlist::Unpack(Zipped({{"song.egg", "la"}}), levels, "two"), "The download is no map.");
+    Same("no zip", Playlist::Unpack("<html>", levels, "two"), "The download is no map.");
+    auto damaged = Zipped({{"song.egg", "la"}, {"Info.dat", "{}"}});
+    damaged.replace(damaged.rfind("PK\1\2") + 42, 1, "\xFF");
+    Same("damaged", Playlist::Unpack(damaged, levels, "two"), "The download is damaged.");
+    Same("nothing half", fs::exists(levels / "two") || fs::exists(levels / "two.part"), false);
+
+    std::vector<int> steps;
+    auto fetch = [&](Playlist::Map const& map) { return map.hash == maps[1].hash ? Playlist::Zip{404, ""} : Playlist::Zip{200, good}; };
+    auto result = Playlist::Install(maps, levels, fetch, [&](int done) { steps.push_back(done); });
+    Same("three of four", result.added * 10 + static_cast<int>(result.failed.size()), 31);
+    Same("steps", steps == std::vector{0, 1, 2, 3}, true);
+    Same("says what is missing", Playlist::Summary(result), "3 maps downloaded. Missing: Second. The map isn't on BeatSaver anymore.");
+    result = Playlist::Install(maps, levels, fetch, [](int) {});
+    Same("not a second time", result.had * 10 + result.added, 30);
+    int asked = 0;
+    fs::remove_all(levels);
+    result = Playlist::Install(maps, levels, [&](Playlist::Map const&) { asked++; return Playlist::Zip{}; }, [](int) {});
+    Same("without internet it soon stops", asked * 10 + static_cast<int>(result.failed.size()), 24);
+    Same("and says so", Playlist::Summary(result), "Missing: Up..Down Söng, Second, Third and 1 more. BeatSaver can't be reached.");
+    Same("all there", Playlist::Summary({0, 9}), "You have all of its maps.");
+    Same("some new", Playlist::Summary({1, 8}), "1 map downloaded, you had the other 8.");
+}
+
 /// The panel is 74 wide and 82 high, as in ui/news.cpp
 static void NewsPlace() {
     {
@@ -348,6 +402,7 @@ int main(int count, char** args) {
     Addresses();
     NewsTexts();
     NewsPlace();
+    EventPlaylists(folder / "playlists");
     Pictures(std::getenv("PICTURES") ? fs::path(std::getenv("PICTURES")) : folder / "pictures");
 
     // Finding and linking

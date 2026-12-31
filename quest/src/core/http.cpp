@@ -80,6 +80,10 @@ namespace HighSaber::Http {
         Watch watch{patience};
         return Send(url, token, &body, patience.all, "application/octet-stream", nullptr, &watch);
     }
+    Response Download(std::string const& url, Patience patience) {
+        Watch watch{patience};
+        return Send(url, "", nullptr, patience.all, nullptr, nullptr, &watch);
+    }
     Response Do(char const* method, std::string const& url, std::string const& token, int timeoutSeconds) {
         std::string const nothing;
         return Send(url, token, &nothing, timeoutSeconds, "application/octet-stream", method);

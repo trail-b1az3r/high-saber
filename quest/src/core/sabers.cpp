@@ -160,6 +160,19 @@ namespace HighSaber {
         return value;
     }
 
+    std::vector<ZipFile> FilesOf(std::string const& zip) {
+        std::vector<ZipFile> files;
+        auto end = zip.rfind(std::string("PK\5\6", 4));
+        if (end == std::string::npos) return files;
+        size_t at = Little(zip, end + 16, 4);
+        for (uint32_t i = Little(zip, end + 10, 2); i > 0 && at + 46 <= zip.size() && zip.compare(at, 4, "PK\1\2", 4) == 0; i--) {
+            uint32_t name = Little(zip, at + 28, 2);
+            files.push_back({zip.substr(at + 46, name), Little(zip, at + 24, 4)});
+            at += 46 + size_t{name} + Little(zip, at + 30, 2) + Little(zip, at + 32, 2);
+        }
+        return files;
+    }
+
     /// One file of a zip. Every length in it may be a lie.
     std::string Unzip(std::string const& zip, std::string const& wanted, size_t longest) {
         auto end = zip.rfind(std::string("PK\5\6", 4));
