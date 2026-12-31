@@ -933,6 +933,14 @@ test('an MP4 says where every picture and piece of sound is, and when', async ()
   }
 });
 
+test('an MP4 has the two bytes about its sound, also when Safari wraps them', async () => {
+  const { aacAbout, mp4 } = await from('mp4'), plain = Uint8Array.of(0x11, 0x90), long = n => [128, 128, 128, n];
+  const safari = Uint8Array.of(3, ...long(34), 0, 0, 0, 4, ...long(20), 0x40, 0x15, 0, 24, 0, 0, 2, 238, 0, 0, 2, 238, 0, 5, ...long(2), 0x11, 0x90, 6, ...long(1), 2);
+  assert.deepEqual([aacAbout(plain), aacAbout(safari)], [plain, plain]);
+  const made = async description => new Uint8Array(await mp4({ width: 16, height: 16, fps: 60, duration: 1, video: { description: Uint8Array.of(1), chunks: [{ time: 0, key: true, data: Uint8Array.of(1) }] }, audio: { description, delay: 0, rate: 48000, chunks: [{ data: Uint8Array.of(2) }] } }).arrayBuffer());
+  assert.deepEqual(await made(safari), await made(plain));
+});
+
 test('the corner screen shows the notes that are coming, and marks the ones that were missed', async () => {
   const { Ahead } = await from('ahead'), calls = [];
   const brush = new Proxy({}, { get: (_, name) => typeof name === 'string' && /^[a-z]/.test(name) && !['fillStyle', 'strokeStyle', 'lineWidth', 'globalAlpha'].includes(name) ? (...args) => calls.push(name) : undefined, set: () => true });

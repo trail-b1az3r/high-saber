@@ -74,9 +74,27 @@ function videoTrack({ width, height, fps, video }) {
   };
 }
 
+/**
+ * What an AAC decoder has to know, two bytes or a few more. Safari gives it inside of the elements around it, as Apple's encoder does: each a number, a
+ * length of 7 bits a byte, and what is in it.
+ */
+export function aacAbout(bytes) {
+  // The bytes themselves never begin with the number of such an element
+  if (bytes[0] !== 3 && bytes[0] !== 4) return bytes;
+  for (let at = 0; at < bytes.length;) {
+    const id = bytes[at++];
+    let long = 0, b;
+    do { b = bytes[at++]; long = long * 128 + (b & 127); } while (b & 128);
+    if (id === 5) return bytes.slice(at, at + long);
+    if (id === 3) { const more = bytes[at + 2]; at += 3 + (more & 128 ? 2 : 0) + (more & 64 ? 1 + bytes[at + 3 + (more & 128 ? 2 : 0)] : 0) + (more & 32 ? 2 : 0); } else at += id === 4 ? 13 : long;
+  }
+  // AAC-LC, 48 kHz, stereo
+  return Uint8Array.of(0x11, 0x90);
+}
+
 function audioTrack({ chunks, description, delay, rate }) {
   // MPEG-4's own way to say what the sound is: elements with a number and a length
   const part = (id, ...inside) => { const b = inside.flat(Infinity); return [Uint8Array.of(id, size(b)), ...b]; };
-  const about = part(3, u16(1), Uint8Array.of(0), part(4, Uint8Array.of(0x40, 0x15, 0, 0, 0), u32(0, 0), part(5, description)), part(6, Uint8Array.of(2)));
+  const about = part(3, u16(1), Uint8Array.of(0), part(4, Uint8Array.of(0x40, 0x15, 0, 0, 0), u32(0, 0), part(5, aacAbout(description))), part(6, Uint8Array.of(2)));
   return { scale: rate, starts: chunks.map((_, i) => i * 1024), skip: delay, long: 1024, samples: chunks.map(c => c.data), kind: box('mp4a', u16(0, 0, 0, 1), u32(0, 0), u16(2, 16, 0, 0), u32(rate * 65536), full('esds', 0, 0, about)) };
 }
