@@ -6,12 +6,13 @@ const BRANDS = {
   paypal: ['paypal.com'], amazon: ['amazon.com', 'amazon.co.uk', 'amazon.de', 'amazon.ca', 'amazonses.com'], apple: ['apple.com', 'icloud.com'], icloud: ['apple.com', 'icloud.com'], microsoft: ['microsoft.com', 'live.com', 'outlook.com', 'microsoftonline.com', 'office.com', 'office365.com'],
   outlook: ['microsoft.com', 'outlook.com'], netflix: ['netflix.com'], google: ['google.com', 'youtube.com', 'withgoogle.com', 'googlemail.com'], facebook: ['facebook.com', 'facebookmail.com', 'meta.com'], instagram: ['instagram.com', 'facebookmail.com'], whatsapp: ['whatsapp.com'],
   coinbase: ['coinbase.com'], binance: ['binance.com'], metamask: ['metamask.io', 'consensys.io'], steam: ['steampowered.com', 'steamcommunity.com', 'valvesoftware.com'], discord: ['discord.com', 'discordapp.com'], docusign: ['docusign.com', 'docusign.net'], dhl: ['dhl.com', 'dhl.de'],
-  fedex: ['fedex.com'], usps: ['usps.com', 'usps.gov'], ups: ['ups.com'], cloudflare: ['cloudflare.com'], github: ['github.com'], 'wells fargo': ['wellsfargo.com'], chase: ['chase.com'], 'bank of america': ['bankofamerica.com'], norton: ['norton.com', 'nortonlifelock.com'], mcafee: ['mcafee.com'], geek: ['geeksquad.com', 'bestbuy.com'],
+  fedex: ['fedex.com'], usps: ['usps.com', 'usps.gov'], ups: ['ups.com'], cloudflare: ['cloudflare.com'], github: ['github.com'], anthropic: ['anthropic.com', 'claude.ai', 'claude.com'], huggingface: ['huggingface.co'], 'hugging face': ['huggingface.co'], 'wells fargo': ['wellsfargo.com'], chase: ['chase.com'], 'bank of america': ['bankofamerica.com'], norton: ['norton.com', 'nortonlifelock.com'], mcafee: ['mcafee.com'], geek: ['geeksquad.com', 'bestbuy.com'],
 };
 export const brandNames = Object.keys(BRANDS);
 const SHORT = /^(bit\.ly|tinyurl\.com|t\.co|goo\.gl|is\.gd|cutt\.ly|rebrand\.ly|ow\.ly|shorturl\.at|rb\.gy|tiny\.cc|s\.id)$/;
 const DANGEROUS = /\.(exe|scr|com|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|lnk|iso|img|msi|jar|docm|xlsm|pptm|html?|svg|one)$/i;
 
+const CONFIRM = 'Asks you to confirm account details', HURRY = 'Puts you under time pressure';
 /** What scams ask for or threaten with: [sign, points, words]. */
 const SCAM = [
   ['Asks for gift cards', 4, /\b(gift ?cards?|itunes cards?|google play cards?|steam cards?)\b[^.]{0,120}\b(buy|purchase|send|scratch|code|codes|photo)\b|\b(buy|purchase|send)\b[^.]{0,80}\bgift ?cards?\b/i],
@@ -20,8 +21,8 @@ const SCAM = [
   ['Says that you were recorded', 5, /\b(recorded|filmed|video of|footage of) you\b[^]{0,400}\b(pay|bitcoin|btc|contacts)\b|\b(your (webcam|camera))\b[^]{0,400}\b(pay|bitcoin|btc)\b/i],
   ['Promises an inheritance or a prize', 4, /\b(next of kin|unclaimed (funds?|inheritance)|beneficiary of|inheritance (funds?|of)|you(?:'ve| have) (?:been selected|won)\b[^.]{0,60}\b(lottery|prize|reward|gift|\$|€|£)|lottery (winner|winnings)|million (us )?dollars)\b/i],
   ['Threatens to close an account', 3, /\b(account|mailbox|wallet|profile|subscription)\b[^.]{0,60}\b(suspended|limited|restricted|locked|terminated|deactivated|closed|on hold)\b/i],
-  ['Asks you to confirm account details', 2, /\b(verify|confirm|update|validate|re-?activate)\b[^.]{0,40}\b(your )?(account|identity|payment|billing|password|details|information|wallet|mailbox)\b/i],
-  ['Puts you under time pressure', 1, /\b(within (the next )?\d+ (hours?|minutes?)|immediately|act now|urgent(ly)?|final (notice|warning)|last (chance|warning)|expires? (today|soon|in \d+))\b/i],
+  [CONFIRM, 2, /\b(verify|confirm|update|validate|re-?activate)\b[^.]{0,40}\b(your )?(account|identity|payment|billing|password|details|information|wallet|mailbox)\b/i],
+  [HURRY, 1, /\b(within (the next )?\d+ (hours?|minutes?)|immediately|act now|urgent(ly)?|final (notice|warning)|last (chance|warning)|expires? (today|soon|in \d+))\b/i],
   ['Asks for a password or card number', 3, /\b(send|reply with|enter|provide|give)\b[^.]{0,60}\b(password|passcode|pin|cvv|card number|social security|ssn|one[- ]time code|verification code)\b/i],
   ['Wants you to call about a charge', 3, /\b(charged|debited|renew(ed|al)|invoice|order|subscription)\b[^]{0,400}\b(call|contact)\b[^.]{0,60}(\+?\d[\d\s().-]{8,}\d)/i],
   ['Asks for a program that controls your PC', 4, /\b(anydesk|teamviewer|ultraviewer|quick ?assist|rustdesk)\b/i],
@@ -51,13 +52,21 @@ export function linksOf(html, text) {
   return links.filter((l, i) => /^https?:/i.test(l.to) && links.findIndex(o => o.to === l.to) === i).slice(0, 200);
 }
 
-/** `known`: what the owner said about this sender before, 'inbox', 'spam' or 'scam'. */
+/** Whether a sender's name is that of the domain it comes from: Last.fm of last.fm, Anthropic Support of mail.anthropic.com. */
+const namesItself = (name, from) => {
+  const plain = v => v.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), own = domainOf(from), said = plain(name.replace(/\b(team|support|security|accounts?|no-?reply|notifications?|alerts?|inc|llc|ltd|gmbh)\b\.?/gi, ''));
+  return said.length > 2 && (said === plain(own) || said === plain(own.split('.')[0]));
+};
+/** What is sent to a new address, so that nobody signs up with one of somebody else. */
+const SIGN_UP = /\b(confirm|verify|verification|validate)\b[^.]{0,40}\be-?mail\b|\be-?mail\b[^.]{0,40}\b(confirmation|verification)\b/i;
+
+/** `known`: what the owner said about this sender before, 'inbox', 'spam' or 'scam'. `fine`: the sender is who they say, and nothing speaks against the mail. */
 export function judge(mail, known) {
   const text = `${mail.subject}\n${mail.text || textOf(mail.html)}`.slice(0, 60_000), links = linksOf(mail.html, mail.text), from = (mail.address.split('@')[1] ?? '').toLowerCase(), checks = mail.checks ?? {};
   const signs = { scam: [], spam: [] }, add = (kind, why, points) => signs[kind].push({ why, points });
   // Anybody can write a known address into a mail, so it only counts if the checks say that it's real
   const real = checks.dmarc === 'pass' || checks.dkim === 'pass';
-  if (known === 'inbox' && real) return { folder: 'inbox', scam: 0, spam: 0, signs: [] };
+  if (known === 'inbox' && real) return { folder: 'inbox', scam: 0, spam: 0, signs: [], fine: true };
   if (known === 'spam' || known === 'scam') add(known, `You marked this sender as ${known} before`, ENOUGH);
 
   if (checks.dmarc === 'fail') add('scam', 'The sender\'s domain says that this mail isn\'t theirs', 3);
@@ -86,7 +95,10 @@ export function judge(mail, known) {
   if (mail.subject.length > 12 && mail.subject === mail.subject.toUpperCase() && /[A-Z]{6}/.test(mail.subject.replace(/\W/g, ''))) add('spam', 'The subject is all capitals', 1);
   if ((text.match(/!/g) ?? []).length > 8) add('spam', 'Full of exclamation marks', 1);
   if (mail.text.length + mail.html.length > 0 && textOf(mail.html || mail.text).length < 40 && /<img\b/i.test(mail.html)) add('spam', 'Only a picture, so that filters can\'t read it', 2);
-  return settle(signs);
+  // Every service asks to confirm an address, or sends a link that ends soon. That alone says nothing when it's proven who sent it
+  const itself = checks.dmarc === 'pass' && namesItself(mail.name, from), usual = s => s.why === CONFIRM || s.why === HURRY;
+  if ((itself || checks.dmarc === 'pass' && SIGN_UP.test(text)) && signs.scam.every(usual)) signs.scam = [];
+  return { ...settle(signs), fine: itself && !signs.scam.length && !signs.spam.length };
 }
 
 /** Which folder the signs add up to. */

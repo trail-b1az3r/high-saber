@@ -47,6 +47,8 @@ export class Box {
       // For the owner's mail server: a number that goes up with every change, and the mails the owner deleted
       'turns (id INTEGER PRIMARY KEY, turn INTEGER NOT NULL)',
       'gone (mail INTEGER PRIMARY KEY)',
+      // What was put right once
+      'fixes (name TEXT PRIMARY KEY)',
       // state: waiting for the helper's model, ready to be looked at, or public. clean: its public line
       'bad (id INTEGER PRIMARY KEY AUTOINCREMENT, mail INTEGER UNIQUE, at INTEGER NOT NULL, label TEXT NOT NULL, chosen TEXT NOT NULL, sender TEXT NOT NULL, name TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, links TEXT NOT NULL, signs TEXT NOT NULL, checks TEXT NOT NULL, files TEXT NOT NULL, state TEXT NOT NULL, clean TEXT NOT NULL)',
     ]) this.sql.exec(`CREATE TABLE IF NOT EXISTS ${table}`);
@@ -57,6 +59,7 @@ export class Box {
       this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${kind}`);
     }
     this.sql.exec('CREATE INDEX IF NOT EXISTS mailsIn ON mails (folder, id)');
+    if (this.rows("INSERT OR IGNORE INTO fixes (name) VALUES ('real senders') RETURNING name").length) this.bringBack();
   }
 
   rows(query, ...values) { return [...this.sql.exec(query, ...values)]; }
@@ -133,7 +136,7 @@ export class Box {
   open({ id, look }) {
     if (!look && this.rows('UPDATE mails SET seen = 1 WHERE id = ? AND seen = 0 RETURNING id', id).length) this.changed();
     const mail = this.shown(this.rows(`SELECT *, ${WHOLE} FROM mails WHERE id = ?`, id)[0]);
-    return mail && { ...mail, kept: this.filesOf(id), collected: this.rows('SELECT id, state FROM bad WHERE mail = ?', id)[0] ?? null };
+    return mail && { ...mail, fine: mail.folder === 'inbox' && this.judgedNow(mail).fine, kept: this.filesOf(id), collected: this.rows('SELECT id, state FROM bad WHERE mail = ?', id)[0] ?? null };
   }
   /** The owner deletes it. The oldest ones, which only make room, may stay on the owner's mail server. */
   remove({ id }) {
@@ -158,6 +161,19 @@ export class Box {
     if (learn && mail.sender) this.sql.exec('INSERT OR REPLACE INTO senders (address, folder) VALUES (?, ?)', mail.sender.toLowerCase(), to);
     if (to === 'inbox') this.sql.exec('DELETE FROM bad WHERE mail = ?', id); else this.collect(id, learn ? 'owner' : 'mail server', to);
     return true;
+  }
+
+  /** What the rules say about a mail that is here already. */
+  judgedNow(m) { return judge({ address: m.sender, name: m.name, subject: m.subject, text: m.text, html: m.html, files: m.files.map(name => ({ name })), checks: m.checks, replyTo: m.people.replyTo }, this.rows('SELECT folder FROM senders WHERE address = ?', m.sender.toLowerCase())[0]?.folder); }
+  /** Mails to confirm an address used to end up as scams. What the owner put there stays. */
+  bringBack() {
+    for (const { id } of this.rows("SELECT m.id FROM mails m JOIN bad b ON b.mail = m.id WHERE m.folder = 'scam' AND b.chosen IN ('rules', 'model')")) {
+      const mail = this.shown(this.rows('SELECT * FROM mails WHERE id = ?', id)[0]), now = this.judgedNow(mail);
+      if (now.scam || now.spam || mail.checks.dmarc !== 'pass') continue;
+      this.sql.exec("UPDATE mails SET folder = 'inbox', signs = '[]', points = '[0,0]' WHERE id = ?", id);
+      this.sql.exec('DELETE FROM bad WHERE mail = ?', id);
+      this.changed();
+    }
   }
 
   // ---- the dataset of spam and scams ----
@@ -264,8 +280,10 @@ export class Box {
     if (kind === 'send') this.sql.exec("UPDATE mails SET state = ?, at = ? WHERE id = ? AND state = 'sending'", ok ? 'sent' : `failed: ${String(error ?? '').slice(0, 300)}`, Date.now(), id);
     if (kind === 'send' && ok) this.changed();
     if (kind === 'judge') {
-      const mail = this.shown(this.rows("SELECT signs, points FROM mails WHERE id = ? AND folder = 'inbox' AND asked = 0", id)[0]);
+      const mail = this.shown(this.rows("SELECT * FROM mails WHERE id = ? AND folder = 'inbox' AND asked = 0", id)[0]);
       if (!mail) return;
+      // A model knows less about who sent it than the checks do
+      if (this.judgedNow(mail).fine) { this.sql.exec('UPDATE mails SET asked = 1 WHERE id = ?', id); return; }
       // The model adds to what the rules found, and can't take away from it: a mail may contain words that are meant to talk it round
       const [a, b] = mail.points, more = v => +v >= 9 ? 4 : +v >= 7 ? 3 : 0, end = settle({ scam: [{ why: '', points: a + more(scam) }], spam: [{ why: '', points: b + (more(scam) ? 0 : more(spam)) }] });
       const said = more(scam) || more(spam) ? [`Your ${by === 'iPhone' ? 'iPhone' : 'server'}'s model: ${String(why ?? '').replace(/\s+/g, ' ').slice(0, 200) || 'looks suspicious'}`] : [];
