@@ -10,6 +10,7 @@ The HighSaber mod as a BSIPA plugin, for **Beat Saber 1.45.3 and 1.40.8 on PC**.
 - **Score window**: click a row. It shows the player's rank, level and pentagram, this run's pp, mistakes, the accuracy over the song (point at it to see the time, the accuracy and the mistakes there), both hands, and a stats table. **Watch replay** opens the run in the Replay mod, **Ask Ayva** gives the coach's pages for your own runs (Camera Utils needed), and **Add friend** follows the player.
 - **News**: the **HighSaber news** button in the main menu lists events and posts, and saves an event's maps as a playlist into the game's `Playlists` folder.
 - **Live pp** for counter mods: `HighSaber.PC.Live.LivePp` offers the same three calls as the Quest mod (`HighSaberMapState`, `HighSaberPp`, `HighSaberOnPpChange`).
+- Leaderboards, other players' plays and their replays are there without linking. Attempts, friends, clans and posting scores need it.
 - **Send scores** and **Show the HighSaber leaderboard** can be turned off in the link menu.
 
 ## Not on PC

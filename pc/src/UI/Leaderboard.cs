@@ -319,9 +319,10 @@ namespace HighSaber.PC.UI {
             if (!_key.HasValue) return;
             var key = _key.Value;
             int mine = ++_shown;
-            if (!Plugin.Config.Linked) {
+            // Everybody's scores and replays are open to all. These are the player's own.
+            if (!Plugin.Config.Linked && (_attempts || _scope.Length > 0)) {
                 Clear();
-                Status = "Press HighSaber in the main menu to link this game.";
+                Status = $"To see {(_attempts ? "your attempts" : _scope == "friends" ? "your friends' scores" : "your clans' scores")}, press HighSaber in the main menu and link this game.";
                 RefreshRows();
                 _panel?.ShowMessage("This game isn't linked yet.");
                 return;

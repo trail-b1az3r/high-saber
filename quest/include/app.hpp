@@ -13,6 +13,7 @@ namespace HighSaber::App {
     /// The mod's own folder on the headset
     std::string Folder();
 
+    /// highsaber.ing before the headset is linked: scores, replays and news are there for everyone
     Server CurrentServer();
     void SetServer(std::string address, bool found);
     void SetLink(std::string token, std::string name);

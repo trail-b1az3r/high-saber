@@ -524,6 +524,14 @@ int main(int count, char** args) {
     Same("no picture yet", GetPicture(server, score.playerId, 1).status, 404);
 
     // Also without being linked
+    Server const open{address, ""};
+    auto seen = GetBoard(open, hash, "Standard", "Expert", 1, 10);
+    Same("the leaderboard without a link", seen.value && !seen.value->scores.empty() && !seen.value->mine, true);
+    Same("a play without a link", GetRun(open, score.id).value.has_value(), true);
+    Same("its replay without a link", GetReplay(open, score.id).value.has_value(), true);
+    Same("whose play it is without a link", GetProfile(open, score.playerId).value.has_value(), true);
+    Same("attempts stay the player's own", GetAttempts(open, hash, "Standard", "Expert", 1, 10).status, 401);
+
     auto news = GetNews({address, ""});
     auto event = news.value ? std::find_if(news.value->begin(), news.value->end(), [](NewsItem const& n) { return n.id == "better-tech"; }) : std::vector<NewsItem>::iterator{};
     Same("the event is news", news.value && event != news.value->end() && event->title == "better tech" && event->ends > event->starts, true);

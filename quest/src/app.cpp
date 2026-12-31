@@ -76,7 +76,9 @@ namespace HighSaber::App {
 
     Server CurrentServer() {
         std::lock_guard lock(serverMutex);
-        return server;
+        auto now = server;
+        if (now.address.empty()) now.address = DefaultAddress;
+        return now;
     }
 
     void SetServer(std::string address, bool found) {

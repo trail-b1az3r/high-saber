@@ -335,9 +335,18 @@ namespace HighSaber::Leaderboard {
         tries = here == last ? tries + 1 : 0;
         last = here;
         auto server = App::CurrentServer();
-        if (!server.Linked()) {
+        // Everybody's scores and replays are open to all. These are the player's own.
+        if (!server.Linked() && (attempts || chosenScope)) {
+            rows.clear();
+            mine.reset();
+            page = 1;
+            HideRequest();
+            captor->text = "";
+            worth->text = "";
+            for (auto turn : {up, down}) turn->gameObject->active = false;
+            ShowChoices();
             SetHeader("HighSaber");
-            Say("To see and post scores, go back to the main menu, press HighSaber on the left, and link this headset.");
+            Say(fmt::format("To see {}, go back to the main menu, press HighSaber on the left, and link this headset.", attempts ? "your attempts" : chosenScope == 1 ? "your friends' scores" : "your clans' scores"));
             return;
         }
         BSML::MainThreadScheduler::ScheduleAfterTime(wait, [=, tries = tries] {
@@ -397,7 +406,7 @@ namespace HighSaber::Leaderboard {
         auto const& post = App::PostState();
         using Kind = Uploads::State::Kind;
         switch (post.kind) {
-            case Kind::Idle: status->text = App::Sends() ? "" : "<color=#FFB454>Your scores aren't sent. Turn that on under the play button</color>"; break;
+            case Kind::Idle: status->text = !App::CurrentServer().Linked() ? "<color=#B0A8D6>To post your scores, link this headset in the main menu</color>" : App::Sends() ? "" : "<color=#FFB454>Your scores aren't sent. Turn that on under the play button</color>"; break;
             case Kind::Sending: status->text = "<color=#C08BFF>" + post.message + "…</color>"; break;
             case Kind::Sent: status->text = post.score->failed ? "<color=#5FD38A>Attempt saved</color>" : post.score->pp > 0 ? fmt::format("<color=#5FD38A>Score posted</color>   {}", Format::Pp(post.score->pp)) : "<color=#5FD38A>Score posted</color>"; break;
             case Kind::Refused: status->text = "<color=#FF8B7A>Not posted: " + Format::Plain(post.message, 120) + "</color>"; break;
