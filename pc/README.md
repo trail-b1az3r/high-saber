@@ -8,7 +8,7 @@ The HighSaber mod as a BSIPA plugin, for **Beat Saber 1.45.3 and 1.40.8 on PC**.
 - **Records every run** as a BSRP file (`docs/BSRP.md`) with `INFO`, `BSOR`, `ENVR`, and, when there is something to say, `REES` (ReeSabers presets, with their models and trail pictures within the limits of the format), `TRIK` (where a saber was while a trick mod had thrown or spun it) and the custom avatar in `INFO` (CustomAvatars). Clears go to `/api/scores` once `/api/worth` says they beat your best; failed, quit and restarted runs go to `/api/attempts`. Runs wait in `UserData/HighSaber/pending` while the server is away. Practice runs and party mode aren't recorded, and nothing is sent when BS Utils says another mod turned posting off.
 - **Leaderboard beside song select** through LeaderboardCore: everyone, friends or your clans; all runs, no modifiers, no pauses or small notes with pro mode; your own attempts. The header shows the map's stars with the modifiers you chose, its signs, your place, your name, rank and pp, and a button that turns sending scores on and off. The board pins your own score, names the clan that captures the map, and shows the request button.
 - **Score window**: click a row. It shows the player's rank, level and pentagram, this run's pp, mistakes, the accuracy over the song (point at it to see the time, the accuracy and the mistakes there), both hands, and a stats table. **Watch replay** opens the run in the Replay mod, **Ask Ayva** gives the coach's pages for your own runs (Camera Utils needed), and **Add friend** follows the player.
-- **News**: the **HighSaber news** button in the main menu lists events and posts, and saves an event's maps as a playlist into the game's `Playlists` folder.
+- **News**: the **HighSaber news** button in the main menu lists events and posts, and each event has a button, **Download and install**: it puts the event's playlist into the game's `Playlists` folder, downloads the maps in it that you don't have from BeatSaver, and loads both without a restart. That needs SongCore, and a mod like PlaylistManager to see the playlist.
 - **Live pp** for counter mods: `HighSaber.PC.Live.LivePp` offers the same three calls as the Quest mod (`HighSaberMapState`, `HighSaberPp`, `HighSaberOnPpChange`).
 - Leaderboards, other players' plays and their replays are there without linking. Attempts, friends, clans and posting scores need it.
 - **Send scores** and **Show the HighSaber leaderboard** can be turned off in the link menu.
@@ -22,7 +22,7 @@ The HighSaber mod as a BSIPA plugin, for **Beat Saber 1.45.3 and 1.40.8 on PC**.
 
 ## Checks that run without the game
 
-- `dotnet test test/CoreTests`: the protocol readers, URLs, formatting, news rules, bent-screen maths, version rules, the drawing and GIF decoder, ReeSabers, avatars, trick sections and the modifier filter.
+- `dotnet test test/CoreTests`: the protocol readers, URLs, formatting, news rules, event playlists, bent-screen maths, version rules, the drawing and GIF decoder, ReeSabers, avatars, trick sections and the modifier filter.
 - `dotnet build test/StubCompile -c Release`: compiles the whole mod for net48 against stand-ins for the game, BSIPA, BSML, HMUI, Zenject, Harmony, LeaderboardCore and SiraUtil. It catches errors in our code. It does **not** check the real game APIs.
 - `dotnet run` in `test/FormatCheck` writes runs and reads them back with the server's readers.
 
@@ -44,7 +44,7 @@ The layouts are in `src/Views`. What BSML does with them, and doesn't say:
 - The windows of a score and of the news, and the pictures, since their layouts were rewritten for 0.1.41. The link page and the leaderboard were seen in the game with 0.1.40, with broken layouts.
 - The Harmony patches.
 - Where ReeSabers keeps its presets and settings (`UserData/ReeSabers`, `UserData/FreeSabers`), where CustomAvatars keeps its settings and avatars (`UserData/CustomAvatars`, then the game folder), and the Replay mod's `PlayBSORFromFile` entry point, which is found by name.
-- The Playlists folder (`<game>/Playlists`), and whether a counter mod reads the live pp API.
+- The Playlists folder (`<game>/Playlists`), loading an event's maps and playlist into the running game (SongCore's and BeatSaberPlaylistsLib's functions are found by name), and whether a counter mod reads the live pp API.
 
 ## Needs
 

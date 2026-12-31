@@ -18,6 +18,8 @@ namespace HighSaber::Http {
     struct Patience { int stalled = 20, answer = 60, all = 180; };
     /// A large body. Gives up on a connection that died instead of waiting for all of the time, so that it can be tried again
     Response Upload(std::string const& url, std::string const& token, std::string const& body, Patience patience = {});
+    /// A large file from elsewhere. Gives up in the same way, never with a key
+    Response Download(std::string const& url, Patience patience);
     /// PUT or DELETE, without a body
     Response Do(char const* method, std::string const& url, std::string const& token, int timeoutSeconds = 15);
 }

@@ -25,6 +25,7 @@ public static class ZipFixture {
     private sealed class Reader : IZipReader {
         private readonly ZipArchive zip;
         public Reader(byte[] bytes) { zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read); }
+        public string[] Names() { var names = new List<string>(); foreach (var e in zip.Entries) names.Add(e.FullName); return names.ToArray(); }
         public byte[] Read(string entry, long longest) {
             var found = zip.GetEntry(entry);
             if (found == null || found.Length > longest) return null;
