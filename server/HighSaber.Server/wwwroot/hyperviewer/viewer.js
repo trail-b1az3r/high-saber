@@ -409,6 +409,17 @@ async function start() {
   const made = (text, link) => { $('made').replaceChildren(text); if (link) { const a = document.createElement('a'); a.href = link.href; a.textContent = link.text; if (link.file) a.download = link.file; if (link.target) a.target = link.target; $('made').append(' ', a); } };
   const title = (score ? `${score.playerName} ${score.song}` : 'replay').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'replay';
   let stop = false, file = null;
+  // One moment for a video. When the graphics card is taken away meanwhile, it is drawn again once there is a new one
+  const filmed = async time => {
+    for (let tries = 1; ; tries++) {
+      for (let waits = 0; busy; waits++) { if (waits > 600) throw new Error('This device stopped drawing.'); await new Promise(done => setTimeout(done, 50)); }
+      filmTime = time;
+      const { gpu } = shown;
+      draw(performance.now());
+      if (busy) continue;
+      try { return gpu.kept ? await gpu.read() : gpu.canvas; } catch (error) { if (tries > 3) throw error; gpu.problem ??= error.message; }
+    }
+  };
   $('here').onclick = async () => {
     if (rendering) { stop = true; return; }
     if (!canRender()) return made('This browser can\'t make videos. Chrome or Edge on a computer can.');
@@ -416,11 +427,12 @@ async function start() {
     sound.pause(); button();
     rendering = true; stop = false; $('here').textContent = 'Stop making the video'; $('server').disabled = true;
     try {
-      const video = await render({ canvas: () => shown.canvas, draw: t => { filmTime = t; draw(performance.now()); }, over: () => corner() === 'ahead' ? [{ canvas: $('ahead'), rect: boxed() }] : [], from, to, song: sound.song, stopped: () => stop, progress: share => made(`Making the video: ${Math.round(share * 100)}%. Keep this tab in front.`) });
+      shown.gpu.still?.(true);
+      const video = await render({ picture: filmed, big: shown.canvas.width >= 1600, over: () => corner() === 'ahead' ? [{ canvas: $('ahead'), rect: boxed() }] : [], from, to, song: sound.song, stopped: () => stop, progress: share => made(`Making the video: ${Math.round(share * 100)}%. Keep this tab in front.`) });
       if (!video) made('Stopped.');
-      else { if (file) URL.revokeObjectURL(file); file = URL.createObjectURL(video); made(`Done, ${(video.size / 1e6).toFixed(0)} MB.`, { href: file, text: 'Save the video', file: title + '.webm' }); $('made').querySelector('a').click(); }
+      else { if (file) URL.revokeObjectURL(file); file = URL.createObjectURL(video); made(`Done: 60 fps, ${(video.size / 1e6).toFixed(0)} MB.`, { href: file, text: 'Save the video', file: title + (video.type === 'video/mp4' ? '.mp4' : '.webm') }); $('made').querySelector('a').click(); }
     } catch (error) { console.warn(error); made('The video couldn\'t be made: ' + error.message); }
-    finally { rendering = false; $('here').textContent = 'Make a video on this device'; $('server').disabled = false; await sound.seek(was); }
+    finally { shown.gpu.still?.(false); rendering = false; $('here').textContent = 'Make a video on this device'; $('server').disabled = false; await sound.seek(was); }
   };
   // The server makes them for those signed in, as many a month as their pp allow
   const asked = async (method = 'GET') => { const r = await fetch(`/api/scores/${score.id}/clip`, { method }); const body = await r.json().catch(() => ({})); if (!r.ok) throw new Error(body.error ?? (r.status === 401 ? 'Sign in on HighSaber first.' : 'The server didn\'t answer.')); return body; };
@@ -491,7 +503,8 @@ async function start() {
     $('loading').hidden = true;
     busy = false;
   };
-  const loop = now => { try { draw(now); } catch (error) { if (!shown.gpu.problem && !shown.gpu.gl?.isContextLost()) { sound.pause(); return fail(error); } shown.gpu.problem ??= error.message; } requestAnimationFrame(loop); };
+  // While a video is made, only its moments are drawn
+  const loop = now => { try { if (!rendering) draw(now); } catch (error) { if (!shown.gpu.problem && !shown.gpu.gl?.isContextLost()) { sound.pause(); return fail(error); } shown.gpu.problem ??= error.message; } requestAnimationFrame(loop); };
   await sound.seek(+query.get('t') || 0);
   if ([...$('speed').options].some(o => o.value === query.get('speed'))) { $('speed').value = query.get('speed'); sound.speed(+$('speed').value); }
   $('loading').hidden = true;

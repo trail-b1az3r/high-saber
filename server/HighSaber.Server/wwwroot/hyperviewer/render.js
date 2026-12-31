@@ -1,5 +1,7 @@
 // Videos of a replay, made on the viewer's own device. Every moment is drawn as the server's videos are, one after another, and the pictures and the song
-// are encoded by the browser (WebCodecs) and put together in a WebM file here. Nothing leaves the device.
+// are encoded by the browser (WebCodecs) and put together in a file here: MP4, or WebM where the browser has no H.264 or AAC. Nothing leaves the device.
+
+import { mp4 } from './mp4.js';
 
 const FPS = 60, KEY = FPS * 2, RATE = 48000;
 
@@ -7,94 +9,102 @@ const FPS = 60, KEY = FPS * 2, RATE = 48000;
 export const canRender = () => typeof VideoEncoder === 'function' && typeof VideoFrame === 'function';
 
 /**
- * Makes a video. canvas: what is drawn on, which may change. draw(t): draws the moment t on it, at once. song: an AudioBuffer, or null for none.
- * progress(share): how far it is. stopped(): true to stop, which gives null. Gives a Blob.
+ * Makes a video. picture(t): a promise of a canvas with the moment t on it. song: an AudioBuffer, or null for none.
+ * over(): what goes over the picture. progress(share): how far it is. stopped(): true to stop, which gives null. Gives a Blob.
  */
-export async function render({ canvas, draw, over = () => [], from, to, song, progress = () => {}, stopped = () => false }) {
-  const big = canvas().width >= 1600, width = big ? 1920 : 1280, height = big ? 1080 : 720, frames = Math.max(1, Math.round((to - from) * FPS));
-  const video = await videoCodec(width, height);
-  if (!video) throw new Error('This browser can\'t encode video.');
-  const out = { video: [], audio: [], opus: null, delay: 0 };
+export async function render({ picture, big = false, over = () => [], from, to, song, progress = () => {}, stopped = () => false }) {
+  const width = big ? 1920 : 1280, height = big ? 1080 : 720, ways = await waysFor(width, height, song);
+  if (!ways.length) throw new Error('This browser can\'t encode video.');
+  let problem = null;
+  for (const [i, way] of ways.entries()) {
+    try { return await make(way, { picture, over, from, to, song, progress, stopped, width, height, last: i === ways.length - 1 }); } catch (error) {
+      if (!(error instanceof Unfit)) throw error;
+      // Another encoder then, from the start
+      console.warn('The video is made in another way:', error.message);
+      problem = error;
+    }
+  }
+  throw problem;
+}
+
+/** An encoder that doesn't do what it should, while another could. */
+class Unfit extends Error {}
+
+/**
+ * How it can be made here, best first. MP4 with H.264 and AAC, as phones play it with their video chip, while WebM is hard work for them. Then WebM with VP9.
+ * Each also with the browser's own encoder instead of the video chip.
+ */
+async function waysFor(width, height, song) {
+  const all = [], bitrate = height > 720 ? 20e6 : 12e6;
+  // The levels say how many pixels a second there are at most: 1080p at 60 needs 4.2 of H.264 and 4.1 of VP9, 720p at 60 needs 3.2 and 4.0
+  const kinds = [...(!song || await canAac() ? (height > 720 ? ['avc1.64002a', 'avc1.4d002a', 'avc1.42002a'] : ['avc1.640020', 'avc1.4d0020', 'avc1.420020']) : []), height > 720 ? 'vp09.00.41.08' : 'vp09.00.40.08', 'vp8'];
+  for (const codec of kinds) for (const hardwareAcceleration of ['no-preference', 'prefer-software']) {
+    const mp4 = codec.startsWith('avc1'), config = { codec, width, height, framerate: FPS, bitrate, latencyMode: 'quality', hardwareAcceleration, ...(mp4 ? { avc: { format: 'avc' } } : {}) };
+    if (await VideoEncoder.isConfigSupported(config).then(r => r.supported, () => false)) all.push({ mp4, config });
+  }
+  return all;
+}
+
+async function make({ mp4: asMp4, config }, { picture, over, from, to, song, progress, stopped, width, height, last }) {
+  const frames = Math.max(1, Math.round((to - from) * FPS)), out = { video: [], audio: [], opus: null, delay: 0 };
   // The song first: it is quick, and its encoder tells how long the start of it is
-  const sound = song ? await audioOf(song, from, to, out).catch(error => { console.warn('The song can\'t be put in the video:', error); return false; }) : false;
-  let failed = null, chunks = [], encoder = null;
-  const start = hardwareAcceleration => {
-    failed = null; chunks = [];
-    encoder = new VideoEncoder({ output: chunk => chunks.push(copy(chunk)), error: e => { failed = e; } });
-    encoder.configure({ ...video, width, height, framerate: FPS, bitrate: big ? 18e6 : 9e6, latencyMode: 'quality', hardwareAcceleration });
-  };
-  let own = false, undrawn = null;
-  start('no-preference');
+  const sound = song ? await (asMp4 ? aacOf : opusOf)(song, from, to, out).catch(error => { console.warn('The song can\'t be put in the video:', error); return false; }) : false;
+  if (song && !sound && !last) throw new Unfit('no sound');
+  let failed = null, description = null;
+  const encoder = new VideoEncoder({ output: (chunk, meta) => { out.video.push(copy(chunk)); description ??= bytesOf(meta?.decoderConfig?.description); }, error: e => { failed = e; } });
+  encoder.configure(config);
   // Each picture is copied to one of a fixed size, the same shape, with bars where the window is of another
   const page = new OffscreenCanvas(width, height), c = page.getContext('2d', { alpha: false });
-  const picture = t => {
-    draw(t);
-    const shown = canvas(), k = Math.min(width / shown.width, height / shown.height), w = shown.width * k, h = shown.height * k;
-    c.fillStyle = '#000'; c.fillRect(0, 0, width, height);
-    c.drawImage(shown, (width - w) / 2, (height - h) / 2, w, h);
-    // What is drawn over the picture in the page goes over it here too. rect: left, bottom, width, height as shares of the picture
-    for (const { canvas: on, rect } of over()) if (rect && on.width > 1) c.drawImage(on, (width - w) / 2 + rect[0] * w, (height - h) / 2 + (1 - rect[1] - rect[3]) * h, rect[2] * w, rect[3] * h);
-  };
   try {
-    // Two seconds at a time. The video chip of a phone can leave pictures out to keep up, though it mustn't, and then the video isn't smooth.
-    // From where it did, the browser's own encoder makes the rest: slower, with every picture
-    for (let first = 0; first < frames;) {
-      const end = Math.min(frames, first + KEY);
-      try {
-        for (let i = first; i < end; i++) {
-          if (failed) throw failed;
-          if (stopped()) return null;
-          try { picture(from + i / FPS); } catch (error) { undrawn = error; throw error; }
-          const frame = new VideoFrame(page, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
-          encoder.encode(frame, { keyFrame: i === first });
-          frame.close();
-          // The encoder works at its own pace. Waiting for it keeps memory low, and the page answers
-          while (encoder.encodeQueueSize > 3 && !failed) await new Promise(r => setTimeout(r, 4));
-          if (i % 15 === 0) { progress(i / frames); await new Promise(r => setTimeout(r, 0)); }
-        }
-        await encoder.flush();
-        if (failed) throw failed;
-      } catch (error) { failed ??= error; }
-      if (undrawn) throw undrawn;
-      if (failed || chunks.length < end - first) {
-        const why = failed ?? new Error('The encoder left pictures out.');
-        if (!own && await supported({ ...video, width, height, framerate: FPS, bitrate: 9e6, hardwareAcceleration: 'prefer-software' })) {
-          console.warn('The video is made without the video chip:', why);
-          own = true;
-          if (encoder.state !== 'closed') encoder.close();
-          start('prefer-software');
-          continue;
-        }
-        if (failed) throw failed;
+    for (let i = 0; i < frames; i++) {
+      if (stopped()) return null;
+      const shown = await picture(from + i / FPS), k = Math.min(width / shown.width, height / shown.height), w = shown.width * k, h = shown.height * k;
+      c.fillStyle = '#000'; c.fillRect(0, 0, width, height);
+      c.drawImage(shown, (width - w) / 2, (height - h) / 2, w, h);
+      // What is drawn over the picture in the page goes over it here too. rect: left, bottom, width, height as shares of the picture
+      for (const { canvas: on, rect } of over()) if (rect && on.width > 1) c.drawImage(on, (width - w) / 2 + rect[0] * w, (height - h) / 2 + (1 - rect[1] - rect[3]) * h, rect[2] * w, rect[3] * h);
+      if (failed) throw new Unfit(failed.message);
+      const frame = new VideoFrame(page, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+      try { encoder.encode(frame, { keyFrame: i % KEY === 0 }); } catch (error) { throw new Unfit(error.message); } finally { frame.close(); }
+      // The encoder works at its own pace. Waiting for it keeps memory low, and the page answers
+      while (encoder.encodeQueueSize > 3 && !failed) await new Promise(r => setTimeout(r, 4));
+      if (i % 15 === 0) { progress(i / frames); await new Promise(r => setTimeout(r, 0)); }
+      // Video chips can leave pictures out to keep up, though they mustn't, and then the video isn't smooth. They are counted every two seconds
+      if (i % KEY === KEY - 1 || i === frames - 1) {
+        await encoder.flush().catch(error => { failed ??= error; });
+        if (failed) throw new Unfit(failed.message);
+        if (out.video.length <= i && !last) throw new Unfit('The encoder left pictures out.');
       }
-      out.video.push(...chunks); chunks = [];
-      first = end;
     }
   } finally { if (encoder.state !== 'closed') encoder.close(); }
+  if (asMp4 && !description) throw new Unfit('The encoder didn\'t say what it made.');
   progress(1);
-  return webm({ width, height, codec: video.codec.startsWith('vp09') ? 'V_VP9' : 'V_VP8', duration: frames / FPS, out: sound ? out : { ...out, audio: [] } });
+  const duration = frames / FPS;
+  if (asMp4) return mp4({ width, height, fps: FPS, duration, video: { chunks: out.video, description }, audio: sound ? { chunks: out.audio, description: out.aac, delay: out.delay, rate: RATE } : null });
+  return webm({ width, height, codec: config.codec.startsWith('vp09') ? 'V_VP9' : 'V_VP8', duration, out: sound ? out : { ...out, audio: [] } });
 }
 
-const supported = config => VideoEncoder.isConfigSupported(config).then(r => r.supported, () => false);
+const bytesOf = d => !d ? null : d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength));
 
-async function videoCodec(width, height) {
-  // The levels of VP9 say how many pixels a second there are at most: 4.1 is for 1080p at 60, 4.0 for 720p
-  for (const codec of [height > 720 ? 'vp09.00.41.08' : 'vp09.00.40.08', 'vp8']) if (await supported({ codec, width, height, framerate: FPS, bitrate: 9e6 })) return { codec };
-  return null;
-}
+const AAC = { codec: 'mp4a.40.2', sampleRate: RATE, numberOfChannels: 2, bitrate: 192000 }, OPUS = { codec: 'opus', sampleRate: RATE, numberOfChannels: 2, bitrate: 160000 };
+const canEncode = config => typeof AudioEncoder === 'function' && typeof OfflineAudioContext === 'function' ? AudioEncoder.isConfigSupported(config).then(r => r.supported, () => false) : Promise.resolve(false);
+const canAac = () => canEncode(AAC);
 
-/** The song from `from` to `to`, at 48 kHz in stereo, encoded as Opus. False when this browser can't. */
-async function audioOf(song, from, to, out) {
-  if (typeof AudioEncoder !== 'function' || typeof OfflineAudioContext !== 'function') return false;
-  const config = { codec: 'opus', sampleRate: RATE, numberOfChannels: 2, bitrate: 160000 };
-  if (!(await AudioEncoder.isConfigSupported(config)).supported) return false;
-  const length = Math.max(1, Math.round((to - from) * RATE)), mix = new OfflineAudioContext(2, length, RATE), source = mix.createBufferSource();
+/** The song from `from` to `to`, at 48 kHz in stereo. */
+async function mixOf(song, from, to) {
+  const mix = new OfflineAudioContext(2, Math.max(1, Math.round((to - from) * RATE)), RATE), source = mix.createBufferSource();
   source.buffer = song; source.connect(mix.destination); source.start(0, from);
   const sound = await mix.startRendering();
-  let failed = null;
-  const encoder = new AudioEncoder({ output: (chunk, meta) => { out.audio.push(copy(chunk)); const d = meta?.decoderConfig?.description; if (d && !out.opus) out.opus = d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); }, error: e => { failed = e; } });
+  return [sound.getChannelData(0), sound.getChannelData(1)];
+}
+
+/** Sound encoded: its pieces, and what the encoder says about them. */
+async function encoded(config, [left, right]) {
+  const chunks = [];
+  let failed = null, description = null;
+  const encoder = new AudioEncoder({ output: (chunk, meta) => { chunks.push(copy(chunk)); description ??= bytesOf(meta?.decoderConfig?.description); }, error: e => { failed = e; } });
   encoder.configure(config);
-  const left = sound.getChannelData(0), right = sound.getChannelData(1), step = RATE / 10;
+  const length = left.length, step = RATE / 10;
   for (let at = 0; at < length; at += step) {
     const n = Math.min(step, length - at), data = new Float32Array(n * 2);
     data.set(left.subarray(at, at + n), 0); data.set(right.subarray(at, at + n), n);
@@ -103,10 +113,50 @@ async function audioOf(song, from, to, out) {
   }
   await encoder.flush(); encoder.close();
   if (failed) throw failed;
+  return { chunks, description };
+}
+
+/** As Opus, for WebM. False when this browser can't. */
+async function opusOf(song, from, to, out) {
+  if (!await canEncode(OPUS)) return false;
+  const { chunks, description } = await encoded(OPUS, await mixOf(song, from, to));
+  out.audio = chunks;
   // Opus starts with a little silence of its own (pre-skip), which the file says, so that the song isn't late
-  if (!out.opus || out.opus.length < 19) out.opus = opusHead(312);
+  out.opus = description?.length >= 19 ? description : opusHead(312);
   out.delay = new DataView(out.opus.buffer, out.opus.byteOffset).getUint16(10, true);
-  return out.audio.length > 0;
+  return chunks.length > 0;
+}
+
+/** As AAC, for MP4. */
+async function aacOf(song, from, to, out) {
+  const { chunks, description } = await encoded(AAC, await mixOf(song, from, to));
+  out.audio = chunks;
+  // Without a word from the encoder: AAC-LC, 48 kHz, stereo
+  out.aac = description ?? Uint8Array.of(0x11, 0x90);
+  out.delay = await aacDelay(out.aac);
+  return chunks.length > 0;
+}
+
+/** How many samples of silence this AAC encoder puts before the sound, which it doesn't say: a click is encoded, decoded and looked for. */
+async function aacDelay(description) {
+  // What Apple's puts there
+  const usual = 2112;
+  try {
+    const at = 12000, click = new Float32Array(24000), heard = [];
+    for (let i = 0; i < 64; i++) click[at + i] = Math.sin(i / 64 * Math.PI) * .9;
+    const { chunks } = await encoded(AAC, [click, click]);
+    let failed = null;
+    const decoder = new AudioDecoder({ output: data => { const one = new Float32Array(data.numberOfFrames); data.copyTo(one, { planeIndex: 0, format: 'f32-planar' }); heard.push(...one); data.close(); }, error: e => { failed = e; } });
+    decoder.configure({ codec: AAC.codec, sampleRate: RATE, numberOfChannels: 2, description });
+    chunks.forEach(({ data }, i) => decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(i * 1024e6 / RATE), data })));
+    await decoder.flush(); decoder.close();
+    if (failed) throw failed;
+    let loudest = 0;
+    for (let i = 1; i < heard.length; i++) if (Math.abs(heard[i]) > Math.abs(heard[loudest])) loudest = i;
+    const delay = loudest - at - 32;
+    // None: the decoder has taken it away already, and players have to be told
+    return delay > 256 && delay < 5000 ? delay : usual;
+  } catch { return usual; }
 }
 
 function opusHead(skip) {
