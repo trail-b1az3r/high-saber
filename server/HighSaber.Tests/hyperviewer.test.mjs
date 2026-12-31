@@ -870,6 +870,41 @@ test('a video made on this device is a WebM file whose index points at its piece
   assert.deepEqual(blocks, [[1, 0, 128], [2, 0, 128], [2, 20, 128], [1, 33, 0], [1, 0, 128], [2, 0, 128], [1, 33, 0]]);
 });
 
+test('a video has 60 pictures for every second, also when a phone\'s video chip leaves some out', async () => {
+  const { render } = await from('render'), was = {}, made = [];
+  class Encoder {
+    static isConfigSupported = async () => ({ supported: true });
+    state = 'configured'; encodeQueueSize = 0; seen = 0;
+    constructor({ output }) { this.output = output; made.push(this); }
+    configure(config) { this.config = config; }
+    encode({ timestamp }, { keyFrame }) {
+      if (this.config.hardwareAcceleration !== 'prefer-software' && lazy && this.seen++ % 5 === 4) return;
+      this.output({ timestamp, type: keyFrame ? 'key' : 'delta', byteLength: 1, copyTo: to => { to[0] = 9; } });
+    }
+    async flush() {}
+    close() { this.state = 'closed'; }
+  }
+  const fakes = { VideoEncoder: Encoder, VideoFrame: class { constructor(_, { timestamp }) { this.timestamp = timestamp; } close() {} }, OffscreenCanvas: class { getContext() { return { fillRect() {}, drawImage() {} }; } } };
+  for (const name in fakes) { was[name] = globalThis[name]; globalThis[name] = fakes[name]; }
+  let lazy = false;
+  try {
+    for (lazy of [false, true]) {
+      made.length = 0;
+      const bytes = new Uint8Array(await (await render({ canvas: () => ({ width: 1280, height: 720 }), draw: () => {}, from: 1, to: 4, song: null })).arrayBuffer());
+      // A picture here is a simple block of track 1 with this one byte in it
+      let pictures = 0; for (let i = 0; i + 13 < bytes.length; i++) if (bytes[i] === 0xA3 && bytes[i + 1] === 1 && bytes[i + 8] === 5 && bytes[i + 9] === 0x81 && bytes[i + 13] === 9) pictures++;
+      assert.equal(pictures, 180);
+      assert.equal(made[0].config.framerate, 60);
+      assert.equal(made.length, lazy ? 2 : 1);
+      assert.ok(made.every(e => e.state === 'closed'));
+    }
+    // What goes wrong while drawing is no fault of the encoder's
+    made.length = 0;
+    await assert.rejects(render({ canvas: () => ({ width: 1280, height: 720 }), draw: () => { throw new Error('no graphics'); }, from: 0, to: 1, song: null }), /no graphics/);
+    assert.equal(made.length, 1);
+  } finally { for (const name in was) globalThis[name] = was[name]; }
+});
+
 test('the corner screen shows the notes that are coming, and marks the ones that were missed', async () => {
   const { Ahead } = await from('ahead'), calls = [];
   const brush = new Proxy({}, { get: (_, name) => typeof name === 'string' && /^[a-z]/.test(name) && !['fillStyle', 'strokeStyle', 'lineWidth', 'globalAlpha'].includes(name) ? (...args) => calls.push(name) : undefined, set: () => true });
