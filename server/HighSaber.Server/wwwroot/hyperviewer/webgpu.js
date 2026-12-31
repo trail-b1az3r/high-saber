@@ -192,6 +192,38 @@ export class WebGpu {
     return made;
   }
 
+  #still = null;
+  /** For videos: draws on a texture of its own from now on instead of on the canvas, whose picture browsers may only renew when they show it. */
+  still(on) { this.#still?.texture.destroy(); this.#still?.buffer.destroy(); this.#still = null; this.kept = on; }
+
+  /** What is drawn on: the canvas, or for a video the texture of the canvas's size. */
+  #page() {
+    if (!this.kept) return this.context.getCurrentTexture();
+    const { width, height } = this.canvas;
+    if (this.#still?.width !== width || this.#still.height !== height) {
+      this.#still?.texture.destroy(); this.#still?.buffer.destroy();
+      const row = Math.ceil(width * 4 / 256) * 256, canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      this.#still = { width, height, row, canvas, pen: canvas.getContext('2d', { alpha: false, willReadFrequently: true }), image: new ImageData(width, height),
+        texture: this.device.createTexture({ size: [width, height], format: this.screen, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }),
+        buffer: this.device.createBuffer({ size: row * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) };
+    }
+    return this.#still.texture;
+  }
+
+  /** The picture that was drawn last after still(true), once the GPU is done with it, on a canvas. */
+  async read() {
+    const { width, height, row, canvas, pen, image, texture, buffer } = this.#still, encoder = this.device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [width, height]);
+    this.device.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(GPUMapMode.READ);
+    const from = new Uint32Array(buffer.getMappedRange()), to = new Uint32Array(image.data.buffer), turned = this.screen.startsWith('bgra');
+    for (let y = 0, i = 0; y < height; y++) for (let x = 0, at = y * row / 4; x < width; x++) { const p = from[at++]; to[i++] = turned ? 0xff000000 | p & 0xff00 | (p & 0xff) << 16 | p >>> 16 & 0xff : p | 0xff000000; }
+    buffer.unmap();
+    pen.putImageData(image, 0, 0);
+    return canvas;
+  }
+
   submit(frame) {
     const { device } = this;
     if (frame.used > this.room) this.#grow(frame.bytes.byteLength);
@@ -211,7 +243,7 @@ export class WebGpu {
         last = {};
         const [r, g, b, a] = step.clear ?? [0, 0, 0, 0], kept = step.clearDepth ? 'clear' : 'load';
         pass = encoder.beginRenderPass({
-          colorAttachments: [{ view: target ? target.color : this.context.getCurrentTexture().createView(), resolveTarget: target?.resolve, clearValue: { r, g, b, a }, loadOp: step.clear ? 'clear' : 'load', storeOp: 'store' }],
+          colorAttachments: [{ view: target ? target.color : this.#page().createView(), resolveTarget: target?.resolve, clearValue: { r, g, b, a }, loadOp: step.clear ? 'clear' : 'load', storeOp: 'store' }],
           depthStencilAttachment: target?.depth ? { view: target.depth, depthClearValue: 1, depthLoadOp: kept, depthStoreOp: 'store', stencilClearValue: step.stencil ?? 0, stencilLoadOp: kept, stencilStoreOp: 'store' } : undefined,
         });
         continue;
