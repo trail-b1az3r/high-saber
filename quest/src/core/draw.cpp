@@ -219,7 +219,9 @@ namespace HighSaber::Draw {
             canvas.Line(star, 4, white, true);
             canvas.Line({{50, 41}, {50, 59}}, 5, white);
             canvas.Line({{41, 50}, {59, 50}}, 5, white);
-        } else if (name == "done") canvas.Line({{10, 34}, {26, 50}, {55, 15}}, 9, white);
+        } else if (name == "rise") canvas.Fill({{32, 10}, {59, 52}, {5, 52}}, white);
+        else if (name == "fall") canvas.Fill({{32, 54}, {59, 12}, {5, 12}}, white);
+        else if (name == "done") canvas.Line({{10, 34}, {26, 50}, {55, 15}}, 9, white);
         else if (name == "lock" || name == "chains") {
             bool const chained = name == "chains";
             auto lock = [&](double size) {

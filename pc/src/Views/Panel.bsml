@@ -2,7 +2,19 @@
 <vertical child-expand-height='false' vertical-fit='PreferredSize' anchor-pos-y='2.5' pad-left='2' pad-right='2' pad-top='1' spacing='0' bg='round-rect-panel' bg-color='#1A1230CC' preferred-width='98' preferred-height='19'
           xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
   <horizontal preferred-height='5' flexible-height='0'>
-    <text text='~title' font-size='4' align='Center' word-wrapping='false' overflow-mode='Ellipsis'/>
+    <text text='~title' active='~no-gains' font-size='4' align='Center' word-wrapping='false' overflow-mode='Ellipsis'/>
+    <!-- After a ranked map, in the place of the title: pp, global rank and country rank, each with an arrow and by how much it moved -->
+    <horizontal active='~has-gains' child-expand-height='false' child-expand-width='false' child-align='MiddleCenter' spacing='0.8' preferred-height='5'>
+      <text text='~gain-0' active='~has-gain-0' font-size='3.6' align='Left' word-wrapping='false'/>
+      <image id='arrow-0' active='~has-arrow-0' preserve-aspect='true' preferred-width='2.6' preferred-height='2.6'/>
+      <text text='~gained-0' active='~has-arrow-0' font-size='3.6' align='Left' word-wrapping='false'/>
+      <text text='~gain-1' active='~has-gain-1' font-size='3.6' align='Left' word-wrapping='false'/>
+      <image id='arrow-1' active='~has-arrow-1' preserve-aspect='true' preferred-width='2.6' preferred-height='2.6'/>
+      <text text='~gained-1' active='~has-arrow-1' font-size='3.6' align='Left' word-wrapping='false'/>
+      <text text='~gain-2' active='~has-gain-2' font-size='3.6' align='Left' word-wrapping='false'/>
+      <image id='arrow-2' active='~has-arrow-2' preserve-aspect='true' preferred-width='2.6' preferred-height='2.6'/>
+      <text text='~gained-2' active='~has-arrow-2' font-size='3.6' align='Left' word-wrapping='false'/>
+    </horizontal>
   </horizontal>
   <horizontal child-expand-height='false' child-expand-width='false' child-align='MiddleLeft' spacing='2' preferred-height='12.5'>
     <image id='portrait' active='~has-portrait' preferred-width='11' preferred-height='11'/>

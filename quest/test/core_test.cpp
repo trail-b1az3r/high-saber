@@ -455,6 +455,18 @@ int main(int count, char** args) {
     Same("pauses", score.pauses, 1);
     Same("headset", score.headset, "Quest 3");
     Same("modifiers", score.modifiers, "GN");
+    Same("where it was played", score.map.ends_with("standardexpert"), true);
+    auto said = [](Change const& change) {
+        std::string all;
+        for (auto const& g : GainsOf(change)) all += g.now + "|" + g.by + "|" + std::to_string(g.way) + ";";
+        return all;
+    };
+    Same("gains", said({1000.5, 1012.84, 15, 12, 3, 4, "US"}), "1012.84pp|12.34|1;Global #12|3|1;US #4|1|-1;");
+    Same("nothing moved", said({5, 5.001, 2, 2, 0, 0, ""}), "5.00pp||0;Global #2||0;");
+    Same("a strange country", said({0, 0, 0, 1, 0, 1, "<b>"}), "0.00pp||0;Global #1||0;Country #1||0;");
+    Same("event score that beats", EventNews({"x", 2, true}), "#2 in the event. It replaces your best when the event ends");
+    Same("event score that doesn't", EventNews({"x", 2, false}), "#2 in the event. Your best outside of it stays");
+    Same("lower in the event", EventNews({"x", 0, false}), "Your best in the event stays");
     Same("player", score.player, "Mod test");
     Same("accuracy", score.accuracy > 0.8 && score.accuracy < 1, true);
     Same("the server's copy of the recording is ours", GetReplay(server, score.id).value == bsor, true);
@@ -608,7 +620,7 @@ int main(int count, char** args) {
     Same("a sign of a newer server", Meaning({"owl", "tech", "Night"}), "Night");
     if (auto to = std::getenv("SHAPES")) {
         auto keep = [&](std::string const& name, std::string const& png) { std::ofstream(std::string(to) + "/" + name + ".png", std::ios::binary) << png; };
-        for (auto name : {"disc", "rim", "clan", "runs", "link", "ask", "done", "lock", "chains"}) keep(name, Draw::Glyph(name));
+        for (auto name : {"disc", "rim", "clan", "runs", "link", "ask", "done", "rise", "fall", "lock", "chains"}) keep(name, Draw::Glyph(name));
         keep("triangle", Draw::MapTriangle(stars));
         for (int i : {0, 1, 2, 7}) keep("prestige" + std::to_string(i), Draw::PrestigeShape(i));
     }

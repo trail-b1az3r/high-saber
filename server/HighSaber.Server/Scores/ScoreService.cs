@@ -116,13 +116,21 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
 
         var hits = statistic.hitTracker;
         int misses = hits.leftMiss + hits.rightMiss, badCuts = hits.leftBadCuts + hits.rightBadCuts, bombs = hits.leftBombs + hits.rightBombs;
-        var made = new NewScore(player, map.Id, fingerprint, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), score, max, accuracy, pp.Total, pp, modifiers, failed,
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), playedAt = PlayedAt(info.timestamp);
+        var plan = cleared ? events.HolderOf(map, now, playedAt) : null;
+        var made = new NewScore(player, map.Id, fingerprint, now, score, max, accuracy, pp.Total, pp, modifiers, failed,
             misses, badCuts, bombs, replay.walls.Count, statistic.winTracker.nbOfPause, hits.maxCombo, misses + badCuts + bombs + replay.walls.Count == 0 && cleared,
-            Shorten(info.hmd), Shorten(info.controller), ending, penalty, PlayedAt(info.timestamp), validity);
+            Shorten(info.hmd), Shorten(info.controller), ending, penalty, playedAt, validity, plan == null ? 0 : events.TimeOf(plan).Ends);
         // What can't be shown isn't worth its room
         if (file[BsrpFile.Sabers] is { } sabers && SaberLook.Read(sabers) == null) file[BsrpFile.Sabers] = null;
-        var before = store.BestOf(player, map.Id);
+        // Beside an event, the player's best stays what it is. Only the one it beats in the event is replaced
+        ScoreRow? InEvent() => store.Leaderboard(map.Id, new("", During: events.TimeOf(plan!))).FirstOrDefault(s => s.PlayerId == player);
+        var before = plan == null ? store.BestOf(player, map.Id) : InEvent() is { HeldUntil: > 0 } other ? other.Id : null;
+        bool counts = !failed && plan == null && map.State == "ranked" && validity == Validity.Counts;
+        var stood = counts ? store.Players().FirstOrDefault(p => p.Id == player) : null;
         if (store.AddScore(made) is not { } id) return Known(store.FindFingerprint(fingerprint)!.Value, player);
+        var held = plan == null ? null : InEvent();
+        bool isBest = plan == null ? store.BestOf(player, map.Id) == id : held?.Id == id;
         // The rating can have come in just before the score, and would have missed it
         if (late) _ = RescoreAfterAsync(rating, map.Id);
         store.SaveMetrics(id, MetricsOf(statistic));
@@ -130,9 +138,9 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         try
         {
             // The recording proved the score. Of a new account, nothing more is kept
-            if (limited) { if (store.BestOf(player, map.Id) == id && before is { } earlier) files.MakePlain(earlier); }
+            if (limited) { if (isBest && before is { } earlier) files.MakePlain(earlier); }
             else if (!storage.MakeRoom(player, bsor.Length, id)) log.LogInformation("The replay of score {Id} isn't kept: player {Player} has no room left", id, player);
-            else if (!all && store.BestOf(player, map.Id) != id) files.SavePlain(id, bsor);
+            else if (!all && !isBest) files.SavePlain(id, bsor);
             else
             {
                 // Without them, they are made when somebody first watches it
@@ -152,7 +160,15 @@ public sealed class ScoreService(Store store, RankingService ranking, ReplayFile
         else if (!failed) store.DropImported(player, map.Id, score).ForEach(files.Delete);
         else if (attempts.PerMap > 0) foreach (long old in store.OldAttempts(player, map.Id, attempts.PerMap)) { store.KeepTimeOf(old); store.DeleteScore(old); files.Delete(old); }
         log.LogInformation("Score {Id}: player {Player}, {Song} {Difficulty}, {Accuracy:P2}, {Pp:F1}pp{Ending}", id, player, map.Song.Name, map.Name, accuracy, pp.Total, failed ? ", " + ending : "");
-        return store.GetScore(id)!;
+        var row = store.GetScore(id)!;
+        if (plan != null && validity == Validity.Counts)
+        {
+            var best = store.BestOf(player, map.Id) is { } old ? store.GetScore(old) : null;
+            return row with { Event = new(plan.Id, plan.Name, events.TimeOf(plan).Ends, isBest ? held!.Rank : 0, isBest && (best == null || (row.Pp, row.Accuracy).CompareTo((best.Pp, best.Accuracy)) > 0)) };
+        }
+        // Banned players have no place
+        return stood != null && store.Players().FirstOrDefault(p => p.Id == player) is { } stands
+            ? row with { Change = new(stood.Pp, stands.Pp, stood.Rank, stands.Rank, stood.CountryRank, stands.CountryRank, stands.Country) } : row;
     }
 
     async Task RescoreAfterAsync(Task rating, long map)

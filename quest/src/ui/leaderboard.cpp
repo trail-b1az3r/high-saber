@@ -72,6 +72,9 @@ namespace HighSaber::Leaderboard {
     static UnityW<RectTransform> around, bar;
     static SignRow signs;
     static UnityW<TMPro::TextMeshProUGUI> header, name, rank, status, captor, worth, level, nextLevel;
+    /// What the last play did to the pp and the ranks: the number, an arrow, and by how much
+    struct GainLine { UnityW<TMPro::TextMeshProUGUI> now, by; UnityW<HMUI::ImageView> arrow; };
+    static std::array<GainLine, 3> gains;
     static UnityW<UI::Button> toggle;
     /// Asks for the map to be ranked, and shows how that stands
     static UnityW<BSML::ClickableImage> ask;
@@ -103,7 +106,10 @@ namespace HighSaber::Leaderboard {
     /// What the icons at the side choose from. They stay as they are from map to map
     struct Choice { char const* value; char const* says; };
     static constexpr std::array<Choice, 3> Scopes{{{"", "Everyone"}, {"friends", "Friends"}, {"clan", "My clans"}}};
-    static constexpr std::array<Choice, 4> Kinds{{{"", "All runs"}, {"nomods", "No modifiers"}, {"nopause", "No pauses"}, {"scpm", "Small notes + pro"}}};
+    static constexpr std::array<Choice, 5> Kinds{{{"", "All runs"}, {"nomods", "No modifiers"}, {"nopause", "No pauses"}, {"scpm", "Small notes + pro"}, {"event", "Event"}}};
+    /// The button for the event's leaderboard, and whether the map is in an event
+    static UnityW<UI::Button> eventKind;
+    static bool hasEvent;
     static size_t chosenScope, chosenKind;
 
     static bool Others_Installed() {
@@ -356,6 +362,9 @@ namespace HighSaber::Leaderboard {
                 if (ask != asked || !Shown() || !screen) return;
                 if (answer.value && attempts) FillAttempts(*answer.value);
                 else if (answer.value) {
+                    // Without an event, the server gives everybody's best
+                    hasEvent = !answer.value->event.empty();
+                    if (!hasEvent && Kinds[chosenKind].value == std::string_view("event")) chosenKind = 0;
                     Fill(*answer.value, tries);
                     if (!HasStars(answer.value->state)) return;
                     rated = Rated{server, hash, mode, difficulty, answer.value->state, answer.value->stars};
@@ -374,6 +383,55 @@ namespace HighSaber::Leaderboard {
         Clean();
         Say("Loading");
         Load(std::max(1, to), 0);
+    }
+
+    /// The arrows stay until the player picks another map. Returns whether there are any
+    static bool ShowGains() {
+        auto const& post = App::PostState();
+        std::vector<Gain> all;
+        if (post.kind == Uploads::State::Sent && post.score && post.score->change && board) {
+            auto key = board->_beatmapKey;
+            auto here = MapHash(key) + ModeName(key) + DifficultyName(key.difficulty);
+            std::transform(here.begin(), here.end(), here.begin(), [](unsigned char c) { return std::tolower(c); });
+            if (here == post.score->map) all = GainsOf(*post.score->change);
+        }
+        // Beside each other, with the whole line in the middle
+        constexpr float Gap = 0.8f, Between = 5, Arrow = 2.6f, Y = 63;
+        float wide = 0;
+        for (size_t i = 0; i < gains.size(); i++) {
+            auto& line = gains[i];
+            bool shown = i < all.size(), moved = shown && all[i].way;
+            line.now->gameObject->active = shown;
+            line.by->gameObject->active = moved;
+            line.arrow->gameObject->active = moved;
+            if (!shown) continue;
+            line.now->text = all[i].now;
+            wide += line.now->preferredWidth + (i ? Between : 0);
+            if (!moved) continue;
+            auto color = all[i].way > 0 ? Color{0.373f, 0.827f, 0.541f, 1} : Color{1, 0.545f, 0.478f, 1};
+            line.by->text = all[i].by;
+            line.by->color = color;
+            line.arrow->sprite = Pictures::Glyph(all[i].way > 0 ? "rise" : "fall");
+            line.arrow->color = color;
+            wide += 2 * Gap + Arrow + line.by->preferredWidth;
+        }
+        float x = Middle - wide / 2;
+        auto put = [&](RectTransform* part, float width) {
+            part->anchoredPosition = {x + width / 2, Y};
+            x += width;
+        };
+        for (size_t i = 0; i < all.size() && i < gains.size(); i++) {
+            auto& line = gains[i];
+            put(line.now->rectTransform, line.now->preferredWidth);
+            if (all[i].way) {
+                x += Gap;
+                put(line.arrow->rectTransform, Arrow);
+                x += Gap;
+                put(line.by->rectTransform, line.by->preferredWidth);
+            }
+            x += Between;
+        }
+        return !all.empty();
     }
 
     static void ShowPlayer() {
@@ -405,10 +463,12 @@ namespace HighSaber::Leaderboard {
         Animate();
         auto const& post = App::PostState();
         using Kind = Uploads::State::Kind;
+        // The line about posting makes room for the arrows
+        status->rectTransform->anchoredPosition = {Middle, ShowGains() ? 68.5f : 63.5f};
         switch (post.kind) {
             case Kind::Idle: status->text = !App::CurrentServer().Linked() ? "<color=#B0A8D6>To post your scores, link this headset in the main menu</color>" : App::Sends() ? "" : "<color=#FFB454>Your scores aren't sent. Turn that on under the play button</color>"; break;
             case Kind::Sending: status->text = "<color=#C08BFF>" + post.message + "…</color>"; break;
-            case Kind::Sent: status->text = post.score->failed ? "<color=#5FD38A>Attempt saved</color>" : post.score->pp > 0 ? fmt::format("<color=#5FD38A>Score posted</color>   {}", Format::Pp(post.score->pp)) : "<color=#5FD38A>Score posted</color>"; break;
+            case Kind::Sent: status->text = post.score->failed ? "<color=#5FD38A>Attempt saved</color>" : post.score->event ? "<color=#5FD38A>Event score posted</color>   " + (post.score->pp > 0 ? Format::Pp(post.score->pp) + "   " : "") + EventNews(*post.score->event) : post.score->pp > 0 ? fmt::format("<color=#5FD38A>Score posted</color>   {}", Format::Pp(post.score->pp)) : "<color=#5FD38A>Score posted</color>"; break;
             case Kind::Refused: status->text = "<color=#FF8B7A>Not posted: " + Format::Plain(post.message, 120) + "</color>"; break;
             case Kind::Lower: status->text = "<color=#B0A8D6>Not sent: your best here is " + (post.best.pp > 0 ? Format::Pp(post.best.pp) : Format::Accuracy(post.best.accuracy)) + "</color>"; break;
             case Kind::Waiting: status->text = "<color=#FFB454>" + Format::Plain(post.message, 140) + "</color>"; break;
@@ -494,6 +554,7 @@ namespace HighSaber::Leaderboard {
                 Turn(1);
             });
             BSML::Lite::SetButtonText(button, Kinds[i].says);
+            if (Kinds[i].value == std::string_view("event")) eventKind = button;
         }
     }
 
@@ -570,6 +631,14 @@ namespace HighSaber::Leaderboard {
         nextLevel = Label(around, 3.4f, {Middle + BarWidth / 2 + 5, BarY}, {9, 5});
         status = Label(around, 3, {Middle, 63.5f}, {100, 7});
         status->enableWordWrapping = true;
+        for (auto& line : gains) {
+            line.now = Label(around, 3.6f, {Middle, 63}, {40, 5});
+            line.by = Label(around, 3.6f, {Middle, 63}, {24, 5});
+            for (auto text : {line.now, line.by}) text->enableWordWrapping = false;
+            line.arrow = BSML::Lite::CreateImage(around, Pictures::Glyph("rise"), {Middle, 63}, {2.6f, 2.6f});
+            line.arrow->preserveAspect = true;
+            line.arrow->raycastTarget = false;
+        }
 
         // The icons beside the rows
         RoundBox(around, {Left, 3}, {7, 29});
@@ -582,7 +651,11 @@ namespace HighSaber::Leaderboard {
         scopes[1] = Icon(board->_friendsLeaderboardIcon, "Friends", -0.5f, 4.6f, [] { Choose(1); });
         scopes[2] = Icon(Pictures::Glyph("clan"), "My clans", -7.5f, 4.2f, [] { Choose(2); });
         down = Icon(PNG_SPRITE(down), "More scores", -14.2f, 4.4f, [] { Turn(page + 1); });
-        kind = Icon(Pictures::Glyph("runs"), "Runs shown: All runs", -20, 4.4f, [] { if (kinds) Windows::Open(kinds); });
+        kind = Icon(Pictures::Glyph("runs"), "Runs shown: All runs", -20, 4.4f, [] {
+            if (!kinds) return;
+            if (eventKind) eventKind->gameObject->active = hasEvent;
+            Windows::Open(kinds);
+        });
         own = Icon(PNG_SPRITE(attempts), "Attempts: your best runs on this map, and every one you failed, quit or restarted. Only you see those, unless you make one public on the website", -27, 4.4f, [] {
             attempts = !attempts;
             Turn(1);
@@ -678,6 +751,7 @@ namespace HighSaber::Leaderboard {
         SetHeader("");
         attempts = false;
         mine.reset();
+        ShowPlayer();
         for (auto icon : {up, down}) icon->gameObject->active = false;
         HideRequest();
         ShowChoices();
@@ -812,6 +886,8 @@ namespace HighSaber::Leaderboard {
             up = me = down = own = kind = link = nullptr;
             scopes = {};
             kinds = nullptr;
+            eventKind = nullptr;
+            gains = {};
             portrait = {};
             hidden.clear();
             hiddenTexts.clear();

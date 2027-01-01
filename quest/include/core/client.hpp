@@ -25,6 +25,16 @@ namespace HighSaber {
     /// How a clan stands beside a name. The colour is always "#rrggbb"
     struct ClanTag { std::string tag, color; };
 
+    /// How the player stood before a posted score and after it. Country ranks are 0 without a country
+    struct Change {
+        double ppBefore = 0, pp = 0;
+        int rankBefore = 0, rank = 0, countryRankBefore = 0, countryRank = 0;
+        std::string country;
+    };
+    /// Until an event is over, a run of it is only on the event's leaderboard. Rank: among the event's runs of the map, 0 when an earlier one of the player is better.
+    /// Beats: it replaces the player's best when the event ends
+    struct EventResult { std::string name; int rank = 0; bool beats = false; };
+
     struct Score {
         int64_t id = 0, playerId = 0, setAt = 0;
         std::string player, modifiers, headset, state;
@@ -40,7 +50,19 @@ namespace HighSaber {
         /// When their profile picture was set. 0: they have none
         int64_t picture = 0;
         std::vector<ClanTag> clans;
+        /// The hash, mode and difficulty it was played on, together and in small letters
+        std::string map;
+        /// Only in the answer to a posted score
+        std::optional<Change> change;
+        std::optional<EventResult> event;
     };
+
+    /// One line of what a play did: the number now, and how much it moved. Way: 1 better, -1 worse, 0 the same
+    struct Gain { std::string now, by; int way = 0; };
+    /// PP, global rank and country rank, the last only for players with a country
+    std::vector<Gain> GainsOf(Change const& change);
+    /// What to say about a score that is on an event's leaderboard
+    std::string EventNews(EventResult const& event);
 
     /// What a map asks for. Icon: the name of a picture in assets, without type_
     struct Sign { std::string icon, kind, name; };
@@ -63,7 +85,7 @@ namespace HighSaber {
 
     /// Which runs a leaderboard shows, as the server calls them
     struct BoardView {
-        /// Empty for all, nomods, nopause or scpm
+        /// Empty for all, nomods, nopause, scpm or event
         std::string kind;
         /// Empty for everyone, friends or clan
         std::string scope;

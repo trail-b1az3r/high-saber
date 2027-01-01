@@ -51,7 +51,8 @@ export async function event(id) {
   const { event: e, ranking, looks, badges } = await api('/events/' + encodeURIComponent(id));
   return { title: e.name, content: [
     h('section.event.open', {}, covers(e), h('div', {}, h('h1', {}, e.name), h('p.about', {}, e.about), e.state === 'over' ? h('p.when', {}, 'This event is over.') : countdown(e, () => dispatchEvent(new HashChangeEvent('hashchange'))),
-      h('p.dim', {}, `${momentOf(e.starts)} to ${momentOf(e.ends)}, your time`)), h('a.button', { href: `/api/events/${encodeURIComponent(e.id)}/file`, download: true }, 'Download playlist')),
+      h('p.dim', {}, `${momentOf(e.starts)} to ${momentOf(e.ends)}, your time`),
+      e.state !== 'over' && h('p.dim', {}, 'Runs on its maps go on the event\'s own leaderboard. One that beats your best replaces it when the event ends.')), h('a.button', { href: `/api/events/${encodeURIComponent(e.id)}/file`, download: true }, 'Download playlist')),
     h('section.main', {}, h('div.bar', {}, h('h2', {}, 'Ranking'), h('span.dim', {}, e.state === 'over' ? 'The final places' : 'Places 1 to 5 win an award. Everyone who clears a map gets the event\'s badge.')), ranking.length ? h('ul.rows', {}, ranking.map(r => h('li.row.place', {}, e.state === 'over' && r.rank <= 5 ? h('span.won', { role: 'img', 'aria-label': ordinal(r.rank) + ' place' }, medal(r.rank)) : rank(r.rank), avatar(r.player, r.name, looks[r.player]), h('div', {}, h('div.title', {}, h('a', { href: '#/player/' + r.player }, r.name), badge(badges[r.player])), h('div.sub', {}, `${r.cleared} of ${e.maps.length} maps`)),
       h('span.right.extra', {}, percent(r.accuracy)), h('span.tag.pp', {}, pp(r.pp)))))
       : message(e.state === 'soon' ? 'The ranking opens with the event' : e.state === 'on' ? 'Nobody has cleared a map yet' : 'Nobody took part', e.state === 'soon' ? 'Runs you set before it starts don\'t count.' : e.state === 'on' ? 'The first clear takes rank 1.' : null)),

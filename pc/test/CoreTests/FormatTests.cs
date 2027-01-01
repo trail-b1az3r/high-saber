@@ -4,6 +4,30 @@ using Xunit;
 
 public class FormatTests {
     [Fact]
+    public void GainsSayWhatIsNowAndHowMuchItMoved() {
+        var s = Protocol.ReadScore(Newtonsoft.Json.Linq.JToken.Parse("{\"hash\":\"ab\",\"mode\":\"Standard\",\"difficulty\":\"Expert\",\"change\":{\"ppBefore\":1000.5,\"pp\":1012.84,\"rankBefore\":15,\"rank\":12,\"countryRankBefore\":3,\"countryRank\":4,\"country\":\"US\"}}"));
+        Assert.Equal("abStandardExpert", s.Map);
+        Assert.Null(s.Event);
+        var g = Format.Gains(s.Change);
+        Assert.Equal(new[] { "1012.84pp|12.34|1", "Global #12|3|1", "US #4|1|-1" }, g.ConvertAll(x => $"{x.Now}|{x.By}|{x.Way}"));
+        // Nothing moved, and no country
+        g = Format.Gains(new Change { PpBefore = 5, Pp = 5.001, RankBefore = 2, Rank = 2 });
+        Assert.Equal(new[] { "5.00pp||0", "Global #2||0" }, g.ConvertAll(x => $"{x.Now}|{x.By}|{x.Way}"));
+        // What comes from the server never reaches the rich text
+        Assert.Equal("Country #1", Format.Gains(new Change { CountryRank = 1, Country = "<b>" })[1].Now);
+    }
+
+    [Fact]
+    public void EventScoresSayWhatBecomesOfThem() {
+        var e = Protocol.ReadScore(Newtonsoft.Json.Linq.JToken.Parse("{\"event\":{\"name\":\"better tech\",\"rank\":2,\"beats\":true}}")).Event;
+        Assert.Equal("#2 in the event. It replaces your best when the event ends", Format.EventNews(e));
+        e.Beats = false;
+        Assert.Equal("#2 in the event. Your best outside of it stays", Format.EventNews(e));
+        e.Rank = 0;
+        Assert.Equal("Your best in the event stays", Format.EventNews(e));
+    }
+
+    [Fact]
     public void PlainReplacesTagsAndCutsLetters() {
         Assert.Equal("‹b›x‹/b›", Format.Plain("<b>x</b>"));
         Assert.Equal("abcd…", Format.Plain("abcdefg", 4));

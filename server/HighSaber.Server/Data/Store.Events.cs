@@ -55,6 +55,11 @@ public sealed partial class Store
     public (int MaxScore, Dictionary<string, SpeedRating> Ratings)? EventRatingOf(long difficulty) =>
         List("SELECT maxScore, ratings FROM eventRatings WHERE difficulty = $id", r => ((int, Dictionary<string, SpeedRating>)?)(r.GetInt32(0), JsonSerializer.Deserialize<Dictionary<string, SpeedRating>>(r.GetString(1))!), ("$id", difficulty)).FirstOrDefault();
 
+    /// <summary>The runs that events hold now.</summary>
+    public List<(long Id, long Difficulty, long SetAt, long PlayedAt, long Until)> Held() => List($"SELECT s.id, s.difficulty, s.setAt, s.playedAt, s.held FROM scores s WHERE NOT {Free}",
+        r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4)));
+    public void Hold(long score, long until) => Run("UPDATE scores SET held = $until WHERE id = $id", ("$id", score), ("$until", until));
+
     /// <summary>Every clear of one difficulty in this time, from players who can be seen.</summary>
     public List<(long Player, string Name, int BaseScore, int ReplayMaxScore, string Modifiers)> ClearsBetween(long difficulty, long from, long until) => List($"""
         SELECT s.player, p.shown, s.baseScore, s.replayMaxScore, s.modifiers FROM scores s JOIN players p ON p.id = s.player

@@ -180,7 +180,7 @@ async function players(query) {
 function player(id, query) { return profile(id, query, { playRow, tabs, blockButton, rolesForm, banForm }); }
 
 const playRow = (s, by) => h('li.row.play', {}, cover(s.cover),
-  h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.song || s.hash)), h('div.sub', {}, [by, difficultyName(s.difficulty), hasStars(s.state) && s.stars.toFixed(2) + '★', s.modifiers.replaceAll(',', ' '), ago(s.setAt)].filter(Boolean).join(', '))),
+  h('div', {}, h('div.title', {}, h('a', { href: '#/score/' + s.id }, s.song || s.hash)), h('div.sub', {}, [by, difficultyName(s.difficulty), hasStars(s.state) && s.stars.toFixed(2) + '★', s.modifiers.replaceAll(',', ' '), s.heldUntil > 0 && 'event leaderboard only', ago(s.setAt)].filter(Boolean).join(', '))),
   h('span.right.extra', {}, mistakes(s)), accuracyTag(s.accuracy), result(s), h('span.right.dim.extra', {}, whole(s.baseScore)), playButton(s));
 
 /** HyperViewer, over the whole page. */

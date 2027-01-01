@@ -32,6 +32,26 @@ namespace HighSaber.PC.Server {
 
         public static string Pp(double pp) => $"<color=#C08BFF>{pp.ToString("0.00", Inv)}<size=70%>pp</size></color>";
 
+        /// PP, global rank and country rank after a play, the last only for players with a country
+        public static List<Gain> Gains(Change c) {
+            Gain Place(string of, int before, int now) {
+                // A smaller number is a better rank. Without one from before there is nothing to compare
+                int up = before > 0 ? before - now : 0;
+                return new Gain { Now = of + " #" + now.ToString(Inv), By = up == 0 ? "" : Math.Abs(up).ToString(Inv), Way = Math.Sign(up) };
+            }
+            double more = c.Pp - c.PpBefore;
+            int way = more >= 0.005 ? 1 : more <= -0.005 ? -1 : 0;
+            var gains = new List<Gain> { new Gain { Now = c.Pp.ToString("0.00", Inv) + "pp", By = way == 0 ? "" : Math.Abs(more).ToString("0.00", Inv), Way = way } };
+            if (c.Rank > 0) gains.Add(Place("Global", c.RankBefore, c.Rank));
+            bool plain = c.Country.Length == 2 && c.Country.All(l => l < 128 && char.IsLetter(l));
+            if (c.CountryRank > 0) gains.Add(Place(plain ? c.Country : "Country", c.CountryRankBefore, c.CountryRank));
+            return gains;
+        }
+
+        /// What to say about a score that is on an event's leaderboard
+        public static string EventNews(EventResult e) => e.Rank <= 0 ? "Your best in the event stays"
+            : $"#{e.Rank} in the event. " + (e.Beats ? "It replaces your best when the event ends" : "Your best outside of it stays");
+
         /// With the modifiers it is for, such as 9.81★ SF DA
         public static string StarRating(Stars stars) {
             var text = stars.Value.ToString("0.00", Inv) + "★";

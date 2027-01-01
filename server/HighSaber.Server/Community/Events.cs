@@ -12,7 +12,7 @@ public sealed record EventPlan(string Id, string Name, string About, DateTime St
 public sealed record Award(string Event, string Name, int? Rank);
 public sealed record EventPlace(int Rank, long Player, string Name, double Pp, int Cleared, double Accuracy);
 
-/// <summary>Contests over a few maps. Only runs that began and came here while an event is on count, whatever the map had before, and each map counts once with the best of them.</summary>
+/// <summary>Contests over a few maps, each with its own leaderboard. A run in one counts for pp and everywhere else once the event is over. Only runs that began and came here while an event is on count, whatever the map had before, and each map counts once with the best of them.</summary>
 public sealed class Events(Store store, TimeProvider time, List<EventPlan> fixedPlans)
 {
     /// <summary>Those that come with the server, and those made on the website.</summary>
@@ -45,6 +45,17 @@ public sealed class Events(Store store, TimeProvider time, List<EventPlan> fixed
     public EventPlan? With(Difficulty map) => All.FirstOrDefault(p => StateOf(p) != "over" && Has(p, map));
     /// <summary>The events that count runs on this map now.</summary>
     public IEnumerable<EventPlan> On(Difficulty map) => Plans.Where(p => StateOf(p) == "on" && Has(p, map));
+    static bool Counts((long Starts, long Ends) time, long setAt, long playedAt) => setAt >= time.Starts && setAt < time.Ends && (playedAt == 0 || playedAt >= time.Starts);
+    /// <summary>The event a run belongs to that is still on. Of several, the one that ends last.</summary>
+    public EventPlan? HolderOf(Difficulty map, long setAt, long playedAt) => On(map).Where(p => Counts(TimeOf(p), setAt, playedAt)).MaxBy(p => TimeOf(p).Ends);
+    /// <summary>When a run counts outside of its event. 0: at once.</summary>
+    public long HeldUntil(Difficulty map, long setAt, long playedAt) => HolderOf(map, setAt, playedAt) is { } plan ? TimeOf(plan).Ends : 0;
+    /// <summary>Lets go of the runs whose event was deleted or has no such map anymore.</summary>
+    public void Release()
+    {
+        foreach (var run in store.Held())
+            if (HeldUntil(store.GetDifficulty(run.Difficulty)!, run.SetAt, run.PlayedAt) is var until && until != run.Until) store.Hold(run.Id, until);
+    }
     static bool Has(EventPlan plan, Difficulty map) => plan.Maps.Any(m => m.Hash.Equals(map.Hash, StringComparison.OrdinalIgnoreCase) && m.Mode == map.Mode && m.Difficulty == map.Name);
     public List<Difficulty> MapsOf(EventPlan plan) => [.. plan.Maps.Select(m => store.FindDifficulty(m.Hash, m.Mode, m.Difficulty)).OfType<Difficulty>()];
 

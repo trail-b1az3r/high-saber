@@ -55,6 +55,50 @@ namespace HighSaber.PC.UI {
         [UIComponent("sign-2")] private ImageView _sign2;
         [UIComponent("sign-3")] private ImageView _sign3;
 
+        // ---- what the last play did to the pp and the ranks ----
+
+        private static readonly string[] GainNames = Views.Shown(typeof(PanelView)).Where(n => n.Contains("Gain") || n.Contains("Arrow")).ToArray();
+        [UIComponent("arrow-0")] private ImageView _arrow0;
+        [UIComponent("arrow-1")] private ImageView _arrow1;
+        [UIComponent("arrow-2")] private ImageView _arrow2;
+        private List<Gain> _gains = new List<Gain>();
+        [UIValue("has-gains")] public bool HasGains => _gains.Count > 0;
+        [UIValue("no-gains")] public bool NoGains => _gains.Count == 0;
+        [UIValue("gain-0")] public string Gain0 => GainNow(0);
+        [UIValue("gained-0")] public string Gained0 => GainBy(0);
+        [UIValue("has-gain-0")] public bool HasGain0 => _gains.Count > 0;
+        [UIValue("has-arrow-0")] public bool HasArrow0 => _gains.Count > 0 && _gains[0].Way != 0;
+        [UIValue("gain-1")] public string Gain1 => GainNow(1);
+        [UIValue("gained-1")] public string Gained1 => GainBy(1);
+        [UIValue("has-gain-1")] public bool HasGain1 => _gains.Count > 1;
+        [UIValue("has-arrow-1")] public bool HasArrow1 => _gains.Count > 1 && _gains[1].Way != 0;
+        [UIValue("gain-2")] public string Gain2 => GainNow(2);
+        [UIValue("gained-2")] public string Gained2 => GainBy(2);
+        [UIValue("has-gain-2")] public bool HasGain2 => _gains.Count > 2;
+        [UIValue("has-arrow-2")] public bool HasArrow2 => _gains.Count > 2 && _gains[2].Way != 0;
+        // Some space between one line and the next
+        private string GainNow(int i) => i < _gains.Count ? (i > 0 ? "    " : "") + _gains[i].Now : "";
+        private string GainBy(int i) => i < _gains.Count ? $"<color={ColorOf(_gains[i])}>{_gains[i].By}</color>" : "";
+        private static string ColorOf(Gain gain) => gain.Way > 0 ? Style.Green : Style.Red;
+
+        /// The arrows stay until the player picks another map
+        public void ShowGains(string map) {
+            var post = App.State;
+            var change = post.Step == App.Step.Sent ? post.Score?.Change : null;
+            _gains = change != null && string.Equals(post.Score.Map, map, StringComparison.OrdinalIgnoreCase) ? Format.Gains(change) : new List<Gain>();
+            PutArrows();
+            foreach (var name in GainNames) NotifyPropertyChanged(name);
+        }
+
+        private void PutArrows() {
+            var arrows = new[] { _arrow0, _arrow1, _arrow2 };
+            for (int i = 0; i < arrows.Length && i < _gains.Count; i++) {
+                if (arrows[i] == null || _gains[i].Way == 0) continue;
+                Textures.Put(arrows[i], Textures.Glyph(_gains[i].Way > 0 ? "rise" : "fall"));
+                if (ColorUtility.TryParseHtmlString(ColorOf(_gains[i]), out var color)) arrows[i].color = color;
+            }
+        }
+
         [UIValue("title")] public string Title { get => _title; set { _title = value; NotifyPropertyChanged(); } }
         [UIValue("details")] public string Details { get => _details; set { _details = value; NotifyPropertyChanged(); } }
         [UIValue("player")] public string PlayerLine { get => _player; set { _player = value; NotifyPropertyChanged(); NotifyPropertyChanged(nameof(HasPlayer)); } }
@@ -72,6 +116,7 @@ namespace HighSaber.PC.UI {
         private void Built() {
             Textures.Put(_portraitPicture, _portrait);
             PutSigns();
+            PutArrows();
         }
 
         private void PutSigns() {
@@ -119,7 +164,8 @@ namespace HighSaber.PC.UI {
             Title = $"<color={Style.Accent}>High</color>Saber · {state}{stars}";
             var mine = board.Mine != null ? $"You: #{board.Mine.Rank} of {board.Total} · {Format.Accuracy(board.Mine.Accuracy)}" + (board.Mine.Pp > 0 ? $" · {Format.Pp(board.Mine.Pp)}" : "") : $"{board.Total} {(board.Total == 1 ? "player" : "players")}";
             var post = App.State;
-            var posting = post.Step == App.Step.Sending ? " · Posting your score…" : post.Step == App.Step.Waiting ? " · " + Format.Plain(post.Message, 80) : "";
+            var posting = post.Step == App.Step.Sending ? " · Posting your score…" : post.Step == App.Step.Waiting ? " · " + Format.Plain(post.Message, 80)
+                : post.Step == App.Step.Sent && post.Score?.Event != null ? $" · <color={Style.Green}>Event score posted</color>: {Format.EventNews(post.Score.Event)}" : "";
             Details = mine + (board.Event.Length > 0 ? $" · Event: {Format.Plain(board.Event, 30)}" : "") + posting;
             ShowSigns(played.Signs);
         }
@@ -177,6 +223,7 @@ namespace HighSaber.PC.UI {
             _panel = panel;
             _page = 1;
             _retries = 0;
+            _panel?.ShowGains(MapName(key));
             // Not the scores of the map before while these load
             Clear();
             RefreshRows();
@@ -185,8 +232,12 @@ namespace HighSaber.PC.UI {
 
         /// A score that was just posted moves the board
         private void Reload() {
-            if (App.State.Step == App.Step.Sent && _key.HasValue) Load();
+            if (App.State.Step != App.Step.Sent || !_key.HasValue) return;
+            _panel?.ShowGains(MapName(_key.Value));
+            Load();
         }
+
+        private static string MapName(BeatmapKey key) => GameApi.MapHash(key) + GameApi.ModeName(key) + GameApi.DifficultyName(key);
 
         // ---- what the rows show ----
 
@@ -211,6 +262,7 @@ namespace HighSaber.PC.UI {
             "nomods" => "no modifiers",
             "nopause" => "no pauses",
             "scpm" => "small + pro",
+            "event" => "event",
             _ => "all",
         };
 
@@ -277,7 +329,7 @@ namespace HighSaber.PC.UI {
         [UIAction("clan")] private void Clan() { _scope = "clan"; _attempts = false; _page = 1; Load(); }
         [UIAction("attempts")] private void ShowAttempts() { _attempts = !_attempts; _page = 1; Load(); }
         [UIAction("kind")] private void NextKind() {
-            _kind = _kind switch { "" => "nomods", "nomods" => "nopause", "nopause" => "scpm", _ => "" };
+            _kind = _kind switch { "" => "nomods", "nomods" => "nopause", "nopause" => "scpm", "scpm" when _last?.Event.Length > 0 => "event", _ => "" };
             _page = 1;
             Load();
         }
@@ -344,6 +396,8 @@ namespace HighSaber.PC.UI {
                     _panel?.ShowMessage(Format.Plain(answer.Error, 120));
                 } else {
                     _last = answer.Value;
+                    // Without an event, the server gives everybody's best
+                    if (_kind == "event" && !_attempts && _last.Event.Length == 0) _kind = "";
                     ShowBoard(_last);
                     _panel?.Show(_last, _last.Played);
                     // Rated in the background: look again in a few seconds

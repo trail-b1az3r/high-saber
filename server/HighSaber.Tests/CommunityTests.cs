@@ -198,6 +198,99 @@ public sealed class CommunityTests
     }
 
     [Fact]
+    public async Task A_run_in_an_event_counts_for_pp_only_when_the_event_is_over()
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            object Plan(string id, int from, int until) => new { id, name = "Test", about = "", starts = DateTime.Now.AddHours(from), ends = DateTime.Now.AddHours(until), maps = new[] { new { hash = Fixtures.Hash, mode = "Standard", difficulty = "Expert" } } };
+            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new[] { Plan("test", -1, 1) }));
+            using var app = new App();
+            app.Settings["Events"] = file;
+            var store = app.Services.GetRequiredService<Store>();
+            store.AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), true);
+            HttpClient ann = await app.Headset("Ann"), bob = await app.Headset("Bob");
+            async Task<JsonNode> Send(HttpClient from, int minutesAgo, int misses) => await App.Json(await from.PostAsync("/api/scores", new ByteArrayContent(Fixtures.Bsrp(Fixtures.Replay(result: i => i < misses ? ReplayDecoder.NoteEventType.miss : ReplayDecoder.NoteEventType.good, change: r => r.info.timestamp = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo).ToUnixTimeSeconds().ToString())))));
+            async Task<JsonNode> Me(HttpClient who) => await App.Json(await who.GetAsync("/api/me"));
+
+            // From before the event: it counts at once, and the headset hears what it did
+            await Send(bob, 100, 20);
+            Assert.Equal(1, (int)(await Me(bob))["rank"]!);
+            await Send(ann, 90, 30);
+            var old = await Send(ann, 80, 10);
+            double had = (double)(await Me(ann))["pp"]!;
+            Assert.Equal((2, 1), ((int)old["change"]!["rankBefore"]!, (int)old["change"]!["rank"]!));
+            Assert.Equal(had, (double)old["change"]!["pp"]!, 6);
+            Assert.True((double)old["change"]!["ppBefore"]! < had);
+            Assert.Null(old["event"]);
+
+            // Worse than her best: only on the event's leaderboard, for good
+            var worse = await Send(ann, 20, 15);
+            Assert.Null(worse["change"]);
+            Assert.Equal((1, false), ((int)worse["event"]!["rank"]!, (bool)worse["event"]!["beats"]!));
+            // Better than it: there as well, for now
+            var better = await Send(ann, 10, 0);
+            Assert.Equal((1, true), ((int)better["event"]!["rank"]!, (bool)better["event"]!["beats"]!));
+            Assert.Equal(had, (double)(await Me(ann))["pp"]!, 6);
+            string board = $"/api/leaderboard/{Fixtures.Hash}/Standard/Expert";
+            Assert.Equal((long)old["id"]!, (long)(await App.Json(await ann.GetAsync(board)))["mine"]!["id"]!);
+            Assert.Equal((long)better["id"]!, (long)(await App.Json(await ann.GetAsync(board + "?kind=event")))["mine"]!["id"]!);
+            long annId = store.PlayerOfScore((long)better["id"]!)!.Value;
+            Assert.Equal(had, store.History(annId)[^1].Pp, 6);
+            Assert.DoesNotContain((long)better["id"]!, store.Spare(annId));
+            Assert.True((long)(await App.Json(await ann.GetAsync("/api/scores/" + better["id"])))["score"]!["heldUntil"]! > 0);
+
+            // The event ends: the better one takes over by itself, and the worse one never does
+            foreach (var run in store.Held()) store.Hold(run.Id, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1);
+            Assert.Equal((double)better["pp"]!, (double)(await Me(ann))["pp"]!, 6);
+            Assert.Equal((long)better["id"]!, (long)(await App.Json(await ann.GetAsync(board)))["mine"]!["id"]!);
+            Assert.Equal((double)better["pp"]!, store.History(annId)[^1].Pp, 6);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void A_run_is_let_go_when_its_event_has_no_such_map_anymore()
+    {
+        using var app = new App();
+        var store = app.Services.GetRequiredService<Store>();
+        var map = store.AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), true);
+        EventPlan Plan(string id, int until, string hash) => new(id, id, "", DateTime.Now.AddHours(-1), DateTime.Now.AddHours(until), [new(hash, "Standard", "Expert")]);
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), player = store.AddPlayer("Ann");
+        // Of two events, the one that ends last
+        var two = new Events(store, TimeProvider.System, [Plan("a", 1, Fixtures.Hash), Plan("b", 2, Fixtures.Hash)]);
+        long until = two.HeldUntil(map, now, 0);
+        Assert.InRange(until, now + 7190, now + 7210);
+        Assert.Equal(0, two.HeldUntil(map, now, now - 7200));
+        store.AddScore(new(player, map.Id, "x", now, 1000, 2000, .5, 100, new(100, 0, 0, 0, 0, 0), "", false, 0, 0, 0, 0, 0, 0, false, "", "", Held: until));
+        two.Release();
+        Assert.Equal(0, store.PpOf(player));
+        new Events(store, TimeProvider.System, [Plan("a", 1, Fixtures.Hash), Plan("b", 2, "other")]).Release();
+        Assert.InRange(Assert.Single(store.Held()).Until, now + 3590, now + 3610);
+        new Events(store, TimeProvider.System, []).Release();
+        Assert.Empty(store.Held());
+        Assert.Equal(100, store.PpOf(player));
+    }
+
+    [Fact]
+    public void A_play_from_BeatLeader_held_by_an_event_leaves_the_older_one()
+    {
+        using var app = new App();
+        var store = app.Services.GetRequiredService<Store>();
+        var map = store.AddDifficulty(Fixtures.Hash, "Standard", "Expert", new(Fixtures.Hash, "1a", "Test", "Someone", "Mapper", "", 120, 60), true);
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), player = store.AddPlayer("Ann");
+        List<long> Add(string id, int score, long held) => store.AddImported(new(player, map.Id, id, now, score, 2000, score / 2000.0, score, new(score, 0, 0, 0, 0, 0), "", false, 0, 0, 0, 0, 0, 0, false, "", "", Held: held), "");
+        Assert.Empty(Add("a", 1000, 0));
+        Assert.Empty(Add("b", 1100, now + 100));
+        Assert.Equal(1000, store.PpOf(player));
+        // The next one in the event takes the place of the one in it
+        Assert.Single(Add("c", 1200, now + 100));
+        Assert.Equal(1000, store.PpOf(player));
+        Assert.Equal(2, Add("d", 1300, 0).Count);
+        Assert.Equal(1300, store.PpOf(player));
+    }
+
+    [Fact]
     public async Task What_a_map_had_before_an_event_stays_out_of_it()
     {
         string file = Path.GetTempFileName();
