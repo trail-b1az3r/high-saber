@@ -11,6 +11,8 @@ import { updateBackgroundVisibility } from "./AnimatedBackground";
 
 // MBS: where the source of this changed version is, and that of the original
 export const SourceUrl: string = "https://github.com/trail-b1az3r/high-saber/tree/main/mbs";
+// The page of all mods MBS can install, where people also ask for new ones
+export const ModsUrl: string = "https://mods.mbs.highsaber.ing/";
 export const OriginalUrl: string = "https://github.com/Lauriethefish/ModsBeforeFriday";
 
 const root = ReactDOM.createRoot(

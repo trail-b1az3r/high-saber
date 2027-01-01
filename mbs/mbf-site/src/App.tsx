@@ -18,7 +18,7 @@ import { OpenLogsButton } from './components/OpenLogsButton';
 import { CopyableCommand } from './components/CopyableCommand';
 import { isViewingOnFirefox, isViewingOnIos, isViewingOnLinux, isViewingOnMobile, isViewingOnWindows, usingOculusBrowser } from './platformDetection';
 import { FirefoxNoDevice, FirefoxSetup, limitPacketSize } from './FirefoxUsb';
-import { OriginalUrl, SourceUrl } from '.';
+import { ModsUrl, OriginalUrl, SourceUrl } from '.';
 import { isPreV51Sdk, useDeviceStore } from './DeviceStore';
 
 type NoDeviceCause = "NoDeviceSelected" | "DeviceInUse";
@@ -118,7 +118,7 @@ function ChooseDevice() {
         <div className="container mainContainer">
           <Title />
           <p>To get started, plug your Quest in with a USB-C cable and click the button below.</p>
-          <p>Want see what mods are available? You can find a full list <a href="https://mods.bsquest.xyz" target="_blank" rel="noopener noreferrer">here!</a></p>
+          <p>Want to see what mods are available? <a href={ModsUrl} target="_blank" rel="noopener noreferrer">mods.mbs.highsaber.ing</a> has every mod that MBS can install, and there you can ask for another. MBF's own list is <a href="https://mods.bsquest.xyz" target="_blank" rel="noopener noreferrer">here</a>.</p>
 
           <NoCompatibleDevices />
 

@@ -1,7 +1,8 @@
 """Trains the leg estimation network on what extract.py made. See README.md.
 
 python train.py MOMENTS.npz OUT.npz [--seconds=50] [--seed=0] [--threads=1]
-python train.py MOMENTS.npz OUT.npz --test: trains nothing, and compares OUT.npz on the recordings for the last check
+    --plus: the larger network for players with much PP, which also hears how things are a quarter of a second before and after
+python train.py MOMENTS.npz OUT.npz [--plus] --test: trains nothing, and compares OUT.npz on the recordings for the last check
 """
 import json
 import sys
@@ -13,11 +14,16 @@ import torch
 from torch import nn
 
 here = Path(__file__).resolve().parent
-args = dict(a.lstrip("-").split("=") if "=" in a else (a.lstrip("-"), True) for a in sys.argv[3:])
+args = dict(a.lstrip("-").split("=") if "=" in a else (a.lstrip("-"), True) for a in sys.argv[2:])
 torch.set_num_threads(int(args.get("threads", 1)))
 torch.manual_seed(int(args.get("seed", 0)))
 
-SIZES = [26, 24, 24, 24, 23, 15]
+SIZES = [50, 46, 46, 46, 39, 15] if args.get("plus") else [26, 24, 24, 24, 23, 15]
+# What the larger network is told again, and how many seconds away
+AROUND = ["low", "tiltX", "tiltZ", "look", "leftX", "leftY", "leftZ", "rightX", "rightY", "rightZ", "speedX", "speedZ"]
+SECONDS, RATE = [-0.25, 0.25], 60
+# How much its inputs are shaken while it learns, so that it doesn't learn single players by heart
+NOISE = 0.15 if args.get("plus") else 0
 # How often each kind of recording is seen
 SHARES = {"saber": 0.5, "blade": 0.15, "pingpong": 0.15, "cmu": 0.2}
 
@@ -36,13 +42,33 @@ def mirrored(names):
     return [names.index(swap(n)) for n in names], [-1.0 if n in odd or n[:4] in ("left", "righ") and n.endswith("X") else 1.0 for n in names]
 
 
+def around(told, which, inputs):
+    """(told, names) with what is true SECONDS away, within the same recording."""
+    from_ = np.r_[0, np.flatnonzero(np.diff(which)) + 1]
+    last = np.r_[from_[1:], len(which)] - 1
+    recording = np.repeat(np.arange(len(from_)), last - from_ + 1)
+    columns, now = [inputs.index(n) for n in AROUND], np.arange(len(which))
+    more = [told[np.clip(now + round(s * RATE), from_[recording], last[recording])][:, columns] for s in SECONDS]
+    return np.concatenate([told, *more], axis=1), inputs + AROUND * len(SECONDS)
+
+
+def mirrored_all(names):
+    """mirrored, for the 26 and each time the others are told again."""
+    parts = [names[:26]] + [names[i:i + len(AROUND)] for i in range(26, len(names), len(AROUND))]
+    which, sign, at = [], [], 0
+    for part in parts:
+        a, b = mirrored(part)
+        which += [at + i for i in a]; sign += b; at += len(part)
+    return which, sign
+
+
 class Network(nn.Module):
     """Five layers. What a person in a mirror does is what the person does, in a mirror."""
 
     def __init__(self, inputs, outputs, mean, spread, out_mean, out_spread):
         super().__init__()
         self.layers = nn.ModuleList(nn.Linear(a, b) for a, b in zip(SIZES, SIZES[1:]))
-        for name, (which, sign) in (("in", mirrored(inputs)), ("out", mirrored(outputs))):
+        for name, (which, sign) in (("in", mirrored_all(inputs)), ("out", mirrored(outputs))):
             self.register_buffer(name + "_which", torch.tensor(which)); self.register_buffer(name + "_sign", torch.tensor(sign))
         for name, v in (("mean", mean), ("spread", spread), ("out_mean", out_mean), ("out_spread", out_spread)):
             self.register_buffer(name, torch.tensor(v, dtype=torch.float32))
@@ -73,7 +99,7 @@ def think(net, x, inputs, outputs):
             made = x @ net[f"layers.{i}.weight"].T + net[f"layers.{i}.bias"]
             x = made if i == len(SIZES) - 2 else np.tanh(made) + (x if made.shape[1] == x.shape[1] else 0)
         return x
-    (into, turned), (out, back) = mirrored(inputs), mirrored(outputs)
+    (into, turned), (out, back) = mirrored_all(inputs), mirrored(outputs)
     return (once(x) + once(x[:, into] * np.array(turned))[:, out] * np.array(back)) / 2
 
 
@@ -91,6 +117,8 @@ if __name__ == "__main__":
     recordings, inputs, outputs = json.loads(str(data["recordings"])), list(data["inputs"]), list(data["outputs"])
     told, says, which = data["told"], data["says"], data["which"]
     inputs = [str(n) for n in inputs]; outputs = [str(n) for n in outputs]
+    if args.get("plus"):
+        told, inputs = around(told, which, inputs)
     kind = np.array([list(SHARES).index(r[0]) for r in recordings])[which]
     part = group(recordings)[which]
 
@@ -99,7 +127,7 @@ if __name__ == "__main__":
         for k, name in enumerate(SHARES):
             at = np.flatnonzero((part == checked) & (kind == k))
             real, one = says[at], np.c_[np.ones(len(at)), told[at]]
-            guesses = {"old": one @ old.T, "line": one @ net["line"], "network": think(net, told[at].astype(float), inputs, outputs)}
+            guesses = {"old": one[:, :old.shape[1]] @ old.T, "line": one @ net["line"], "network": think(net, told[at].astype(float), inputs, outputs)}
             score += shares[k] * float((((guesses["network"] - real) / net["spread"]) ** 2).mean())
             for label, guess in guesses.items():
                 print(f"{name:9s}{label:8s}", " ".join(f"{n} {v:5.1f}" for n, v in errors(guess, real, outputs).items()))
@@ -111,7 +139,7 @@ if __name__ == "__main__":
     learn = [np.flatnonzero((part == 0) & (kind == k)) for k in range(len(SHARES))]
     shares = list(SHARES.values())
     some = np.concatenate([np.random.default_rng(1).choice(v, int(400000 * s)) for v, s in zip(learn, shares)])
-    (in_which, in_sign), (out_which, out_sign) = mirrored(inputs), mirrored(outputs)
+    (in_which, in_sign), (out_which, out_sign) = mirrored_all(inputs), mirrored(outputs)
     both = np.concatenate([told[some], told[some][:, in_which] * np.float32(in_sign)])
     both_out = np.concatenate([says[some], says[some][:, out_which] * np.float32(out_sign)])
     network = Network(inputs, outputs, both.mean(0), both.std(0) + 1e-6, both_out.mean(0), both_out.std(0))
@@ -128,7 +156,10 @@ if __name__ == "__main__":
         for g in work.param_groups:
             g["lr"] = rate * min(1, step / 200 + 0.01) * (0.5 + 0.5 * np.cos(np.pi * gone))
         pick = torch.cat([v[torch.randint(len(v), (n,))] for v, n in zip(learn, counts)])
-        off = (network(x_all[pick]) - y_all[pick]) / network.out_spread
+        x = x_all[pick]
+        if NOISE:
+            x = x + torch.randn_like(x) * network.spread * NOISE
+        off = (network(x) - y_all[pick]) / network.out_spread
         loss = (nn.functional.huber_loss(off, torch.zeros_like(off), reduction="none") * weight).mean()
         work.zero_grad(); loss.backward(); work.step(); step += 1
     line = np.linalg.lstsq(np.c_[np.ones(len(both)), both].astype(float), both_out.astype(float), rcond=None)[0]

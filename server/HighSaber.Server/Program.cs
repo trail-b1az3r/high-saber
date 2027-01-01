@@ -422,7 +422,7 @@ api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService import
     var newAccounts = context.RequestServices.GetRequiredService<NewAccountOptions>();
     var roles = accounts.RolesOf(id, store);
     return Results.Ok(new { player, roles, launched = accounts.Launched, password = store.HasPassword(id), limitedUntil = context.RequestServices.GetRequiredService<PasswordService>().IsLimited(id) ? newAccounts.FreeAbovePp : (double?)null, batch = RequestService.MonthOf(context.RequestServices.GetRequiredService<TimeProvider>(), 1).ToUnixTimeSeconds(), blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id),
-        storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, mayHaveBio = store.MayHaveBio(id), bioAbove = Bios.Above, mails, email = store.EmailOf(id), mayHaveEmail = store.MayHaveEmail(id), emailAbove = Store.EmailAbove, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id), owner = id == accounts.Owner, links = context.RequestServices.GetRequiredService<PrivateLinks>().For(id) });
+        storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, hasPlus = store.HasPlus(id), plusFrom = store.PlusFrom, mayHaveBio = store.MayHaveBio(id), bioAbove = Bios.Above, mails, email = store.EmailOf(id), mayHaveEmail = store.MayHaveEmail(id), emailAbove = Store.EmailAbove, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id), owner = id == accounts.Owner, links = context.RequestServices.GetRequiredService<PrivateLinks>().For(id) });
 });
 // An account of HighSaber's own, without Steam or BeatLeader
 api.MapPost("/account/signup", async (Credentials wish, HttpContext context, PasswordService passwords, Store store) =>
@@ -1212,6 +1212,8 @@ api.MapGet("/maps/{hash}/files.zip", async (string hash, HttpContext context, IM
 });
 // Newer numbers for how the player of previews moves, if there are any. human.js has its own
 api.MapGet("/habits", () => Path.Combine(data, "habits.json") is var habits && File.Exists(habits) ? Results.File(habits, "application/json") : Results.Json(new { }));
+// Previews have no player of their own, so those who watch decide which network plays them
+api.MapGet("/plus", (HttpContext context, Store store) => Results.Ok(new { plus = store.HasPlus(SignedIn(context, store) ?? 0) }));
 api.MapGet("/maps/{hash}/{mode}/{difficulty}/scene", async (string hash, string mode, string difficulty, IMapSource source, Store store, GameCharts charts, CancellationToken cancel) =>
 {
     if (store.FindDifficulty(hash.ToLowerInvariant(), mode, difficulty) is not { } map) return Problem(404, "The map isn't available.");
@@ -1323,7 +1325,7 @@ run.MapGet("/scene", async (long id, HttpContext context, Store store, ScoreServ
     var curve = store.GetDifficulty(score.DifficultyId) is { State: "ranked" } map ? PpV1.PpCurve(score.Modifiers, map.Ratings) : [];
     var look = avatars.For(score.PlayerId, scene.Avatar, SignedIn(context, store));
     // The first two are JSON already
-    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"tricks":{{JsonSerializer.Serialize(scene.Tricks, JsonSerializerOptions.Web)}},"avatar":{{JsonSerializer.Serialize(look?.Stamp)}},"worn":{{JsonSerializer.Serialize(scene.Avatar is { } worn ? new { name = worn.Name, here = look is { Worn: true } } : null)}},"pp":{{JsonSerializer.Serialize(curve)}}}""", "application/json");
+    return Results.Text($$"""{"lights":{{Encoding.UTF8.GetString(scene.Lights)}},"objects":{{Encoding.UTF8.GetString(scene.Objects)}},"played":{{JsonSerializer.Serialize(scene.Played)}},"sabers":{{JsonSerializer.Serialize(scene.Sabers, JsonSerializerOptions.Web)}},"tricks":{{JsonSerializer.Serialize(scene.Tricks, JsonSerializerOptions.Web)}},"avatar":{{JsonSerializer.Serialize(look?.Stamp)}},"worn":{{JsonSerializer.Serialize(scene.Avatar is { } worn ? new { name = worn.Name, here = look is { Worn: true } } : null)}},"pp":{{JsonSerializer.Serialize(curve)}},"plus":{{JsonSerializer.Serialize(store.HasPlus(score.PlayerId))}}}""", "application/json");
 });
 run.MapGet("/avatar", (long id, Store store, ScoreService scores, AvatarFiles avatars, HttpContext context) =>
     AvatarFile(context, store.GetScore(id) is { Replay: true } score && avatars.For(score.PlayerId, scores.WornIn(score), SignedIn(context, store)) is { } look ? avatars.Open(look.Player, look.Stamp) : null));

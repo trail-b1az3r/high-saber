@@ -63,6 +63,6 @@ if (isMainThread) {
     try { rows = await momentsOf(play); } catch { /* A play that can't be read here is left out */ }
     if (!rows?.length) continue;
     await writeFile(path.join(out, play.score + '.f32'), rows);
-    parentPort.postMessage({ score: play.score, leaderboard: play.leaderboard, checked: quarter(play.leaderboard), accuracy: play.accuracy, rows: rows.length / (INPUTS + OUTPUTS + 3) });
+    parentPort.postMessage({ score: play.score, leaderboard: play.leaderboard, checked: quarter(play.leaderboard), accuracy: play.accuracy, rank: play.rank, rows: rows.length / (INPUTS + OUTPUTS + 3) });
   }
 }

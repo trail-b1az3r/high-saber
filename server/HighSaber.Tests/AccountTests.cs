@@ -398,6 +398,10 @@ public sealed class AccountTests : IDisposable
         Assert.Equal((byte[])[0x7f, (byte)'E', (byte)'L', (byte)'F'], (await agent.Content.ReadAsByteArrayAsync())[..4]);
         Assert.Contains("GNU AFFERO GENERAL PUBLIC LICENSE", await mbs.GetStringAsync("/LICENSE.txt"));
         Assert.Contains("\"files\"", await mbs.GetStringAsync("/api/downloads"));
+        // Search engines find the page of its mods too
+        string map = await mbs.GetStringAsync("/sitemap.xml");
+        Assert.Contains("<loc>https://mbs.scores.example/</loc>", map);
+        Assert.Contains("<loc>https://mods.mbs.scores.example/</loc>", map);
         foreach (string hidden in (string[])["/api/news", "/api/account", "/app.js", "/api/downloads/x.qmod", "/../app.js", "/hyperviewer/index.html"]) Assert.Equal(HttpStatusCode.NotFound, (await mbs.GetAsync(hidden)).StatusCode);
         var led = await Browser("http://scores.example").GetAsync("/mbs/");
         Assert.Equal("https://mbs.scores.example/", led.Headers.Location?.ToString());

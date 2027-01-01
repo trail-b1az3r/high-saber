@@ -1,5 +1,5 @@
 // What a small neural network learnt from real players: how far from the ways of human.js blade and hand are, and how much players differ there.
-// Three layers, 56,000 numbers (instinct.bin, made by scripts/preview-instinct). Without them human.js plays on its own.
+// Three layers, 56,000 numbers (instinct.bin, made by scripts/preview-instinct), or for those with much pp four layers, 154,000 numbers, that play in the style of one person (instinct-plus.bin). Without them human.js plays on its own.
 
 /** What the network is told about a moment, and what it says: how much further blade (right, up) and hand (x, y, z) are, and for each how much that differs. */
 export const INPUTS = 71, OUTPUTS = 5, AMOUNTS = 5;
@@ -10,7 +10,7 @@ const STEP = .04;
 /** It has no say when a note is cut, and all of it this many seconds before and after. */
 const FULL = .16;
 
-/** The numbers: how much of what players differ by one player does (amounts), how many go in and out of each layer, then weights and biases as halves (16 bits). */
+/** The numbers: how much of what players differ by one player does (amounts), how many go in and out of each layer, then weights and biases as halves (16 bits). A network with more than INPUTS is also told a style; the rest of the file are styles of real players. */
 export function readInstinct(buffer) {
   const view = new DataView(buffer), layers = [];
   const half = at => { const v = view.getUint16(at, true), e = v >> 10 & 31, f = v & 1023; return (v & 0x8000 ? -1 : 1) * (e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * f / 1024); };
@@ -19,9 +19,10 @@ export function readInstinct(buffer) {
   const count = view.getUint32(0, true), amounts = Array.from({ length: AMOUNTS }, (_, i) => view.getFloat32(4 + 4 * i, true));
   const sizes = Array.from({ length: count + 1 }, (_, i) => view.getUint32(24 + 4 * i, true));
   at = 24 + 4 * sizes.length;
-  if (sizes[0] !== INPUTS || sizes.at(-1) !== 2 * OUTPUTS) throw new Error('These numbers are for another player.');
+  if (sizes[0] < INPUTS || sizes.at(-1) !== 2 * OUTPUTS) throw new Error('These numbers are for another player.');
   for (let i = 0; i < count; i++) layers.push({ from: sizes[i], to: sizes[i + 1], weights: some(sizes[i] * sizes[i + 1]), biases: some(sizes[i + 1]) });
-  return { layers, amounts };
+  const wide = sizes[0] - INPUTS, styles = wide ? Array.from({ length: (buffer.byteLength - at) / 2 / wide }, () => some(wide)) : [];
+  return { layers, amounts, styles };
 }
 
 /** The answer of the network, for a list of INPUTS numbers. */
@@ -73,7 +74,10 @@ export function tell(time, own, other, out, { turn, soon, arm, head }) {
 /** The say of the network for one hand, through a whole map. chance(a, b): between -1 and 1, always the same for the same numbers. */
 export class Instinct {
   constructor(net, own, other, out, chance, poseAt) {
-    Object.assign(this, { net, own, other, out, chance, poseAt, known: new Map() });
+    Object.assign(this, { net, own, other, out, chance, poseAt, known: new Map(), told: null });
+    // One player for the whole map, and both hands
+    const { styles = [] } = net;
+    if (styles.length) { this.told = new Float32Array(net.layers[0].from); this.told.set(styles[Math.min(styles.length - 1, Math.floor((chance(3.3, 91.7) + 1) / 2 * styles.length))], INPUTS); }
   }
 
   /** What to add at a time: right and up for the blade, x, y and z for the hand. */
@@ -103,7 +107,9 @@ export class Instinct {
   #asked(k) {
     let known = this.known.get(k);
     if (known) return known;
-    const said = think(this.net, tell(k * STEP, this.own, this.other, this.out, this.poseAt(k * STEP)));
+    let told = tell(k * STEP, this.own, this.other, this.out, this.poseAt(k * STEP));
+    if (this.told) { this.told.set(told); told = this.told; }
+    const said = think(this.net, told);
     known = Array.from({ length: 2 * OUTPUTS }, (_, n) => n < OUTPUTS ? MOST[n] * Math.tanh(said[n] / MOST[n]) : Math.min(MOST[n - OUTPUTS] / 2, Math.exp(Math.max(-6, Math.min(1, said[n])))));
     this.known.set(k, known);
     return known;

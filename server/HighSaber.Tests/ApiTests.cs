@@ -64,6 +64,12 @@ public class ApiTests
         var pp = scene["pp"]!.AsArray();
         int at = (int)Math.Floor((double)first["accuracy"]! * 1000);
         Assert.Equal(1001, pp.Count);
+        // The larger networks are for players with much pp: in a replay whoever played, in a preview whoever watches
+        async Task<bool> Plus(HttpClient who, string path) => (bool)(await App.Json(await who.GetAsync(path)))["plus"]!;
+        Assert.False(await Plus(bob, $"/api/scores/{id}/scene"));
+        app.Services.GetRequiredService<HighSaber.Server.Data.Store>().PlusFrom = (double)first["pp"]!;
+        Assert.True(await Plus(bob, $"/api/scores/{id}/scene"));
+        Assert.False(await Plus(app.CreateClient(), "/api/plus"));
         Assert.InRange((double)first["pp"]!, (double)pp[at]! - .01, (double)pp[Math.Min(1000, at + 1)]! + .01);
         var stored = BsrpFile.Read(await ann.GetByteArrayAsync($"/api/scores/{id}/replay.bsrp"));
         Assert.Equal(["BSOR", "LGHT", "MAPO"], stored.SectionIds);

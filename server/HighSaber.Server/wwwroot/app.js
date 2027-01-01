@@ -371,7 +371,7 @@ function profileForm(me, state) {
       status.textContent = 'Profile saved.';
     } catch (error) { status.className = 'wrong'; status.textContent = error.message; }
     save.disabled = false;
-  } }, h('label', {}, 'Name', name), h('label', {}, 'Summary', bio), h('label', {}, 'Country', land), h('fieldset', {}, h('legend', {}, 'Colour'), colors), h('fieldset', {}, h('legend', {}, 'Frame'), framePicks), uploads.map(u => u.row), !state.mayHaveBanner && h('p.dim', {}, `Your own banner unlocks at ${whole(state.bannerFrom)}pp.`), h('div.line', {}, save, status));
+  } }, h('label', {}, 'Name', name), h('label', {}, 'Summary', bio), h('label', {}, 'Country', land), h('fieldset', {}, h('legend', {}, 'Colour'), colors), h('fieldset', {}, h('legend', {}, 'Frame'), framePicks), uploads.map(u => u.row), !state.mayHaveBanner && h('p.dim', {}, `Your own banner unlocks at ${whole(state.bannerFrom)}pp.`), !state.hasPlus && h('p.dim', {}, `More lifelike avatars in your replays, and better map previews, unlock at ${whole(state.plusFrom)}pp.`), h('div.line', {}, save, status));
   show();
   return h('section.panel', {}, h('h2', {}, 'Your profile'), h('div.two', {}, form, h('div.stack', {}, h('span.dim', {}, 'How others see you'), preview)));
 }

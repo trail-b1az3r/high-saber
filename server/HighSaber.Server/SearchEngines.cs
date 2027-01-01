@@ -39,8 +39,9 @@ public sealed partial class SearchEngines(string publicUrl, string? mbsHost, str
 
     public static string Robots(string origin) => $"User-agent: *\nAllow: /\n\nSitemap: {origin}/sitemap.xml\n";
 
+    /// <summary>MBS's also has the page of its mods. That is allowed because the robots.txt there names this sitemap too.</summary>
     public string Sitemap(string origin) => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
-        + string.Concat(PagesOf(origin).Select(p => $"  <url><loc>{SecurityElement.Escape(origin + p)}</loc></url>\n")) + "</urlset>\n";
+        + string.Concat(PagesOf(origin).Select(p => origin + p).Concat(origin == "https://" + mbsHost ? [$"https://mods.{mbsHost}/"] : []).Select(u => $"  <url><loc>{SecurityElement.Escape(u)}</loc></url>\n")) + "</urlset>\n";
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {

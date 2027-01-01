@@ -301,6 +301,9 @@ export class Avatar {
   get advanced() { return this.body.advanced; }
   set advanced(on) { if (this.body.advanced === on) return; this.body.advanced = on; if (this.body.poseAt) this.walk(this.body.poseAt, this.end); }
 
+  /** The larger network for hips and feet (people.js), before it walks. */
+  set plus(network) { this.body.plus = network; }
+
   walk(poseAt, end) { this.end = end; this.body.walk(poseAt, end); this.time = null; }
 
   /** root: where the player's own space is in the world. */

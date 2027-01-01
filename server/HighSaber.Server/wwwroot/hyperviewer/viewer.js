@@ -64,7 +64,9 @@ async function gather() {
   };
   // The server has to have the map first
   // Without what was learnt, the habits play on their own
-  if (!id) await Promise.all([ask('/habits').then(learn, () => {}), fetch(new URL('instinct.bin', import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))).then(b => follow(readInstinct(b))).catch(e => console.warn('The preview is played by habit alone:', e))]);
+  const numbers = name => fetch(new URL(name, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))).then(readInstinct);
+  // Players with much pp watch a larger network play
+  if (!id) await Promise.all([ask('/habits').then(learn, () => {}), ask('/plus').then(r => r.plus, () => false).then(plus => plus ? numbers('instinct-plus.bin').catch(() => numbers('instinct.bin')) : numbers('instinct.bin')).then(follow).catch(e => console.warn('The preview is played by habit alone:', e))]);
   const scene = await ask(id ? `/scores/${id}/scene` : where), megabytes = v => (v / 1048576).toFixed(1);
   // Songs from the game aren't here. What the server read from the replay is enough to show the notes
   what.own = !/^[0-9a-f]{40}$/i.test(what.hash);
@@ -249,6 +251,9 @@ async function start() {
         if (game.dressing !== now) { avatar.free(); return; }
         avatar.physics = realistic;
         avatar.advanced = $('graphics').value === 'advanced';
+        // Those of players with much pp know more about how people stand
+        if (got.scene.plus) avatar.plus = await import('./plus.js').then(m => m.PLUS, e => { console.warn(e); return null; });
+        if (game.dressing !== now) { avatar.free(); return; }
         avatar.walk(time => game.player.at(time), end);
         game.avatar = avatar;
         note('');

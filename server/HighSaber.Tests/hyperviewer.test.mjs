@@ -139,6 +139,25 @@ test('a network of three layers and 56,000 numbers plays along between the cuts'
   } finally { follow(learnt); }
 });
 
+test('for players with much pp, a network of 154,000 numbers plays each map as one real person, within what arms can do', async () => {
+  const { Autoplay, follow } = await from('human'), { INPUTS, OUTPUTS, readInstinct, think } = await from('instinct'), { rotate } = await from('math');
+  const file = await (await import('node:fs/promises')).readFile(new URL('../HighSaber.Server/wwwroot/hyperviewer/instinct-plus.bin', import.meta.url)), net = readInstinct(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
+  assert.deepEqual([net.layers.length, net.layers.reduce((sum, l) => sum + l.weights.length + l.biases.length, 0), net.layers[0].from - INPUTS], [4, 154000, 16]);
+  assert.ok(net.styles.length === 16 && net.styles.flatMap(s => [...s]).every(Number.isFinite) && net.amounts.every(v => v >= 0 && v < 2));
+  assert.equal(think(net, new Float32Array(net.layers[0].from)).length, 2 * OUTPUTS);
+  const map = later => Array.from({ length: 30 }, (_, i) => [0, 1].map(side => ({ time: later + 1 + i * .7, side, spot: [side ? .3 : -.3, i % 3 * .3 + .9, 1.05], way: [0, i % 2 ? 1 : -1] }))).flat();
+  try {
+    follow(null); const habit = new Autoplay(map(0));
+    follow(net); const one = new Autoplay(map(0)), again = new Autoplay(map(0));
+    for (const n of map(0)) assert.ok(Math.hypot(...one.at(n.time)[n.side ? 'right' : 'left'].position.map((v, i) => v - habit.at(n.time)[n.side ? 'right' : 'left'].position[i])) < 1e-9, `the cut at ${n.time}`);
+    assert.deepEqual(one.at(7.77), again.at(7.77));
+    // Both hands play in the same style
+    const [left, right] = one.hands.map(h => [...h.instinct.told.slice(INPUTS)]);
+    assert.deepEqual(left, right);
+    for (let t = 1; t < 21; t += .03) { const p = one.at(t); for (const hand of [p.left, p.right]) assert.ok([...hand.position, ...rotate(hand.rotation, [0, 0, 1])].every(Number.isFinite) && Math.hypot(...hand.position.map((v, i) => v - p.head.position[i])) < 1.15, `an arm's length at ${t}`); }
+  } finally { follow(learnt); }
+});
+
 test('the player of a preview waits somewhere else every time, and never holds still', async () => {
   const { Autoplay } = await from('human'), { rotate } = await from('math'), apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])), blade = p => rotate(p.rotation, [0, 0, 1]);
   const middle = list => list.sort((a, b) => a - b)[list.length >> 1], cut = time => ({ time, side: 1, spot: [.3, 1.2, 1.05], way: [0, -1] }), of = (count, gap, first = 1) => Array.from({ length: count }, (_, i) => cut(first + i * gap));
@@ -567,6 +586,30 @@ test('feet follow the player with steps and don\'t slide', async () => {
     assert.ok(Math.min(...one.feet.map(f => f.up[i])) < (one === plays ? 1e-6 : .06), 'one foot is on the floor');
   }
   assert.deepEqual(moved.at(7.3), moved.at(7.3));
+});
+
+test('players with much pp get a larger network, whose feet stay where they are as real ones do', async () => {
+  const { Motion } = await from('body'), { bodyOf, DOES, KNOWN } = await from('people'), { PLUS } = await from('plus'), { LAYERS } = await from('legs');
+  const count = layers => layers.reduce((sum, l) => sum + l.weight.length + l.bias.length, 0), times = (count(PLUS.layers) + 30) / (count(LAYERS) + 30);
+  assert.ok(Math.abs(times - 3.25) < .01, `${times} times the numbers`);
+  const into = PLUS.into, told = Float64Array.from(into, (_, i) => Math.sin(i * 1.7) * .1), other = told.map((_, i) => told[into[i][0]] * into[i][1]), one = bodyOf(told, PLUS).slice(), two = bodyOf(other, PLUS), at = name => DOES.indexOf(name);
+  assert.equal(into.length, KNOWN.length + PLUS.seconds.length * PLUS.names.length);
+  assert.ok(Math.abs(one[at('hipsX')] + two[at('hipsX')]) < 1e-9 && Math.abs(one[at('leftTurn')] + two[at('rightTurn')]) < 1e-9, 'left and right alike');
+  for (const v of [1e3, -1e3]) assert.ok(bodyOf(into.map(() => v), PLUS).every(x => Math.abs(x) < 20));
+  const steps = f => f.up.reduce((sum, v, i) => sum + (v > 0 && !(f.up[i - 1] > 0)), 0), make = (pose, end, advanced = false) => new Motion(pose, end, .07, .11, advanced, PLUS);
+  for (const advanced of [false, true]) {
+    const plays = make(player(t => [Math.sin(t * 2) * .04, 1.7, 0], .3), 30, advanced), moved = make(player(t => [Math.min(.5, Math.max(0, t - 5)), 1.7, 0]), 12, advanced), [left, right] = moved.at(11).feet;
+    assert.ok(plays.feet.every(f => steps(f) <= 4), 'who plays on the spot stays there: ' + plays.feet.map(steps));
+    assert.ok(moved.feet.every(f => steps(f) > 0) && Math.abs((left.x + right.x) / 2 - .5) < .12 && right.x - left.x > .2 && right.x - left.x < .55, `${left.x} ${right.x}`);
+    for (const m of [plays, moved]) for (let i = 1; i < m.count; i++) for (const f of m.feet) {
+      assert.ok([f.x[i], f.z[i], f.yaw[i], m.hips[i]].every(Number.isFinite));
+      if (!f.up[i] && !f.up[i - 1]) assert.ok(Math.hypot(f.x[i] - f.x[i - 1], f.z[i] - f.z[i - 1]) < .012, 'a foot on the floor doesn\'t slide');
+    }
+  }
+  // Nobody else changes
+  const pose = player(t => [Math.sin(t * 2) * .04, 1.7, 0], .3), before = new Motion(pose, 10).at(8);
+  make(pose, 10);
+  assert.deepEqual(new Motion(pose, 10).at(8), before);
 });
 
 test('a body turns with its hands, the same to both sides', async () => {
