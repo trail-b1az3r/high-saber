@@ -13,7 +13,7 @@ public sealed record RequestedDifficulty(string Mode, string Name, string? State
 
 public sealed class MonthlyOptions
 {
-    /// <summary>A monthly batch with fewer approved maps than this is filled up with the most requested ones. 0: never.</summary>
+    /// <summary>A monthly batch with fewer approved maps than this is filled up with the most requested ones. 0: never, and then only its month is written down, for its number.</summary>
     public int LeastMaps { get; set; } = 14;
 }
 
@@ -181,7 +181,6 @@ public sealed class RequestService(Store store, IBatchSource source, IMapSource 
 
     void Fill()
     {
-        if (monthly.LeastMaps <= 0) return;
         var began = Began;
         var more = store.FillBatch(began.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture), began.ToUnixTimeSeconds(), monthly.LeastMaps);
         if (more.Count > 0) log.LogInformation("The batch had fewer than {Least} maps. Added the {Count} most requested", monthly.LeastMaps, more.Count);

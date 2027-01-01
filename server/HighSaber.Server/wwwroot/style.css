@@ -789,3 +789,47 @@ main:has(> .rewind) ~ .foot-of-page { display: none; }
   .rw-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; } .rw-sum dd { font-size: 22px; }
   .rw-pair { gap: 18px; } .rw-pair .rw-names { gap: 7px; } .rw-pair .rw-names li { font-size: 16px; } .rw-pair .rw-names li:first-child { font-size: 20px; }
 }
+
+/* Discover: the name of the page behind three cards, whose covers float over their edge */
+.portals { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--gap); padding-top: clamp(96px, 15vw, 190px); }
+.portals h1 { position: absolute; top: 0; inset-inline: 0; text-align: center; font-size: clamp(64px, 15.5vw, 196px); line-height: .95; font-weight: 800; font-stretch: 75%; letter-spacing: -.01em; overflow-wrap: normal; }
+.portal { --of: var(--magenta); position: relative; display: grid; align-content: end; gap: 2px; min-height: 250px; padding: 20px 22px; border-radius: 10px; text-align: center; background: linear-gradient(180deg, color-mix(in srgb, var(--of) 62%, var(--ground)), color-mix(in srgb, var(--of) 20%, var(--ground))); }
+.portal.trending { --of: #2aa7c9; } .portal.fest { --of: var(--violet); }
+.portal strong { font-size: clamp(22px, 2.6vw, 32px); line-height: 1.1; font-weight: 750; font-stretch: 78%; overflow-wrap: anywhere; }
+.portal:hover strong { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.floating { position: absolute; inset: -26px 0 96px; }
+.floating .cover { position: absolute; width: clamp(54px, 7vw, 92px); height: auto; aspect-ratio: 1; border-radius: 8px; box-shadow: 0 6px 18px #0008; }
+.floating .cover:nth-child(1) { left: 50%; top: 38%; translate: -50% 0; z-index: 2; scale: 1.18; }
+.floating .cover:nth-child(2) { left: 7%; top: 6%; rotate: -9deg; }
+.floating .cover:nth-child(3) { right: 7%; top: 0; rotate: 8deg; }
+.floating .cover:nth-child(4) { left: 14%; top: 56%; rotate: 6deg; }
+.floating .cover:nth-child(5) { right: 13%; top: 54%; rotate: -7deg; }
+.ways { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ways .button { padding: 12px 10px; font-size: 17px; text-align: center; }
+.which { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.each { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 5px; }
+.card .about > .each { white-space: normal; }
+.onegrade { position: relative; display: inline-flex; align-items: center; gap: 5px; }
+a.onegrade:hover { text-decoration: underline; }
+.carousel .reel { display: grid; grid-auto-flow: column; grid-auto-columns: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; list-style: none; margin: 10px 0 0; padding: 0; border-radius: 10px; background: var(--panel); }
+.carousel .reel::-webkit-scrollbar { display: none; }
+.carousel li { scroll-snap-align: start; display: flex; align-items: center; gap: 24px; min-height: 200px; padding: 20px 24px; min-width: 0; }
+.carousel li > div { display: grid; gap: 6px; min-width: 0; }
+.carousel img { width: 180px; aspect-ratio: 1; object-fit: cover; border-radius: 8px; flex: none; }
+.carousel h3 { font-size: 26px; line-height: 1.15; font-weight: 750; font-stretch: 78%; overflow-wrap: anywhere; }
+.carousel p:not(.dim) { max-width: 70ch; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.turn { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; }
+.turn .dots { display: flex; flex-wrap: wrap; justify-content: center; }
+.turn .dots button { padding: 8px 5px; background: none; }
+.turn .dots button::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.turn .dots button[aria-current]::before { background: var(--magenta); }
+.offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
+@media (max-width: 760px) {
+  .portals { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: minmax(0, 1fr); gap: 34px; padding-top: 22vw; }
+  .portal { min-height: 190px; } .floating { inset-block: -18px 78px; } .floating .cover { width: 64px; }
+  .ways { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .which { margin-left: 0; }
+  .carousel li { flex-direction: column; align-items: flex-start; } .carousel img { width: 120px; }
+}
+.thisbatch { scroll-margin-top: calc(var(--top) + 12px); }
+.thisbatch .bar > h2 + .dim { margin-right: auto; }

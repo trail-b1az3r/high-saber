@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using HighSaber.Server;
 using HighSaber.Server.Accounts;
+using HighSaber.Server.Bot;
 using HighSaber.Server.Bsrp;
 using HighSaber.Server.Coach;
 using HighSaber.Server.Community;
@@ -165,6 +166,14 @@ services.AddHttpClient("discord", c =>
     c.DefaultRequestHeaders.UserAgent.ParseAdd("HighSaber/0.1");
 });
 services.AddSingleton<IDiscord, Discord>();
+services.AddHostedService<ClanNews>();
+services.AddSingleton<BatchPages>();
+services.AddSingleton(builder.Configuration.GetSection("Discord").Get<DiscordBotOptions>() ?? new());
+services.AddSingleton<IDiscordApi, DiscordApi>();
+services.AddSingleton<DiscordLogins>();
+services.AddSingleton(s => ActivatorUtilities.CreateInstance<DiscordAnswers>(s, publicUrl));
+services.AddSingleton(s => ActivatorUtilities.CreateInstance<DiscordBot>(s, publicUrl));
+services.AddHostedService(s => s.GetRequiredService<DiscordBot>());
 services.AddSingleton(builder.Configuration.GetSection("Mail").Get<MailOptions>() ?? new());
 services.AddSingleton<IMailer, CloudflareMailer>();
 services.AddSingleton(s => ActivatorUtilities.CreateInstance<EmailService>(s, publicUrl));
@@ -422,7 +431,7 @@ api.MapGet("/account", (HttpContext context, SignIn signIn, ImportService import
     var newAccounts = context.RequestServices.GetRequiredService<NewAccountOptions>();
     var roles = accounts.RolesOf(id, store);
     return Results.Ok(new { player, roles, launched = accounts.Launched, password = store.HasPassword(id), limitedUntil = context.RequestServices.GetRequiredService<PasswordService>().IsLimited(id) ? newAccounts.FreeAbovePp : (double?)null, batch = RequestService.MonthOf(context.RequestServices.GetRequiredService<TimeProvider>(), 1).ToUnixTimeSeconds(), blocked = store.BlockedBy(id).Select(b => new { id = b.Key, name = b.Value }),  openRequests = roles.Ranker ? store.OpenRequests() : 0, providers, connected = new { steam = store.AccountOf(id, SignIn.Steam) != null, beatLeader = store.AccountOf(id, SignIn.BeatLeader) != null }, import = imports.StateOf(id),
-        storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, hasPlus = store.HasPlus(id), plusFrom = store.PlusFrom, mayHaveBio = store.MayHaveBio(id), bioAbove = Bios.Above, mails, email = store.EmailOf(id), mayHaveEmail = store.MayHaveEmail(id), emailAbove = Store.EmailAbove, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id), owner = id == accounts.Owner, links = context.RequestServices.GetRequiredService<PrivateLinks>().For(id) });
+        storage = context.RequestServices.GetRequiredService<StorageService>().ShareOf(id), mayHaveBanner = store.MayHaveBanner(id), bannerFrom = Store.BannerFrom, hasPlus = store.HasPlus(id), plusFrom = store.PlusFrom, mayHaveBio = store.MayHaveBio(id), bioAbove = Bios.Above, mails, discord = store.DiscordOf(id), email = store.EmailOf(id), mayHaveEmail = store.MayHaveEmail(id), emailAbove = Store.EmailAbove, friends = store.FriendsOf(id), leads = store.LedBy(id), invitations = store.InvitationsOf(id), owner = id == accounts.Owner, links = context.RequestServices.GetRequiredService<PrivateLinks>().For(id) });
 });
 // An account of HighSaber's own, without Steam or BeatLeader
 api.MapPost("/account/signup", async (Credentials wish, HttpContext context, PasswordService passwords, Store store) =>
@@ -1119,6 +1128,52 @@ api.MapDelete("/made/{id:long}/picture", (long id, HttpContext context, Store st
     return Results.Ok(new { });
 });
 
+// The newest monthly batch or another one, and what most play right now
+api.MapGet("/discover", (int? batch, Store store, BatchPages batches, TimeProvider time, DiscordBot bot) =>
+{
+    var found = batches.Find(batch);
+    if (batch != null && found == null) return Problem(404, "There is no batch with this number.");
+    return Results.Ok(new
+    {
+        batch = found is var (one, songs) ? new
+        {
+            one.Number, name = BatchPages.NameOf(one), one.Began, rated = BatchPages.IsRated(songs),
+            songs = songs.Select(s => new { s.Song, s.Votes, difficulties = s.Difficulties.Select(d => new { d.Mode, difficulty = d.Name, state = d.Map?.State ?? "pending", stars = d.Map?.Stars ?? 0, d.Players, here = d.Map != null }) }),
+        } : null,
+        batches = batches.All().Select(b => new { b.Number, name = BatchPages.NameOf(b) }).Reverse(), next = batches.Next,
+        trending = store.Trending(time.GetUtcNow().AddDays(-30).ToUnixTimeSeconds(), 12).Select(t => new { map = View(t.Map), players = t.Players }),
+        bot = bot.Invite,
+    });
+});
+
+// ---- the Discord bot ----
+
+// Discord sends here what people type. Without its signature nobody gets an answer
+app.MapPost(DiscordBot.Path, async (HttpContext context, DiscordBot bot, DiscordAnswers answers, CancellationToken cancel) =>
+{
+    if (!bot.Enabled) return Problem(404, "This server has no Discord bot.");
+    if (await ReadAsync(context, 256 * 1024, cancel) is not { } body) return Problem(413, "This is too large.");
+    if (!bot.Trusts(context.Request.Headers["X-Signature-Ed25519"], context.Request.Headers["X-Signature-Timestamp"], body)) return Problem(401, "The signature is wrong.");
+    try { return System.Text.Json.Nodes.JsonNode.Parse(body) is { } interaction ? Results.Json(answers.Answer(interaction)) : Problem(400, "This can't be read."); }
+    catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or FormatException) { return Problem(400, "This can't be read."); }
+});
+// The code is in the query, which isn't logged
+api.MapGet("/discord/login", (string? code, HttpContext context, Store store, DiscordLogins logins) =>
+    SignedIn(context, store) is not { } me ? Problem(401, "Sign in first.") : logins.Find(code) is { } found ? Results.Ok(new { discord = found.Name, player = store.NameOf(me), before = store.DiscordOf(me) }) : Problem(404, "This link was used or is too old. Type /login on Discord again."));
+api.MapPost("/discord/login", (DiscordLogin login, HttpContext context, Store store, DiscordLogins logins) =>
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    if (logins.Take(login.Code) is not { } found) return Problem(404, "This link was used or is too old. Type /login on Discord again.");
+    store.LinkDiscord(found.Discord, me, found.Name);
+    return Results.Ok(new { discord = found.Name });
+});
+api.MapDelete("/discord/login", (HttpContext context, Store store) =>
+{
+    if (SignedIn(context, store) is not { } me) return Problem(401, "Sign in first.");
+    store.UnlinkDiscord(me);
+    return Results.Ok(new { });
+});
+
 // What to offer while somebody types in the search box
 api.MapGet("/suggest", (string? text, Store store) =>
 {
@@ -1521,6 +1576,7 @@ public sealed record Approval(string? Code, string? Name, string? Key = null);
 sealed record Credentials(string? Name, string? Password);
 /// <summary>Month: how many videos the server makes a month for a player, Left: of those this month. Both null: no limit.</summary>
 sealed record RenderAllowance(int? Month, int? Left, int Used);
+sealed record DiscordLogin(string? Code);
 sealed record AccountDeletion(string? Typed);
 sealed record PasswordChange(string? Old, string? Password);
 sealed record EmailWish(string? Address, string? Password);

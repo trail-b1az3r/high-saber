@@ -12,12 +12,13 @@ import { countdown } from './countdown.js';
 import { suggest, songLook, playerLook, fits } from './suggest.js';
 import { modRequests } from './modrequests.js';
 import { rewind, rewinds, rewindBand } from './rewind.js';
+import { discover, discordLogin, discordForm } from './discover.js';
 
 const page = document.getElementById('page'), find = document.getElementById('find');
 let leave = null, visit = 0;
 
 const routes = [
-  [/^\/?$/, 'home', home], [/^\/maps(?:\?.*)?$/, 'maps', maps], [/^\/players(?:\?.*)?$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
+  [/^\/?$/, 'home', home], [/^\/discover(?:\?.*)?$/, 'discover', discover], [/^\/discord\/(\w+)$/, 'account', discordLogin], [/^\/maps(?:\?.*)?$/, 'maps', maps], [/^\/players(?:\?.*)?$/, 'players', players], [/^\/player\/(\d+)(?:\?.*)?$/, 'players', player], [/^\/map\/([^/]+)\/([^/]+)\/(\w+)(?:\?.*)?$/, 'maps', map],
   [/^\/score\/(\d+)$/, 'maps', score], [/^\/watch\/(\d+)(?:\?.*)?$/, 'maps', watch], [/^\/replay\/(\d+)(?:\?.*)?$/, 'maps', replay], [/^\/artifact\/(\d+)(?:\?.*)?$/, 'maps', artifact], [/^\/look\/([^/]+)\/([^/]+)\/(\w+)$/, 'maps', look], [/^\/link$/, 'link', link],
   [/^\/signin(?:\?.*)?$/, 'account', signin], [/^\/account$/, 'account', account], [/^\/forgot$/, 'account', forgot], [/^\/password\/(\w+)$/, 'account', newPassword(async () => { await whoAmI(); location.hash = '/account'; })], [/^\/email\/(\w+)$/, 'account', confirmEmail], [/^\/request$/, 'maps', request], [/^\/rules$/, 'maps', rules], [/^\/requests(?:\?.*)?$/, 'requests', requests],
   [/^\/rewind\/(\d+)$/, 'players', rewinds], [/^\/rewind\/(\d+)\/(\d{4}-\d{2})$/, 'players', rewind],
@@ -27,7 +28,7 @@ const routes = [
 
 /** Where the page is. Plays, and the pages that search engines list, have addresses without the #, which Discord, search engines and others can read.
  * The server opens this page at each of them (SearchEngines.Fixed and the routes beside it in Program.cs). */
-const shared = /^\/(?:(?:watch|replay|score|artifact)\/\d+|rewind\/\d+\/\d{4}-\d{2}|maps|players|clans|clans\/map|events|playlists|requests|rules|get|credits|owners|player\/\d+|map\/[^/?#]+\/[^/?#]+\/\w+|clan\/\d+|event\/[\w-]+|playlist\/\d+)(\?.*)?$/;
+const shared = /^\/(?:(?:watch|replay|score|artifact)\/\d+|rewind\/\d+\/\d{4}-\d{2}|discover|maps|players|clans|clans\/map|events|playlists|requests|rules|get|credits|owners|player\/\d+|map\/[^/?#]+\/[^/?#]+\/\w+|clan\/\d+|event\/[\w-]+|playlist\/\d+)(\?.*)?$/;
 const here = () => location.hash.length > 1 ? location.hash.slice(1) : shared.test(location.pathname + location.search) ? location.pathname + location.search : '';
 let opened = null;
 
@@ -498,7 +499,7 @@ async function account() {
     h('div.two', {}, h('section.panel.stack', {}, h('h2', {}, 'BeatLeader plays'), connected.steam || connected.beatLeader ? [status, bar, update] : h('p', {}, 'Connect Steam or BeatLeader to bring your plays over.')),
       h('section.panel.stack', {}, h('h2', {}, 'Ways to sign in'), providerNames.filter(([key]) => providers[key] || connected[key]).map(([key, name, path]) => h('div.line', {}, h('span', {}, name), connected[key] ? h('span.tag', {}, 'Connected') : h('a.button', { href: `/auth/${path}/start` }, 'Connect'))),
         state.password && changePassword(), h('a.button', { href: '#/link' }, 'Link a headset'))),
-    emailForm(state),
+    emailForm(state), discordForm(state),
     h('section.panel.stack', {}, h('h2', {}, 'Your HighSaber secret'), h('p', {}, 'Type this in the mod to link your Quest: open HighSaber in the left menu and choose Use my secret. Anyone who has it can post scores as you, so keep it to yourself.'),
       h('div.line', {}, secret, reveal, copy, renew), told),
     state.blocked.length > 0 && listPanel('Players you blocked', 'They can\'t open your page, plays and replays while signed in.', state.blocked, p => [h('strong', {}, p.name)], 'Unblock', p => `/players/${p.id}/block`),
