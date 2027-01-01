@@ -166,6 +166,6 @@ public sealed partial class Store
     /// <summary>What the player's own replays can do without first, in this order: attempts from the oldest on, then beaten runs. Best scores are never among them.</summary>
     public List<long> Spare(long player) => List($"""
         WITH {Best} SELECT s.id FROM scores s WHERE s.player = $id AND s.id NOT IN (SELECT id FROM best WHERE place = 1 AND player = $id) AND s.id NOT IN (SELECT score FROM pins)
-            AND s.id NOT IN (SELECT score FROM imported) ORDER BY s.failed DESC, s.setAt, s.id
+            AND s.id NOT IN (SELECT score FROM imported) AND {Free} ORDER BY s.failed DESC, s.setAt, s.id
         """, r => r.GetInt64(0), ("$id", player));
 }

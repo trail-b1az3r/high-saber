@@ -29,6 +29,8 @@ namespace UnityEngine {
 
     public struct Color { public float r, g, b, a; public Color(float r, float g, float b, float a = 1) { this.r = r; this.g = g; this.b = b; this.a = a; } }
 
+    public static class ColorUtility { public static bool TryParseHtmlString(string htmlString, out Color color) { color = default; return true; } }
+
     public struct Plane { public bool SameSide(Vector3 a, Vector3 b) => true; }
 
     public struct Rect { public float x, y, width, height; public float xMin => x; public Rect(float x, float y, float w, float h) { this.x = x; this.y = y; width = w; height = h; } }

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using HighSaber.Server.Accounts;
 using HighSaber.Server.Community;
 using HighSaber.Server.Maps;
@@ -54,13 +55,19 @@ public sealed record Suspect(long Player, string Name, long Score, string Song, 
 
 public sealed record NewScore(long PlayerId, long DifficultyId, string Fingerprint, long SetAt, int BaseScore, int ReplayMaxScore,
     double Accuracy, double Pp, ScorePp Parts, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller, string Ending = "", int PausePenalty = 0, long PlayedAt = 0, Validity Validity = Validity.Counts);
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, string Ending = "", int PausePenalty = 0, long PlayedAt = 0, Validity Validity = Validity.Counts, long Held = 0);
 
-/// <summary>PausePenalty: how many percent long pauses took off BaseScore. Ending: "" for a clear, or "failed", "quit", "restart" or "lower", a clear that didn't beat the player's best. Those have Failed set and are attempts: only their player sees them, unless Shared. Reached is about how much of the map they got through.</summary>
+/// <summary>What a posted score did for its player. CountryRank: 0 without a country.</summary>
+public sealed record Change(double PpBefore, double Pp, int RankBefore, int Rank, int CountryRankBefore, int CountryRank, string Country);
+/// <summary>Where a score stands that an event holds. Rank: of the map, among the runs of the event. Beats: it replaces the player's best when the event ends.</summary>
+public sealed record EventResult(string Id, string Name, long Ends, int Rank, bool Beats);
+
+/// <summary>PausePenalty: how many percent long pauses took off BaseScore. Ending: "" for a clear, or "failed", "quit", "restart" or "lower", a clear that didn't beat the player's best. Those have Failed set and are attempts: only their player sees them, unless Shared. Reached is about how much of the map they got through. HeldUntil: until then only an event's leaderboard has it, 0 when it counts everywhere. Change and Event are only in the answer to the headset.</summary>
 public sealed record ScoreRow(long Id, long PlayerId, string PlayerName, long DifficultyId, string Hash, string Mode, string Difficulty, string Song,
     string Author, string Mapper, string Cover, double Stars, string State, long SetAt, int BaseScore, int ReplayMaxScore, double Accuracy, double Pp,
     double PassPp, double AccPp, double TechPp, string Modifiers, bool Failed, int Misses, int BadCuts, int Bombs, int Walls, int Pauses,
-    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double ReadingPp = 0, bool Replay = false, string Ending = "", double Reached = 0, int PausePenalty = 0, bool Shared = false);
+    int MaxCombo, bool FullCombo, string Hmd, string Controller, int Rank, bool Imported = false, double StaminaPp = 0, double ReadingPp = 0, bool Replay = false, string Ending = "", double Reached = 0, int PausePenalty = 0, bool Shared = false, long HeldUntil = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Change? Change = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EventResult? Event = null);
 
 /// <summary>SQLite storage. Every call opens a pooled connection, so it can be used from any thread.</summary>
 public sealed partial class Store
@@ -130,6 +137,8 @@ public sealed partial class Store
             CREATE TABLE IF NOT EXISTS sheets (difficulty INTEGER PRIMARY KEY REFERENCES difficulties(id), version INTEGER NOT NULL, sheet TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS votes (hash TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id), PRIMARY KEY (hash, player));
             """);
+        // Played in an event: until it ends, the run is on the event's leaderboard only
+        AddColumn("scores", "held INTEGER NOT NULL DEFAULT 0");
         AddColumn("scores", "staminaPp REAL NOT NULL DEFAULT 0");
         // PPv1.1: reading took the place of song length. The formula works every score out again
         if (List("SELECT 1 FROM pragma_table_info('scores') WHERE name = 'lengthPp'", r => 1).Count > 0) Run("ALTER TABLE scores RENAME COLUMN lengthPp TO readingPp");
@@ -432,7 +441,8 @@ public sealed partial class Store
     {
         var values = new (string, object?)[] { ("$player", s.PlayerId), ("$difficulty", s.DifficultyId), ("$score", s.BaseScore) };
         if (Number("SELECT id FROM scores WHERE player = $player AND difficulty = $difficulty AND baseScore = $score AND id NOT IN (SELECT score FROM imported) LIMIT 1", values) != null) return [];
-        var gone = List("SELECT id FROM scores WHERE player = $player AND difficulty = $difficulty AND id IN (SELECT score FROM imported)", r => r.GetInt64(0), values[..2]);
+        // While an event holds this one, the older one still counts
+        var gone = List($"SELECT s.id FROM scores s WHERE s.player = $player AND s.difficulty = $difficulty AND s.id IN (SELECT score FROM imported){(s.Held > Now ? $" AND NOT {Free}" : "")}", r => r.GetInt64(0), values[..2]);
         gone.ForEach(DeleteScore);
         if (AddScore(s) is { } id) Run("INSERT INTO imported (score, replay) VALUES ($id, $replay)", ("$id", id), ("$replay", replay));
         return gone;
@@ -459,11 +469,12 @@ public sealed partial class Store
 
     public long? PlayerOf(string token) => Number("SELECT player FROM tokens WHERE hash = $hash", ("$hash", TokenHash(token)));
 
-    // Best score of each player on each difficulty. Failed and rejected runs never count.
-    const string Best = """
+    const string Free = "s.held <= unixepoch()";
+    // Best score of each player on each difficulty. Failed and rejected runs never count, and those of an event not before it ends.
+    const string Best = $"""
         best AS (
             SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.player, s.difficulty ORDER BY s.pp DESC, s.accuracy DESC, s.setAt) AS place
-            FROM scores s WHERE s.failed = 0 AND s.rejected = 0)
+            FROM scores s WHERE s.failed = 0 AND s.rejected = 0 AND {Free})
         """;
 
     /// <summary>Set by the program, which knows whose server this is.</summary>
@@ -876,22 +887,23 @@ public sealed partial class Store
 
     public List<HistoryDay> History(long player)
     {
-        var days = PlayerHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.accuracy, d.state = 'ranked', COALESCE(i.improved, 0) = 1, d.beatLeader FROM scores s JOIN difficulties d ON d.id = s.difficulty LEFT JOIN imported i ON i.score = s.id WHERE s.player = $id AND s.failed = 0 AND s.rejected = 0 ORDER BY s.setAt, s.id",
+        // What an event held came in when that ended
+        var days = PlayerHistory.Of(List($"SELECT MAX(s.setAt, s.held), s.difficulty, s.pp, s.accuracy, d.state = 'ranked', COALESCE(i.improved, 0) = 1, d.beatLeader FROM scores s JOIN difficulties d ON d.id = s.difficulty LEFT JOIN imported i ON i.score = s.id WHERE s.player = $id AND s.failed = 0 AND s.rejected = 0 AND {Free} ORDER BY 1, s.id",
             r => new HistoryPlay(r.GetInt64(0), r.GetInt64(1), r.GetDouble(2), r.GetDouble(3), r.GetBoolean(4), r.GetBoolean(5), r.GetBoolean(6)), ("$id", player)));
         return PlayerHistory.WithRanks(days, RankDays(player));
     }
 
     /// <summary>The player's kinds of pp and level, month by month.</summary>
     public List<SkillMonth> SkillMonths(long player) =>
-        SkillHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.passPp, s.accPp, s.techPp, s.staminaPp, s.readingPp, s.baseScore, s.failed, COALESCE(i.improved, 0) = 1 FROM scores s LEFT JOIN imported i ON i.score = s.id WHERE s.player = $id AND s.rejected = 0 AND s.ending IN ('', 'failed') ORDER BY s.setAt, s.id",
-            r => new SkillPlay(r.GetInt64(0), r.GetInt64(1), new(r.GetDouble(2), r.GetDouble(3), r.GetDouble(4), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7)), Levels.Xp(r.GetInt32(8), r.GetBoolean(9)), r.GetBoolean(9), r.GetBoolean(10)), ("$id", player)), DateTimeOffset.UtcNow);
+        SkillHistory.Of(List("SELECT s.setAt, s.difficulty, s.pp, s.passPp, s.accPp, s.techPp, s.staminaPp, s.readingPp, s.baseScore, s.failed, COALESCE(i.improved, 0) = 1, s.held > unixepoch() FROM scores s LEFT JOIN imported i ON i.score = s.id WHERE s.player = $id AND s.rejected = 0 AND s.ending IN ('', 'failed') ORDER BY s.setAt, s.id",
+            r => new SkillPlay(r.GetInt64(0), r.GetInt64(1), new(r.GetDouble(2), r.GetDouble(3), r.GetDouble(4), r.GetDouble(5), r.GetDouble(6), r.GetDouble(7)), Levels.Xp(r.GetInt32(8), r.GetBoolean(9)), r.GetBoolean(9) || r.GetBoolean(11), r.GetBoolean(10)), ("$id", player)), DateTimeOffset.UtcNow);
 
     // ---- scores ----
 
     const string ScoreColumns = """
         s.id, s.player, p.shown, s.difficulty, d.hash, d.mode, d.name, d.song, d.stars, d.state, s.setAt, s.baseScore, s.replayMaxScore, s.accuracy,
         s.pp, s.passPp, s.accPp, s.techPp, s.modifiers, s.failed, s.misses, s.badCuts, s.bombs, s.walls, s.pauses, s.maxCombo, s.fullCombo, s.hmd, s.controller,
-        (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.readingPp, s.ending, d.maxScore, s.pausePenalty, s.shared
+        (SELECT i.replay FROM imported i WHERE i.score = s.id), s.staminaPp, s.readingPp, s.ending, d.maxScore, s.pausePenalty, s.shared, CASE WHEN s.held > unixepoch() THEN s.held ELSE 0 END
         """;
     const string ScoreJoins = "JOIN players p ON p.id = s.player JOIN difficulties d ON d.id = s.difficulty";
 
@@ -907,21 +919,21 @@ public sealed partial class Store
             r.GetInt32(23), r.GetInt32(24), r.GetInt32(25), r.GetBoolean(26), r.GetString(27), r.GetString(28), rank, !r.IsDBNull(29), r.GetDouble(30), r.GetDouble(31),
             // One from BeatLeader is fetched when somebody opens it
             !r.IsDBNull(29) && r.GetString(29).Length > 0 || HasReplay(r.GetInt64(0)),
-            r.GetString(32), r.GetBoolean(19) && r.GetInt32(33) > 0 ? Math.Min(1, r.GetInt32(12) / (double)r.GetInt32(33)) : 0, r.GetInt32(34), r.GetBoolean(35));
+            r.GetString(32), r.GetBoolean(19) && r.GetInt32(33) > 0 ? Math.Min(1, r.GetInt32(12) / (double)r.GetInt32(33)) : 0, r.GetInt32(34), r.GetBoolean(35), r.GetInt64(36));
     }
 
     /// <summary>Null when the same recording is already stored.</summary>
     public long? AddScore(NewScore s) => Number("""
         INSERT INTO scores (player, difficulty, fingerprint, setAt, baseScore, replayMaxScore, accuracy, pp, passPp, accPp, techPp, staminaPp, readingPp, modifiers, failed,
-            misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller, ending, pausePenalty, playedAt, rejected)
+            misses, badCuts, bombs, walls, pauses, maxCombo, fullCombo, hmd, controller, ending, pausePenalty, playedAt, rejected, held)
         VALUES ($player, $difficulty, $fingerprint, $setAt, $score, $max, $accuracy, $pp, $pass, $acc, $tech, $stamina, $length, $modifiers, $failed,
-            $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller, $ending, $penalty, $played, $rejected)
+            $misses, $badCuts, $bombs, $walls, $pauses, $combo, $fc, $hmd, $controller, $ending, $penalty, $played, $rejected, $held)
         ON CONFLICT (fingerprint) DO NOTHING RETURNING id
         """,
         ("$player", s.PlayerId), ("$difficulty", s.DifficultyId), ("$fingerprint", s.Fingerprint), ("$setAt", s.SetAt), ("$score", s.BaseScore),
         ("$max", s.ReplayMaxScore), ("$accuracy", s.Accuracy), ("$pp", s.Pp), ("$pass", s.Parts.Pass), ("$acc", s.Parts.Acc), ("$tech", s.Parts.Tech), ("$stamina", s.Parts.Stamina), ("$length", s.Parts.Reading),
         ("$modifiers", s.Modifiers), ("$failed", s.Failed), ("$misses", s.Misses), ("$badCuts", s.BadCuts), ("$bombs", s.Bombs), ("$walls", s.Walls),
-        ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller), ("$ending", s.Ending), ("$penalty", s.PausePenalty), ("$played", s.PlayedAt), ("$rejected", (int)s.Validity));
+        ("$pauses", s.Pauses), ("$combo", s.MaxCombo), ("$fc", s.FullCombo), ("$hmd", s.Hmd), ("$controller", s.Controller), ("$ending", s.Ending), ("$penalty", s.PausePenalty), ("$played", s.PlayedAt), ("$rejected", (int)s.Validity), ("$held", s.Held));
 
     public long? FindFingerprint(string fingerprint) => Number("SELECT id FROM scores WHERE fingerprint = $f", ("$f", fingerprint));
 
@@ -951,11 +963,13 @@ public sealed partial class Store
         // Each player's best among the runs of this kind, which can be another than their best of all
         string kind = filter?.Kind switch { "nomods" => " AND s.modifiers = ''", "nopause" => " AND s.pauses = 0", "scpm" => " AND s.modifiers LIKE '%SC%' AND s.modifiers LIKE '%PM%'", _ => "" };
         if (filter?.During != null) kind += $" AND {During}";
+        // An event's own leaderboard has its runs while it is on
+        string free = filter?.During != null ? "" : " AND " + Free;
         string only = filter?.Only == null ? "" : " AND s.player IN (SELECT value FROM json_each($only))";
         return List($"""
-            WITH {Best.Replace("s.rejected = 0)", "s.rejected = 0 AND s.difficulty = $id" + kind + ")")} SELECT {ScoreColumns}, RANK() OVER (ORDER BY s.pp DESC, s.accuracy DESC) FROM best s {ScoreJoins}
+            WITH {Best.Replace($" AND {Free})", free + " AND s.difficulty = $id" + kind + ")")} SELECT {ScoreColumns}, RANK() OVER (ORDER BY s.pp DESC, s.accuracy DESC) FROM best s {ScoreJoins}
             WHERE s.place = 1 AND s.player NOT IN {Hidden}{only} ORDER BY s.pp DESC, s.accuracy DESC, s.setAt
-            """, r => ReadScore(r, r.GetInt32(36)), ("$id", difficulty), ("$only", JsonSerializer.Serialize(filter?.Only)), ("$from", filter?.During?.From ?? 0), ("$until", filter?.During?.Until ?? 0));
+            """, r => ReadScore(r, r.GetInt32(37)), ("$id", difficulty), ("$only", JsonSerializer.Serialize(filter?.Only)), ("$from", filter?.During?.From ?? 0), ("$until", filter?.During?.Until ?? 0));
     }
 
     /// <summary>One of more than 100% can still be looked at. It just has no place.</summary>

@@ -139,7 +139,7 @@ namespace BeatSaberMarkupLanguage.MenuButtons {
 }
 
 namespace HMUI {
-    public class ImageView : UnityEngine.UI.Image { }
+    public class ImageView : UnityEngine.UI.Image { public UnityEngine.Color color { get; set; } }
     public class CurvedCanvasSettings : UnityEngine.MonoBehaviour { public float radius => 0; }
     public class ViewController : UnityEngine.MonoBehaviour {
         public enum AnimationType { In, Out }

@@ -197,6 +197,8 @@ services.AddHostedService(s => s.GetRequiredService<SearchEngines>());
 var app = builder.Build();
 app.Services.GetRequiredService<Store>().BadgeOf = app.Services.GetRequiredService<BeatLeaderOptions>().BadgeOf;
 app.Services.GetRequiredService<Store>().HasReplay = app.Services.GetRequiredService<ReplayFiles>().Has;
+// events.json can have changed since the last start
+app.Services.GetRequiredService<Events>().Release();
 var requests = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("HighSaber.Requests");
 app.Use(async (context, next) =>
 {
@@ -1086,12 +1088,18 @@ async Task<IResult> SaveMade(long? id, MadeWish wish, HttpContext context, Store
 {
     if (NoManager(context, store, accounts, out long me) is { } no) return no;
     var (saved, status, problem) = await desk.SaveAsync(me, id, wish, cancel);
+    if (problem == null) context.RequestServices.GetRequiredService<Events>().Release();
     return problem != null ? Problem(status, problem) : Results.Ok(new { id = saved, store.FindMade(saved)!.Slug });
 }
 api.MapPost("/made", (MadeWish wish, HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk, CancellationToken cancel) => SaveMade(null, wish, context, store, accounts, desk, cancel));
 api.MapPut("/made/{id:long}", (long id, MadeWish wish, HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk, CancellationToken cancel) => SaveMade(id, wish, context, store, accounts, desk, cancel));
-api.MapDelete("/made/{id:long}", (long id, HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk) =>
-    NoManager(context, store, accounts, out long me) is { } no ? no : desk.Delete(me, id) ? Results.Ok(new { }) : Problem(404, "It has been deleted."));
+api.MapDelete("/made/{id:long}", (long id, HttpContext context, Store store, BeatLeaderOptions accounts, EventDesk desk, Events events) =>
+{
+    if (NoManager(context, store, accounts, out long me) is { } no) return no;
+    if (!desk.Delete(me, id)) return Problem(404, "It has been deleted.");
+    events.Release();
+    return Results.Ok(new { });
+});
 api.MapGet("/made/{id:long}/picture", (long id, HttpContext context, Store store, EventDesk desk) =>
 {
     if (store.FindMade(id) is not { } made || desk.PictureOf(made) is not { } file) return Problem(404, "There is no picture.");

@@ -25,6 +25,11 @@ namespace HighSaber {
         int64_t Long(Json const& o, char const* name) { auto& v = Child(o, name); return v.IsInt64() ? v.GetInt64() : 0; }
         bool Flag(Json const& o, char const* name) { auto& v = Child(o, name); return v.IsBool() && v.GetBool(); }
 
+        std::string Lower(std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
+            return text;
+        }
+
         Score ReadScore(Json const& v) {
             Score s;
             s.id = Long(v, "id"); s.playerId = Long(v, "playerId"); s.setAt = Long(v, "setAt");
@@ -37,6 +42,10 @@ namespace HighSaber {
             s.staminaPp = Number(v, "staminaPp"); s.readingPp = Number(v, "readingPp");
             s.failed = Flag(v, "failed"); s.fullCombo = Flag(v, "fullCombo");
             s.ending = Text(v, "ending"); s.reached = Child(v, "reached").IsNumber() ? Number(v, "reached") : 1;
+            s.map = Lower(Text(v, "hash") + Text(v, "mode") + Text(v, "difficulty"));
+            if (auto& c = Child(v, "change"); c.IsObject())
+                s.change = Change{Number(c, "ppBefore"), Number(c, "pp"), Int(c, "rankBefore"), Int(c, "rank"), Int(c, "countryRankBefore"), Int(c, "countryRank"), Text(c, "country")};
+            if (auto& e = Child(v, "event"); e.IsObject()) s.event = EventResult{Text(e, "name"), Int(e, "rank"), Flag(e, "beats")};
             return s;
         }
 
@@ -103,6 +112,31 @@ namespace HighSaber {
     }
 
     static LinkState ReadLink(Json const& v) { return {Flag(v, "linked"), Text(v, "token"), Text(v, "name")}; }
+
+    std::vector<Gain> GainsOf(Change const& c) {
+        auto fixed = [](double value) {
+            char text[32];
+            std::snprintf(text, sizeof text, "%.2f", value);
+            return std::string(text);
+        };
+        auto place = [](std::string const& of, int before, int now) {
+            // A smaller number is a better rank. Without one from before there is nothing to compare
+            int up = before > 0 ? before - now : 0;
+            return Gain{of + " #" + std::to_string(now), up ? std::to_string(std::abs(up)) : "", up > 0 ? 1 : up < 0 ? -1 : 0};
+        };
+        double const more = c.pp - c.ppBefore;
+        int const way = more >= 0.005 ? 1 : more <= -0.005 ? -1 : 0;
+        std::vector<Gain> gains{{fixed(c.pp) + "pp", way ? fixed(std::abs(more)) : "", way}};
+        if (c.rank > 0) gains.push_back(place("Global", c.rankBefore, c.rank));
+        bool const plain = c.country.size() == 2 && std::all_of(c.country.begin(), c.country.end(), [](unsigned char l) { return std::isalpha(l); });
+        if (c.countryRank > 0) gains.push_back(place(plain ? c.country : "Country", c.countryRankBefore, c.countryRank));
+        return gains;
+    }
+
+    std::string EventNews(EventResult const& event) {
+        if (event.rank <= 0) return "Your best in the event stays";
+        return "#" + std::to_string(event.rank) + " in the event. " + (event.beats ? "It replaces your best when the event ends" : "Your best outside of it stays");
+    }
 
     std::string NormalizeAddress(std::string typed) {
         std::erase_if(typed, [](unsigned char c) { return std::isspace(c); });

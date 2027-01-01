@@ -14,7 +14,7 @@ public sealed record ImportState(string State, int Done = 0, int Total = 0, long
 /// Brings a player's BeatLeader plays over. BeatLeader says what was played; stars, pp and ranks are HighSaber's own. One player at a time,
 /// because every map nobody has played here has to be downloaded and rated.
 /// </summary>
-public sealed class ImportService(Store store, IPlayerSource source, IMapSource maps, RankingService ranking, ReplayFiles files, BeatLeaderOptions options, TimeProvider time, ILogger<ImportService> log) : BackgroundService
+public sealed class ImportService(Store store, IPlayerSource source, IMapSource maps, RankingService ranking, ReplayFiles files, BeatLeaderOptions options, Community.Events events, TimeProvider time, ILogger<ImportService> log) : BackgroundService
 {
     const int PageSize = 100, PauseSeconds = 300;
     readonly Channel<long> queue = Channel.CreateUnbounded<long>();
@@ -98,7 +98,7 @@ public sealed class ImportService(Store store, IPlayerSource source, IMapSource 
         string modifiers = ScoreService.CleanModifiers(play.Modifiers);
         var (accuracy, pp, validity) = RankingService.Judge(map, play.BaseScore, play.MaxScore, modifiers, failed: false);
         if (validity == Validity.Counts) store.AddImported(new(player, map.Id, fingerprint, play.SetAt, play.BaseScore, play.MaxScore, accuracy, pp.Total, pp, modifiers, false,
-            play.Misses, play.BadCuts, play.Bombs, play.Walls, play.Pauses, play.MaxCombo, play.FullCombo, "", ""), BeatLeaderApi.IsReplay(play.Replay) ? play.Replay : "").ForEach(files.Delete);
+            play.Misses, play.BadCuts, play.Bombs, play.Walls, play.Pauses, play.MaxCombo, play.FullCombo, "", "", Held: events.HeldUntil(map, play.SetAt, 0)), BeatLeaderApi.IsReplay(play.Replay) ? play.Replay : "").ForEach(files.Delete);
         if (play.Metrics is { } metrics && store.FindFingerprint(fingerprint) is { } made) store.SaveMetrics(made, metrics);
         // Thousands of songs would fill the disk. It comes back when someone watches a replay
         if (!had) maps.Forget(play.Song.Hash);

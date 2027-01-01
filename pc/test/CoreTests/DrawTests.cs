@@ -144,6 +144,8 @@ public class PictureTests {
     [InlineData("link")]
     [InlineData("ask")]
     [InlineData("done")]
+    [InlineData("rise")]
+    [InlineData("fall")]
     [InlineData("lock")]
     [InlineData("chains")]
     public void GlyphsDrawSomethingWhite(string name) {

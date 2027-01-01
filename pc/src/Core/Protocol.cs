@@ -22,6 +22,20 @@ namespace HighSaber.PC.Server {
         public string Modifiers = "";
     }
 
+    /// How the player stood before a posted score and after it. Country ranks are 0 without a country
+    public class Change {
+        public double PpBefore, Pp;
+        public int RankBefore, Rank, CountryRankBefore, CountryRank;
+        public string Country = "";
+    }
+
+    /// Until an event is over, a run of it is only on the event's leaderboard. Rank: among the event's runs of the map, 0 when an earlier one of the player is better.
+    /// Beats: it replaces the player's best when the event ends
+    public class EventResult { public string Name = ""; public int Rank; public bool Beats; }
+
+    /// One line of what a play did: the number now, and how much it moved. Way: 1 better, -1 worse, 0 the same
+    public class Gain { public string Now = "", By = ""; public int Way; }
+
     public class Score {
         public long Id, PlayerId, SetAt, Picture;
         public string Player = "", Modifiers = "", Headset = "", State = "", Ending = "";
@@ -31,12 +45,17 @@ namespace HighSaber.PC.Server {
         public double Reached = 1;
         public bool Failed, FullCombo;
         public List<ClanTag> Clans = new List<ClanTag>();
+        /// The hash, mode and difficulty it was played on, together
+        public string Map = "";
+        /// Only in the answer to a posted score
+        public Change Change;
+        public EventResult Event;
     }
 
     /// The clan with the most pp on a map
     public class Captor { public string Name = ""; public ClanTag Tag = new ClanTag(); public double Pp; }
 
-    /// Which runs a leaderboard shows, as the server calls them. Kind: "", nomods, nopause or scpm. Scope: "", friends or clan
+    /// Which runs a leaderboard shows, as the server calls them. Kind: "", nomods, nopause, scpm or event. Scope: "", friends or clan
     public class BoardFilter { public string Kind = "", Scope = ""; }
 
     public class Board {
@@ -212,6 +231,8 @@ namespace HighSaber.PC.Server {
 
         public static Score ReadScore(JToken v) {
             var reached = Child(v, "reached");
+            var change = Child(v, "change") as JObject;
+            var held = Child(v, "event") as JObject;
             return new Score {
                 Id = Long(v, "id"), PlayerId = Long(v, "playerId"), SetAt = Long(v, "setAt"),
                 Player = Text(v, "playerName"), Modifiers = Text(v, "modifiers"), Headset = Text(v, "hmd"), State = Text(v, "state"),
@@ -223,6 +244,12 @@ namespace HighSaber.PC.Server {
                 StaminaPp = Number(v, "staminaPp"), ReadingPp = Number(v, "readingPp"),
                 Failed = Flag(v, "failed"), FullCombo = Flag(v, "fullCombo"),
                 Ending = Text(v, "ending"), Reached = IsNumber(reached) ? Number(v, "reached") : 1,
+                Map = Text(v, "hash") + Text(v, "mode") + Text(v, "difficulty"),
+                Change = change == null ? null : new Change {
+                    PpBefore = Number(change, "ppBefore"), Pp = Number(change, "pp"), RankBefore = Int(change, "rankBefore"), Rank = Int(change, "rank"),
+                    CountryRankBefore = Int(change, "countryRankBefore"), CountryRank = Int(change, "countryRank"), Country = Text(change, "country"),
+                },
+                Event = held == null ? null : new EventResult { Name = Text(held, "name"), Rank = Int(held, "rank"), Beats = Flag(held, "beats") },
             };
         }
 

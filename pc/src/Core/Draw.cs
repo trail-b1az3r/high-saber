@@ -120,7 +120,7 @@ namespace HighSaber.PC.Server {
             return canvas;
         }
 
-        /// A white picture for a button, by its name: clan, runs, link, ask, done, lock, chains, disc or rim
+        /// A white picture for a button, by its name: clan, runs, link, ask, done, rise, fall, lock, chains, disc or rim
         public static Canvas Glyph(string name) {
             var canvas = new Canvas(64, 64, 2);
             var white = White;
@@ -154,6 +154,8 @@ namespace HighSaber.PC.Server {
                     canvas.Line(new[] { new Pt(50, 41), new Pt(50, 59) }, 5, white);
                     canvas.Line(new[] { new Pt(41, 50), new Pt(59, 50) }, 5, white);
                     break;
+                case "rise": canvas.Fill(new[] { new Pt(32, 10), new Pt(59, 52), new Pt(5, 52) }, white); break;
+                case "fall": canvas.Fill(new[] { new Pt(32, 54), new Pt(59, 12), new Pt(5, 12) }, white); break;
                 case "done":
                     canvas.Line(new[] { new Pt(10, 34), new Pt(26, 50), new Pt(55, 15) }, 9, white);
                     break;
