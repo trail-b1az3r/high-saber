@@ -30,3 +30,5 @@ It may not go further than a person either. `joints.py` works out shoulder, elbo
 2. `node top.mjs`, `node poses.mjs` and `python joints.py` make `joints.json` from one play of each top player.
 3. `python train.py --plus --data=MOMENTS --out=plus.bin`, about ten minutes.
 4. The amounts and checks as above, and copy it to `wwwroot/hyperviewer/instinct-plus.bin`.
+
+The amounts (.1, 0, .7, .5, .05) were picked by hand of a few, by how much waits differ on the maps kept out, as tuning them on the other maps left rests too much alike. So that one number (.226 off, the small network .225) is a little flattering. It is nearer to the player whose style it has, and a little further from any other player than the small one (angle .584 to .574), which is the price of playing like somebody.
