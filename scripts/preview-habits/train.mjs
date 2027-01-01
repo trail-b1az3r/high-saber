@@ -64,7 +64,7 @@ const show = m => `cost ${cost(m).toFixed(4)}, waits off by ${sameness(m).toFixe
 // How much one player varies, for the network. It sees where the habits put a wait and undoes what is random about that, so this is set apart from
 // the training: until its waits, over whole maps, differ and move as much as the players' do. Being close counts for little here, or nothing would vary. Goes into the file
 if (args.amounts) {
-  const file = path.resolve(args.instinct), bytes = await readFile(file), part = await team(train.filter((_, i) => i % Math.ceil(train.length / 80) === 0), workers, viewer, file, 600);
+  const file = path.resolve(args.instinct), bytes = await readFile(file), part = await team(train.filter((_, i) => i % Math.ceil(train.length / (args.on ?? 80)) === 0), workers, viewer, file, 600);
   const off = async amounts => { const m = await ask(part, { ...start, amounts }); return sameness(m) + .3 * (m['play angle'] + m['play place']); };
   let amounts = [4, 8, 12, 16, 20].map(o => Number(bytes.readFloatLE(o).toFixed(3))), least = await off(amounts);
   console.log('amounts', amounts.join(' '), least.toFixed(4));
