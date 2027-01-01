@@ -36,14 +36,27 @@ def rotate(q, v):
     return v + w * t + np.cross(u, t)
 
 
+ODD = {"tiltX", "look", "shiftX", "speedX", "lookSlow", "wayX", "leftX", "rightX", "leftSlowX", "rightSlowX",
+       "hipsX", "hipsTurn", "chestTurn", "hipsTiltX", "chestTiltX", "feetX", "apartZ", "leftTurn", "rightTurn"}
+
+
+def mirrored(names):
+    """The same person in a mirror: for each name which one it becomes, and -1 where it turns around."""
+    other = {"left": "right", "righ": "left"}
+    swap = lambda n: other[n[:4]] + n[4 if n.startswith("left") else 5:] if n[:4] in other else n
+    return [names.index(swap(n)) for n in names], np.array([-1.0 if n in ODD else 1.0 for n in names])
+
+
 class LegEstimator:
     def __init__(self, folder=Path(__file__).parent):
         folder = Path(folder)
         self.config = json.loads((folder / "config.json").read_text())
-        self.weight = load_file(folder / "model.safetensors")["body.weight"]
+        weights = load_file(folder / "model.safetensors")
+        self.layers = [(weights[f"layers.{i}.weight"], weights[f"layers.{i}.bias"]) for i in range(self.config["layers"])]
+        self.into, self.out = mirrored(self.config["inputs"]), mirrored(self.config["outputs"])
 
     def features(self, head, turn, left, right):
-        """What the estimate is made from. Shape: (moments, 27), 60 moments a second."""
+        """What the estimate is made from. Shape: (moments, 26), 60 moments a second."""
         tall = np.sort(head[:, 1])[int(len(head) * 0.75)] or 1.0
         ahead, over = rotate(turn, [0, 0, 1]), rotate(turn, [0, 1, 0])
         yaw = np.unwrap(np.arctan2(ahead[:, 0] - over[:, 0] * ahead[:, 1], ahead[:, 2] - over[:, 2] * ahead[:, 1]))
@@ -57,7 +70,7 @@ class LegEstimator:
         x, z = neck[:, 0], neck[:, 2]
         low = np.clip(1 - head[:, 1] / tall, -0.1, 0.5)
         tilt_x, tilt_z = over[:, 0] * c - over[:, 2] * s, over[:, 0] * s + over[:, 2] * c
-        known = {"one": np.ones(len(head)), "low": low, "tiltX": tilt_x, "tiltZ": tilt_z, "nod": ahead[:, 1], "lookSlow": slow - look}
+        known = {"low": low, "tiltX": tilt_x, "tiltZ": tilt_z, "nod": ahead[:, 1], "lookSlow": slow - look}
         known["look"] = (yaw - look + np.pi) % (2 * np.pi) - np.pi
         known["lowLow"], known["lowTilt"] = low * low, low * tilt_z
         known["shiftX"], known["shiftZ"] = seen(x - soft(x, RATE), z - soft(z, RATE))
@@ -75,10 +88,22 @@ class LegEstimator:
         self._frame = tall, neck, look, c, s
         return np.stack([known[name] for name in self.config["inputs"]], axis=1)
 
+    def once(self, x):
+        for i, (weight, bias) in enumerate(self.layers):
+            made = x @ weight.T + bias
+            if i == len(self.layers) - 1:
+                return made
+            x = np.tanh(made) + (x if weight.shape[0] == weight.shape[1] else 0)
+
+    def network(self, x):
+        """What a person in a mirror does is what the person does, in a mirror."""
+        (into, turned), (out, back) = self.into, self.out
+        return (self.once(x) + self.once(x[:, into] * turned)[:, out] * back) / 2
+
     def __call__(self, head, turn, left, right):
         """head, left, right: places in metres (moments, 3). turn: the head's quaternions x, y, z, w (moments, 4). 60 moments a second."""
         head, turn, left, right = (np.asarray(v, float) for v in (head, turn, left, right))
-        raw = self.features(head, turn, left, right) @ self.weight.T
+        raw = self.network(self.features(head, turn, left, right))
         guess = dict(zip(self.config["outputs"], raw.T))
         tall, neck, look, c, s = self._frame
         quick, calm = 0.07 * RATE, 0.2 * RATE

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { habits } from '../../server/HighSaber.Server/wwwroot/hyperviewer/human.js';
 import { AMOUNTS, readInstinct } from '../../server/HighSaber.Server/wwwroot/hyperviewer/instinct.js';
-import { BODY, ELBOW, KNOWN } from '../../server/HighSaber.Server/wwwroot/hyperviewer/people.js';
+import { LAYERS } from '../../server/HighSaber.Server/wwwroot/hyperviewer/legs.js';
+import { DOES, ELBOW, KNOWN } from '../../server/HighSaber.Server/wwwroot/hyperviewer/people.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../..'), viewer = path.join(root, 'server/HighSaber.Server/wwwroot/hyperviewer');
 const args = Object.fromEntries(process.argv.slice(2).map(a => a.replace(/^--/, '').split('='))), out = path.resolve(args.out ?? path.join(root, 'models'));
@@ -55,12 +56,12 @@ await make('preview-player', {
     ...moments.length && { network_training: { plays: moments.filter(p => !p.checked).length, maps: new Set(moments.filter(p => !p.checked).map(p => p.leaderboard)).size, plays_checked: moments.filter(p => p.checked).length, maps_checked: new Set(moments.filter(p => p.checked).map(p => p.leaderboard)).size, moments: moments.filter(p => !p.checked).reduce((n, p) => n + p.rows, 0) } },
   },
 });
-const legs = { 'body.weight': { shape: [Object.keys(BODY).length, KNOWN.length], values: Object.values(BODY).flat() }, 'elbow.weight': { shape: [ELBOW.length, ELBOW[0].length], values: ELBOW.flat() } };
+const wide = LAYERS.map(l => l.bias.length), legs = { ...Object.fromEntries(LAYERS.flatMap(({ weight, bias }, i) => [[`layers.${i}.weight`, { shape: [bias.length, weight.length / bias.length], values: weight }], [`layers.${i}.bias`, { shape: [bias.length], values: bias }]])), 'elbow.weight': { shape: [ELBOW.length, ELBOW[0].length], values: ELBOW.flat() } };
 await make('leg-estimation', {
-  sources: ['body.js', 'math.js', 'values.js', 'cloth.js', 'people.js'], tensors: legs,
+  sources: ['body.js', 'math.js', 'values.js', 'cloth.js', 'people.js', 'legs.js'], tensors: legs,
   config: {
     model_type: 'head-and-hands-leg-estimation', parameters: parameters(legs), files: ['README.md', 'model.mjs', 'example.mjs', 'legs.py', 'example.py'], rate: 60,
-    inputs: KNOWN, outputs: Object.keys(BODY), elbow_inputs: ['one', 'x', 'y', 'z', 'xx', 'yy', 'zz', 'xy', 'xz', 'yz'], elbow_outputs: ['x', 'y', 'z'],
+    inputs: KNOWN, outputs: DOES, layers: LAYERS.length, sizes: [KNOWN.length, ...wide], activation: 'tanh', residual: 'when a layer has as many outputs as inputs', mirrored: true, elbow_inputs: ['one', 'x', 'y', 'z', 'xx', 'yy', 'zz', 'xy', 'xz', 'yz'], elbow_outputs: ['x', 'y', 'z'],
     space: { x: 'right', y: 'up', z: 'forward', unit: 'metre', quaternion: 'xyzw' },
   },
 });

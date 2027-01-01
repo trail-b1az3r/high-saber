@@ -535,6 +535,20 @@ test('the pieces of the Halloween scenery a map moves are drawn where it puts th
 // Somebody whose head is at a place, with hands that swing or don't
 const player = (position, swing = 0) => t => ({ head: { position: position(t), rotation: [0, 0, 0, 1] }, ...Object.fromEntries([['left', -1], ['right', 1]].map(([name, s]) => [name, { position: position(t).map((v, k) => v + [s * .25, -.5 + Math.sin(t * 9 * s) * swing, .35][k]), rotation: [0, 0, 0, 1] }])) });
 
+test('the network of hips and legs treats left and right alike and stays within a body', async () => {
+  const { bodyOf, DOES, KNOWN } = await from('people'), told = Object.fromEntries(KNOWN.map(name => [name, 0]));
+  Object.assign(told, { leftX: -.15, leftY: -.2, leftZ: .2, rightX: .2, rightY: -.1, rightZ: .25, leftSlowX: -.15, leftSlowY: -.2, leftSlowZ: .2, rightSlowX: .2, rightSlowY: -.1, rightSlowZ: .25, tiltX: .1 });
+  const mirror = { ...told, tiltX: -.1 };
+  for (const slow of ['', 'Slow']) for (const [a, b] of [['left', 'right'], ['right', 'left']]) for (const k of 'XYZ') mirror[a + slow + k] = told[b + slow + k] * (k === 'X' ? -1 : 1);
+  const [one, two] = [told, mirror].map(t => Object.fromEntries([...bodyOf(KNOWN.map(name => t[name]))].map((v, i) => [DOES[i], v])));
+  for (const name of ['hipsZ', 'back', 'feetZ', 'apartX']) assert.ok(Math.abs(one[name] - two[name]) < 1e-9, name);
+  for (const name of ['hipsX', 'hipsTurn', 'feetX', 'apartZ']) assert.ok(Math.abs(one[name] + two[name]) < 1e-9, name);
+  assert.ok(Math.abs(one.leftTurn + two.rightTurn) < 1e-9);
+  assert.ok(one.apartX > .1 && one.apartX < .35, 'feet stand next to each other');
+  // Whatever a broken replay says
+  for (const v of [1e3, -1e3]) assert.ok(bodyOf(KNOWN.map(() => v)).every(x => Math.abs(x) < 20));
+});
+
 test('feet follow the player with steps and don\'t slide', async () => {
   const { Motion } = await from('body'), steps = f => f.up.reduce((sum, v, i) => sum + (v > 0 && !(f.up[i - 1] > 0)), 0);
   const none = new Motion(player(t => [Math.sin(t * 3) * .03, 1.7, 0]), 20);
@@ -542,7 +556,8 @@ test('feet follow the player with steps and don\'t slide', async () => {
   // Half a metre to the right at 5 s
   const moved = new Motion(player(t => [Math.min(.5, Math.max(0, t - 5)), 1.7, 0]), 12), [left, right] = moved.at(11).feet;
   assert.ok(moved.feet.every(f => steps(f) > 0));
-  assert.ok(Math.abs(left.x - .35) < .12 && Math.abs(right.x - .65) < .12, `${left.x} ${right.x}`);
+  // Under the player, and as far apart as people stand
+  assert.ok(Math.abs((left.x + right.x) / 2 - .5) < .12 && right.x - left.x > .2 && right.x - left.x < .55, `${left.x} ${right.x}`);
   // Who plays shifts from one foot to the other
   const plays = new Motion(player(t => [Math.sin(t * 2) * .04, 1.7, 0], .3), 30);
   assert.ok(plays.feet.every(f => steps(f) >= 4 && steps(f) < 40), plays.feet.map(steps).join());

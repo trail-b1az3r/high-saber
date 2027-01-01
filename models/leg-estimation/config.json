@@ -1,9 +1,8 @@
 {
   "model_type": "head-and-hands-leg-estimation",
-  "parameters": 435,
+  "parameters": 2813,
   "rate": 60,
   "inputs": [
-    "one",
     "low",
     "tiltX",
     "tiltZ",
@@ -48,6 +47,18 @@
     "leftTurn",
     "rightTurn"
   ],
+  "layers": 5,
+  "sizes": [
+    26,
+    24,
+    24,
+    24,
+    23,
+    15
+  ],
+  "activation": "tanh",
+  "residual": "when a layer has as many outputs as inputs",
+  "mirrored": true,
   "elbow_inputs": [
     "one",
     "x",
