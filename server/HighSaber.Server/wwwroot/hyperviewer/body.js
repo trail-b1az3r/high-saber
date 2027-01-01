@@ -5,7 +5,7 @@
 import { facing, place, rotate, spin, times } from './math.js';
 import { slerp } from './values.js';
 import { Cloth } from './cloth.js';
-import { BODY, ELBOW, KNOWN, step } from './people.js';
+import { bodyOf, DOES, ELBOW, KNOWN, step } from './people.js';
 
 const STILL = [0, 0, 0, 1], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], less = (a, b) => add(a, b, -1), size = v => Math.hypot(v[0], v[1], v[2]);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], unit = v => { const l = size(v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }, back = ([x, y, z, w]) => [-x, -y, -z, w];
@@ -64,7 +64,7 @@ export class Motion {
     poses.forEach((pose, i) => {
       const [tiltX, , tiltZ] = rotate(back(turned(look[i])), rotate(pose.head.rotation, [0, 1, 0])), low = clamp(1 - pose.head.position[1] / tall, -.1, .5), before = Math.max(0, i - 1), after = Math.min(count - 1, i + 1), span = (after - before) / RATE;
       const [shiftX, shiftZ] = seen(i, neck[0][i] - near1x[i], neck[2][i] - near1z[i]), [wayX, wayZ] = seen(i, neck[0][i] - far1x[i], neck[2][i] - far1z[i]), [speedX, speedZ] = seen(i, (nowX[after] - nowX[before]) / span, (nowZ[after] - nowZ[before]) / span);
-      const all = { one: 1, low, tiltX, tiltZ, nod: rotate(pose.head.rotation, [0, 0, 1])[1], look: near(yaw[i] - look[i]), shiftX, shiftZ, speedX, speedZ, lowLow: low * low, lowTilt: low * tiltZ, lookSlow: slow[i] - look[i], wayX, wayZ };
+      const all = { low, tiltX, tiltZ, nod: rotate(pose.head.rotation, [0, 0, 1])[1], look: near(yaw[i] - look[i]), shiftX, shiftZ, speedX, speedZ, lowLow: low * low, lowTilt: low * tiltZ, lookSlow: slow[i] - look[i], wayX, wayZ };
       for (const side of ['left', 'right']) {
         const from = pose[side].position, [x, z] = seen(i, from[0] - neck[0][i], from[2] - neck[2][i]);
         all[side + 'X'] = clamp(x, -.7, .7); all[side + 'Y'] = clamp((from[1] - neck[1][i]) / tall, -.7, .7); all[side + 'Z'] = clamp(z, -.7, .7);
@@ -74,7 +74,9 @@ export class Motion {
     });
     for (const side of ['left', 'right']) for (const k of 'XYZ') { const now = known[side + k]; known[side + 'Slow' + k] = soft(now, .4 * RATE); known[side + k] = soft(now, .1 * RATE); }
     this.busy = soft(work, .3 * RATE).map(v => clamp(v, 0, 1));
-    const guess = (name, wide) => soft(Float64Array.from({ length: count }, (_, i) => KNOWN.reduce((sum, k, n) => sum + known[k][i] * BODY[name][n], 0)), wide * RATE), place = (x, z, wide) => {
+    const does = Object.fromEntries(DOES.map(name => [name, list()])), told = new Float64Array(KNOWN.length);
+    for (let i = 0; i < count; i++) { KNOWN.forEach((name, n) => { told[n] = known[name][i]; }); bodyOf(told).forEach((v, n) => { does[DOES[n]][i] = v; }); }
+    const guess = (name, wide) => soft(does[name], wide * RATE), place = (x, z, wide) => {
       const [a, b] = [guess(x, wide), guess(z, wide)], made = [list(), list()];
       for (let i = 0; i < count; i++) { const c = Math.cos(look[i]), s = Math.sin(look[i]); made[0][i] = (a[i] * c + b[i] * s) * tall; made[1][i] = (b[i] * c - a[i] * s) * tall; }
       return made;
