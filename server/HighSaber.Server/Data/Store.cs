@@ -162,6 +162,7 @@ public sealed partial class Store
         AddColumn("players", "countryFrom INTEGER NOT NULL DEFAULT 0");
         Run("CREATE TABLE IF NOT EXISTS bios (player INTEGER PRIMARY KEY REFERENCES players(id), html TEXT NOT NULL, css TEXT NOT NULL, js TEXT NOT NULL, at INTEGER NOT NULL)");
         MakeDeletionTable();
+        MakeClanNewsTables();
         MakeRenderTable();
         MakeEmailTables();
         MakeClanTables();
@@ -512,6 +513,10 @@ public sealed partial class Store
     bool MayHaveBio(double pp, long player, Dictionary<long, Roles> roles) => pp > Bios.Above || BadgeOf(player) != null || roles.GetValueOrDefault(player) is { Admin: true } or { Ranker: true } or { Manager: true };
     public bool MayHaveBio(long player) => !IsLeaving(player) && MayHaveBio(PpOf(player), player, AllRoles());
     public bool MayHaveBanner(long player) => MayHaveBanner(PpOf(player), player, AllRoles());
+
+    /// <summary>The pp from which the larger networks move a player's avatar in replays, and the previews they watch.</summary>
+    public double PlusFrom { get; set; } = 7750;
+    public bool HasPlus(long player) => PpOf(player) >= PlusFrom;
 
     public List<Player> Players()
     {
@@ -916,7 +921,7 @@ public sealed partial class Store
         return new(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetInt64(3), r.GetString(4), r.GetString(5), r.GetString(6), song.Name, song.Author,
             song.Mapper, song.Cover, r.GetDouble(8), r.GetString(9), r.GetInt64(10), r.GetInt32(11), r.GetInt32(12), r.GetDouble(13), r.GetDouble(14),
             r.GetDouble(15), r.GetDouble(16), r.GetDouble(17), r.GetString(18), r.GetBoolean(19), r.GetInt32(20), r.GetInt32(21), r.GetInt32(22),
-            r.GetInt32(23), r.GetInt32(24), r.GetInt32(25), r.GetBoolean(26), r.GetString(27), r.GetString(28), rank, !r.IsDBNull(29), r.GetDouble(30), r.GetDouble(31),
+            r.GetInt32(23), r.GetInt32(24), r.GetInt32(25), r.GetBoolean(26), Gear.Headset(r.GetString(27)), r.GetString(28), rank, !r.IsDBNull(29), r.GetDouble(30), r.GetDouble(31),
             // One from BeatLeader is fetched when somebody opens it
             !r.IsDBNull(29) && r.GetString(29).Length > 0 || HasReplay(r.GetInt64(0)),
             r.GetString(32), r.GetBoolean(19) && r.GetInt32(33) > 0 ? Math.Min(1, r.GetInt32(12) / (double)r.GetInt32(33)) : 0, r.GetInt32(34), r.GetBoolean(35), r.GetInt64(36));

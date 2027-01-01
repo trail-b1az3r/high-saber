@@ -1,0 +1,14 @@
+{
+ "players": 872,
+ "beatleader": 860,
+ "scoresaber": 170,
+ "limits": {
+  "reach": 0.7437,
+  "wrist": 1.4369,
+  "across": 0.185,
+  "behind": 0.2021,
+  "above": 0.1271,
+  "blade speed": 46.4549,
+  "hand speed": 10.2953
+ }
+}

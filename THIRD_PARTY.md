@@ -5,6 +5,7 @@
 | `server/third_party`: `rating`, `analyzer`, `parser`, `replay-decoder` | BeatLeader's rating, analyzer, parser and replay decoder ([commits](server/third_party/README.md)) | MIT, in each folder |
 | `server/third_party/bcdec`, built into `wwwroot/hyperviewer/bcdec/unpack.wasm` | [bcdec](https://github.com/iOrange/bcdec) by Sergii Kudlai | MIT or Unlicense, at the end of `bcdec.h` |
 | [StbImageSharp](https://github.com/StbSharp/StbImageSharp), a NuGet package that reads covers for event pictures | Roman Shapiro, after stb_image by Sean Barrett | MIT or Unlicense |
+| [BouncyCastle.Cryptography](https://github.com/bcgit/bc-csharp), a NuGet package that checks what Discord signed | The Legion of the Bouncy Castle | MIT |
 | `quest/src/recorder.cpp` | Ported from `src/Core/ReplayRecorder.cpp` and `src/Enhancers` of [beatleader-qmod](https://github.com/BeatLeader/beatleader-qmod) | MIT, below |
 | `pc/src/Recording/Recorder.cs`, `Replay.cs`, `SwingRatings.cs` | Ported from `Source/2_Core/Managers/ReplayRecorder.cs`, `Source/2_Core/Models/Replays/BeatLeaderReplay/Replay.cs`, `Source/2_Core/Managers/NoteEnhancer` and `Source/0_Harmony/InstallersPatches` of [beatleader-mod](https://github.com/BeatLeader/beatleader-mod) | MIT, Copyright (c) 2023 BeatLeader |
 | `quest/src/ui/leaderboard.cpp` | Layout and table handling follow `src/UI/LeaderboardUI.cpp` of beatleader-qmod | MIT, below |

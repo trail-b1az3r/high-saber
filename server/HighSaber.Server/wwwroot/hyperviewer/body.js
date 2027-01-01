@@ -28,6 +28,8 @@ function between(a, b) {
 }
 
 const RATE = 60, AWAY = .115, TURNED = .42;
+/** How feet stand with the larger network, measured on real players: over how many seconds the places they belong to are averaged, how far away or turned they may be, and how many seconds ahead a step looks. */
+export const STANDS = { wide: 1, away: .06, turned: .4, ahead: 8 };
 /** The same number between 0 and 1 for the same place in a row. */
 const chance = n => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); }, ease = t => { const p = clamp(t, 0, 1); return p * p * (3 - 2 * p); };
 
@@ -42,9 +44,9 @@ export function yawOf(rotation) {
  * Hips, back and feet are where they were on real people who held head and hands like that.
  */
 export class Motion {
-  /** poseAt: time → { head, left, right }. narrow: the least from the middle to a foot, in metres. advanced: with jumps, a real walk and a body that has weight. */
-  constructor(poseAt, end, narrow = .07, sole = .11, advanced = false) {
-    this.sole = sole; this.narrow = narrow;
+  /** poseAt: time → { head, left, right }. narrow: the least from the middle to a foot, in metres. advanced: with jumps, a real walk and a body that has weight. plus: the larger network (people.js), with feet that stay where they are as long as real ones do. */
+  constructor(poseAt, end, narrow = .07, sole = .11, advanced = false, plus = null) {
+    this.sole = sole; this.narrow = narrow; this.plus = plus;
     const count = this.count = Math.max(2, Math.ceil(end * RATE) + 1), list = () => new Float64Array(count), poses = Array.from({ length: count }, (_, i) => poseAt(i / RATE));
     const head = [list(), list(), list()], turn = [list(), list(), list(), list()], neck = [list(), list(), list()], yaw = list(), known = Object.fromEntries(KNOWN.map(name => [name, list()]));
     /** How high the eyes are when the player stands. */
@@ -74,8 +76,8 @@ export class Motion {
     });
     for (const side of ['left', 'right']) for (const k of 'XYZ') { const now = known[side + k]; known[side + 'Slow' + k] = soft(now, .4 * RATE); known[side + k] = soft(now, .1 * RATE); }
     this.busy = soft(work, .3 * RATE).map(v => clamp(v, 0, 1));
-    const does = Object.fromEntries(DOES.map(name => [name, list()])), told = new Float64Array(KNOWN.length);
-    for (let i = 0; i < count; i++) { KNOWN.forEach((name, n) => { told[n] = known[name][i]; }); bodyOf(told).forEach((v, n) => { does[DOES[n]][i] = v; }); }
+    const does = Object.fromEntries(DOES.map(name => [name, list()])), from = [...KNOWN.map(name => [known[name], 0]), ...plus?.seconds.flatMap(s => plus.names.map(name => [known[name], Math.round(s * RATE)])) ?? []], told = new Float64Array(from.length);
+    for (let i = 0; i < count; i++) { from.forEach(([l, later], n) => { told[n] = l[clamp(i + later, 0, count - 1)]; }); bodyOf(told, plus).forEach((v, n) => { does[DOES[n]][i] = v; }); }
     const guess = (name, wide) => soft(does[name], wide * RATE), place = (x, z, wide) => {
       const [a, b] = [guess(x, wide), guess(z, wide)], made = [list(), list()];
       for (let i = 0; i < count; i++) { const c = Math.cos(look[i]), s = Math.sin(look[i]); made[0][i] = (a[i] * c + b[i] * s) * tall; made[1][i] = (b[i] * c - a[i] * s) * tall; }
@@ -93,6 +95,7 @@ export class Motion {
         const c = Math.cos(look[i]), s = Math.sin(look[i]), out = Math.max(narrow, apartX[i] * tall / 2) * side, ahead = apartZ[i] * tall / 2 * side;
         f.spotX[i] = middle[0][i] + out * c + ahead * s; f.spotZ[i] = middle[1][i] + ahead * c - out * s;
       }
+      if (plus) for (const name of ['spotX', 'spotZ', 'spotYaw']) f[name] = soft(f[name], STANDS.wide * RATE);
       for (const name of ['x', 'z', 'yaw', 'up', 'pitch']) f[name] = list();
       f.now = this.#spot(0, f, 0);
       return f;
@@ -151,10 +154,22 @@ export class Motion {
 
   /** Where a foot belongs at a time. Nobody puts it in the same place twice. */
   #spot(i, f, number, plain = false) {
+    if (this.plus) return this.#stand(i, f);
     const k = Math.min(this.count - 1, i), seed = number * 2 + (f.side > 0), much = plain ? .02 : .07 + .1 * this.busy[k], c = Math.cos(this.yaw[k]), s = Math.sin(this.yaw[k]);
     // Now a little before the other, now behind it, and never closer together
     const across = (chance(seed) - .3) * much * f.side, ahead = ((number & 1 ? .5 : -.5) * .7 + (chance(seed + .37) - .5) * .6) * much * 1.3;
     return [f.spotX[k] + across * c + ahead * s, f.spotZ[k] + ahead * c - across * s, f.spotYaw[k] + (chance(seed + .71) - .5) * .2];
+  }
+
+  /** Where a foot best stands from a time on: the middle of where it belongs, for as long as that stays close. */
+  #stand(i, f) {
+    const from = Math.min(this.count - 1, i), until = Math.min(this.count, from + Math.max(1, Math.round(STANDS.ahead * RATE))), sum = [0, 0, 0];
+    let n = 0;
+    for (let k = from; k < until; k += 6, n++) {
+      if (n && (Math.hypot(f.spotX[k] - sum[0] / n, f.spotZ[k] - sum[1] / n) > STANDS.away || Math.abs(f.spotYaw[k] - sum[2] / n) > STANDS.turned)) break;
+      sum[0] += f.spotX[k]; sum[1] += f.spotZ[k]; sum[2] += f.spotYaw[k];
+    }
+    return sum.map(v => v / n);
   }
 
   #walk() {
@@ -176,7 +191,7 @@ export class Motion {
       // As if it had been put down without chance, so that chance alone never asks for a step
       const wants = feet.map(f => {
         if (f.to) return 0;
-        return Math.max(Math.hypot(f.now[0] - f.spotX[i], f.now[1] - f.spotZ[i]) / AWAY, Math.abs(near(f.now[2] - f.spotYaw[i])) / TURNED);
+        return Math.max(Math.hypot(f.now[0] - f.spotX[i], f.now[1] - f.spotZ[i]) / (this.plus ? STANDS.away : AWAY), Math.abs(near(f.now[2] - f.spotYaw[i])) / (this.plus ? STANDS.turned : TURNED));
       });
       rest += feet[0].to || feet[1].to ? 0 : this.busy[i] / RATE;
       this.sway[0][i] = this.sway[1][i] = 0;
@@ -200,7 +215,7 @@ export class Motion {
         if (!beat && this.#marked(strides, i, 24)) rest = 0;
       }
       // Who plays doesn't stand like a post: now and then a foot is put down anew, the one that carries less
-      if (much <= 1 && rest > wait && !flight) { next = feet[0].still > feet[1].still ? 0 : 1; much = 1.01; }
+      if (!this.plus && much <= 1 && rest > wait && !flight) { next = feet[0].still > feet[1].still ? 0 : 1; much = 1.01; }
       const other = feet[1 - next];
       // One foot stays on the floor, except when somebody is in a hurry
       if (much > 1 && !flight && !feet[next].to && (!other.to || much === 10 || much > 2.5 && done(other, i) > .6)) {
@@ -407,11 +422,11 @@ export class Body {
   walk(poseAt, end) {
     this.poseAt = poseAt;
     if (this.cloth) this.cloth.time = null;
-    if (!this.human) { this.motion = new Motion(poseAt, end); return; }
+    if (!this.human) { this.motion = new Motion(poseAt, end, undefined, undefined, false, this.plus); return; }
     const heights = Array.from({ length: Math.max(2, Math.ceil(end * 10)) }, (_, i) => poseAt(i / 10).head.position[1]).sort((a, b) => a - b), tall = heights[Math.floor(heights.length * .75)];
     // A little bigger than the player, as nobody plays with straight knees
     this.scale = this.eyes > .05 ? clamp(tall / this.eyes * 1.018, .05, 20) : 1;
-    this.motion = new Motion(poseAt, end, clamp(this.wide * this.scale * .55, .04, .2), this.sole * this.scale, this.advanced);
+    this.motion = new Motion(poseAt, end, clamp(this.wide * this.scale * .55, .04, .2), this.sole * this.scale, this.advanced, this.plus);
     this.arms = this.#plan(poseAt, end);
   }
 

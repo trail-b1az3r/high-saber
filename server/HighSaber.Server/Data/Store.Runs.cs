@@ -122,7 +122,7 @@ public sealed partial class Store
                 WHERE s.place = 1 AND s.player NOT IN {Hidden} AND s.difficulty IN (SELECT difficulty FROM scores WHERE player = $id))
             SELECT s.accuracy, s.pp, d.state = 'ranked', s.baseScore, s.setAt, s.hmd, s.standing, m.leftCut, m.rightCut, m.leftTiming, m.rightTiming, m.streak, m.fcAccuracy, s.passPp, s.accPp, s.techPp, s.staminaPp, s.readingPp
             FROM placed s JOIN difficulties d ON d.id = s.difficulty LEFT JOIN metrics m ON m.score = s.id WHERE s.player = $id ORDER BY s.pp DESC, s.accuracy DESC
-            """, r => new BestRun(r.GetDouble(0), r.GetDouble(1), r.GetBoolean(2), r.GetInt64(3), r.GetInt64(4), r.GetString(5), r.GetInt32(6),
+            """, r => new BestRun(r.GetDouble(0), r.GetDouble(1), r.GetBoolean(2), r.GetInt64(3), r.GetInt64(4), Gear.Headset(r.GetString(5)), r.GetInt32(6),
                 r.IsDBNull(7) ? null : new(r.GetDouble(7), r.GetDouble(8), r.GetDouble(9), r.GetDouble(10), r.GetInt32(11), r.GetDouble(12)), new(r.GetDouble(1), r.GetDouble(13), r.GetDouble(14), r.GetDouble(15), r.GetDouble(16), r.GetDouble(17))), ("$id", player.Id));
         var ranked = best.Where(b => b.Ranked && b.Pp > 0).ToList();
         var measured = best.Select(b => b.Metrics).OfType<RunMetrics>().ToList();

@@ -7,6 +7,7 @@
     <Version>0.1.29</Version>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
     <ProjectReference Include="..\third_party\rating\RatingAPI.csproj" />

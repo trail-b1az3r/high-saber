@@ -35,6 +35,7 @@ Give them after `--` (`dotnet run ... -- --Port 8000`) or as environment variabl
 | `PublicUrl` | none | The address others use, such as `https://my-name.ngrok-free.app`. Signing in through a public address needs it. |
 | `Sites` | none | Names under `PublicUrl`'s for small sites of their own, such as `benchmark,releases`. Each shows the files in `sites/<name>` of the data folder, or a short note while there are none |
 | `SiteServer` | none | A program that answers for those sites instead, such as `http://127.0.0.1:7491`. Everything for their names goes there. It can let you in with your HighSaber account: `/api/sites/<name>/enter` leads your browser to its `/enter` with a code, and `/api/sites/<name>/check` tells it once whether the code is real. Only the owner of this server gets one |
+| `Discord:Token` | none | The token of your [Discord bot](#discord-bot). Without it there is none. |
 | `MovedFrom` | none | The name the server had before, such as `my-name.ngrok-free.app`. Pages opened there lead to `PublicUrl`; headsets are still answered. |
 | `Launched` | 2026-12-23 | `true`, `false`, or the day from which it is true, such as `2026-12-23`. Maps are then only ranked through requests, also for the owner and rank admins. |
 | `Downloads` | 2026-12-24 | `true`, `false`, or the day from which everyone can download the mod from the website. Before that only the owner and admins can. The files are those in the `Downloads` folder beside the server. |
@@ -277,6 +278,20 @@ It needs [your own domain](#with-your-own-domain) and a private network between 
 - If the server stops in the middle of sending, the page says that the mail may not have been sent. It isn't sent again by itself.
 
 **The dataset.** Each mail in Spam and Scams is also added to a dataset, on the page **Dataset**. The private file has them as they came. For the public one, at `/dataset` and `/dataset.jsonl`, the model on your server marks what is private, fixed rules take out addresses, numbers, links and codes on top, and a mail is added only once you looked at the result and chose **Make public**. You can take one back, but not from people who downloaded it before.
+
+## Discord bot
+
+It shows ranks, scores, replays, previews, maps, clans and what changed among them, batches and events. Players connect their account with `/login`. People who may manage a Discord server choose with `/feed` where clan changes and new batches are posted.
+
+1. Open [Discord's developer portal](https://discord.com/developers/applications), choose New Application and give it a name.
+2. Open Bot there, press Reset Token and copy the token. Whoever has it controls the bot, so keep it to yourself and out of the repository.
+3. Add `Discord__Token=…` to `~/.config/highsaber.env` and restart with `systemctl --user restart highsaber`. With two servers, do it on both, or the bot is silent while the backup leads.
+
+The server does the rest: it tells Discord the commands and where to send them (`PublicUrl`, which has to begin with `https://`), and the log says `The Discord bot is ready`, with the link that adds it to a server. The same link is then on the website's Discover page. Nothing stays connected to Discord, and only requests that Discord signed are answered.
+
+Everybody on Discord sees what somebody who isn't signed in sees on the website. A replay opens in HyperViewer from a button; it also plays in Discord where the server [makes videos](#settings).
+
+Clan changes are written down from the first start with this version on, so there is nothing from before it.
 
 ## Tailscale
 

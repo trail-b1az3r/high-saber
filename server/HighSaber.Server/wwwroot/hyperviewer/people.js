@@ -18,13 +18,13 @@ const ODD = ['tiltX', 'look', 'shiftX', 'speedX', 'lookSlow', 'wayX', 'leftX', '
 const mirror = names => names.map(name => [names.indexOf(name.replace(/^left|^right/, side => side === 'left' ? 'right' : 'left')), ODD.includes(name) ? -1 : 1]), [INTO, OUT] = [KNOWN, DOES].map(mirror);
 
 // Long replays have tens of thousands of moments, so every layer writes into the same lists again
-const ready = list => list.map(({ weight, bias }) => ({ weight: Float64Array.from(weight), bias: Float64Array.from(bias), out: new Float64Array(bias.length) })), other = new Float64Array(KNOWN.length);
-let layers = ready(LAYERS);
+const ready = list => list.map(({ weight, bias }) => ({ weight: Float64Array.from(weight), bias: Float64Array.from(bias), out: new Float64Array(bias.length) }));
+let layers = ready(LAYERS), other = new Float64Array(KNOWN.length);
 
 /** Another network of the same kind: scripts/huggingface/leg-estimation reads its numbers from a file. */
 export function setLayers(list) { layers = ready(list); }
 
-function once(now) {
+function once(now, layers) {
   layers.forEach(({ weight, bias, out }, n) => {
     const from = now.length, to = out.length, last = n === layers.length - 1, on = from === to;
     for (let i = 0, w = 0; i < to; i++) {
@@ -37,11 +37,23 @@ function once(now) {
   return now;
 }
 
-/** What a body does (in the order of DOES) when this is known (in the order of KNOWN). What a person in a mirror does is what the person does, in a mirror. */
-export function bodyOf(told) {
-  const one = once(told).slice();
-  for (let i = 0; i < other.length; i++) other[i] = told[INTO[i][0]] * INTO[i][1];
-  const two = once(other);
+/**
+ * The larger network, for players with much PP (plus.js): { layers, seconds, names }. Besides KNOWN it is told the names again, some seconds before and after.
+ * Feet go by more than one moment then: see Motion.
+ */
+export class Plus {
+  constructor({ layers, seconds, names }) {
+    Object.assign(this, { layers: ready(layers), seconds, names, into: [...INTO] });
+    for (const _ of seconds) { const from = this.into.length; this.into.push(...mirror(names).map(([k, sign]) => [from + k, sign])); }
+  }
+}
+
+/** What a body does (in the order of DOES) when this is known (in the order of KNOWN, and what Plus wants besides). What a person in a mirror does is what the person does, in a mirror. */
+export function bodyOf(told, plus = null) {
+  const into = plus?.into ?? INTO, net = plus?.layers ?? layers, one = once(told, net).slice();
+  if (other.length !== into.length) other = new Float64Array(into.length);
+  for (let i = 0; i < other.length; i++) other[i] = told[into[i][0]] * into[i][1];
+  const two = once(other, net);
   return one.map((v, i) => (v + two[OUT[i][0]] * OUT[i][1]) / 2);
 }
 

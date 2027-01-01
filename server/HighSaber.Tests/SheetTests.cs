@@ -41,6 +41,8 @@ public sealed class SheetTests
     [InlineData("Oculus Quest3S", "Quest 3S")]
     [InlineData("Meta Quest 3", "Quest 3")]
     [InlineData("Quest", "Quest")]
+    [InlineData("Valve Index", "Valve Index")]
+    [InlineData("Head Tracking - OpenXR", "PC VR headset")]
     [InlineData("Some new one", "Some new one")]
     [InlineData("", "")]
     public void Headsets_have_their_names(string raw, string name) => Assert.Equal(name, Gear.Headset(raw));

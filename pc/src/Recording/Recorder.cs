@@ -77,6 +77,7 @@ namespace HighSaber.PC.Recording {
         public void LateTick() => Safe(Tick);
 
         private void Start() {
+            Headset.Look();
             _practice = _setup.practiceSettings != null;
             if (_practice) {
                 Plugin.Log.Info("Practice runs aren't recorded");

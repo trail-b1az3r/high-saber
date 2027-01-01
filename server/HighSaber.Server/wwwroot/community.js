@@ -11,6 +11,9 @@ function left(seconds) {
   return parts.slice(first, first + 2).map(([n, unit]) => `${n} ${unit}${n === 1 ? '' : 's'}`).join(' ');
 }
 
+/** The same as text. */
+export const until = (seconds, before) => before + left(seconds);
+
 /** Counts down on the page. Stops by itself when it is gone. */
 function countdown(event, over) {
   const at = event.state === 'soon' ? event.starts : event.ends, show = h('strong.until', { role: 'timer' }, left(at));

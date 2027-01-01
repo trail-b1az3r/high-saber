@@ -43,11 +43,11 @@ public sealed class RequestLimits(TimeProvider time, RequestLimitOptions options
         }
     }
 
-    /// <summary>Pictures come by the dozen and are kept by the browser. The rest are the countdown, the servers among themselves, and the waiting while somebody signs in or links a headset.</summary>
+    /// <summary>Pictures come by the dozen and are kept by the browser. Discord asks for everybody there from a few addresses. The rest are the countdown, the servers among themselves, and the waiting while somebody signs in or links a headset.</summary>
     public static bool Counts(string path) => path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
         && !(path.EndsWith("/picture", StringComparison.OrdinalIgnoreCase) || path.EndsWith("/banner", StringComparison.OrdinalIgnoreCase) || path.EndsWith("/callback", StringComparison.OrdinalIgnoreCase)
             || path.StartsWith("/api/link/", StringComparison.OrdinalIgnoreCase) && !path.EndsWith("/approve", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/api/relay", StringComparison.OrdinalIgnoreCase)
-            || path.ToLowerInvariant() is "/api/release" or "/api/ping" or "/api/moving");
+            || path.ToLowerInvariant() is "/api/release" or "/api/ping" or "/api/moving" or "/api/discord/interactions");
 
     /// <summary>One home has a whole block of the newer addresses, and can take a new one for every call.</summary>
     public static string Home(string address) => IPAddress.TryParse(address, out var ip) && ip is { AddressFamily: System.Net.Sockets.AddressFamily.InterNetworkV6, IsIPv4MappedToIPv6: false }

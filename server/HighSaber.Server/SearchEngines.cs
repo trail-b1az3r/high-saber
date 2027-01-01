@@ -22,7 +22,7 @@ public sealed partial class SearchEngines(string publicUrl, string? mbsHost, str
     public string? KeyPath => Key == null ? null : $"/{Key}.txt";
 
     /// <summary>The site's pages with addresses of their own, which the website opens without a # (Paths in app.js). Nothing behind a sign-in.</summary>
-    public static readonly string[] Fixed = ["/", "/maps", "/players", "/clans", "/clans/map", "/events", "/playlists", "/requests", "/rules", "/get", "/credits", "/owners"];
+    public static readonly string[] Fixed = ["/", "/discover", "/maps", "/players", "/clans", "/clans/map", "/events", "/playlists", "/requests", "/rules", "/get", "/credits", "/owners"];
 
     /// <summary>Every public page: the fixed ones, the trailers, and each player, map, clan, event, playlist and play.</summary>
     public List<string> PagesOf(string origin)
@@ -39,8 +39,9 @@ public sealed partial class SearchEngines(string publicUrl, string? mbsHost, str
 
     public static string Robots(string origin) => $"User-agent: *\nAllow: /\n\nSitemap: {origin}/sitemap.xml\n";
 
+    /// <summary>MBS's also has the page of its mods. That is allowed because the robots.txt there names this sitemap too.</summary>
     public string Sitemap(string origin) => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
-        + string.Concat(PagesOf(origin).Select(p => $"  <url><loc>{SecurityElement.Escape(origin + p)}</loc></url>\n")) + "</urlset>\n";
+        + string.Concat(PagesOf(origin).Select(p => origin + p).Concat(origin == "https://" + mbsHost ? [$"https://mods.{mbsHost}/"] : []).Select(u => $"  <url><loc>{SecurityElement.Escape(u)}</loc></url>\n")) + "</urlset>\n";
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {

@@ -22,6 +22,7 @@ public sealed partial class Store
             INSERT OR IGNORE INTO deletions (player, name, at) SELECT id, name, $now FROM players WHERE id = $id;
             UPDATE players SET name = '{Unknown}' || char(10) || id WHERE id = $id;
             DELETE FROM secrets WHERE player = $id;
+            DELETE FROM discordPlayers WHERE player = $id;
             DELETE FROM wantedImports WHERE player = $id;
             """, ("$id", player), ("$now", Now));
         Kick(player);
