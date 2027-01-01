@@ -31,13 +31,28 @@ export function MovedMods({ modStatus }: { modStatus: ModStatus }) {
 
 export function KeptModsList({ modStatus }: { modStatus: ModStatus }) {
     if (modStatus.kept_mods.length === 0) { return <></>; }
+    const kept = modStatus.kept_mods.filter(mods => !mods.left_over);
+    const leftOver = modStatus.kept_mods.filter(mods => mods.left_over);
 
-    return <Collapsible title="Mods kept for other versions">
-        <p>Mods come back by themselves when MBS changes your game to their version, and each file is checked against its SHA-1.</p>
-        <ul>
-            {modStatus.kept_mods.map(kept => <li key={kept.version}>
-                <b>{trimGameVersion(kept.version)}</b>: {countMods(kept.mods)}, in <code className="keptModsFolder">{kept.folder.replace("/sdcard/", "")}</code>
-            </li>)}
-        </ul>
+    return <Collapsible title="Mods for other versions">
+        <p>These come back by themselves when MBS changes your game to their version.</p>
+        {kept.length > 0 && <>
+            <h4>Kept by MBS</h4>
+            <p>Each file is checked against its SHA-1 when it comes back.</p>
+            <Versions mods={kept} />
+        </>}
+        {leftOver.length > 0 && <>
+            <h4>Left over from ModsBeforeFriday</h4>
+            <p>Not moved yet. They go to <code>ModsBeforeSunday/Kept mods</code> the next time MBS changes your game's version.</p>
+            <Versions mods={leftOver} />
+        </>}
     </Collapsible>
+}
+
+function Versions({ mods }: { mods: KeptMods[] }) {
+    return <ul>
+        {mods.map(kept => <li key={kept.version}>
+            <b>{trimGameVersion(kept.version)}</b>: {countMods(kept.mods)}, in <code className="keptModsFolder">{kept.folder.replace("/sdcard/", "")}</code>
+        </li>)}
+    </ul>
 }

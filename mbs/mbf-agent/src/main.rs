@@ -8,6 +8,7 @@ mod models;
 mod patching;
 mod parameters;
 mod downgrading;
+mod space;
 
 use anyhow::{Context, Result};
 use downloads::DownloadConfig;

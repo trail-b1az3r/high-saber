@@ -67,6 +67,8 @@ pub struct KeptMods {
     pub mods: usize,
     /// Where they are on the Quest.
     pub folder: String,
+    /// True if they are still where MBF left them, and only move the next time the game's version is changed.
+    pub left_over: bool,
 }
 
 /// What happened when mods were moved back.
@@ -139,12 +141,12 @@ impl Keeper {
                 continue;
             }
             let mods = read_list(&folder)?.mods.len();
-            all.push(KeptMods { version, mods, folder: folder.to_string_lossy().into_owned() });
+            all.push(KeptMods { version, mods, folder: folder.to_string_lossy().into_owned(), left_over: false });
         }
         for (version, folder) in folders_in(&self.packages_dir())? {
             let mods = packages_in(&folder)?.len();
             if mods > 0 && Some(version.as_str()) != modded_version && !all.iter().any(|kept| kept.version == version) {
-                all.push(KeptMods { version, mods, folder: folder.to_string_lossy().into_owned() });
+                all.push(KeptMods { version, mods, folder: folder.to_string_lossy().into_owned(), left_over: true });
             }
         }
         all.retain(|kept| kept.mods > 0);
@@ -259,7 +261,7 @@ impl Keeper {
         fs::write(moving.join("list"), text)?;
         fs::rename(moving.join("list"), moving.join(LIST))?;
         self.finish_keeping(&moving, &folder)?;
-        Ok(Some(KeptMods { version: version.to_owned(), mods: packages.len(), folder: folder.to_string_lossy().into_owned() }))
+        Ok(Some(KeptMods { version: version.to_owned(), mods: packages.len(), folder: folder.to_string_lossy().into_owned(), left_over: false }))
     }
 
     fn finish_keeping(&self, moving: &Path, folder: &Path) -> Result<()> {
@@ -625,8 +627,10 @@ mod tests {
         let quest = Quest::new("several");
         quest.add_mod("1.40.8_7379", "one", false); // Left behind by MBF
         quest.add_mod("1.45.3_1", "one", true);
-        assert_eq!(quest.keeper.all(Some("1.45.3_1")).unwrap()[0].version, "1.40.8_7379");
+        let waiting = quest.keeper.all(Some("1.45.3_1")).unwrap();
+        assert!(waiting[0].version == "1.40.8_7379" && waiting[0].left_over);
         assert_eq!(quest.keeper.keep_all().unwrap().unwrap().version, "1.45.3_1");
+        assert!(quest.keeper.all(None).unwrap().iter().all(|kept| !kept.left_over));
         assert_eq!(quest.keeper.restore("1.40.8_7379").unwrap().unwrap().were_on, ["one"]);
     }
 

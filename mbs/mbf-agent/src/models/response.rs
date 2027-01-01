@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{kept_mods::{KeptMods, RestoredMods}, mod_man};
+use crate::{kept_mods::{KeptMods, RestoredMods}, mod_man, space::Space};
 
 #[derive(Serialize)]
 pub struct AppInfo {
@@ -115,6 +115,9 @@ pub enum Response {
         core_mods: Option<CoreModsInfo>,
 
         modloader_install_status: InstallStatus,
+
+        /// MBS: None if it could not be read
+        space: Option<Space>,
 
         /// MBS: the versions that have mods waiting to come back
         kept_mods: Vec<KeptMods>,

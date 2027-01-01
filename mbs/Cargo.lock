@@ -789,6 +789,7 @@ dependencies = [
  "byteorder",
  "const_format",
  "jsonschema",
+ "libc",
  "log",
  "mbf-axml",
  "mbf-res-man",

@@ -222,7 +222,7 @@ It needs [your own domain](#with-your-own-domain) and a private network between 
 
 - **Don't run `cloudflared` as a service of its own then.** HighSaber opens the tunnel only while it leads, so visitors never reach both.
 - To change its part, HighSaber ends with code 75 and has to be started again: `Restart=on-failure` in the systemd service does that.
-- **New versions can be released on either server** with `scripts/release.sh` in a checkout there.
+- **New versions can be released on either server** with `scripts/release.sh` in a checkout there. It also fetches the newest Vivify for the downloads page (`scripts/vivify-downloads.py`), which needs Python 3.
   - Released on the main server, the backup takes it over within a minute or two.
   - Released on the backup while the main server is off, the main server takes it over when it is next up: it copies the new version, starts again with it, collects the scores, and only then leads again. Until then the backup goes on.
   - The newer build counts, so neither server goes back to an older one. To go back, release the older checkout again.

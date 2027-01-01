@@ -4,6 +4,7 @@ import { Children, ReactNode, useEffect, useRef, useState } from 'react';
 import { fixPlayerData, patchApp, quickFix } from '../Agent';
 import { toast } from 'react-toastify';
 import { PermissionsMenu } from './PermissionsMenu';
+import { SpaceWarning } from './UninstallButton';
 import '../css/OptionsMenu.css'
 import { Collapsible } from './Collapsible';
 import { ModStatus } from '../Messages';
@@ -114,14 +115,15 @@ function ModTools({ quit, modStatus, setModStatus }: {
         />
         <ModToolButton
           text="Uninstall Beat Saber"
-          description="Uninstalls the game: this will remove all mods and quit MBS."
+          description="Uninstalls the game and quits MBS. Your mods are kept for this version."
           onClick={async () => {
             if (!device) return;
             if (
                 !(await confirm(
                     "Uninstall Beat Saber?",
                     <>
-                        <p>This will uninstall Beat Saber, remove all mods, and quit MBS. You will need to reinstall the game from the Meta store.</p>
+                        <p>This will uninstall Beat Saber and quit MBS. You will need to reinstall the game from the Meta store. Your mods stay on your Quest, and come back when MBS mods this version again.</p>
+                        <SpaceWarning space={modStatus.space} />
                         <p>Are you sure you want to continue?</p>
                     </>
                 ))

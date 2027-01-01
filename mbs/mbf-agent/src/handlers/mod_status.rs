@@ -9,7 +9,7 @@ use mbf_res_man::{
 use mbf_zip::ZipFile;
 
 use crate::{
-    downgrading, kept_mods::Keeper, manifest::ManifestInfo, mod_man::ModManager, models::response::{self, CoreModsInfo, Response}, patching
+    downgrading, kept_mods::Keeper, manifest::ManifestInfo, mod_man::ModManager, models::response::{self, CoreModsInfo, Response}, patching, space
 };
 use mbf_axml::{self, AxmlReader};
 use anyhow::{Context, Result};
@@ -20,6 +20,7 @@ use anyhow::{Context, Result};
 /// The [Response](response::Response) to the request (variant `ModStatus`)
 pub(super) fn handle_get_mod_status(override_core_mod_url: Option<String>) -> Result<Response> {
     crate::try_delete_legacy_dirs();
+    space::remove_old_copies();
     let keeper = Keeper::new();
     if let Err(err) = keeper.finish_interrupted() {
         warn!("Failed to go on with moving mods: {err:?}");
@@ -59,6 +60,7 @@ pub(super) fn handle_get_mod_status(override_core_mod_url: Option<String>) -> Re
     });
 
     Ok(Response::ModStatus {
+        space: space::get(app_info.as_ref().map(|app| app.path.as_str())).inspect_err(|err| warn!("Failed to read the free space: {err:?}")).ok(),
         kept_mods,
         app_info,
         core_mods,

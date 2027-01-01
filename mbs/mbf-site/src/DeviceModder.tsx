@@ -9,6 +9,7 @@ import { ErrorModal, Modal } from './components/Modal';
 import { ModManager } from './components/ModManager';
 import { trimGameVersion } from './Models';
 import { countMods, keptModsFor, KeptModsList, MovedMods } from './components/KeptMods';
+import { gigabytes, UninstallButton } from './components/UninstallButton';
 import { PermissionsMenu } from './components/PermissionsMenu';
 import { SelectableList } from './components/SelectableList';
 import { AndroidManifest } from './AndroidManifest';
@@ -93,6 +94,7 @@ export function DeviceModder(props: DeviceModderProps) {
         return <div className='container mainContainer'>
             <h1>Beat Saber is not installed</h1>
             <p>Please install Beat Saber from the store and then refresh the page.</p>
+            {modStatus.space && <p>Your Quest has <b>{gigabytes(modStatus.space.free)}</b> of free space. If the store can't install the game, free up more: modding also needs room for a copy of the game.</p>}
             <h3>Think you have Beat Saber installed?</h3>
             <p>Sometimes, it looks like Beat Saber is installed in your headset, when it actually isn't (a bug in the Meta software).</p>
             <p>This can be fixed by going to the main <b>Applications</b> menu inside your Quest, clicking the 3 dots next to Beat Saber, and clicking <b>Uninstall</b>. Finally, reinstall Beat Saber from the Meta store and refresh this page to try again.</p>
@@ -113,17 +115,17 @@ export function DeviceModder(props: DeviceModderProps) {
             if(modStatus.core_mods.is_awaiting_diff) {
                 return <NoDiffAvailable version={modStatus.app_info.version} />
             }   else    {
-                return <NotSupported version={modStatus.app_info.version} quit={() => quit(undefined)} />
+                return <NotSupported modStatus={modStatus} version={modStatus.app_info.version} quit={() => quit(undefined)} />
             }
         } else if (modStatus.app_info.loader_installed !== null) {
             // App is already patched, and we COULD in theory downgrade this version normally, but since it has been modified, the diffs will not work.
             // Therefore, they need to reinstall the latest version.
-            return <IncompatibleAlreadyModded installedVersion={modStatus.app_info.version} quit={() => quit(undefined)} />
+            return <IncompatibleAlreadyModded modStatus={modStatus} installedVersion={modStatus.app_info.version} quit={() => quit(undefined)} />
         } else if (!modStatus.app_info.obb_present) {
             // After we've checked (downgrade) version compatibility, next check if we're missing the OBB
             // We check this afterward so that, if the version is incorrect, the user is warned to reinstall *the correct version*.
             // Reinstalling will fix the OBB, and the OBB message doesn't mention the version
-            return <NoObb quit={() => quit(undefined)}/>
+            return <NoObb modStatus={modStatus} quit={() => quit(undefined)}/>
         } else {
             return <PatchingMenu
                 quit={quit}
@@ -134,13 +136,13 @@ export function DeviceModder(props: DeviceModderProps) {
         }
 
     }   else if (!modStatus.app_info.obb_present) { // Before allowing modding the installed version without downgrading, check for missing OBB.
-        return <NoObb quit={() => quit(undefined)}/>
+        return <NoObb modStatus={modStatus} quit={() => quit(undefined)}/>
     }   else if (modStatus.app_info.loader_installed !== null) {
         let loader = modStatus.app_info.loader_installed;
         if(loader === 'Scotland2') {
             return <ValidModLoaderMenu modStatus={modStatus} setModStatus={setModStatus} quit={() => quit(null)}/>
         }   else    {
-            return <IncompatibleLoader loader={loader} quit={() => quit(null)} />
+            return <IncompatibleLoader modStatus={modStatus} loader={loader} quit={() => quit(null)} />
         }
     } else {
         return <PatchingMenu
@@ -151,19 +153,13 @@ export function DeviceModder(props: DeviceModderProps) {
     }
 }
 
-function NoObb({ quit }: { quit: () => void }) {
-    const { device } = useDeviceStore((state) => ({ device: state.device }));
+function NoObb({ modStatus, quit }: { modStatus: ModStatus, quit: () => void }) {
 
      return <div className="container mainContainer">
         <h1>OBB not present</h1>
         <p>MBS has detected that the OBB file, which contains asset files required for Beat Saber to load, is not present in the installation.</p>
         <p>This means your installation is corrupt. You will need to uninstall Beat Saber with the button below, and reinstall the latest version from the Meta store.</p>
-        <button onClick={async () => {
-            if (!device) return;
-
-            await uninstallBeatSaber(device);
-            quit();
-        }}>Uninstall Beat Saber</button>
+        <UninstallButton modStatus={modStatus} quit={quit} />
      </div>
 }
 
@@ -254,7 +250,6 @@ function InstallStatus(props: InstallStatusProps) {
 function UpdateInfo({ modStatus, quit }: { modStatus: ModStatus, quit: () => void }) {
     const sortedModdableVersions = modStatus.core_mods!.supported_versions.sort(CompareBeatSaberVersions);
     const newerUpdateExists = modStatus.app_info?.version !== sortedModdableVersions[0];
-    const { device } = useDeviceStore((state) => ({ device: state.device }));
 
     const [updateWindowOpen, setUpdateWindowOpen] = useState(false);
     
@@ -270,11 +265,7 @@ function UpdateInfo({ modStatus, quit }: { modStatus: ModStatus, quit: () => voi
                 <li>Reinstall Beat Saber in your headset.</li>
                 <li>Open back up MBS to mod the version you just installed.</li>
             </ol>
-            <button onClick={async () => {
-                if (!device) return;
-                await uninstallBeatSaber(device);
-                quit();
-            }}>Uninstall Beat Saber</button>
+            <UninstallButton modStatus={modStatus} quit={quit} />
             <button onClick={() => setUpdateWindowOpen(false)} className="discreetButton">Cancel</button>
             <br/><br/>
             <h3>What about my maps/mods/scores/qosmetics?</h3>
@@ -417,7 +408,7 @@ function KeptForVersion({ modStatus, version }: { modStatus: ModStatus, version:
     const kept = keptModsFor(modStatus, version);
     if (!kept) { return <></>; }
 
-    return <p><b>{kept.mods === 1 ? "The mod" : `The ${kept.mods} mods`} you had on {trimGameVersion(version)} will come back</b>, as MBS kept {kept.mods === 1 ? "it" : "them"} on your Quest.</p>
+    return <p><b>{kept.mods === 1 ? "The mod" : `The ${kept.mods} mods`} you had on {trimGameVersion(version)} will come back</b>, as {kept.mods === 1 ? "it is" : "they are"} still on your Quest.</p>
 }
 
 function PatchingAdvancedOptions({ modStatus, downgradeVersions, onConfirm, isVisible }:
@@ -437,7 +428,7 @@ function PatchingAdvancedOptions({ modStatus, downgradeVersions, onConfirm, isVi
         <p><b>Please note that MBS is not capable of modding Beat Saber 1.28 or lower.</b></p>
         <p>Click a version then confirm the downgrade:</p>
         <SelectableList options={downgradeVersions}
-            notes={Object.fromEntries(modStatus.kept_mods.map(kept => [kept.version, `${countMods(kept.mods)} kept`]))}
+            notes={Object.fromEntries(modStatus.kept_mods.map(kept => [kept.version, `${countMods(kept.mods)} ${kept.left_over ? "left over" : "kept"}`]))}
             choiceSelected={choice => setSelected(choice)} />
         <br/>
         <button onClick={() => {
@@ -489,12 +480,12 @@ function DowngradeMessage({ toVersion,
 }
 
 interface IncompatibleLoaderProps {
+    modStatus: ModStatus,
     loader: ModLoader,
     quit: () => void
 }
 
-function NotSupported({ version, quit }: { version: string, quit: () => void }) {
-    const { device } = useDeviceStore((state) => ({ device: state.device }));
+function NotSupported({ modStatus, version, quit }: { modStatus: ModStatus, version: string, quit: () => void }) {
     const isLegacy = isVersionLegacy(version);
 
     return <div className='container mainContainer'>
@@ -515,12 +506,7 @@ function NotSupported({ version, quit }: { version: string, quit: () => void }) 
             <p>Please uninstall Beat Saber using the button below, then reinstall the latest version of Beat Saber using the Meta store.</p>
         </>}
 
-        <button onClick={async () => {
-            if (!device) return;
-
-            await uninstallBeatSaber(device);
-            quit();
-        }}>Uninstall Beat Saber</button>
+        <UninstallButton modStatus={modStatus} quit={quit} />
     </div>
 }
 
@@ -554,8 +540,7 @@ function NoDiffAvailable({ version }: { version: string }) {
 }
 
 function IncompatibleLoader(props: IncompatibleLoaderProps) {
-    const { loader, quit } = props;
-    const { device } = useDeviceStore((state) => ({ device: state.device }));
+    const { modStatus, loader, quit } = props;
 
     return <div className='container mainContainer'>
         <h1>Incompatible Modloader</h1>
@@ -563,19 +548,13 @@ function IncompatibleLoader(props: IncompatibleLoaderProps) {
         <p>You will need to uninstall your app and reinstall the latest vanilla version so that the app can be re-patched with Scotland2.</p>
         <p>Do not be alarmed! Your custom songs will not be lost.</p>
 
-        <button onClick={async () => {
-            if (!device) return;
-
-            await uninstallBeatSaber(device);
-            quit();
-        }}>Uninstall Beat Saber</button>
+        <UninstallButton modStatus={modStatus} quit={quit} />
     </div>
 }
 
-function IncompatibleAlreadyModded({ quit, installedVersion }: {
-    quit: () => void, installedVersion: string
+function IncompatibleAlreadyModded({ modStatus, quit, installedVersion }: {
+    modStatus: ModStatus, quit: () => void, installedVersion: string
 }) {
-    const { device } = useDeviceStore((state) => ({ device: state.device }));
 
     return <div className='container mainContainer'>
         <h1>Incompatible Version Patched</h1>
@@ -583,12 +562,7 @@ function IncompatibleAlreadyModded({ quit, installedVersion }: {
         <p>Your Beat Saber app has a modloader installed, but the game version ({trimGameVersion(installedVersion)}) has no support for mods!</p>
         <p>To fix this, uninstall Beat Saber and reinstall the latest version. MBS can then downgrade this automatically to the latest moddable version.</p>
 
-        <button onClick={async () => {
-            if (!device) return;
-            
-            await uninstallBeatSaber(device);
-            quit();
-        }}>Uninstall Beat Saber</button>
+        <UninstallButton modStatus={modStatus} quit={quit} />
     </div>
 }
 

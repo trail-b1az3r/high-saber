@@ -86,7 +86,16 @@ export interface ModSyncResult {
 export interface KeptMods {
     version: string,
     mods: number,
-    folder: string
+    folder: string,
+    // True if they are still where MBF left them
+    left_over: boolean
+}
+
+// MBS: in bytes
+export interface Space {
+    free: number,
+    // What changing the version of the installed game takes for a moment
+    needed: number | null
 }
 
 // MBS: the mods that were moved back
@@ -150,6 +159,7 @@ export interface ModStatus {
     modloader_install_status: InstallStatus,
     installed_mods: Mod[],
     kept_mods: KeptMods[],
+    space: Space | null,
     // Only right after patching
     moved?: { kept: KeptMods | null, restored: RestoredMods | null }
 }

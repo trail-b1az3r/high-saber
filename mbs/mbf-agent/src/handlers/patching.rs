@@ -4,7 +4,7 @@ use std::path::Path;
 
 use log::{info, warn};
 
-use crate::{kept_mods::Keeper, mod_man::ModManager, models::response::Response, parameters::PARAMETERS, patching};
+use crate::{kept_mods::Keeper, mod_man::ModManager, models::response::Response, parameters::PARAMETERS, patching, space};
 use anyhow::{anyhow, Context, Result};
 
 /// Handles `GetDowngradedManifest` [Requests](requests::Request).
@@ -41,6 +41,10 @@ pub(super) fn handle_patch(
     let app_info =
         super::mod_status::get_app_info()?.ok_or(anyhow!("Cannot patch when app not installed"))?;
     let res_cache = crate::load_res_cache()?;
+
+    // Before anything is changed, so that a full headset doesn't end up without the game.
+    space::remove_old_copies();
+    space::check(&app_info.path, downgrade_to.is_some())?;
 
     // Before the game changes, as its version decides what mods are for. If patching fails, they come back on the next try.
     let keeper = Keeper::new();
