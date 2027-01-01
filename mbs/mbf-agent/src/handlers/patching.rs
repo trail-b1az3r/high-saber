@@ -4,7 +4,7 @@ use std::path::Path;
 
 use log::{info, warn};
 
-use crate::{mod_man::ModManager, models::response::Response, parameters::PARAMETERS, patching};
+use crate::{kept_mods::Keeper, mod_man::ModManager, models::response::Response, parameters::PARAMETERS, patching};
 use anyhow::{anyhow, Context, Result};
 
 /// Handles `GetDowngradedManifest` [Requests](requests::Request).
@@ -42,6 +42,10 @@ pub(super) fn handle_patch(
         super::mod_status::get_app_info()?.ok_or(anyhow!("Cannot patch when app not installed"))?;
     let res_cache = crate::load_res_cache()?;
 
+    // Before the game changes, as its version decides what mods are for. If patching fails, they come back on the next try.
+    let keeper = Keeper::new();
+    let kept = if repatch { None } else { keeper.keep_all().context("Keeping the installed mods")? };
+
     std::fs::create_dir_all(&PARAMETERS.temp)?;
 
     // Either downgrade or just patch the current APK depending on the caller's choice.
@@ -67,14 +71,12 @@ pub(super) fn handle_patch(
     patching::install_modloader().context("Installing external modloader")?;
 
     let new_app_version = downgrade_to.unwrap_or(app_info.version);
-    let mut mod_manager = ModManager::new(new_app_version, &res_cache);
+    let mut mod_manager = ModManager::new(new_app_version.clone(), &res_cache);
+    let mut restored = None;
 
     if !repatch {
-        info!("Wiping all existing mods");
-        mod_manager
-            .wipe_all_mods()
-            .context("Wiping existing mods")?;
-        mod_manager.load_mods()?; // Should load no mods.
+        restored = keeper.restore(&new_app_version).context("Moving the kept mods back")?;
+        mod_manager.load_mods()?; // Loads the mods that came back, if any.
 
         match super::install_core_mods(
             &res_cache,
@@ -94,7 +96,24 @@ pub(super) fn handle_patch(
         }
     }
 
+    if let Some(restored) = &mut restored {
+        // Nearly all of them are on already, as their files are back. Files that are missing come from the mod's package.
+        mod_manager.check_mods_installed()?;
+        for id in &restored.were_on {
+            if let Err(err) = mod_manager.install_mod(id) {
+                warn!("{id} did not come back: {err:?}");
+                restored.failed_mods.push(id.clone());
+            }
+        }
+    }
+
     Ok(Response::Patched {
+        kept,
+        restored,
+        kept_mods: keeper.all(Some(&new_app_version)).unwrap_or_else(|err| {
+            warn!("Failed to list the kept mods: {err:?}");
+            Vec::new()
+        }),
         installed_mods: super::mod_management::get_mod_models(mod_manager)?,
         did_remove_dlc: removed_dlc,
     })

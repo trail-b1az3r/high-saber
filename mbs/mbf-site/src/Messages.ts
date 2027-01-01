@@ -82,10 +82,29 @@ export interface ModSyncResult {
     failures: string | null
 }
 
+// MBS: the mods that wait on the Quest for a game version to be installed again
+export interface KeptMods {
+    version: string,
+    mods: number,
+    folder: string
+}
+
+// MBS: the mods that were moved back
+export interface RestoredMods {
+    version: string,
+    // How many files are back and have the right SHA-1
+    files: number,
+    damaged: string[],
+    failed_mods: string[]
+}
+
 export interface Patched {
     type: 'Patched',
     installed_mods: Mod[],
-    did_remove_dlc: boolean
+    did_remove_dlc: boolean,
+    kept: KeptMods | null,
+    restored: RestoredMods | null,
+    kept_mods: KeptMods[]
 }
 
 export interface ImportedMod {
@@ -130,6 +149,9 @@ export interface ModStatus {
     core_mods: CoreModsInfo | null,
     modloader_install_status: InstallStatus,
     installed_mods: Mod[],
+    kept_mods: KeptMods[],
+    // Only right after patching
+    moved?: { kept: KeptMods | null, restored: RestoredMods | null }
 }
 
 export interface LogMsg {

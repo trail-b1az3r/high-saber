@@ -1,6 +1,7 @@
 mod data_fix;
 mod downloads;
 mod handlers;
+mod kept_mods;
 mod manifest;
 mod mod_man;
 mod models;

@@ -400,7 +400,9 @@ export async function patchApp(device: Adb,
           is_awaiting_diff: false
       },
       modloader_install_status: "Ready",
-      installed_mods: response.installed_mods
+      installed_mods: response.installed_mods,
+      kept_mods: response.kept_mods,
+      moved: remodding ? beforePatch.moved : { kept: response.kept, restored: response.restored }
   };
 }
 
@@ -425,6 +427,7 @@ export async function quickFix(device: Adb,
           downgrade_versions: beforeFix.core_mods!.downgrade_versions,
           is_awaiting_diff: beforeFix.core_mods!.is_awaiting_diff
       },
+      kept_mods: beforeFix.kept_mods,
       installed_mods: (response as Mods).installed_mods,
       modloader_install_status: "Ready"
   }

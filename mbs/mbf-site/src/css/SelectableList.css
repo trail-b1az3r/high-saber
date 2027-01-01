@@ -13,3 +13,6 @@
 .selectableList {
     padding: 0;
 }
+.listItemNote {
+    opacity: 0.7;
+}

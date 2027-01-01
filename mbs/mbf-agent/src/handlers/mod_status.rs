@@ -9,7 +9,7 @@ use mbf_res_man::{
 use mbf_zip::ZipFile;
 
 use crate::{
-    downgrading, manifest::ManifestInfo, mod_man::ModManager, models::response::{self, CoreModsInfo, Response}, patching
+    downgrading, kept_mods::Keeper, manifest::ManifestInfo, mod_man::ModManager, models::response::{self, CoreModsInfo, Response}, patching
 };
 use mbf_axml::{self, AxmlReader};
 use anyhow::{Context, Result};
@@ -20,6 +20,10 @@ use anyhow::{Context, Result};
 /// The [Response](response::Response) to the request (variant `ModStatus`)
 pub(super) fn handle_get_mod_status(override_core_mod_url: Option<String>) -> Result<Response> {
     crate::try_delete_legacy_dirs();
+    let keeper = Keeper::new();
+    if let Err(err) = keeper.finish_interrupted() {
+        warn!("Failed to go on with moving mods: {err:?}");
+    }
 
     info!("Searching for Beat Saber app");
     let app_info = get_app_info()?;
@@ -48,7 +52,14 @@ pub(super) fn handle_get_mod_status(override_core_mod_url: Option<String>) -> Re
         }
     };
 
+    let modded_version = app_info.as_ref().filter(|app| app.loader_installed.is_some()).map(|app| app.version.as_str());
+    let kept_mods = keeper.all(modded_version).unwrap_or_else(|err| {
+        warn!("Failed to list the kept mods: {err:?}");
+        Vec::new()
+    });
+
     Ok(Response::ModStatus {
+        kept_mods,
         app_info,
         core_mods,
         modloader_install_status: patching::get_modloader_status()?,

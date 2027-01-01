@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::mod_man;
+use crate::{kept_mods::{KeptMods, RestoredMods}, mod_man};
 
 #[derive(Serialize)]
 pub struct AppInfo {
@@ -115,6 +115,9 @@ pub enum Response {
         core_mods: Option<CoreModsInfo>,
 
         modloader_install_status: InstallStatus,
+
+        /// MBS: the versions that have mods waiting to come back
+        kept_mods: Vec<KeptMods>,
     },
     Mods {
         installed_mods: Vec<ModModel>,
@@ -129,6 +132,11 @@ pub enum Response {
     Patched {
         installed_mods: Vec<ModModel>,
         did_remove_dlc: bool,
+        /// MBS: the mods that were moved away, of the version that was in use
+        kept: Option<KeptMods>,
+        /// MBS: the mods that came back
+        restored: Option<RestoredMods>,
+        kept_mods: Vec<KeptMods>,
     },
     ImportResult {
         result: ImportResultType, // The result of importing the file.

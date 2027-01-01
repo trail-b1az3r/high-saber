@@ -90,7 +90,7 @@ pub enum RequestEnum {
     /// - Patches Beat Saber to add support for modloaders.
     /// - Optionally, downgrades the game to the given version if downgrade_to is Some
     /// - Saves the modloader to the appropriate locatioon on the Quest.
-    /// - Wipes any existing mods.
+    /// - MBS: keeps the existing mods and brings back those of the new version.
     /// - Installs the core mods for the current version.
     /// Returns a `Mods` response to update the frontend with the newly installed core mods.
     Patch {

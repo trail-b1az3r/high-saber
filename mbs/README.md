@@ -3,11 +3,12 @@
 A changed version of [ModsBeforeFriday](https://github.com/Lauriethefish/ModsBeforeFriday) (MBF) by Lauriethefish and its contributors, shown at https://mbs.highsaber.ing. MBF's authors don't make or support it.
 Like MBF, it is under the AGPL 3.0: see [LICENSE](LICENSE). It started from MBF's commit `b930612653caae6048590a0df3e2b128bdac04e3`, without its workflow, its `ya-webadb` submodule (which `build.sh` fetches) and the font Consolas.
 
-Changed for HighSaber in December 2026:
+Changed for HighSaber since December 2026:
 
 - The list of mods also has Vivify, Replay4Vivify and HighSaber, read from their releases, a menu of nightly and dev builds of Vivify and VTR, and mods that HighSaber's admins approved when their makers asked at https://mods.mbs.highsaber.ing (`mbf-site/src/OwnMods.ts`, `/api/mbs/mods`). The rest is MBF's list, read each time from where MBF has it.
 - The background has HighSaber's colour and more kinds of notes, drawn for MBS after custom notes in Vivify maps (`mbf-site/src/FallingNotes.ts`).
 - The settings have an emergency switch that lets a downgrade go on when the game's files don't have the expected CRC-32. The result is then checked for damage before the installed game is replaced (`mbf-agent/src/downgrading.rs`).
+- Mods are kept for each game version instead of deleted (`mbf-agent/src/kept_mods.rs`). When MBS mods another version, the old one's mods, their files and a copy of their settings go to `ModsBeforeSunday/Kept mods/<version>` on the Quest, with a `mods.txt` that lists each file with its SHA-1 (`sha1sum -c mods.txt` checks them). They come back, and are checked, when MBS mods that version again. An interrupted move goes on the next time MBS connects. Songs, scores and what mods store elsewhere in `ModData` stay where they are, for all versions.
 - Firefox works with the extension [awawausb](https://github.com/ArcaneNibble/awawausb), and the page says how to get it. ADB packets are kept to 256 KiB there, because the extension can't pass on bigger ones than about 768 KiB (`mbf-site/src/FirefoxUsb.tsx`).
 - The name, texts and icon.
 

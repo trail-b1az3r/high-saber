@@ -11,6 +11,7 @@ mbf-res-man = { path = "../mbf-res-man" }
 mbf-zip = { path = "../mbf-zip" }
 mbf-axml = { path = "../mbf-axml" }
 qbsdiff = "1.4.2"
+sha1 = "0.10.6"
 byteorder = "1.5.0"
 xml = "0.8.20"
 anyhow = "1.0.86"

@@ -8,6 +8,7 @@ import { LogWindow, LogWindowControls } from './components/LogWindow';
 import { ErrorModal, Modal } from './components/Modal';
 import { ModManager } from './components/ModManager';
 import { trimGameVersion } from './Models';
+import { countMods, keptModsFor, KeptModsList, MovedMods } from './components/KeptMods';
 import { PermissionsMenu } from './components/PermissionsMenu';
 import { SelectableList } from './components/SelectableList';
 import { AndroidManifest } from './AndroidManifest';
@@ -184,6 +185,8 @@ function ValidModLoaderMenu({ modStatus, setModStatus, quit }: {
                 <InstallStatus
                         modStatus={modStatus}
                         onFixed={status => setModStatus(status)}/>
+                <MovedMods modStatus={modStatus} />
+                <KeptModsList modStatus={modStatus} />
                 <h4>Not sure what to do next?</h4>
                 <NextSteps />
             </>}
@@ -278,7 +281,7 @@ function UpdateInfo({ modStatus, quit }: { modStatus: ModStatus, quit: () => voi
             <ul>
                 <li><em>Maps and scores will remain safe</em> as they are held in a separate folder to the game files, so will not be deleted when you uninstall.</li>
                 <li>Qosmetics will not be deleted, however you can only use them if the qosmetics mods are available for the new version. You can always move back to your current version later if you miss them.</li>
-                <li><em>All currently installed mods will be removed.</em> (the new core mods for the updated version will be installed automatically) You can reinstall them once you have updated (if they are available for the newer version)</li>
+                <li><em>Your installed mods and their settings are kept on your Quest</em>, in a folder for this version, and come back when you use MBS to go back to it. The core mods for the new version are installed automatically. You can install your other mods again if they are available for it.</li>
             </ul>
         </Modal>
     </>
@@ -350,7 +353,9 @@ function PatchingMenu(props: PatchingMenuProps) {
                 version={modStatus.app_info!.version}
                 requestedVersionChange={() => setVersionSelectOpen(true)}
                 canChooseAnotherVersion={downgradeChoices.length > 0}/>}
+            <KeptForVersion modStatus={modStatus} version={downgradingTo ?? modStatus.app_info!.version} />
             <PatchingAdvancedOptions
+                modStatus={modStatus}
                 isVisible={versionSelectOpen && downgradeChoices.length > 0}
                 downgradeVersions={downgradeChoices}
                 onConfirm={version => {
@@ -407,8 +412,17 @@ function PatchingMenu(props: PatchingMenuProps) {
     }
 }
 
-function PatchingAdvancedOptions({ downgradeVersions, onConfirm, isVisible }:
+// Tells that the version which is about to be modded has mods waiting
+function KeptForVersion({ modStatus, version }: { modStatus: ModStatus, version: string }) {
+    const kept = keptModsFor(modStatus, version);
+    if (!kept) { return <></>; }
+
+    return <p><b>{kept.mods === 1 ? "The mod" : `The ${kept.mods} mods`} you had on {trimGameVersion(version)} will come back</b>, as MBS kept {kept.mods === 1 ? "it" : "them"} on your Quest.</p>
+}
+
+function PatchingAdvancedOptions({ modStatus, downgradeVersions, onConfirm, isVisible }:
     {
+        modStatus: ModStatus,
         downgradeVersions: string[],
         isVisible: boolean,
         onConfirm: (version: string | null) => void
@@ -422,7 +436,9 @@ function PatchingAdvancedOptions({ downgradeVersions, onConfirm, isVisible }:
         <p>This is not recommended, and you should only do it if there are specific mods you wish to use that aren't available on the latest version.</p>
         <p><b>Please note that MBS is not capable of modding Beat Saber 1.28 or lower.</b></p>
         <p>Click a version then confirm the downgrade:</p>
-        <SelectableList options={downgradeVersions} choiceSelected={choice => setSelected(choice)} />
+        <SelectableList options={downgradeVersions}
+            notes={Object.fromEntries(modStatus.kept_mods.map(kept => [kept.version, `${countMods(kept.mods)} kept`]))}
+            choiceSelected={choice => setSelected(choice)} />
         <br/>
         <button onClick={() => {
             setSelected(null);

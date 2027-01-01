@@ -1,0 +1,12 @@
+.keptModsFiles {
+    max-height: 200px;
+    overflow-y: auto;
+}
+
+.keptModsFiles > p {
+    margin: 0px;
+}
+
+.keptModsFiles, .keptModsFolder {
+    overflow-wrap: anywhere;
+}
