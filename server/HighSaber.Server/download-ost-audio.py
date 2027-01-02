@@ -129,7 +129,6 @@ def main():
     ost_by_name = {
         normalized(song["name"]): song["name"]
         for song in catalog
-        if (pack := str(song.get("pack", "")).strip().casefold()).startswith("ost ") or pack == "extras"
     }
     if not ost_by_name:
         raise SystemExit(f"No OST entries found in {args.catalog}")
