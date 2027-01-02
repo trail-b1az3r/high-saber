@@ -22,6 +22,7 @@
 #include "GlobalNamespace/BeatmapLevelPack.hpp"
 #include "GlobalNamespace/BeatmapLevelsModel.hpp"
 #include "GlobalNamespace/BeatmapLevelsRepository.hpp"
+#include "System/Collections/Generic/List_1.hpp"
 #include "UnityEngine/ImageConversion.hpp"
 #include "UnityEngine/Rect.hpp"
 #include "UnityEngine/Sprite.hpp"
@@ -226,6 +227,11 @@ namespace CarriedPacks {
         levelsModel = self;
         PlacePacks(self);
     }
+
+    void Install() {
+        INSTALL_HOOK(logger, LoadAllBeatmapLevelPacks);
+        SongCore::API::Loading::GetCustomLevelPacksWillRefreshEvent() += [](CustomBeatmapLevelsRepository*) { FillPacks(); };
+    }
 }
 
 extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) noexcept {
@@ -235,6 +241,5 @@ extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) noe
 
 extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     il2cpp_functions::Init();
-    INSTALL_HOOK(logger, CarriedPacks::LoadAllBeatmapLevelPacks);
-    SongCore::API::Loading::GetCustomLevelPacksWillRefreshEvent() += [](CustomBeatmapLevelsRepository*) { CarriedPacks::FillPacks(); };
+    CarriedPacks::Install();
 }

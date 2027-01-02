@@ -6,6 +6,9 @@ cd "$(dirname "$0")"
 qpm=$(command -v qpm || echo "$HOME/qpmd/qpm")
 
 [ -d extern/includes ] || "$qpm" restore
+# NDK r30's libc++ refuses vectors of const pointers, which beatsaber-hook 6 keeps in one struct
+sed -i 's/std::vector<const Il2CppClass\* const>/std::vector<const Il2CppClass*>/; s/std::vector<const Il2CppType\* const>/std::vector<const Il2CppType*>/' \
+    extern/includes/beatsaber-hook/shared/utils/il2cpp-utils-methods.hpp
 if [ -f ndkpath.txt ]; then ANDROID_NDK_HOME=$(cat ndkpath.txt); export ANDROID_NDK_HOME; fi
 : "${ANDROID_NDK_HOME:?Set it to the folder of the Android NDK, or run: qpm ndk resolve -d}"
 

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use log::{info, warn};
 
-use crate::{kept_mods::Keeper, mod_man::ModManager, models::response::Response, parameters::PARAMETERS, patching, space};
+use crate::{carried, kept_mods::Keeper, mod_man::ModManager, models::response::Response, parameters::PARAMETERS, patching, space};
 use anyhow::{anyhow, Context, Result};
 
 /// Handles `GetDowngradedManifest` [Requests](requests::Request).
@@ -111,8 +111,17 @@ pub(super) fn handle_patch(
         }
     }
 
+    // MBS: levels carried over from a newer version (OST 8 and 9 for 1.40.8) go on for the versions they are for, and off otherwise
+    let carried = if repatch { Vec::new() } else {
+        carried::apply(&new_app_version, &mut mod_manager).unwrap_or_else(|err| {
+            warn!("Failed to put on the carried levels: {err:?}");
+            Vec::new()
+        })
+    };
+
     Ok(Response::Patched {
         kept,
+        carried,
         restored,
         kept_mods: keeper.all(Some(&new_app_version)).unwrap_or_else(|err| {
             warn!("Failed to list the kept mods: {err:?}");
