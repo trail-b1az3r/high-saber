@@ -4,7 +4,7 @@
 //! This module also allows more "direct" diffs to be created for faster downgrading, say several versions at once.
 //! A breadth-first-search is used to determine the shortest route (smallest number of diffs) in the database to downgrade one version to another.
 
-use std::{collections::{HashMap, VecDeque}, fs::OpenOptions, io::{BufReader, BufWriter, Read, Write}, path::{Path, PathBuf}};
+use std::{collections::{HashMap, VecDeque}, fs::OpenOptions, io::{BufWriter, Write}, path::{Path, PathBuf}};
 
 use log::{info, warn};
 use mbf_res_man::{models::{Diff, VersionDiffs}, res_cache::ResCache};
@@ -13,7 +13,7 @@ use mbf_res_man::external_res;
 use mbf_zip::{ZipFile, ZIP_CRC};
 use std::ffi::OsStr;
 
-use crate::downloads;
+use crate::{downloads, mapped::Mapped};
 
 // Gets a map of all accessible Beat Saber versions from the given version
 // Key is Beat Saber version, value is the sequence of diffs that need to be applied to reach that version.
@@ -153,16 +153,17 @@ fn apply_version_diff(diffs: &VersionDiffs, temp_path: &Path,
     Ok(dest_obb_paths)
 }
 
-// Loads the file from from_path into memory, verifies it matches the checksum of the given diff,
-// applies the diff and then outputs it to to_path
+// Verifies that the file at from_path matches the checksum of the given diff, applies the diff and then outputs it to to_path.
 // `from_path` and `to_path` can be the same if you like. I give you permission.
+// MBS: both files are mapped rather than read into memory (see `mapped`), and the result is written next to `to_path` first,
+// so the mapped original is never changed while it is read, and a failed or stopped patch leaves the original as it was.
 fn apply_diff(from_path: &Path, to_path: &Path, diff: &Diff, diffs_path: &Path, skip_crc_check: bool) -> Result<()> {
-    let diff_content = read_file_vec(diffs_path.join(&diff.diff_name))
+    let diff_content = Mapped::open(&diffs_path.join(&diff.diff_name))
         .context("Diff could not be opened. Was it downloaded")?;
 
     let patch = qbsdiff::Bspatch::new(&diff_content).context("Diff file was invalid")?;
 
-    let file_content = read_file_vec(from_path).context("Reading original file from disk")?;
+    let file_content = Mapped::open(from_path).context("Reading original file from disk")?;
 
     // Verify the CRC32 hash of the file content.
     info!("Verifying installation is unmodified");
@@ -179,6 +180,24 @@ fn apply_diff(from_path: &Path, to_path: &Path, diff: &Diff, diffs_path: &Path, 
 
     // Carry out the downgrade
     info!("Applying patch (This step may take a few minutes)");
+    let mut partial_name = to_path.as_os_str().to_owned();
+    partial_name.push(".part");
+    let partial = PathBuf::from(partial_name);
+    let result = write_patched(patch, &file_content, &partial, crc_skipped);
+    drop(diff_content);
+    drop(file_content);
+    if let Err(err) = result {
+        let _ = std::fs::remove_file(&partial);
+        return Err(err);
+    }
+    std::fs::rename(&partial, to_path).context("Putting the downgraded file in place")?;
+
+    // TODO: Verify checksum on the result of downgrading?
+
+    Ok(())
+}
+
+fn write_patched(patch: qbsdiff::Bspatch, file_content: &[u8], to_path: &Path, crc_skipped: bool) -> Result<()> {
     let mut output_handle = BufWriter::new(
         OpenOptions::new()
             .truncate(true)
@@ -187,7 +206,7 @@ fn apply_diff(from_path: &Path, to_path: &Path, diff: &Diff, diffs_path: &Path, 
             .write(true)
             .open(to_path)?,
     );
-    patch.apply(&file_content, &mut output_handle)?;
+    patch.apply(file_content, &mut output_handle)?;
     output_handle.flush().context("Writing downgraded file")?;
     drop(output_handle);
 
@@ -196,9 +215,6 @@ fn apply_diff(from_path: &Path, to_path: &Path, diff: &Diff, diffs_path: &Path, 
         check_archive(to_path).context("The game's files are too different for this downgrade, so the result would not start. \
             Nothing on your headset was changed: the installed game is still there")?;
     }
-
-    // TODO: Verify checksum on the result of downgrading?
-
     Ok(())
 }
 
@@ -235,17 +251,6 @@ fn download_diff_retry(diff: &Diff, to_dir: impl AsRef<Path>) -> Result<()> {
     downloads::download_file_with_attempts(&crate::get_dl_cfg(), &output_path, &url)
         .context("Downloading diff file")?;
     Ok(())
-}
-
-// Reads the content of the given file path as a Vec
-fn read_file_vec(path: impl AsRef<Path>) -> Result<Vec<u8>> {
-    let handle = std::fs::File::open(path)?;
-
-    let mut file_content = Vec::with_capacity(handle.metadata()?.len() as usize);
-    let mut reader = BufReader::new(handle);
-    reader.read_to_end(&mut file_content)?;
-
-    Ok(file_content)
 }
 
 #[cfg(test)]
@@ -290,6 +295,7 @@ mod tests {
         let game = folder.join("game.apk");
         let result = apply_diff(&game, &game, &diff, &folder, skip);
         let after = std::fs::read(&game).unwrap();
+        assert!(!folder.join("game.apk.part").exists(), "the partial result is never left behind");
         std::fs::remove_dir_all(folder).unwrap();
         (result, after)
     }
@@ -317,7 +323,8 @@ mod tests {
     fn a_damaged_result_is_found_when_the_check_is_off() {
         let mut other = archive(&level(1));
         other[5000] ^= 1;
-        let (result, _) = downgrade("damaged", &other, true);
+        let (result, after) = downgrade("damaged", &other, true);
         assert!(format!("{:?}", result.unwrap_err()).contains("damaged, such as assets/level"));
+        assert!(after == other, "a damaged result must not replace the file");
     }
 }

@@ -191,7 +191,8 @@ async function sendRequest(adb: Adb, request: Request): Promise<Response> {
 
   let exited = false;
   agentProcess.exited.then(() => exited = true);
-  adb.disconnected.then(() => exited = true);
+  let disconnected = false;
+  adb.disconnected.then(() => { exited = true; disconnected = true; });
 
   const reader = agentProcess.output
     // TODO: Not totally sure if this will handle non-ASCII correctly.
@@ -202,6 +203,9 @@ async function sendRequest(adb: Adb, request: Request): Promise<Response> {
   console.group("Agent Request");
   let buffer = "";
   let response: Response | null = null;
+  // MBS: the agent ends with its response, or with an error as its last log. If neither is the last message, it was stopped
+  // (most often by Android, for memory), and an earlier error that it went on from (such as a dropped connection) is not why.
+  let endedProperly = false;
   while(!exited) {
     const result = await reader.read();
     const receivedStr = result.value;
@@ -231,10 +235,12 @@ async function sendRequest(adb: Adb, request: Request): Promise<Response> {
         if(msg_obj.level === 'Error') {
           response = msg_obj;
         }
+        endedProperly = msg_obj.level === 'Error';
       } else  {
         // The final message is the only one that isn't of type `log`.
         // This contains the actual response data
         response = msg_obj;
+        endedProperly = true;
       }
     }
   }
@@ -248,7 +254,15 @@ async function sendRequest(adb: Adb, request: Request): Promise<Response> {
 
   // Don't worry too much! The agent should always return 0, even if it encounters an error, since errors are sent via a JSON message.
 
-  if(response === null) {
+  const stoppedEarly = disconnected
+    ? "Your Quest was disconnected before MBS finished. Connect it again and refresh the page to try again: what MBS left behind is removed first."
+    : "MBS stopped on your Quest without finishing or giving an error. "
+    + "This is usually Android ending it because the Quest ran low on memory. "
+    + "Restart your Quest, leave other apps closed and try again: what MBS left behind is removed first.";
+  if(!endedProperly && request.type === 'Patch') {
+    const lastError = response === null ? "" : `\n\nThe last error before it stopped, which MBS may have gone on from: \`${(response as LogMsg).message}\``;
+    throw new Error(stoppedEarly + lastError);
+  } else if(response === null) {
     throw new Error("Received error response from agent");
   } else if(response.type === 'LogMsg') {
     const log = response as LogMsg;

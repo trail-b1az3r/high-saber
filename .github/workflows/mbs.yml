@@ -1,0 +1,36 @@
+name: Mods Before Sunday
+# Builds MBS's agent and site with mbs/build.sh, and commits the result to server/HighSaber.Server/wwwroot/mbs when it changed.
+# The agent needs the Android NDK, which GitHub's runners have.
+on:
+  push:
+    branches: [main]
+    paths: ["mbs/**", ".github/workflows/mbs.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: mbs-build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - name: Test the agent
+        run: cargo test --locked --release --manifest-path mbs/mbf-agent/Cargo.toml
+      - name: Build
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./mbs/build.sh
+      - name: Commit the built site
+        run: |
+          git add -A server/HighSaber.Server/wwwroot/mbs
+          if git diff --cached --quiet; then echo "The built site is unchanged"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Build Mods Before Sunday from ${GITHUB_SHA::7}"
+          # Someone may have pushed while this ran
+          for attempt in 1 2 3; do git pull --rebase --quiet origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1

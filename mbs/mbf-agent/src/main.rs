@@ -3,6 +3,7 @@ mod downloads;
 mod handlers;
 mod kept_mods;
 mod manifest;
+mod mapped;
 mod mod_man;
 mod models;
 mod patching;

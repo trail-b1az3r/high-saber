@@ -10,10 +10,11 @@ Changed for HighSaber since December 2026:
 - The settings have an emergency switch that lets a downgrade go on when the game's files don't have the expected CRC-32. The result is then checked for damage before the installed game is replaced (`mbf-agent/src/downgrading.rs`).
 - Mods are kept for each game version instead of deleted (`mbf-agent/src/kept_mods.rs`). When MBS mods another version, the old one's mods, their files and a copy of their settings go to `ModsBeforeSunday/Kept mods/<version>` on the Quest, with a `mods.txt` that lists each file with its SHA-1 (`sha1sum -c mods.txt` checks them). They come back, and are checked, when MBS mods that version again. An interrupted move goes on the next time MBS connects. Songs, scores and what mods store elsewhere in `ModData` stay where they are, for all versions.
 - Before the installed game is touched, the free space is checked, and copies of the game that an interrupted attempt left behind are removed (`mbf-agent/src/space.rs`).
+- A downgrade maps the game's files and the diffs instead of reading them into memory, and writes each result next to the file before it replaces it (`mbf-agent/src/mapped.rs`). Going from 1.45.3 to 1.40.8 reads a 1.5 GB OBB and a 0.8 GB diff: held in memory, that made Android end the agent on a Quest, and the downgrade stopped with no error. If the agent does stop without finishing, the page now says so instead of showing an older log line.
 - Firefox works with the extension [awawausb](https://github.com/ArcaneNibble/awawausb), and the page says how to get it. ADB packets are kept to 256 KiB there, because the extension can't pass on bigger ones than about 768 KiB (`mbf-site/src/FirefoxUsb.tsx`).
 - The name, texts and icon.
 
-`./build.sh` builds it and puts it in `server/HighSaber.Server/wwwroot/mbs`, which HighSaber's server shows at `mbs.` under its own name. The agent's tests: `cargo test --manifest-path mbf-agent/Cargo.toml`.
+`./build.sh` builds it and puts it in `server/HighSaber.Server/wwwroot/mbs`, which HighSaber's server shows at `mbs.` under its own name. The workflow `.github/workflows/mbs.yml` runs it on GitHub for each push that changes `mbs/`, and commits what changed in that folder. The agent's tests: `cargo test --manifest-path mbf-agent/Cargo.toml`.
 
 What follows is MBF's own description.
 

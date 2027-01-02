@@ -84,7 +84,7 @@ pub fn remove_old_copies() {
         return;
     }
     match fs::remove_dir_all(temp) {
-        Ok(_) => info!("Removed what an interrupted attempt left behind"),
+        Ok(_) => info!("Removed the temporary files of an earlier try that did not finish"),
         Err(err) => warn!("Failed to remove {temp:?}: {err}"),
     }
 }
