@@ -140,6 +140,8 @@ pub enum Response {
         /// MBS: the mods that came back
         restored: Option<RestoredMods>,
         kept_mods: Vec<KeptMods>,
+        /// MBS: what was carried over from a newer version and put on, such as "OST 8 and OST 9"
+        carried: Vec<String>,
     },
     ImportResult {
         result: ImportResultType, // The result of importing the file.
