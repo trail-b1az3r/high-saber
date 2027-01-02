@@ -1204,18 +1204,25 @@ api.MapGet("/release", () =>
 });
 // The mod asks this when the game starts, with the version of the game
 api.MapGet("/mod", (string game, HttpContext context, Store store, BeatLeaderOptions accounts) => MayUpdate(context, store, accounts) && updates.For(game) is { } update ? Results.Ok(update) : Problem(404, "There is no mod for this version of the game."));
-api.MapGet("/downloads", (HttpContext context, Store store, BeatLeaderOptions accounts) => new
+// Downloads: how many times the site handed out each file
+api.MapGet("/downloads", (HttpContext context, Store store, BeatLeaderOptions accounts) =>
 {
-    from = downloadsFrom is { } day && day > DateTimeOffset.UtcNow ? day.ToUnixTimeSeconds() : (long?)null, open = MayDownload(context, store, accounts),
-    files = Directory.Exists(downloads) ? Directory.EnumerateFiles(downloads, "*.qmod").Order(StringComparer.Ordinal).Select(f => new { name = Path.GetFileName(f), size = new FileInfo(f).Length }).ToArray() : [],
-    pcFiles = Directory.Exists(pcDownloads) ? Directory.EnumerateFiles(pcDownloads, "*.zip").Order(StringComparer.Ordinal).Select(f => new { name = Path.GetFileName(f), size = new FileInfo(f).Length }).ToArray() : [],
+    var counts = store.DownloadCounts();
+    object[] Files(string folder, string pattern) => Directory.Exists(folder) ? [.. Directory.EnumerateFiles(folder, pattern).Order(StringComparer.Ordinal)
+        .Select(f => Path.GetFileName(f)).Select(n => new { name = n, size = new FileInfo(Path.Combine(folder, n)).Length, downloads = counts.GetValueOrDefault(n) })] : [];
+    return new
+    {
+        from = downloadsFrom is { } day && day > DateTimeOffset.UtcNow ? day.ToUnixTimeSeconds() : (long?)null, open = MayDownload(context, store, accounts),
+        files = Files(downloads, "*.qmod"), pcFiles = Files(pcDownloads, "*.zip"),
+    };
 });
-api.MapGet("/downloads/pc/{name}", (string name) =>
+IResult Handed(Store store, string file, string type, string name) { store.CountDownload(name); return Results.File(file, type, name); }
+api.MapGet("/downloads/pc/{name}", (string name, Store store) =>
     !Directory.Exists(pcDownloads) || Directory.EnumerateFiles(pcDownloads, "*.zip").FirstOrDefault(f => Path.GetFileName(f) == name) is not { } file ? Problem(404, "This file isn't here.")
-        : Results.File(file, "application/zip", name));
+        : Handed(store, file, "application/zip", name));
 api.MapGet("/downloads/{name}", (string name, HttpContext context, Store store, BeatLeaderOptions accounts) =>
     !(updates.Has(name) ? MayUpdate(context, store, accounts) : MayDownload(context, store, accounts)) || !Directory.Exists(downloads) || Directory.EnumerateFiles(downloads, "*.qmod").FirstOrDefault(f => Path.GetFileName(f) == name) is not { } file ? Problem(404, "This file isn't here.")
-        : Results.File(file, "application/octet-stream", name));
+        : Handed(store, file, "application/octet-stream", name));
 
 // ---- Mods Before Sunday: requests to put a mod on its list ----
 

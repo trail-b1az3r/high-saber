@@ -413,6 +413,20 @@ public sealed class CommunityTests
         Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync("/api/mod?game=1.40.8")).StatusCode);
     }
 
+    [Fact]
+    public async Task The_downloads_page_counts_each_download()
+    {
+        using var app = new App();
+        app.Settings["Downloads"] = "2020-01-01";
+        var client = app.CreateClient();
+        var file = (string)(await App.Json(await client.GetAsync("/api/downloads")))["files"]![0]!["name"]!;
+        long Count(System.Text.Json.Nodes.JsonNode list) => (long)list["files"]!.AsArray().First(f => (string?)f!["name"] == file)!["downloads"]!;
+        Assert.Equal(0, Count(await App.Json(await client.GetAsync("/api/downloads"))));
+        for (int i = 0; i < 2; i++) await client.GetByteArrayAsync("/api/downloads/" + Uri.EscapeDataString(file));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/downloads/nothing.qmod")).StatusCode);
+        Assert.Equal(2, Count(await App.Json(await client.GetAsync("/api/downloads"))));
+    }
+
     [Theory]
     [InlineData("2999-01-01", "2020-01-01", true, true), InlineData("2999-01-01", "2998-01-01", true, false), InlineData("2999-01-01", "", false, true), InlineData("2020-01-01", "2019-01-01", false, true)]
     public async Task The_site_counts_down_to_the_release(string downloads, string countdown, bool counts, bool already)
