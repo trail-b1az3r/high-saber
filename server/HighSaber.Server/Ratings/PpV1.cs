@@ -55,14 +55,14 @@ public static class PpV1
     /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
     public const int MeasureVersion = 10;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
-    public const int FormulaVersion = 11;
+    public const int FormulaVersion = 12;
     /// <summary>What players call this version. A new name is marked in the pp graph from the day it first runs.</summary>
     public const string Release = "1.2";
     /// <summary>The version it really is. Players are shown Release, and no new name is marked for it.</summary>
     public const string Internal = "1.2.1";
     public const double Highest = 15;
     /// <summary>What a map with the highest stamina or reading rating adds to the pp of a score.</summary>
-    public const double StaminaBonus = 0.115, ReadingBonus = 0.08;
+    public const double StaminaBonus = 0.145, ReadingBonus = 0.08;
     /// <summary>What is left of the pp when No Fail saved the run.</summary>
     /// <summary>Every tech rating is this much higher, so maps that are mostly tech gain most.</summary>
     public const double TechBoost = 1.05;
