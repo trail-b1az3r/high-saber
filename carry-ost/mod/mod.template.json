@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Lauriethefish/QuestPatcher.QMod/main/QuestPatcher.QMod/Resources/qmod.schema.json",
+  "_QPVersion": "0.1.1",
+  "name": "Carried Packs",
+  "id": "${mod_id}",
+  "author": "HighSaber",
+  "version": "${version}",
+  "modloader": "Scotland2",
+  "packageId": "com.beatgames.beatsaber",
+  "packageVersion": "1.40.8_7379",
+  "description": "Shows music packs carried over from a newer Beat Saber (OST 8 and OST 9) in OST and Extras, right after OST 7.",
+  "coverImage": "cover.png",
+  "dependencies": [],
+  "lateModFiles": [
+    "${binary}"
+  ],
+  "libraryFiles": [],
+  "fileCopies": []
+}
