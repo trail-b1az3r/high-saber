@@ -6,9 +6,12 @@ cd "$(dirname "$0")"
 qpm=$(command -v qpm || echo "$HOME/qpmd/qpm")
 
 [ -d extern/includes ] || "$qpm" restore
-# NDK r30's libc++ refuses vectors of const pointers, which beatsaber-hook 6 keeps in one struct
+# NDK r30's clang and libc++ refuse two things in beatsaber-hook 6: vectors of const pointers, and three members of a list
+# that it reaches without its pointer. Both only compiled with the NDKs before.
 sed -i 's/std::vector<const Il2CppClass\* const>/std::vector<const Il2CppClass*>/; s/std::vector<const Il2CppType\* const>/std::vector<const Il2CppType*>/' \
     extern/includes/beatsaber-hook/shared/utils/il2cpp-utils-methods.hpp
+sed -i 's/this->_items\[/this->ptr->_items[/; s/this->_size -= count/this->ptr->_size -= count/; s/this->_version++/this->ptr->_version++/' \
+    extern/includes/beatsaber-hook/shared/utils/typedefs-list.hpp
 if [ -f ndkpath.txt ]; then ANDROID_NDK_HOME=$(cat ndkpath.txt); export ANDROID_NDK_HOME; fi
 : "${ANDROID_NDK_HOME:?Set it to the folder of the Android NDK, or run: qpm ndk resolve -d}"
 

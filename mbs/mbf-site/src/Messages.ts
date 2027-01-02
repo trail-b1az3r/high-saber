@@ -113,7 +113,9 @@ export interface Patched {
     did_remove_dlc: boolean,
     kept: KeptMods | null,
     restored: RestoredMods | null,
-    kept_mods: KeptMods[]
+    kept_mods: KeptMods[],
+    // MBS: what was carried over from a newer version and put on, such as "OST 8 and OST 9"
+    carried?: string[]
 }
 
 export interface ImportedMod {
@@ -161,7 +163,7 @@ export interface ModStatus {
     kept_mods: KeptMods[],
     space: Space | null,
     // Only right after patching
-    moved?: { kept: KeptMods | null, restored: RestoredMods | null }
+    moved?: { kept: KeptMods | null, restored: RestoredMods | null, carried?: string[] }
 }
 
 export interface LogMsg {

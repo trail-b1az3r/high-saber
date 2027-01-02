@@ -417,7 +417,7 @@ export async function patchApp(device: Adb,
       installed_mods: response.installed_mods,
       kept_mods: response.kept_mods,
       space: beforePatch.space,
-      moved: remodding ? beforePatch.moved : { kept: response.kept, restored: response.restored }
+      moved: remodding ? beforePatch.moved : { kept: response.kept, restored: response.restored, carried: response.carried }
   };
 }
 

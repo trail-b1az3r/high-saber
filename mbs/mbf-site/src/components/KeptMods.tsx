@@ -13,8 +13,10 @@ export function keptModsFor(modStatus: ModStatus, version: string): KeptMods | u
 
 // What happened to the mods while the game's version was changed
 export function MovedMods({ modStatus }: { modStatus: ModStatus }) {
-    const { kept, restored } = modStatus.moved ?? {};
+    const { kept, restored, carried } = modStatus.moved ?? {};
     return <>
+        {carried && carried.length > 0 &&
+            <p>{carried.join(", ")} carried over from the newer version {carried.length === 1 ? "is" : "are"} back on, right after OST 7.</p>}
         {restored && restored.damaged.length === 0 && restored.failed_mods.length === 0 &&
             <p>Your mods for {trimGameVersion(restored.version)} are back, and all {restored.files} of their files match their SHA-1. &#9989;</p>}
         {restored && restored.damaged.length > 0 && <>
