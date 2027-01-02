@@ -127,6 +127,46 @@ public sealed class RuleTests : IDisposable
         Assert.Contains(Check(Map(m => Add(m, "burstSliders", Chain(5, 1, 5.1)))).Findings, f => f.Rule == "chains" && f.Level == "breaks");
     }
 
+    /// <summary>The map with no notes between beats 60 and 70 (30 to 35 seconds), and these walls and chains.</summary>
+    string Break(JsonNode[] walls, params JsonNode[] chains) => Map(m =>
+    {
+        m["colorNotes"] = new JsonArray([.. m["colorNotes"]!.AsArray().Where(n => n!["b"]!.GetValue<double>() is <= 60 or >= 70).Select(n => n!.DeepClone())]);
+        Add(m, "obstacles", walls);
+        Add(m, "burstSliders", chains);
+    });
+
+    [Fact]
+    public void Walls_where_there_are_no_notes_to_play_are_scenery()
+    {
+        // Both middle lanes blocked, no width, no length and no height, all in the break
+        Assert.DoesNotContain(Check(Break([Wall(62, 4, 1, 0, 2, 5), Wall(64, 0, 0, 0, 1, 5), Wall(64, 2, 0, 0, 0, 5), Wall(65, 2, 3, 0, 1, 0)])).Findings, f => f.Rule == "walls");
+        // Two walls that only block both middle lanes together, in the break
+        Assert.DoesNotContain(Check(Break([Wall(62, 4, 1, 0, 1, 5), Wall(63, 2, 2, 0, 1, 5)])).Findings, f => f.Rule == "walls");
+    }
+
+    [Fact]
+    public void Walls_still_break_the_rules_where_notes_or_chains_fall_in_their_time()
+    {
+        void Breaks(string text, JsonNode[] walls, params JsonNode[] chains)
+        {
+            var found = Assert.Single(Check(Break(walls, chains)).Findings, f => f.Rule == "walls");
+            Assert.Equal(("breaks", text), (found.Level, found.Text));
+        }
+        const string Middle = "Walls block both middle lanes while there are notes to play.", Size = "Walls have no width, height or length while there are notes to play.";
+        // From the break into the note at beat 70
+        Breaks(Middle, [Wall(68, 3, 1, 0, 2, 5)]);
+        // Only the time that both walls block together counts: here it reaches the note at beat 70
+        Breaks(Middle, [Wall(62, 9, 1, 0, 1, 5), Wall(69, 2, 2, 0, 1, 5)]);
+        Breaks(Size, [Wall(64, 8, 0, 0, 0, 5)]);
+        // A zero-length wall on a note
+        Breaks(Size, [Wall(70, 0, 0, 0, 1, 5)]);
+        // A chain in the break is something to play too
+        Breaks(Middle, [Wall(62, 4, 1, 0, 2, 5)], Chain(63, 4, 63.5));
+        Breaks(Size, [Wall(63, 0, 0, 0, 1, 5)], Chain(62.5, 4, 63.5));
+        // Two walls that each reach a note, but that block the middle lanes together only in the break
+        Assert.DoesNotContain(Check(Break([Wall(58, 8, 1, 0, 1, 5), Wall(64, 8, 2, 0, 1, 5)])).Findings, f => f.Rule == "walls");
+    }
+
     [Fact]
     public void Each_broken_rule_is_named()
     {
@@ -138,7 +178,7 @@ public sealed class RuleTests : IDisposable
         Breaks("outside", m => Add(m, "bombNotes", new JsonObject { ["b"] = 140, ["x"] = 0, ["y"] = 0 }));
         Breaks("overlap", m => Add(m, "colorNotes", Note(30.02, 1, 0, 1, 1)));
         Breaks("overlap", m => Add(m, "obstacles", Wall(29.5, 2, 1, 0, 1, 5)));
-        Breaks("walls", m => Add(m, "obstacles", Wall(30.2, 0.5, 1, 0, 2, 5)));
+        Breaks("walls", m => Add(m, "obstacles", Wall(30.2, 1, 1, 0, 2, 5)));
         Breaks("walls", m => Add(m, "obstacles", Wall(30, 0, 0, 0, 1, 5)));
         Breaks("walls", m => Add(m, "obstacles", Wall(30, 0.01, 0, 0, 1, 5)));
         Breaks("chains", m => Add(m, "burstSliders", Chain(5, 4, 5.1)));

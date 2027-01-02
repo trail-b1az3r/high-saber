@@ -13,6 +13,7 @@
     <Project Path="third_party/replay-decoder/ReplayDecoder.csproj" />
   </Folder>
   <Project Path="Calibrate/Calibrate.csproj" />
+  <Project Path="StaminaCompare/StaminaCompare.csproj" />
   <Project Path="HighSaber.Server/HighSaber.Server.csproj" />
   <Project Path="HighSaber.Tests/HighSaber.Tests.csproj" />
 </Solution>

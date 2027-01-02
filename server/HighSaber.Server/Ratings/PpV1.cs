@@ -23,6 +23,8 @@ public sealed record SpeedRating
     /// <summary>Swings per second at the map's most tiring moment, and its length in seconds at this speed.</summary>
     public double Sustained { get; init; }
     public double Seconds { get; init; }
+    /// <summary>From PPv1.2.1: swings per second over minutes, streams counting fully (StaminaAnalyzer). 0: measured before, or not measured.</summary>
+    public double Streams { get; init; }
     /// <summary>0 to 15.</summary>
     public double Stamina { get; init; }
     public double Reading { get; init; }
@@ -46,15 +48,18 @@ public sealed record ScorePp(double Total, double Pass, double Acc, double Tech,
 /// <summary>
 /// HighSaber PPv1.2: BeatLeader's v4.1 ratings moved a little by the map's patterns, then v4.1's own star and pp formula. From 1.2, an arc is valued by its own shape (ObjectAnalyzer).
 /// Stamina and reading then add pp of their own. They never take any away, and they don't change the stars.
+/// From 1.2.1, stamina also counts how long the song is and its streams with short breaks between them (StaminaAnalyzer). Players still see it as 1.2.
 /// </summary>
 public static class PpV1
 {
     /// <summary>Goes up when what is stored of a map changes: every map is fetched and measured again, in the background.</summary>
-    public const int MeasureVersion = 9;
+    public const int MeasureVersion = 10;
     /// <summary>Goes up when only the numbers here change: all maps and scores are worked out again from what is stored, within seconds.</summary>
-    public const int FormulaVersion = 10;
+    public const int FormulaVersion = 11;
     /// <summary>What players call this version. A new name is marked in the pp graph from the day it first runs.</summary>
     public const string Release = "1.2";
+    /// <summary>The version it really is. Players are shown Release, and no new name is marked for it.</summary>
+    public const string Internal = "1.2.1";
     public const double Highest = 15;
     /// <summary>What a map with the highest stamina or reading rating adds to the pp of a score.</summary>
     public const double StaminaBonus = 0.115, ReadingBonus = 0.08;
@@ -102,6 +107,9 @@ public static class PpV1
     /// and fast maps gained more over the others of their stars than they do now.
     /// </summary>
     public static double StaminaRating(double sustained) => Highest * (1 - Math.Exp(-Math.Max(0, sustained) / 7.2));
+    /// <summary>From 1.2.1: what StaminaRating is given. The streams over minutes add half of their swings per second to the most tiring minute.</summary>
+    public const double StreamShare = 0.5;
+    public static double Tiring(Effort effort) => effort.Sustained + StreamShare * effort.Streams;
     /// <summary>A load of 2: 1.2, 4: 4.2, 7: 9.5, 10: 13.0. Easy reading earns next to nothing.</summary>
     public static double ReadingRating(double load) => Highest * (1 - Math.Exp(-Math.Pow(Math.Max(0, load) / 7, 2)));
 
@@ -127,11 +135,11 @@ public static class PpV1
                 v41 = new((float)acc, (float)pass, (float)tech);
             }
             var curve = old.Curve.Select(p => new Vector2(p[0], p[1])).ToList();
-            var effort = old.Seconds > 0 ? new Effort(old.Sustained, old.Seconds) : StaminaAnalyzer.Guess(notes, songSeconds, TimescaleOf(r.Key));
+            var effort = old.Seconds > 0 ? new Effort(old.Sustained, old.Seconds, old.Streams) : StaminaAnalyzer.Guess(notes, songSeconds, TimescaleOf(r.Key));
             // A guess isn't stored, so a measurement can still be told apart
             var load = old.Load > 0 ? old.Load : ReadingAnalyzer.Guess(notes, songSeconds, TimescaleOf(r.Key));
             var made = Adjust(v41 with { Curve = curve, PredictedAcc = (float)old.PredictedAcc }, old.Patterns, effort, old.Objects, load);
-            return old.Seconds > 0 ? made : made with { Sustained = 0, Seconds = 0 };
+            return old.Seconds > 0 ? made : made with { Sustained = 0, Seconds = 0, Streams = 0 };
         });
 
     public static SpeedRating Adjust(MapRatings v41, PatternProfile patterns, Effort effort = default, ObjectProfile? objects = null, double load = 0)
@@ -146,8 +154,8 @@ public static class PpV1
             PredictedAcc = v41.PredictedAcc,
             BaseStars = PpCalculator.ToStars(v41),
             BasePass = v41.PassRating, BaseTech = v41.TechRating, BaseAcc = v41.AccRating,
-            Sustained = effort.Sustained, Seconds = effort.Seconds,
-            Stamina = StaminaRating(effort.Sustained), Reading = ReadingRating(load), Load = load,
+            Sustained = effort.Sustained, Seconds = effort.Seconds, Streams = effort.Streams,
+            Stamina = StaminaRating(Tiring(effort)), Reading = ReadingRating(load), Load = load,
             Patterns = patterns,
             Adjustment = move,
             Objects = objects,

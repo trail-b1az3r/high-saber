@@ -290,6 +290,19 @@ public sealed class MapRater(ILoggerFactory logs)
         return results;
     }
 
+    /// <summary>The swings that Rate measures stamina from, without the rating engine. Null when the folder has no such difficulty.</summary>
+    public static List<Analyzer.BeatmapScanner.Data.SwingData>? Swings(string folder, string mode, string difficulty)
+    {
+        var noodle = NoodleNotes.Load(folder, mode, difficulty);
+        var map = noodle?.Map ?? new Parse().TryLoadPath(folder, mode, difficulty);
+        var set = noodle?.Cut ?? map?.Difficulties.FirstOrDefault(d => d.Characteristic == mode && d.Difficulty == difficulty);
+        if (map == null || set == null) return null;
+        set.Data.Walls = ObjectAnalyzer.Walls(set.Data.Walls);
+        set.Data.Arcs = [];
+        set.Data.Notes = DotCircles.Thin(Poodles.Thin(set.Data.Notes));
+        return new Analyze().GetRating(set.Data, mode, difficulty, map.Info._beatsPerMinute)?.SwingData ?? [];
+    }
+
     /// <summary>Null when the folder has no such difficulty or it can't be rated (fewer than 20 notes).</summary>
     public RatedMap? Rate(string folder, string mode, string difficulty)
     {

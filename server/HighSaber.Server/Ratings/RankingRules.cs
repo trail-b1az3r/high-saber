@@ -34,7 +34,7 @@ public sealed record RuleReport(int Version, List<Finding> Findings)
 public static class RankingRules
 {
     /// <summary>Goes up when a rule changes, so that waiting maps are checked again.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
     const double Together = 0.002, Depth = 0.5, Tolerance = 0.005;
     const double Shortest = 45, Before = 1.5, After = 0.75, AfterTip = 1.5, ThinWall = 0.0138, TrailLegal = 0.25, TrailAny = 0.1;
     const int FirstNotes = 16, SmallestCover = 256, Places = 5;
@@ -135,8 +135,13 @@ public static class RankingRules
         add("overlap", "breaks", "Notes are inside walls.", map.Notes.Where(o => walls.Any(w => o.T > w.T + Tolerance && o.T < w.T + w.Dur - Tolerance
             && o.X > Math.Min(w.X, w.X + w.W) - 0.5 && o.X < Math.Max(w.X, w.X + w.W) - 0.5 && o.Y > w.Y - 0.5 && o.Y < w.Y + w.H - 0.5)).Select(o => (double)o.T));
 
-        add("walls", "breaks", "Walls have no width, height or length.", walls.Where(w => w.W <= 0 || w.Dur <= 0 || w.H == 0).Select(w => (double)w.T));
-        add("walls", "breaks", "Walls block both middle lanes.", walls.Where(w => Tall(w) && Covers(w, 1) && walls.Any(o => Tall(o) && Covers(o, 2) && o.T < w.T + w.Dur && w.T < o.T + o.Dur)).Select(w => (double)w.T));
+        // A wall where nothing is there to play is scenery: these two rules only count where notes or chains fall in its time
+        var cut = map.Notes.Select(n => (From: (double)n.T, To: (double)n.T)).Concat(map.Chains.Select(c => (From: (double)Math.Min(c.T, c.Tt), To: (double)Math.Max(c.T, c.Tt)))).ToList();
+        bool Played(double from, double to) => cut.Any(n => n.To >= from - Tolerance && n.From <= to + Tolerance);
+        add("walls", "breaks", "Walls have no width, height or length while there are notes to play.", walls.Where(w => (w.W <= 0 || w.Dur <= 0 || w.H == 0)
+            && Played(Math.Min(w.T, w.T + w.Dur), Math.Max(w.T, w.T + w.Dur))).Select(w => (double)w.T));
+        add("walls", "breaks", "Walls block both middle lanes while there are notes to play.", walls.Where(w => Tall(w) && Covers(w, 1) && walls.Any(o => Tall(o) && Covers(o, 2)
+            && o.T < w.T + w.Dur && w.T < o.T + o.Dur && Played(Math.Max(w.T, o.T), Math.Min(w.T + w.Dur, o.T + o.Dur)))).Select(w => (double)w.T));
         add("walls", "breaks", "Walls are too short to be fair.", Thin(walls));
 
         var chains = map.Chains.OrderBy(c => c.T).ToList();

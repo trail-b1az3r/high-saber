@@ -119,4 +119,46 @@ public class PpTests
         for (int i = 1; i < at.Length; i++) Assert.InRange(at[i], at[i - 1] + 0.1, PpV1.Highest);
         for (int i = 2; i < at.Length; i++) Assert.True(at[i] - at[i - 1] < at[i - 1] - at[i - 2]);
     }
+
+    /// <summary>Swings at a steady rate per second for a number of seconds, then a break, as often as asked.</summary>
+    static List<double> Swings(double rate, double seconds, double rest = 0, int times = 1) =>
+        [.. Enumerable.Range(0, times).SelectMany(t => Enumerable.Range(0, (int)(rate * seconds)).Select(i => t * (seconds + rest) + i / rate))];
+
+    static double Stamina(List<double> swings) => PpV1.StaminaRating(PpV1.Tiring(StaminaAnalyzer.Measure(swings)));
+
+    [Fact]
+    public void From_1_2_1_a_longer_song_of_streams_is_more_tiring()
+    {
+        // The most tiring minute is about the same after two minutes, but the streams keep adding up
+        var two = StaminaAnalyzer.Measure(Swings(8, 120));
+        var four = StaminaAnalyzer.Measure(Swings(8, 240));
+        Assert.InRange(four.Sustained / two.Sustained, 1, 1.2);
+        Assert.True(four.Streams > two.Streams * 1.5);
+        Assert.True(Stamina(Swings(8, 240)) > Stamina(Swings(8, 120)) + 0.5);
+        Assert.Equal("1.2", PpV1.Release);
+    }
+
+    [Fact]
+    public void From_1_2_1_short_breaks_between_streams_tire_more_than_long_ones()
+    {
+        double Short = Stamina(Swings(8, 10, rest: 2, times: 12)), Long = Stamina(Swings(8, 10, rest: 15, times: 12));
+        Assert.True(Short > Long);
+        // The same swings, but too far apart to be a stream, count less over the song
+        var streams = StaminaAnalyzer.Measure(Swings(4, 180));
+        var apart = StaminaAnalyzer.Measure(Swings(3.5, 180));
+        Assert.True(streams.Streams > apart.Streams * 1.5);
+        // Bursts shorter than two seconds are no streams
+        Assert.DoesNotContain(true, StaminaAnalyzer.Streams(Swings(8, 1.5, rest: 1, times: 20)));
+        Assert.All(StaminaAnalyzer.Streams(Swings(8, 3)), inside => Assert.True(inside));
+    }
+
+    [Fact]
+    public void Stamina_of_1_2_1_never_takes_away_from_1_2()
+    {
+        foreach (var swings in new[] { Swings(2, 60), Swings(8, 30), Swings(8, 10, 5, 10), Swings(12, 300) })
+        {
+            var effort = StaminaAnalyzer.Measure(swings);
+            Assert.True(PpV1.StaminaRating(PpV1.Tiring(effort)) >= PpV1.StaminaRating(effort.Sustained));
+        }
+    }
 }
