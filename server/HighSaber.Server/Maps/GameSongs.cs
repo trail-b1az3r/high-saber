@@ -99,12 +99,12 @@ public sealed class GameSongs
 
     /// <summary>
     /// Returns locally supplied audio for an OST song. Files are named after the song (for example,
-    /// Cathedral.ogg), not the internal song ID. Non-OST packs are deliberately excluded.
+    /// Cathedral.ogg), not the internal song ID. Only the free OST volumes and Extras are served; paid packs are excluded.
     /// </summary>
     public string? AudioFile(string hash)
     {
         hash = hash.ToLowerInvariant();
-        if (!audioCatalog.TryGetValue(hash, out var song) || !song.Pack.StartsWith("OST ", StringComparison.OrdinalIgnoreCase))
+        if (!audioCatalog.TryGetValue(hash, out var song) || !HasFreeAudio(song.Pack))
             return null;
 
         // Keep filenames inside the configured directory, even if catalog data is malformed.
@@ -130,6 +130,10 @@ public sealed class GameSongs
         }
         catch (UnauthorizedAccessException) { return null; }
     }
+
+    /// <summary>The free packs whose audio HyperViewer may play: the OST volumes and the free Extras singles.</summary>
+    static bool HasFreeAudio(string pack) =>
+        pack.StartsWith("OST ", StringComparison.OrdinalIgnoreCase) || pack.Equals("Extras", StringComparison.OrdinalIgnoreCase);
 
     static readonly string[] Speeds = ["none", "SS", "FS", "SF"];
 

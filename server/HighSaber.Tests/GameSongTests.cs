@@ -49,7 +49,12 @@ public sealed class GameSongTests
             File.WriteAllBytes(audio, [0x4f, 0x67, 0x67, 0x53]);
             var songs = new GameSongs("", folder);
             Assert.Equal(audio, songs.AudioFile("BeatSaber"));
-            Assert.Null(songs.AudioFile("crabrave")); // Extras pack audio is not accepted as OST audio.
+            Assert.Null(songs.AudioFile("crabrave")); // No file yet
+            string extra = Path.Combine(folder, "Crab Rave.ogg");
+            File.WriteAllBytes(extra, [0x4f, 0x67, 0x67, 0x53]);
+            Assert.Equal(extra, songs.AudioFile("crabrave")); // The free Extras singles play too
+            File.WriteAllBytes(Path.Combine(folder, "Ghost.ogg"), [0x4f, 0x67, 0x67, 0x53]);
+            Assert.Null(songs.AudioFile("ghost")); // The paid Camellia pack never does
             string ost8 = Path.Combine(folder, "STARLIGHT.ogg");
             File.WriteAllBytes(ost8, [0x4f, 0x67, 0x67, 0x53]);
             Assert.Equal(ost8, songs.AudioFile("starlight"));
