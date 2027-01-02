@@ -5,6 +5,8 @@ import hashlib, json, pathlib, re, shutil, sys, urllib.request
 
 LATEST = "https://api.github.com/repos/trail-b1az3r/vivify-quest/releases/latest"
 FILE = re.compile(r"Vivify(-Lite)?-v(\d+\.\d+\.\d+)(?:-bs(\d+\.\d+\.\d+))?\.qmod")
+# Game versions whose Vivify isn't on the site for now, Lite included
+HELD = {"1.45.3", "1.47.0"}
 
 
 def get(url):
@@ -18,6 +20,8 @@ def newest():
     for asset in json.loads(get(LATEST))["assets"]:
         if match := FILE.fullmatch(asset["name"]):
             lite, version, game = match.groups()
+            if (game or "1.40.8") in HELD:
+                continue
             data = get(asset["browser_download_url"])
             if "sha256:" + hashlib.sha256(data).hexdigest() != asset["digest"]:
                 raise ValueError(f"{asset['name']} is damaged")
@@ -38,4 +42,5 @@ except Exception as error:
     for file in folder.glob("Vivify-*.qmod"):
         file.unlink()
     for file in installed.glob("Vivify-*.qmod"):
-        shutil.copy2(file, folder)
+        if not any(file.name.endswith(f"-{game}.qmod") for game in HELD):
+            shutil.copy2(file, folder)
