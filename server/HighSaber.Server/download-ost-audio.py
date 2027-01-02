@@ -52,6 +52,9 @@ def playlist_maps(playlist_id: str):
             break
         fresh = 0
         for entry in entries:
+            # BeatSaver wraps each playlist entry as {"map": {...}, "order": n}
+            if isinstance(entry.get("map"), dict):
+                entry = entry["map"]
             key = entry.get("key") or entry.get("id") or entry.get("mapId")
             if key and str(key) not in seen:
                 seen.add(str(key))
@@ -117,8 +120,10 @@ def main():
     parser.add_argument("--catalog", type=Path, default=Path(__file__).with_name("gamesongs.json"))
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[2] / "gamesongs-audio")
     parser.add_argument("--force", action="store_true", help="replace existing song-name OGG files")
+    parser.add_argument("--map", dest="map_keys", action="append", default=[], metavar="KEY",
+                        help="also read a single BeatSaver map by its key (repeatable)")
     args = parser.parse_args()
-    playlist_ids = args.playlist_ids or ["170642"]
+    playlist_ids = args.playlist_ids or ([] if args.map_keys else ["170642"])
 
     catalog = json.loads(args.catalog.read_text(encoding="utf-8"))
     ost_by_name = {
@@ -133,10 +138,11 @@ def main():
     downloaded = set()
     extracted = skipped = failed = 0
 
-    for playlist_id in playlist_ids:
-        print(f"Playlist {playlist_id}")
+    sources = [(f"Playlist {p}", p) for p in playlist_ids] + ([("Maps", None)] if args.map_keys else [])
+    for label, playlist_id in sources:
+        print(label)
         try:
-            keys = list(playlist_maps(playlist_id))
+            keys = list(playlist_maps(playlist_id)) if playlist_id else list(args.map_keys)
         except Exception as exc:
             print(f"  ERROR reading playlist: {exc}", file=sys.stderr)
             failed += 1

@@ -96,7 +96,7 @@ To populate the folder from BeatSaver playlists, run this from the repository ro
 python3 server/HighSaber.Server/download-ost-audio.py 170642
 ```
 
-Pass more playlist IDs as additional arguments. The script uses only Python's standard library, requires no Beat Saber account or player ID, downloads each playlist's map archives, reads each map's `Info.dat`, and saves audio only when its song name matches an OST entry in `gamesongs.json`. Unknown songs and non-OST packs are skipped. The default output is `gamesongs-audio` at the repository root; use `--output` to change it. Use `--force` to replace existing files.
+Pass more playlist IDs as additional arguments, or `--map KEY` (repeatable) to read single BeatSaver maps, for example `--map a128` for Breezer. The script uses only Python's standard library, requires no Beat Saber account or player ID, downloads each playlist's map archives, reads each map's `Info.dat`, and saves audio only when its song name matches an OST entry in `gamesongs.json`. Unknown songs and non-OST packs are skipped. The default output is `gamesongs-audio` at the repository root; use `--output` to change it. Use `--force` to replace existing files.
 
 Set `Ranking:GameSongsAudioPath` to that same directory if it is not beside the server executable. HighSaber serves the audio through `/api/maps/{song-id}/audio` while resolving the requested game song ID to its canonical song-name filename. The server does not fetch or redistribute the game's own audio.
 
